@@ -431,16 +431,17 @@ class _SetupFocusableState extends State<SetupFocusable>
         skipTraversal: activate == null,
         autofocus: widget.autofocus,
         onKeyEvent: (_, event) {
-          if (activate == null || event is! KeyDownEvent) {
+          if (activate == null ||
+              event is KeyUpEvent ||
+              (event.logicalKey != LogicalKeyboardKey.enter &&
+                  event.logicalKey != LogicalKeyboardKey.numpadEnter &&
+                  event.logicalKey != LogicalKeyboardKey.space)) {
             return KeyEventResult.ignored;
           }
-          if (event.logicalKey == LogicalKeyboardKey.enter ||
-              event.logicalKey == LogicalKeyboardKey.numpadEnter ||
-              event.logicalKey == LogicalKeyboardKey.space) {
-            activate();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
+          // A held key activates once. Its repeats stop here, or the app's
+          // shortcuts would send them on as presses.
+          if (event is KeyDownEvent) activate();
+          return KeyEventResult.handled;
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -1744,10 +1745,17 @@ class _SetupSliderState extends State<SetupSlider> {
     _enabled ? widget.onChangeEnd?.call(held) : widget.onChangeCancel?.call();
   }
 
-  /// The finger or the keyboard sets it now.
+  /// The finger, the keyboard or something else sets it now.
   void _drop() {
     _held = null;
     _turned = false;
+  }
+
+  @override
+  void didUpdateWidget(SetupSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Set elsewhere before the first turn: the turns start from there.
+    if (_held != null && !_turned) _held = widget.value;
   }
 
   @override
@@ -1779,6 +1787,7 @@ class _SetupSliderState extends State<SetupSlider> {
     final high = widget.high;
     final stepped = enabled ? labelOf : null;
     void step(int by) {
+      _drop();
       final onStep = widget.onStep;
       if (onStep != null) {
         if (enabled) onStep(by);
@@ -1884,6 +1893,7 @@ class _SetupSliderState extends State<SetupSlider> {
                                 }
                               : null,
                           onHorizontalDragStart: (details) {
+                            _drop();
                             _dragging = true;
                             _dragStart = (
                               at: details.localPosition.dx,
