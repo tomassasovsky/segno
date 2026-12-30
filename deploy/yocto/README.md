@@ -134,7 +134,10 @@ sudo rpi-eeprom-config --edit
 ```
 BOOT_ORDER=0xf416
 PSU_MAX_CURRENT=5000
+BOOT_UART=1
 ```
+
+and delete the `NET_INSTALL_AT_POWER_ON=1` line that a new board comes with.
 
 - **`BOOT_ORDER=0xf416`** — right-to-left: `6`=NVMe, `1`=SD, `4`=USB,
   `f`=restart the loop. Without it the firmware never looks at the NVMe, and a
@@ -144,6 +147,19 @@ PSU_MAX_CURRENT=5000
   through with a hub, a touch controller, the pedal and the Scarlett. See
   [#740](https://github.com/tomassasovsky/segno/issues/740). Only set this behind
   a real 5 V/5 A supply — on a 3 A brick a loaded bus browns the board out.
+- **`BOOT_UART=1`** — the bootloader's log on the debug UART, the only
+  diagnostics there are when nothing boots.
+- **`NET_INSTALL_AT_POWER_ON`** — `1` shows the "Configure this Raspberry Pi 5"
+  screen at every cold power-on, never at a warm reboot.
+
+The image reports a board that differs. `segno-eeprom-check` compares the
+board's settings with `/etc/segno/eeprom.conf` once per boot, logs one line for
+each that differs, and shows in `systemctl --failed`. It never writes the
+EEPROM and nothing in the boot waits for it (SEG-25):
+
+```bash
+journalctl -b -u segno-eeprom-check
+```
 
 The image side of the same two concerns is already baked into
 `kas-segno-rpi5.yml`: `usb_max_current_enable=1` (stops the firmware capping USB
