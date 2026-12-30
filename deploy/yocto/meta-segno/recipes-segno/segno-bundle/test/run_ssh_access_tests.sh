@@ -141,6 +141,14 @@ persist
 check "the approved computers are still in place" "$work/data/ssh" "$(readlink "$work/home/.ssh")"
 teardown
 
+echo "boot: /data is full"
+setup
+mkdir -p "$work/data"
+: > "$work/data/ssh"
+persist
+check "the link is still made" "$work/data/ssh" "$(readlink "$work/home/.ssh")"
+teardown
+
 echo "drive: approves a computer on a console with none"
 setup
 printf '%s' "$ED owner@mac" > "$work/drive/$drive_file"
@@ -174,7 +182,7 @@ teardown
 echo "drive: a key that is in the list but does not let anybody in"
 setup
 mkdir -p "$work/data/ssh"
-printf '%s\n' "#$ED off" "# $ED off" "from=\"10.0.0.1\" $ED limited" "${ED}x longer" > "$work/data/ssh/authorized_keys"
+printf '%s\n' "#$ED off" "# $ED off" "from=\"10.0.0.1\" $ED limited" "${ED}x longer" "x$ED mistyped" > "$work/data/ssh/authorized_keys"
 echo "$ED owner@mac" > "$work/drive/$drive_file"
 approve
 check "is approved" "$ED owner@mac" "$(keys | tail -1)"
@@ -206,6 +214,16 @@ approve
 check "only the plain key line is taken, its comment made safe" "$ED evil__0_x___id_" "$(keys)"
 check "the rest of the file is not logged" no \
     "$(grep -q 'c2VjcmV0\|PRIVATE' "$work/stderr" && echo yes || echo no)"
+teardown
+
+echo "drive: a link where the renamed file goes"
+setup
+mkdir "$work/elsewhere"
+ln -s "$work/elsewhere" "$work/drive/segno-approved-computers-done.txt"
+echo "$ED x" > "$work/drive/$drive_file"
+approve
+check "nothing is written off the drive" "" "$(ls -A "$work/elsewhere")"
+check "and the drive's file is still renamed" "segno-approved-computers-done.txt" "$(ls -A "$work/drive")"
 teardown
 
 echo "drive: nothing to approve"

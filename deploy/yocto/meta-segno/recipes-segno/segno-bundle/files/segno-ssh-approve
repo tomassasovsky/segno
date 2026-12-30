@@ -4,9 +4,10 @@
 #
 # SSH takes only approved keys, so there has to be a way to approve the first
 # computer, and a new one when all of them are lost, that does not need SSH.
-# It is a file on a USB drive, as Home Assistant OS does it: whoever can plug a
-# drive into the console may approve a computer, and nobody can do it over the
-# network. segno-usb-ctl runs this on every drive it mounts.
+# It is a file on a USB drive, as on Home Assistant OS (which reads it at a
+# restart or on a command; this console reads it when the drive is plugged in):
+# whoever can plug a drive into the console may approve a computer, and nobody
+# can do it over the network. segno-usb-ctl runs this on every drive it mounts.
 #
 # The file is segno-approved-computers.txt at the top of the drive: one public
 # key per line, as in ~/.ssh/id_ed25519.pub. Keys are added, never removed, so
@@ -55,7 +56,7 @@ new="$APPROVED_DIR/.authorized_keys.new"
 if [ -f "$approved" ]; then awk 1 "$approved" > "$new"; else : > "$new"; fi
 printf '%s\n' "$keys" | while read -r type key comment; do
     # Only a plain line approves: not a commented one, nor one with options.
-    if awk -v k="$key" '$2 == k && $1 !~ /^#/ { found = 1 } END { exit !found }' "$new"; then
+    if awk -v t="$type" -v k="$key" '$1 == t && $2 == k { found = 1 } END { exit !found }' "$new"; then
         log "already approved: $type $comment"
     else
         printf '%s\n' "$type $key $comment" >> "$new"
@@ -67,7 +68,9 @@ sync -f "$new"
 mv -f "$new" "$approved"
 sync -f "$approved"
 
-if mv -f "$file" "$drive/$DONE_NAME" 2>/dev/null; then
+# rm first: a link of that name on the drive would send the file to wherever it
+# points, off the drive.
+if rm -f "$drive/$DONE_NAME" 2>/dev/null && mv -f "$file" "$drive/$DONE_NAME" 2>/dev/null; then
     sync -f "$drive"
 else
     log "could not rename $FILE_NAME on the drive; delete it by hand"

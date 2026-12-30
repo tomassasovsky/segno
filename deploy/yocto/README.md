@@ -227,9 +227,9 @@ What to expect:
 | A fallback to a build from before this change | That build takes the empty password again, until an update replaces it |
 
 Whoever can plug a drive into the console can approve a computer, and the
-console does not ask. This is how Home Assistant OS does it (an
-`authorized_keys` file on a USB drive). Do not plug in a drive from somebody
-you do not trust.
+console does not ask. Home Assistant OS takes keys from a USB drive too, but
+only at a restart or on a command. Do not plug in a drive from somebody you do
+not trust.
 
 ## After a crash or a freeze
 
