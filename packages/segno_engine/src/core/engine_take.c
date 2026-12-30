@@ -165,17 +165,16 @@ int64_t le_take_step_bytes(le_engine* e) {
   for (int32_t ch = 0; ch < e->track_count; ++ch) {
     le_track* t = &e->tracks[ch];
     int32_t len = load_i32(&t->lanes[0].a_len);
-    int32_t buffers = 0;
+    int64_t bytes = 0;
     if (le_take_live(e, ch)) {
       if (e->takes[ch].dub) continue; /* its step is claimed with it */
       len = le_take_cap(e, ch);
-      buffers = e->takes[ch].buffers;
+      bytes = le_take_slot_bytes(e, len, e->takes[ch].buffers);
     } else if (len > 0) {
-      buffers = le_take_loop_buffers(e, ch);
+      /* A pass over it writes the loop too, which a cleared one never needs. */
+      bytes = le_take_slot_bytes(e, len, le_take_loop_buffers(e, ch)) +
+              le_own_unfilled_bytes(e, ch, load_i32(&t->lanes[0].a_live));
     }
-    const int64_t bytes =
-        (buffers > 0 ? le_take_slot_bytes(e, len, buffers) : 0) +
-        le_own_unfilled_bytes(e, ch, load_i32(&t->lanes[0].a_live));
     if (bytes > most) most = bytes;
   }
   return most;

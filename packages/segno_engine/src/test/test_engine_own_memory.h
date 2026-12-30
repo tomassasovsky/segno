@@ -533,7 +533,27 @@ static void test_own_memory_held_until_read(void) {
   }
 }
 
+/* One step of the largest loop is kept free for the next take, with the memory a
+ * pass over it needs for the loop. A cleared loop keeps nothing, whatever rate
+ * it was recorded at: a new take takes its place. */
+static void test_own_memory_kept_for_a_cleared_loop(void) {
+  printf("test_own_memory_kept_for_a_cleared_loop\n");
+  le_engine* e = omem_rig(LE_LOOPER_MODE_FREE, 0, 0);
+  CHECK(le_take_step_bytes(e) == 2 * OMEM_BUFFER);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 2048, NULL);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_EMPTY);
+  CHECK(le_own_unwritable(e, 0, omem_live(e)));
+  CHECK(le_take_step_bytes(e) == 0);
+  /* Undo brings the loop back, and what a pass over it needs. */
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 2048, NULL);
+  CHECK(le_take_step_bytes(e) == 2 * OMEM_BUFFER);
+  mem_rig_close(e);
+}
+
 static void run_own_memory_tests(void) {
+  test_own_memory_kept_for_a_cleared_loop();
   test_own_memory_of_a_pass();
   test_own_memory_of_a_pass_after_an_undo();
   test_own_memory_of_a_layer_in_an_opened_slot();
