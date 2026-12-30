@@ -28,6 +28,7 @@ void main() {
     bool isStill = false,
     double value = .5,
     Uint8List? picture,
+    bool repeats = true,
   }) => tester.pumpLook(
     stillPictures: isStill,
     Center(
@@ -44,6 +45,7 @@ void main() {
                   peaks: picture ?? peaks,
                   position: () => position,
                   isPlaying: isPlaying,
+                  repeats: repeats,
                 )
               : null,
           onChanged: (_) {},
@@ -103,6 +105,22 @@ void main() {
       expect(drawn(tester).spill, lessThan(loud));
     });
 
+    testWidgets('is lit at the end by the start of a loop, and not of a take', (
+      tester,
+    ) async {
+      final loudStart = Uint8List(76)..first = 255;
+      Future<double> lightAtTheEnd({required bool repeats}) async {
+        position = .995;
+        await pumpSlider(tester, picture: loudStart, repeats: repeats);
+        await tester.pump(frame);
+        await tester.pump(frame);
+        return drawn(tester).spill;
+      }
+
+      expect(await lightAtTheEnd(repeats: false), 0);
+      expect(await lightAtTheEnd(repeats: true), greaterThan(0));
+    });
+
     testWidgets('has only the light when it is not the level', (tester) async {
       await pumpSlider(tester, isLevel: false);
       position = .5;
@@ -140,6 +158,20 @@ void main() {
 
       expect(tester.hasRunningAnimations, isFalse);
       expect(drawn(tester).points, isNull);
+    });
+
+    testWidgets('and the light goes, once animations are turned off', (
+      tester,
+    ) async {
+      await pumpSlider(tester);
+      position = .5;
+      await tester.pump(frame);
+      await tester.pump(frame);
+      expect(drawn(tester).spill, greaterThan(0));
+
+      await pumpSlider(tester, isStill: true);
+      expect(drawn(tester).spill, 0);
+      expect(tester.hasRunningAnimations, isFalse);
     });
 
     testWidgets('with animations off while the loop plays', (tester) async {

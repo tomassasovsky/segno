@@ -288,6 +288,31 @@ void main() {
       expect(log.value, closeTo(.6, .001));
     });
 
+    testWidgets('is as high as it says, with large text too', (tester) async {
+      for (final textScale in [1.0, 2.0]) {
+        await tester.pumpLook(
+          textScale: textScale,
+          Center(
+            child: SizedBox(
+              width: 300,
+              child: LevelSlider(
+                label: 'Volume',
+                text: '0.0 dB',
+                value: .5,
+                onChanged: log.changed,
+              ),
+            ),
+          ),
+        );
+        final it = find.byType(LevelSlider);
+
+        expect(
+          tester.getSize(it).height,
+          closeTo(LevelSlider.heightOf(tester.element(it)), .01),
+        );
+      }
+    });
+
     testWidgets('says whose it is to a screen reader', (tester) async {
       final semantics = tester.ensureSemantics();
       await pumpLog(
@@ -349,6 +374,21 @@ void main() {
       await tester.dragFarBeside(find.byType(PanSlider), Axis.horizontal);
 
       expect(log.value, closeTo(.2, .001));
+    });
+
+    testWidgets('is as high as it says, with large text too', (tester) async {
+      for (final textScale in [1.0, 2.0]) {
+        await tester.pumpLook(
+          textScale: textScale,
+          Center(child: SizedBox(width: 300, child: slider())),
+        );
+        final it = find.byType(PanSlider);
+
+        expect(
+          tester.getSize(it).height,
+          closeTo(PanSlider.heightOf(tester.element(it)), .01),
+        );
+      }
     });
 
     testWidgets('goes to the middle with a double tap', (tester) async {
