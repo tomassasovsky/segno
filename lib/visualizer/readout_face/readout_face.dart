@@ -83,16 +83,17 @@ class _ReadoutFaceState extends State<ReadoutFace> {
   ReadoutView _viewAt(int page) => _shown[_indexAt(page)];
 
   /// The views' place as a fraction, for the dots.
-  double get _position {
-    final page = _pages.hasClients && _pages.position.haveDimensions
-        ? _pages.page ?? _anchor.toDouble()
-        : _anchor.toDouble();
-    return _shown.indexOf(_anchorView) + page - _anchor;
-  }
+  double get _position => _shown.indexOf(_anchorView) + _turned - _anchor;
 
-  int get _page => _pages.hasClients && _pages.position.haveDimensions
-      ? (_pages.page ?? _anchor.toDouble()).round()
-      : _anchor;
+  int get _page => _turned.round();
+
+  /// The page the views are at, as a fraction; [_anchor] before the first
+  /// layout. Not guarded by `haveDimensions`: a view change rebuilds the app
+  /// above, which gives the [PageView] a new position. That one keeps the
+  /// page but has no dimensions until it is laid out, after the dots are
+  /// built (SEG-340).
+  double get _turned =>
+      (_pages.hasClients ? _pages.page : null) ?? _anchor.toDouble();
 
   @override
   void didUpdateWidget(ReadoutFace oldWidget) {

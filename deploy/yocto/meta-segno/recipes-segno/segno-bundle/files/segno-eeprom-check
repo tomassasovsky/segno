@@ -1,0 +1,70 @@
+#!/bin/sh
+# Log each bootloader EEPROM setting that differs from what the image expects
+# (SEG-25).
+#
+# The EEPROM is on the board and the image cannot set it, so a new or replaced
+# board can boot with the wrong settings and nothing says so. This reads the
+# board's config with `vcgencmd bootloader_config`, compares it with
+# /etc/segno/eeprom.conf, and logs one line per setting that differs. It then
+# exits non-zero, so the unit shows in `systemctl --failed`.
+#
+# Read-only: it never writes the EEPROM. A wrong write can leave a board that
+# only an SD rescue card recovers.
+#
+# The paths are injectable for test/run_eeprom_check_tests.sh.
+set -u
+
+EXPECTED="${SEGNO_EEPROM_CONF:-/etc/segno/eeprom.conf}"
+VCGENCMD="${SEGNO_VCGENCMD:-vcgencmd}"
+
+log() { echo "segno-eeprom-check: $*" >&2; }
+
+# KEY=value for each setting that applies to this board: the ones before any
+# [section], and those under [all] or [pi5]. The bootloader reads the file as
+# config.txt is read, so a setting under another filter does not count.
+settings() {
+    awk '
+        { gsub(/[ \t\r]/, "") }
+        /^\[/ { applies = ($0 == "[all]" || $0 == "[pi5]"); next }
+        NR == 1 { applies = 1 }
+        applies && /^[A-Z][A-Z0-9_]*=/ { print }
+    '
+}
+
+# The value of $1 in the settings on stdin: the last one wins, in lower case,
+# so 0xF416 equals 0xf416.
+value_of() {
+    awk -v key="$1" '
+        index($0, key "=") == 1 { value = substr($0, length(key) + 2) }
+        END { print tolower(value) }
+    '
+}
+
+expected=$(settings < "$EXPECTED")
+if [ -z "$expected" ]; then
+    log "cannot read the expected settings in $EXPECTED"
+    exit 1
+fi
+
+# vcgencmd prints its errors on stdout, and exits 0 after some of them, so the
+# test is whether it printed any setting.
+answer=$("$VCGENCMD" bootloader_config 2>&1)
+actual=$(printf '%s\n' "$answer" | settings)
+if [ -z "$actual" ]; then
+    log "cannot read the board's EEPROM settings: ${answer:-no output from $VCGENCMD}"
+    exit 1
+fi
+
+drifted=0
+for setting in $expected; do
+    key=${setting%%=*}
+    want=$(printf '%s\n' "$setting" | value_of "$key")
+    have=$(printf '%s\n' "$actual" | value_of "$key")
+    [ "$have" = "$want" ] && continue
+    [ -z "$have" ] && [ "$want" = 0 ] && continue
+    log "EEPROM drift: $key is ${have:-not set}, expected $want"
+    drifted=1
+done
+[ "$drifted" = 0 ] || exit 1
+
+log "the EEPROM settings match $EXPECTED"
