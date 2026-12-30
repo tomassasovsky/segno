@@ -4,7 +4,11 @@
  * test_engine_memory.h and the helpers of test_engine_bounce.h and
  * test_engine_backing.h). */
 
-enum { ASK_LEN = 2 * MEM_LOOP };
+enum {
+  ASK_LEN = 2 * MEM_LOOP,
+  ASK_DUB = 4096, /* an overdub: its step is as long as the loop all the same */
+  ASK_STEPS = 6   /* enough for each request, with the newest step to spare */
+};
 
 typedef enum {
   ASK_DOUBLE,
@@ -28,14 +32,14 @@ static le_engine* ask_rig(int steps) {
     CHECK(le_engine_record(e, c) == LE_OK);
     mem_rig_run(e, c ? .2f : .1f, ASK_LEN, NULL);
     CHECK(le_engine_record(e, c) == LE_OK);
-    mem_rig_run(e, 0.0f, ASK_LEN, NULL);
+    mem_rig_run(e, 0.0f, ASK_DUB, NULL);
     CHECK(load_i32(&e->tracks[c].a_state) == LE_TRACK_PLAYING);
   }
   for (int i = 0; i < steps; ++i) {
     CHECK(le_engine_record(e, 1) == LE_OK);
-    mem_rig_run(e, .01f, ASK_LEN / 2, NULL);
+    mem_rig_run(e, .01f, ASK_DUB, NULL);
     CHECK(le_engine_record(e, 1) == LE_OK);
-    mem_rig_run(e, 0.0f, 2 * ASK_LEN, NULL);
+    mem_rig_run(e, 0.0f, ASK_LEN, NULL);
   }
   CHECK(e->tracks[1].undo_count == steps);
   return e;
@@ -160,7 +164,7 @@ static void test_ask_gives_up_the_oldest_steps(void) {
   static float before[ASK_LEN], after[ASK_LEN];
   for (int what = 0; what < ASK_CASES; ++what) {
     for (int k = 0; k < 2; ++k) {
-      const int steps = k ? 12 : 0;
+      const int steps = k ? ASK_STEPS : 0;
       le_engine* e = ask_rig(steps);
       const uint32_t job = what == ASK_BOUNCE ? bb_render(e, 1) : 0;
       ask_full(e);
@@ -188,7 +192,7 @@ static void test_ask_gives_up_the_oldest_steps(void) {
  * the next one is answered as ever. */
 static void test_ask_does_not_wait_for_ever(void) {
   printf("test_ask_does_not_wait_for_ever\n");
-  le_engine* e = ask_rig(6);
+  le_engine* e = ask_rig(ASK_STEPS);
   ask_full(e);
   CHECK(ask_decode(e, 0) == LE_ERR_CAPACITY);
   le_engine_drain_events(e);
@@ -206,13 +210,13 @@ static void test_ask_of_a_performance_copy(void) {
   static float want[ASK_LEN], got[ASK_LEN];
   for (int k = 0; k < 2; ++k) {
     const int own = 2; /* track 0's steps */
-    le_engine* e = ask_rig(k ? 6 : 0);
+    le_engine* e = ask_rig(k ? ASK_STEPS : 0);
     CHECK(le_engine_export_track(e, 0, want, ASK_LEN) == ASK_LEN);
     for (int i = 0; i < own; ++i) {
       CHECK(le_engine_record(e, 0) == LE_OK);
-      mem_rig_run(e, .01f, ASK_LEN / 2, NULL);
+      mem_rig_run(e, .01f, ASK_DUB, NULL);
       CHECK(le_engine_record(e, 0) == LE_OK);
-      mem_rig_run(e, 0.0f, 2 * ASK_LEN, NULL);
+      mem_rig_run(e, 0.0f, ASK_LEN, NULL);
     }
     CHECK(perf_arm_dir(e, render_test_dir("memory-copy")) == LE_OK);
     mem_rig_run(e, 0.0f, 1024, NULL);
@@ -250,14 +254,14 @@ static void test_ask_of_an_overdub(void) {
   CHECK(le_engine_heard_attach(e, 0, 0) == LE_ERR_CAPACITY);
   mem_rig_close(e);
 
-  e = ask_rig(12);
+  e = ask_rig(ASK_STEPS);
   uint64_t id = 0;
   CHECK(le_engine_toggle_reverse(e, 0, &id) == LE_OK);
   mem_rig_run(e, 0.0f, 1024, NULL);
   ask_full(e);
   CHECK(le_engine_heard_attach(e, 0, 0) == LE_ERR_REVERSED);
   CHECK(mem_record_heard(e, 0) == LE_ERR_REVERSED);
-  CHECK(e->steps_dropped == 0 && e->tracks[1].undo_count == 12);
+  CHECK(e->steps_dropped == 0 && e->tracks[1].undo_count == ASK_STEPS);
   mem_rig_close(e);
 }
 
