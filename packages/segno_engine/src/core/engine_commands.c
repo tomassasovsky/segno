@@ -8180,6 +8180,65 @@ int32_t le_engine_bounce_group(le_engine* engine, int32_t channel,
   return LE_OK;
 }
 
+/* An import's own admission (SEG-225): what it does to the loop, into [plan].
+ * It defines the shared loop where a recording on [ch] would
+ * (le_grid_still_needed); elsewhere the caller measures it against the loop. */
+static int32_t le_import_admit(le_engine* engine, int32_t ch, int32_t len,
+                               int32_t bars, le_import_plan* plan) {
+  if (le_effective_state(&engine->tracks[ch]) != LE_TRACK_EMPTY ||
+      le_any_clear_undo_held(engine) ||
+      engine->clock_commands_posted !=
+          atomic_load_explicit(&engine->a_clock_commands_applied,
+                               memory_order_acquire)) {
+    return LE_ERR_NOT_READY;
+  }
+  const int alone = !le_grid_still_needed(engine, ch);
+  if (bars > 0) {
+    if (le_clock_external_requested(engine)) return LE_ERR_EXTERNAL_CLOCK;
+    if (!alone) return LE_ERR_TRACKS_CHANGED;
+    int32_t num = load_i32(&engine->a_ts_num);
+    if (num <= 0) num = 4;
+    const double bpm = 60.0 * engine->sample_rate * bars * num / len;
+    if (bpm < LE_GRID_TEMPO_MIN || bpm > LE_GRID_TEMPO_MAX) {
+      return LE_ERR_INVALID;
+    }
+  }
+  const int32_t mode = load_i32(&engine->a_looper_mode);
+  const int shared =
+      mode != LE_LOOPER_MODE_FREE && mode != LE_LOOPER_MODE_SONG;
+  plan->bars = bars;
+  plan->defines = shared && alone;
+  if (plan->defines || bars > 0) {
+    /* A Record that waits on another track defines the loop itself. */
+    if (load_i32(&engine->a_counting_in)) return LE_ERR_NOT_READY;
+    for (int32_t c = 0; c < engine->track_count; ++c) {
+      le_track* t = &engine->tracks[c];
+      if (c != ch && (engine->armed[c] || load_i32(&t->a_pending) ||
+                      load_i32(&t->a_pending_launch) || t->cancel_pending)) {
+        return LE_ERR_NOT_READY;
+      }
+    }
+  } else if (shared) {
+    plan->loop = le_rig_effective_master_len(engine);
+    /* The take that defines the loop is still recording. */
+    if (plan->loop <= 0) return LE_ERR_NOT_READY;
+  }
+  return LE_OK;
+}
+
+/* Writes lane [l] of an image of [len] frames from the interleaved stereo
+ * [pcm]: the pair on lanes 0 and 1, silence on the others and after [frames].
+ * Audio that ends inside the take fades out, as a short recording does. */
+static void le_bounce_write_lane(float* dst, int32_t l, const float* pcm,
+                                 int32_t frames, int32_t len, int32_t fade) {
+  if (l >= 2) frames = 0;
+  for (int32_t f = 0; f < frames; ++f) dst[f] = pcm[2 * f + l];
+  if (frames == len) return;
+  memset(dst + frames, 0, (size_t)(len - frames) * sizeof(float));
+  if (fade > frames) fade = frames;
+  le_plane_fade_out_to(dst, frames - 1, len, fade);
+}
+
 int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
                          uint64_t* receipt) {
   if (receipt) *receipt = 0;
@@ -8195,18 +8254,35 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   le_track* t = &engine->tracks[ch];
   const float* pcm = NULL;
   int32_t len = 0;
+  int32_t frames = 0; /* of audio; silence fills the rest of len */
   uint64_t i_ref = 0;
-  le_render_ref render;
-  const int32_t taken =
-      le_render_take(engine, request->job, &pcm, &len, &i_ref, &render);
-  if (taken != LE_OK) return taken;
+  le_render_ref render = {0};
+  const le_backing_buffer* file = request->buffer;
+  if (file != NULL) {
+    if (request->job != 0 || request->length_frames < 0 || request->bars < 0 ||
+        file->frames <= 0 || file->sample_rate != engine->sample_rate) {
+      return LE_ERR_INVALID;
+    }
+    pcm = file->pcm;
+    frames = file->frames;
+    len = request->length_frames > 0 ? request->length_frames : frames;
+    if (frames > len) return LE_ERR_TOO_LONG;
+  } else {
+    if (request->length_frames != 0 || request->bars != 0) {
+      return LE_ERR_INVALID;
+    }
+    const int32_t taken =
+        le_render_take(engine, request->job, &pcm, &len, &i_ref, &render);
+    if (taken != LE_OK) return taken;
+    frames = len;
+  }
   if (len <= 0 || len > engine->max_loop_frames) return LE_ERR_CAPACITY;
   if (le_bounce_busy(engine, ch)) return LE_ERR_NOT_READY;
   if (t->undo_count >= LE_POOL_SLOTS) return LE_ERR_NOT_READY;
   uint32_t sources = 0;
   int32_t tails = 0;
-  le_render_asked(engine, &sources, &tails);
-  const int clears = !request->keep_sources;
+  if (file == NULL) le_render_asked(engine, &sources, &tails);
+  const int clears = file == NULL && !request->keep_sources;
   const uint32_t members = clears ? sources & ~(1u << ch) : 0;
   if (le_bounce_sources_busy(engine, members, 1)) return LE_ERR_NOT_READY;
 
@@ -8216,7 +8292,14 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   render.lap = lap == load_i32(&engine->a_master_len) ? 0 : lap;
   const int32_t mode = load_i32(&engine->a_looper_mode);
   int32_t reclock_to = 0;
-  if (mode != LE_LOOPER_MODE_FREE && mode != LE_LOOPER_MODE_SONG) {
+  le_import_plan import = {0};
+  if (file != NULL) {
+    const int32_t admitted =
+        le_import_admit(engine, ch, len, request->bars, &import);
+    if (admitted != LE_OK) return admitted;
+  }
+  if (!import.defines && mode != LE_LOOPER_MODE_FREE &&
+      mode != LE_LOOPER_MODE_SONG) {
     int32_t base = 0;
     const int32_t base_ch = le_ctl_mode_base_excluding(
         engine, mode, members | (1u << ch), &base);
@@ -8229,6 +8312,8 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
     } else {
       const int32_t master = le_effective_master_len(engine, t);
       if (master > 0 && !le_mode_span_fits(mode, lap > 0 ? lap : master, len)) {
+        /* Another track's Redo needs that loop. */
+        if (file != NULL) return LE_ERR_MODE_MISMATCH;
         reclock_to = len; /* the sole content takes the master with it */
       }
     }
@@ -8257,6 +8342,7 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   if (b == NULL) return LE_ERR_CAPACITY;
   b->channel = ch;
   b->op = LE_BOUNCE_APPLY;
+  b->plan = import;
   atomic_store_explicit(&b->a_result, 1, memory_order_relaxed);
   int32_t rc = le_bounce_prepare(engine, b, request->topology,
                                  request->lane_fx, request->lane_fx_count,
@@ -8275,12 +8361,8 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
       rc = LE_ERR_CAPACITY;
       break;
     }
-    float* dst = ln->pool[slot];
-    if (l < 2) {
-      for (int32_t f = 0; f < len; ++f) dst[f] = pcm[2 * f + l];
-    } else {
-      memset(dst, 0, (size_t)len * sizeof(float));
-    }
+    le_bounce_write_lane(ln->pool[slot], l, pcm, frames, len,
+                         engine->sample_rate / 100);
     /* A bounce is the track's sound already: no heard image (#1713). */
     (void)le_heard_match(engine, ch, l, slot, 0, LE_HEARD_FREE);
   }
@@ -8321,13 +8403,23 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
     if (tails == LE_RENDER_WRAP) g.bounce_flags |= LE_BOUNCE_WRAP;
     if (sources & (1u << ch)) g.bounce_flags |= LE_BOUNCE_DEST_SOURCE;
   }
+  if (file != NULL) g.bounce_flags = LE_BOUNCE_IMPORT;
   b->target = g;
   b->reclock_to = reclock_to;
   b->render = render;
   /* Staged before the push (#1143): the callback names this image at the
    * first frame it mixes it. */
   (void)le_stage_source_image(engine, ch, slot, len);
-  return le_bounce_post(engine, b, LE_CMD_BOUNCE, receipt);
+  const int32_t posted = le_bounce_post(engine, b, LE_CMD_BOUNCE, receipt);
+  if (posted == LE_OK && import.defines) {
+    /* A take cleared under another loop would come back at the wrong speed on
+     * this one: its way back goes, as when a recording defines the loop. */
+    t->pending_master_len = len;
+    for (int32_t c = 0; c < engine->track_count; ++c) {
+      if (c != ch) le_drop_clear_history(&engine->tracks[c]);
+    }
+  }
+  return posted;
 }
 
 int32_t le_engine_bounce_withdraw(le_engine* engine, int32_t channel) {

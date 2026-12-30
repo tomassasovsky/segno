@@ -1572,12 +1572,16 @@ typedef struct {
    * and the take's Transpose, in semitones. */
   double head_origin;
   int32_t transpose_st;
+  /* BOUNCE of an import (SEG-225), both sides: the tempo the player had set and
+   * the import's bars replaced, else 0. In what was the struct's tail padding. */
+  float set_bpm;
 } le_hist_entry;
 
 #define LE_BOUNCE_CLEARS 1u      /* Clear sources: the result takes over */
 #define LE_BOUNCE_WRAP 2u        /* the render folded its tails (Wrap) */
 #define LE_BOUNCE_DEST_SOURCE 4u /* the destination was one of the sources */
 #define LE_BOUNCE_SOLOED 8u      /* this side's track was soloed */
+#define LE_BOUNCE_IMPORT 32u     /* an audio file's import (SEG-225) */
 #define LE_BOUNCE_SOURCE 16u     /* a CLEAR a Bounce made of a source: it keeps
                                   * the take's direction, Transpose and origin,
                                   * which an ordinary Clear drops */
@@ -2585,6 +2589,13 @@ typedef struct le_render_ref {
   int32_t lap;
 } le_render_ref;
 
+/* What an import was admitted as (SEG-225). */
+typedef struct le_import_plan {
+  int32_t defines; /* it defines the shared loop */
+  int32_t loop;    /* else the loop it joins, in frames; 0 in Free and Song */
+  int32_t bars;    /* > 0: it is this many bars, which sets the tempo */
+} le_import_plan;
+
 typedef struct le_bounce_bundle {
   int32_t channel;
   int32_t op;         /* LE_BOUNCE_APPLY / _UNDO / _REDO */
@@ -2592,6 +2603,7 @@ typedef struct le_bounce_bundle {
   int32_t reclock_to; /* > 0: the master becomes this length (keeps running),
                        * at the tempo `target` was made at (le_bounce_master) */
   le_render_ref render; /* APPLY: the tempo the render was made at */
+  le_import_plan plan; /* APPLY of an import (SEG-225), else zero */
   int32_t has_mix;
   le_mix_settings mix; /* the destination's topology and mix */
   struct le_prepared_fx* lane_fx;
