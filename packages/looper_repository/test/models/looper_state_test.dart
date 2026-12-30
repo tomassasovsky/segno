@@ -27,6 +27,76 @@ void main() {
       }
     });
 
+    test('a track that waits to start is in play, and one that waits to stop '
+        'still is (SEG-201)', () {
+      const starting = Track(
+        state: TrackState.stopped,
+        wait: TrackWait.start,
+        lengthFrames: 10,
+      );
+      const ending = Track(
+        channel: 1,
+        state: TrackState.playing,
+        wait: TrackWait.end,
+        lengthFrames: 10,
+      );
+      const stopped = Track(
+        channel: 2,
+        state: TrackState.stopped,
+        lengthFrames: 10,
+      );
+      expect(starting.isActive, isTrue);
+      expect(ending.isActive, isTrue);
+      expect(stopped.isActive, isFalse);
+      expect(const Track(state: TrackState.recording).isActive, isTrue);
+      expect(const LooperState(tracks: [starting]).isPlaying, isTrue);
+
+      const state = LooperState(tracks: [starting, ending, stopped]);
+      expect(state.othersHeard(0), isTrue);
+      expect(state.othersHeard(1), isTrue);
+      expect(const LooperState(tracks: [starting]).othersHeard(0), isFalse);
+      expect(
+        const LooperState(
+          tracks: [
+            stopped,
+            Track(
+              channel: 1,
+              state: TrackState.playing,
+              muted: true,
+              lengthFrames: 10,
+            ),
+          ],
+        ).othersHeard(2),
+        isFalse,
+      );
+    });
+
+    test('a Play calls off a waiting start, and the request behind a section '
+        'that sounds', () {
+      const state = LooperState(
+        transport: TransportState(looperMode: LooperMode.song),
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 10),
+          Track(channel: 1, state: TrackState.stopped, lengthFrames: 10),
+        ],
+      );
+      expect(state.playCallsOff(0), isTrue);
+      expect(state.playCallsOff(1), isFalse);
+      const multi = LooperState(
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 10),
+          Track(
+            channel: 1,
+            state: TrackState.stopped,
+            wait: TrackWait.start,
+            lengthFrames: 10,
+          ),
+        ],
+      );
+      expect(multi.playCallsOff(0), isFalse);
+      expect(multi.playCallsOff(1), isTrue);
+    });
+
     test('defaults to all outputs enabled', () {
       const state = LooperState();
       expect(state.outputEnabledMask, 0xFFFFFFFF);
@@ -108,33 +178,70 @@ void main() {
       expect(rig(LooperMode.song).isSection(1), isTrue);
     });
 
-    test("Band's other tracks are sections under an established primary", () {
+    test("Band's sections are the tracks that are not rhythm tracks, "
+        'recorded or not (SEG-203)', () {
       expect(rig(LooperMode.band).isSection(0), isFalse);
       expect(rig(LooperMode.band).isSection(1), isTrue);
-      final multiple = rig(
-        LooperMode.band,
-        crown: const Track(lengthFrames: 200, multiple: 2),
-      );
-      expect(multiple.isSection(1), isFalse);
-      expect(rig(LooperMode.band, crown: const Track()).isSection(1), isFalse);
-    });
-
-    test('a Band designation on a cleared track leaves no sections, though '
-        'the crown resolves to a sibling', () {
-      const cleared = LooperState(
+      expect(rig(LooperMode.band, crown: const Track()).isSection(1), isTrue);
+      const two = LooperState(
         transport: TransportState(
           looperMode: LooperMode.band,
-          primaryTrack: 1,
-          primaryDesignation: 0,
+          primaryTrack: 2,
+          primaryDesignation: 2,
+          rhythmTracks: {0, 3},
+        ),
+      );
+      expect(
+        [for (var c = 0; c < 4; c++) two.isSection(c)],
+        [false, true, true, false],
+      );
+    });
+
+    test('a first take starts at the loop top on every Band section, and on '
+        'a track fitted to a one-loop timing track', () {
+      LooperState on(LooperMode mode, {int timing = 0}) => LooperState(
+        transport: TransportState(
+          looperMode: mode,
+          primaryTrack: 0,
+          masterLengthFrames: 100,
+          rhythmTracks: const {0, 1},
         ),
         tracks: [
-          Track(),
-          Track(channel: 1, lengthFrames: 100),
-          Track(channel: 2, lengthFrames: 100),
+          Track(lengthFrames: timing),
+          const Track(channel: 1),
+          const Track(channel: 2),
         ],
       );
-      expect(cleared.isSection(1), isFalse);
-      expect(cleared.isSection(2), isFalse);
+      List<bool> starts(LooperState state) => [
+        for (var c = 0; c < 3; c++) state.takeStartsAtLoopTop(c),
+      ];
+      expect(starts(on(LooperMode.band)), [false, false, true]);
+      expect(starts(on(LooperMode.band, timing: 100)), [false, true, true]);
+      expect(starts(on(LooperMode.band, timing: 200)), [false, false, true]);
+      expect(starts(on(LooperMode.sync, timing: 100)), [false, true, true]);
+      expect(starts(on(LooperMode.multi, timing: 100)), [false, false, false]);
+    });
+
+    test('a press ends a take in overdub under rec/dub, unless its length '
+        'is set (SEG-317)', () {
+      List<bool> overdubs(LooperMode mode, {bool recDub = true}) {
+        final state = LooperState(
+          transport: TransportState(
+            looperMode: mode,
+            recDub: recDub,
+            primaryTrack: 1,
+            primaryDesignation: 0,
+          ),
+        );
+        return [for (var c = 0; c < 2; c++) state.pressEndsInOverdub(c)];
+      }
+
+      expect(overdubs(LooperMode.multi), [false, false]);
+      expect(overdubs(LooperMode.sync), [false, true]);
+      expect(overdubs(LooperMode.band), [false, true]);
+      expect(overdubs(LooperMode.song), [true, true]);
+      expect(overdubs(LooperMode.free), [true, true]);
+      expect(overdubs(LooperMode.sync, recDub: false), [false, false]);
     });
 
     test('no other mode has sections', () {

@@ -326,6 +326,35 @@ int32_t le_fs_rename_noreplace(const char* from, const char* to,
 #endif
 }
 
+int32_t le_fs_link(const char* from, const char* to, int32_t* out_errno) {
+  if (from == NULL || from[0] == '\0' || to == NULL || to[0] == '\0' ||
+      out_errno == NULL) {
+    return LE_ERR_INVALID;
+  }
+  *out_errno = 0;
+#if defined(_WIN32)
+  WCHAR wfrom[1024];
+  WCHAR wto[1024];
+  if (!le_digest_widen(from, wfrom, (int)(sizeof(wfrom) / sizeof(wfrom[0]))) ||
+      !le_digest_widen(to, wto, (int)(sizeof(wto) / sizeof(wto[0])))) {
+    return LE_ERR_INVALID;
+  }
+  if (CreateHardLinkW(wto, wfrom, NULL)) return LE_OK;
+  const DWORD error = GetLastError();
+  *out_errno = (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS)
+                   ? EEXIST
+                   : (error == ERROR_FILE_NOT_FOUND ||
+                      error == ERROR_PATH_NOT_FOUND)
+                         ? ENOENT
+                         : EIO;
+  return LE_ERR_DEVICE;
+#else
+  if (link(from, to) == 0) return LE_OK;
+  *out_errno = errno;
+  return LE_ERR_DEVICE;
+#endif
+}
+
 /* Test seam: the paths synced while a trace runs, in the order they were
  * synced. Off by default, so a sync costs one relaxed load more. */
 #define LE_FS_TRACE_SLOTS 64

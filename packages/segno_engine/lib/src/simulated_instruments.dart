@@ -113,6 +113,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     for (var k = 0; k < kMaxInstruments; k++) {
       _params[k] = const [];
       _deviceValues[k] = const [];
+      _effects[k] = const [];
       _sustain[k].clear();
     }
     _voices.clear();
@@ -253,6 +254,54 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     return EngineResult.ok;
   }
 
+  @override
+  List<double> instrumentEffectDefaults(InstrumentEffect effect) =>
+      List.filled(effect.params, 1);
+
+  /// The effects each slot was last given.
+  final List<List<InstrumentEffectValues>> _effects = List.generate(
+    kMaxInstruments,
+    (_) => const [],
+  );
+
+  /// The effects [slot] was last given, as their parameters stand now.
+  List<InstrumentEffectValues> simulatedEffects(int slot) => _effects[slot];
+
+  @override
+  EngineResult setInstrumentEffects({
+    required int slot,
+    required List<InstrumentEffectValues> effects,
+  }) {
+    instrumentCalls.add('setInstrumentEffects');
+    if (!_validSlot(slot) ||
+        effects.length > kInstrumentEffectsMax ||
+        effects.any((e) => !e.isComplete)) {
+      return EngineResult.invalid;
+    }
+    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
+    _effects[slot] = List.unmodifiable(effects);
+    return EngineResult.ok;
+  }
+
+  @override
+  EngineResult setInstrumentEffectParams({
+    required int slot,
+    required int index,
+    required InstrumentEffectValues values,
+  }) {
+    instrumentCalls.add('setInstrumentEffectParams');
+    if (!_validSlot(slot) ||
+        index < 0 ||
+        index >= _effects[slot].length ||
+        _effects[slot][index].effect != values.effect ||
+        !values.isComplete) {
+      return EngineResult.invalid;
+    }
+    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
+    _effects[slot] = List.unmodifiable([..._effects[slot]]..[index] = values);
+    return EngineResult.ok;
+  }
+
   /// The zones each slot's sample player was last handed.
   final List<List<InstrumentSampleZone>> _sampleZones = List.generate(
     kMaxInstruments,
@@ -278,28 +327,60 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     return EngineResult.ok;
   }
 
-  /// The pad samples each slot's drum sampler was last handed.
-  final List<List<ImpulseSample>> _impulseSamples = List.generate(
+  /// The pad samples each slot's [_padDevices] were last handed.
+  final Map<(InstrumentDevice, int), List<PadSample>> _padSamples = {};
+
+  /// The devices that play pad samples.
+  static const Set<InstrumentDevice> _padDevices = {
+    InstrumentDevice.impulse,
+    InstrumentDevice.drumSampler,
+  };
+
+  /// The pad samples [device] of [slot] was last handed.
+  List<PadSample> simulatedPadSamples(
+    int slot, {
+    InstrumentDevice device = InstrumentDevice.impulse,
+  }) => _padSamples[(device, slot)] ?? const [];
+
+  @override
+  EngineResult setPadSamples({
+    required int slot,
+    required InstrumentDevice device,
+    required List<PadSample> samples,
+  }) {
+    instrumentCalls.add('setPadSamples');
+    if (!_validSlot(slot) ||
+        !_padDevices.contains(device) ||
+        samples.length > kPadsMax ||
+        samples.any((s) => !s.isValid)) {
+      return EngineResult.invalid;
+    }
+    _padSamples[(device, slot)] = List.unmodifiable(samples);
+    return EngineResult.ok;
+  }
+
+  /// The chains each slot's rack was last handed.
+  final List<List<InstrumentRackChain>> _racks = List.generate(
     kMaxInstruments,
     (_) => const [],
   );
 
-  /// The pad samples [slot]'s drum sampler was last handed.
-  List<ImpulseSample> simulatedImpulseSamples(int slot) =>
-      _impulseSamples[slot];
+  /// The chains [slot]'s rack was last handed.
+  List<InstrumentRackChain> simulatedRack(int slot) => _racks[slot];
 
   @override
-  EngineResult setImpulseSamples({
+  EngineResult setInstrumentRack({
     required int slot,
-    required List<ImpulseSample> samples,
+    required List<InstrumentRackChain> chains,
   }) {
-    instrumentCalls.add('setImpulseSamples');
+    instrumentCalls.add('setInstrumentRack');
     if (!_validSlot(slot) ||
-        samples.length > kImpulsePads ||
-        samples.any((s) => !s.isValid)) {
+        chains.length > kRackChainsMax ||
+        chains.any((chain) => !chain.isValid)) {
       return EngineResult.invalid;
     }
-    _impulseSamples[slot] = List.unmodifiable(samples);
+    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
+    _racks[slot] = List.unmodifiable(chains);
     return EngineResult.ok;
   }
 
@@ -457,7 +538,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     if (!_plays(slot)) return EngineResult.noInstrument;
     final family = simulatedCatalogue.byIndex(_patch[slot])?.family;
     if (family == SynthFamily.drums ||
-        _device[slot] == InstrumentDevice.impulse ||
+        _padDevices.contains(_device[slot]) ||
         held.contains(origin)) {
       return EngineResult.ok;
     }

@@ -83,6 +83,10 @@ int le_midi_kind_for_sink(le_midi_kind kind);
 void le_midi_input_for_test(le_midi* m, uint8_t status, uint8_t data1,
                             uint8_t data2, uint64_t t_ns);
 
+/* Test hook: where the serial port's reader gets its count of receive errors
+ * from, in place of the kernel. Set it while no serial input is open. */
+void le_midi_set_serial_errors_for_test(uint32_t (*fn)(void));
+
 /* The sink at the start of every capture handle (le_midi_port.h). */
 struct le_midi_sink* le_midi_sink_of(le_midi* m);
 

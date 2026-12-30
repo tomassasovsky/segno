@@ -33,8 +33,11 @@ class FootPeelView extends StatelessWidget {
     final cursor = context.select<ControlCubit, int>(
       (cubit) => cubit.state.cursor,
     );
+    final peeled = context.select<ControlCubit, List<FootPeeled>>(
+      (cubit) => cubit.state.footPeeled,
+    );
     final projection = context.select<LooperBloc, FootPeelProjection>(
-      (bloc) => projectFootPeel(bloc.state, bank: bank),
+      (bloc) => projectFootPeel(bloc.state, bank: bank, peeled: peeled),
     );
     final control = context.read<ControlCubit>();
     final contacts = FootContacts(
@@ -54,6 +57,7 @@ class FootPeelView extends StatelessWidget {
               slot: slot,
               track: projection.trackAt(slot),
               selected: projection.channelAt(slot) == cursor,
+              undoes: projection.channelAt(slot) == projection.undoChannel,
               contacts: contacts,
             ),
         ],
@@ -67,6 +71,7 @@ class _PeelColumn extends StatelessWidget {
     required this.slot,
     required this.track,
     required this.selected,
+    required this.undoes,
     required this.contacts,
     super.key,
   });
@@ -74,6 +79,9 @@ class _PeelColumn extends StatelessWidget {
   final int slot;
   final FootPeelTrack track;
   final bool selected;
+
+  /// Whether Undo brings a peeled layer back to this track now.
+  final bool undoes;
   final FootContacts contacts;
 
   @override
@@ -82,6 +90,7 @@ class _PeelColumn extends StatelessWidget {
     final button = PedalButton.values[PedalButton.track1.index + slot];
     final note = switch (track.refusal) {
       null => l10n.footPeelUndoNote,
+      FootPeelRefusal.originalOnly when undoes => l10n.footPeelUndoNote,
       FootPeelRefusal.busy => l10n.footPeelBusyNote,
       FootPeelRefusal.originalOnly => l10n.footPeelOriginalNote,
       FootPeelRefusal.empty || FootPeelRefusal.failed => '',

@@ -378,10 +378,11 @@ List<TrackEffect> fxNamed(List<TrackEffect> chain, String name, {String? art}) {
 /// Returns [chain] with [added] (one or more new entries) put before the entry
 /// at [at], reading the chain as one line of pedals whatever its racks.
 ///
-/// Between two modules of one rack, or anywhere in a chain that is one rack
-/// end to end ([fxSoleRack]), they join that rack. Anywhere else they stay as
-/// they are. They take the placement of the entry before them, else the one
-/// after, so no rack ends up on both sides of the loop player.
+/// Between two modules of one rack, or anywhere in a chain that is one
+/// sounding rack end to end ([fxSoleRack]), they join that rack, and sound
+/// there ([_opened]). Anywhere else they stay as they are. They take the
+/// placement of the entry before them, else the one after, so no rack ends up
+/// on both sides of the loop player.
 List<TrackEffect> fxInsertAt(
   List<TrackEffect> chain,
   int at,
@@ -393,11 +394,17 @@ List<TrackEffect> fxInsertAt(
   final shared = before?.rack != null && before?.rack?.id == after?.rack?.id
       ? before!.rack
       : null;
+  // At either end of a silent rack they stay out of it, so it keeps its switch
+  // and level for when the player switches it on.
+  final sole = fxChainGroups(chain).firstOrNull?.audible ?? false
+      ? fxSoleRack(chain)
+      : null;
+  final joined = shared ?? sole;
   return _putAt(
-    chain,
+    joined == null ? chain : _opened(chain, joined.id),
     at,
     added,
-    rack: shared ?? fxSoleRack(chain),
+    rack: joined?.copyWith(bypassed: false),
     placement: (before ?? after)?.placement,
     keepRacks: true,
   );
@@ -405,6 +412,10 @@ List<TrackEffect> fxInsertAt(
 
 /// Returns [chain] with the entry [slotId] moved so that [to] entries stand
 /// before it, reading the chain as one line of pedals whatever its racks.
+///
+/// It sounds, or not, as it did, and so does everything else: a rack's switch
+/// and level are not passed on to an entry that joins it ([_opened]), and one
+/// that leaves a rack that is off is off by its own switch.
 ///
 /// Between two modules of one rack it joins that rack. Beside a module of its
 /// own rack it stays in it, and the only module of a rack takes the rack along.
@@ -416,22 +427,30 @@ List<TrackEffect> fxMoveEntry(List<TrackEffect> chain, String slotId, int to) {
   final from = chain.indexWhere((fx) => fx.slotId == slotId);
   if (from < 0 || to < 0 || to >= chain.length || to == from) return chain;
   final moved = chain[from];
-  final rest = fxRemoveRange(chain, from, from + 1);
+  var rest = fxRemoveRange(chain, from, from + 1);
   final before = to > 0 ? rest[to - 1] : null;
   final after = to < rest.length ? rest[to] : null;
   final home = moved.rack;
   final alone = home == null || !rest.any((fx) => fx.rack?.id == home.id);
-  final rack = before?.rack != null && before?.rack?.id == after?.rack?.id
+  var rack = before?.rack != null && before?.rack?.id == after?.rack?.id
       ? before!.rack
       : alone || home.id == before?.rack?.id || home.id == after?.rack?.id
       ? home
       : null;
+  final stays = rack?.id == home?.id;
+  if (rack != null && !stays) {
+    rest = _opened(rest, rack.id);
+    rack = rack.copyWith(bypassed: false);
+  }
+  final own = stays
+      ? moved
+      : _withEnabled(moved, enabled: moved.effectiveEnabled);
   final beside = {?before?.placement, ?after?.placement};
   return _putAt(
     rest,
     to,
     // A rack's own channel handling stays with the rest of the rack.
-    [if (alone) moved else _withChannels(moved, FxChannels.defaults)],
+    [if (alone) own else _withChannels(own, FxChannels.defaults)],
     rack: rack,
     // A rack sits on one side of the loop player.
     placement: rack != null && rack.id != home?.id
@@ -439,6 +458,33 @@ List<TrackEffect> fxMoveEntry(List<TrackEffect> chain, String slotId, int to) {
         : beside.contains(moved.placement)
         ? moved.placement
         : beside.firstOrNull,
+  );
+}
+
+/// [chain] with the rack [rackId] ready for an entry from outside it, sounding
+/// as it did.
+///
+/// A silent rack is switched on with its modules off by their own switches,
+/// and without its channel handling: the engine applies that while any module
+/// is on, so it would start with the entry that joins. A rack that sounds is
+/// left as it is.
+List<TrackEffect> _opened(List<TrackEffect> chain, String rackId) {
+  final group = fxChainGroups(chain)
+      .where((g) => g.rack?.id == rackId)
+      .firstOrNull;
+  if (group == null || group.audible) return chain;
+  final rack = group.rack!.copyWith(bypassed: false);
+  return fxSetGroupChannels(
+    [
+      for (final (i, fx) in chain.indexed)
+        if (i < group.start || i >= group.end)
+          fx
+        else
+          _withEnabled(_withRack(fx, rack), enabled: false),
+    ],
+    group.start,
+    group.end,
+    FxChannels.defaults,
   );
 }
 
@@ -484,7 +530,8 @@ List<TrackEffect> _putAt(
 
 /// Returns [chain] with [entry] in the place of the entry [slotId]: in its
 /// rack, at its placement, with its channel handling. The rack's path modules
-/// stay one section. [chain] itself when it holds no such entry.
+/// stay one section. In a silent rack it sounds, alone and without the rack's
+/// level ([_opened]). [chain] itself when it holds no such entry.
 List<TrackEffect> fxSwapEntry(
   List<TrackEffect> chain,
   String slotId,
@@ -492,9 +539,13 @@ List<TrackEffect> fxSwapEntry(
 ) {
   final at = chain.indexWhere((fx) => fx.slotId == slotId);
   if (at < 0) return chain;
-  final old = chain[at];
+  final from = switch (chain[at].rack) {
+    final rack? => _opened(chain, rack.id),
+    null => chain,
+  };
+  final old = from[at];
   return _putAt(
-    fxRemoveRange(chain, at, at + 1),
+    fxRemoveRange(from, at, at + 1),
     at,
     [_withChannels(entry, old.channels)],
     rack: old.rack,
@@ -503,22 +554,46 @@ List<TrackEffect> fxSwapEntry(
 }
 
 /// Returns [before], a chain as it was, for an undo of an edit that made it
-/// [now].
+/// [after], when it is [now].
 ///
 /// An entry still in [now] keeps its present settings and power, and a group
 /// its present switch, level and pan, so a pedal pressed or a control turned
-/// since then is not undone with the edit.
-List<TrackEffect> fxRestored(List<TrackEffect> before, List<TrackEffect> now) {
+/// since then is not undone with the edit. A switch or level that is still as
+/// the edit left it goes back to what it was in [before].
+List<TrackEffect> fxRestored(
+  List<TrackEffect> before,
+  List<TrackEffect> now, {
+  required List<TrackEffect> after,
+}) {
+  final left = {for (final fx in after) ?fx.slotId: fx};
+  final leftRacks = {for (final fx in after) ?fx.rack?.id: fx.rack!};
+  final leftGroups = {for (final g in fxChainGroups(after)) fxGroupId(g): g};
   final live = {for (final fx in now) ?fx.slotId: fx};
-  final racks = {for (final fx in now) ?fx.rack?.id: fx.rack!};
-  final channels = {for (final g in fxChainGroups(now)) fxGroupId(g): g};
+  final racks = {
+    for (final fx in now)
+      if (fx.rack case final rack?
+          when rack.bypassed != leftRacks[rack.id]?.bypassed)
+        rack.id: rack,
+  };
+  final channels = {
+    for (final g in fxChainGroups(now))
+      if (g.channels != leftGroups[fxGroupId(g)]?.channels) fxGroupId(g): g,
+  };
+  TrackEffect present(TrackEffect fx) {
+    final current = live[fx.slotId];
+    if (current == null) return fx;
+    return current.enabled == left[fx.slotId]?.enabled
+        ? _withEnabled(current, enabled: fx.enabled)
+        : current;
+  }
+
   var result = [
     for (final fx in before)
       _withChannels(
         _withPlacement(
-          (live[fx.slotId] ?? fx).inRack(
-            fx.rack?.copyWith(bypassed: racks[fx.rack?.id]?.bypassed),
-          ),
+          present(
+            fx,
+          ).inRack(fx.rack?.copyWith(bypassed: racks[fx.rack?.id]?.bypassed)),
           fx.placement,
         ),
         fx.channels,
@@ -647,40 +722,14 @@ Map<int, FxChannels> fxGroupChannelWrites(
   return writes;
 }
 
-/// Returns [chain] with every entry of the group spanning `[start, end)` moved
-/// to [placement], landing at the END of that stage.
-///
-/// A rack moves as one thing: the accepted switch is a property of the
-/// instance, not of a module inside it, so leaving half a rack behind would
-/// split it across the loop player.
-///
-/// To the stage's END, in the accepted design's own words, rather than staying
-/// where it stood: reorder is what arranges a stage, and a switch that dropped
-/// an instance into the middle of the other stage would be reordering it too.
-/// Identity, channels and parameters ride along untouched.
-List<TrackEffect> fxSetGroupPlacement(
+/// Returns [chain] with every entry at [placement], in the order they stand:
+/// the whole chain rings out after Stop, or none of it does.
+List<TrackEffect> fxSetPlacement(
   List<TrackEffect> chain,
-  int start,
-  int end,
   FxPlacement placement,
-) {
-  if (start < 0 || end > chain.length || start >= end) return chain;
-  final moved = [
-    for (var i = start; i < end; i++) _withPlacement(chain[i], placement),
-  ];
-  final rest = [...chain.sublist(0, start), ...chain.sublist(end)];
-  final same = [
-    for (final fx in rest)
-      if (fx.placement == placement) fx,
-  ];
-  final other = [
-    for (final fx in rest)
-      if (fx.placement != placement) fx,
-  ];
-  return placement == FxPlacement.pre
-      ? [...same, ...moved, ...other]
-      : [...other, ...same, ...moved];
-}
+) => chain.every((fx) => fx.placement == placement)
+    ? chain
+    : [for (final fx in chain) _withPlacement(fx, placement)];
 
 TrackEffect _withEnabled(TrackEffect fx, {required bool enabled}) =>
     switch (fx) {

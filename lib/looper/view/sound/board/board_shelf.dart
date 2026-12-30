@@ -67,6 +67,7 @@ class BoardShelf extends StatefulWidget {
     required this.current,
     required this.guess,
     required this.fits,
+    required this.chainFull,
     required this.canSave,
     required this.onPedal,
     required this.onSpare,
@@ -91,6 +92,9 @@ class BoardShelf extends StatefulWidget {
 
   /// Whether each pedal fits the processing left, by name.
   final Map<String, bool> fits;
+
+  /// Whether the chain has as many pedals as one can hold.
+  final bool chainFull;
 
   /// Whether there is a sound to save.
   final bool canSave;
@@ -175,6 +179,7 @@ class _BoardShelfState extends State<BoardShelf> {
                     current: widget.current,
                     swapping: swapping != null,
                     fits: widget.fits,
+                    chainFull: widget.chainFull,
                     onPedal: widget.onPedal,
                     onSpare: widget.onSpare,
                   ),
@@ -249,6 +254,7 @@ class _Pedals extends StatelessWidget {
     required this.current,
     required this.swapping,
     required this.fits,
+    required this.chainFull,
     required this.onPedal,
     required this.onSpare,
   });
@@ -256,6 +262,7 @@ class _Pedals extends StatelessWidget {
   final ({SoundName name, List<TrackEffect> chain}) current;
   final bool swapping;
   final Map<String, bool> fits;
+  final bool chainFull;
   final ValueChanged<ShelfPedal> onPedal;
   final void Function(FxPreset preset, ShelfPedal pedal) onSpare;
 
@@ -303,7 +310,7 @@ class _Pedals extends StatelessWidget {
             right: 0,
             top: 0,
             child: AppText(
-              l10n.boardFull,
+              chainFull ? l10n.fxChainFull : l10n.boardFull,
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: context.soundBoardPalette.warning,

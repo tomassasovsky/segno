@@ -3724,6 +3724,67 @@
           "baseline": 1017.93
         }
       ]
+    },
+    {
+      "type": 36,
+      "look": "Volume",
+      "size": [680, 482],
+      "led": [146, 33, 48, 47],
+      "controls": [
+        {
+          "control": "knob",
+          "param": 0,
+          "rect": [106, 94, 128, 128],
+          "frames": 128,
+          "value": [138, 291, 64, 17]
+        },
+        {
+          "control": "footswitch",
+          "param": 1100,
+          "rect": [137, 354, 67, 67]
+        },
+        {
+          "control": "select",
+          "param": 1000,
+          "rect": [340, 20, 140, 78],
+          "frames": 4,
+          "names": [
+            "Stereo",
+            "Left only",
+            "Right only",
+            "Mono sum"
+          ]
+        },
+        {
+          "control": "buttons",
+          "param": 1001,
+          "rect": [340, 124, 144, 78],
+          "frames": 2,
+          "buttons": [
+            [340, 159, 73, 43],
+            [418, 159, 66, 43]
+          ]
+        },
+        {
+          "control": "slider",
+          "param": 1002,
+          "rect": [340, 228, 320, 94],
+          "frames": 128,
+          "by": 1001,
+          "track": [340, 267, 320, 37],
+          "readout": [401, 242, 259, 18],
+          "baseline": 255.93
+        },
+        {
+          "control": "slider",
+          "param": 1003,
+          "rect": [340, 348, 320, 65],
+          "frames": 128,
+          "track": [340, 375, 320, 37],
+          "readout": [430, 348, 230, 18],
+          "baseline": 361.93
+        }
+      ]
     }
   ]
 }

@@ -111,6 +111,9 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.mod: 110,
   TrackEffectType.roomVerb: 552,
   TrackEffectType.harmonizer: 950,
+  // SEG-285's Volume is one multiply a sample a side, less than the Drive's
+  // curve: it charges the Drive's figure until the console measures it.
+  TrackEffectType.volume: 35,
 };
 
 /// What the kinds whose work depends on the setting charge, in nanoseconds
@@ -473,12 +476,20 @@ const double kFxSerialFactor = 2.5;
 /// with 6 to 9 late periods in 120 s and no xrun (#1746). That is a little
 /// heavier than five racks on the inputs and output (none): a share or a
 /// rack charge cut reaches the track racks first.
+///
+/// [throughPath] is set while a track's effects can be heard on the inputs it
+/// records (SEG-125): the longest such track's job plus the largest job among
+/// its inputs. The track's job then waits for the inputs' jobs, so p is that
+/// path when it is longer than the largest job. With no workers the tracks'
+/// chains then run as jobs too, and charge [kFxTrackJobNs] each. This follows
+/// from the bound and has not been measured on the console.
 int fxLoadNs({
   required int serial,
   required Iterable<int> jobs,
   int workers = 0,
   int period = kFxBenchPeriod,
   int trackJobs = 0,
+  int? throughPath,
 }) {
   // Every chain is a job, a free one too (a hosted plugin, a rack of
   // passthroughs): the engine releases a round for it all the same.
@@ -486,9 +497,13 @@ int fxLoadNs({
   final sum = costs.fold(0, (a, b) => a + b);
   final onCallback = (serial * kFxSerialFactor).ceil();
   final handoffUs = kFxHandoffUs[workers > 3 ? 3 : workers];
-  if (handoffUs == null || costs.length < 2) return onCallback + sum;
+  if (handoffUs == null) {
+    final waiting = throughPath == null ? 0 : trackJobs * kFxTrackJobNs;
+    return onCallback + waiting + sum;
+  }
+  if (costs.length < 2) return onCallback + sum;
   final cores = workers + 1;
-  final largest = costs.reduce((a, b) => a > b ? a : b);
+  final largest = [...costs, ?throughPath].reduce((a, b) => a > b ? a : b);
   final handoff = (handoffUs * 1000 / _perBlock(period)).ceil();
   final path = (sum + (cores - 1) * largest + cores - 1) ~/ cores;
   return onCallback + handoff + trackJobs * kFxTrackJobNs + path;

@@ -28,8 +28,7 @@ const kFakeConsoleFacts = bool.fromEnvironment('SEGNO_FAKE_RADIOS');
 ///
 /// Windows keeps [UnsupportedConsoleFactsClient]: the Storage face's "this
 /// build can't read the console's disk" stays the answer there. Disk
-/// accounting is real on Linux/macOS; capture retention and USB export remain
-/// unimplemented on every platform (see [LocalConsoleFactsClient]).
+/// accounting is real on Linux/macOS (see [LocalConsoleFactsClient]).
 ConsoleFactsClient createConsoleFactsClient({
   required Future<String> Function() sessionsRoot,
   required Future<String> Function() capturesRoot,

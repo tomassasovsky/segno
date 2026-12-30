@@ -40,21 +40,35 @@ part 'library_state.dart';
 /// other, and the page refreshes the catalog when it lands
 /// ([LibraryState.restoredId]). Selecting a row can never reach the engine.
 class LibraryCubit({
-  required final SessionRepository _sessions,
+  required SessionRepository sessions,
   required StorageRepository storage,
   required PedalRepository pedal,
   required final LogSink _log,
   required final GuardRegistry _guards,
 
+  /// Told of a restore that ended where this page cannot say so: it added a
+  /// session after the Library closed, or failed with no Backups page open.
+  required final void Function({required bool restored}) _onRestoreEndedAway,
+
   /// How often a playing preview's progress is read.
   final Duration _listenPoll = const Duration(milliseconds: 100),
 }) extends Cubit<LibraryState> {
-  /// Creates a [LibraryCubit] over [_sessions], [storage] and [pedal].
-  this : super(LibraryState(volumes: storage.current)) {
+  /// Creates a [LibraryCubit] over [sessions], [storage] and [pedal].
+  this
+    : super(
+        LibraryState(
+          volumes: storage.current,
+          restoring: sessions.runningRestore?.name,
+        ),
+      ) {
     _pedalSubscription = pedal.events.listen(_onPedalEvent);
     _volumesSubscription = storage.volumes.listen(_onVolumes);
+    if (sessions.runningRestore case final running?) {
+      unawaited(_follow(running));
+    }
   }
 
+  final SessionRepository _sessions = sessions;
   final StorageRepository _storage = storage;
 
   /// The policy the last backup ran under, which `Retry` repeats.
@@ -286,7 +300,10 @@ class LibraryCubit({
         query: state.query,
         folderFilter: state.folderFilter,
         volumes: state.volumes,
+        backupsDrive: state.backupsDrive,
         dismissalRequested: state.dismissalRequested,
+        // A restore runs on without a selection.
+        restoring: state.restoring,
       ),
     );
   }
@@ -308,13 +325,23 @@ class LibraryCubit({
 
   /// Browses [location]; the USB location reads the drive's backups.
   void setLocation(LibraryLocation location) {
-    emit(state.copyWith(location: location));
+    // A restore's failure stays until the list opens afresh, whatever drives
+    // come and go.
+    emit(state.copyWith(location: location, clearRestoreError: true));
     if (location == LibraryLocation.usb) loadBackups();
   }
 
   /// The drive the Library reads, or null.
-  RemovableVolume? get _readableDrive =>
-      state.volumes.where((v) => v.readable).firstOrNull;
+  RemovableVolume? get _readableDrive => state.backupsVolume;
+
+  /// The drive [LibraryState.backups] was read from.
+  int? _listedDrive;
+
+  /// Shows the backups on the drive [generation].
+  void showBackupsOn(int generation) {
+    emit(state.copyWith(backupsDrive: generation));
+    loadBackups();
+  }
 
   /// Reads the backups on the readable drive (none without one). The
   /// selection stays while its backup is still there.
@@ -325,12 +352,15 @@ class LibraryCubit({
         : _sessions.listBackups(
             '${drive.mountPoint}/${AudioExportFolders.sessions}',
           );
-    final keep = backups.any((b) => b.id == state.selectedBackup);
+    // The same session can be on two drives: a selection stays on its own.
+    final keep =
+        drive?.generation == _listedDrive &&
+        backups.any((b) => b.id == state.selectedBackup);
+    _listedDrive = drive?.generation;
     emit(
       state.copyWith(
         backups: backups,
         clearSelectedBackup: !keep,
-        clearRestoreError: true,
         clearDriveFreeBytes: true,
       ),
     );
@@ -350,44 +380,156 @@ class LibraryCubit({
       emit(state.copyWith(selectedBackup: id, clearRestoreError: true));
 
   /// `Restore to Library`: adds the selected backup as a new session, then
-  /// shows it selected in Internal (pen 34 `Restored session selected`).
+  /// shows it selected in Internal (pen 34 `Restored session selected`). A
+  /// press while one runs does nothing. A player who left the USB list
+  /// meanwhile keeps their own selection; the catalog still reads again.
+  ///
+  /// The drive is held while it is read, so an eject, a shutdown or a take
+  /// recorded to it waits for the copy.
   Future<void> restore() async {
     final drive = _readableDrive;
-    final backup = state.selectedBackup;
-    if (drive == null || backup == null) return;
-    emit(state.copyWith(clearRestoreError: true));
+    final backup = state.backups
+        .where((b) => b.id == state.selectedBackup)
+        .firstOrNull;
+    if (drive == null || backup == null || state.restoring != null) return;
+    emit(state.copyWith(restoring: backup.name, clearRestoreError: true));
+    HeldLease? reading;
     final SessionId id;
     try {
-      id = await _sessions.restoreFrom(
-        '${drive.mountPoint}/${AudioExportFolders.sessions}/$backup',
+      reading = _storage.acquire(
+        RemovableDestination(drive.generation),
+        WritePurpose.restore,
       );
-    } on GuardRefused {
-      if (!isClosed) {
-        emit(state.copyWith(restoreError: LibraryRestoreError.busy));
-      }
+      id = await _sessions.restoreFrom(
+        '${drive.mountPoint}/${AudioExportFolders.sessions}/${backup.id}',
+      );
+    } on StorageBusy catch (busy) {
+      _restoreFailed(blockedBy: busy.kind);
+      return;
+    } on GuardRefused catch (refused) {
+      _restoreFailed(
+        blockedBy: refused.blockers.firstOrNull?.kind ?? GuardKind.sessionWrite,
+      );
       return;
     } on Object {
+      _restoreFailed();
+      return;
+    } finally {
+      reading?.release();
+    }
+    if (isClosed) _onRestoreEndedAway(restored: true);
+    await _restored(id);
+  }
+
+  /// Follows a restore an earlier Library started, which tells its end
+  /// itself.
+  Future<void> _follow(RunningRestore running) async {
+    final SessionId id;
+    try {
+      id = await running.session;
+    } on Object {
       if (!isClosed) {
-        emit(state.copyWith(restoreError: LibraryRestoreError.failed));
+        emit(
+          state.copyWith(
+            clearRestoring: true,
+            restoreError: LibraryRestoreError.failed,
+          ),
+        );
       }
       return;
     }
-    if (isClosed) return;
-    emit(state.copyWith(location: LibraryLocation.internal, restoredId: id));
-    await select(id);
+    await _restored(id);
   }
 
-  /// `Back up to USB` for the selected session [name]d so: asks before a
+  /// The Backups page says why; away from it the app's band says it failed.
+  void _restoreFailed({GuardKind? blockedBy}) {
+    if (isClosed || state.location != LibraryLocation.usb) {
+      _onRestoreEndedAway(restored: false);
+    }
+    if (isClosed) return;
+    emit(
+      state.copyWith(
+        clearRestoring: true,
+        restoreError: blockedBy == null
+            ? LibraryRestoreError.failed
+            : LibraryRestoreError.busy,
+        restoreBlockedBy: blockedBy,
+      ),
+    );
+  }
+
+  Future<void> _restored(SessionId id) async {
+    if (isClosed) return;
+    final watching = state.location == LibraryLocation.usb;
+    emit(
+      state.copyWith(
+        location: LibraryLocation.internal,
+        clearRestoring: true,
+        restoredId: id,
+      ),
+    );
+    if (watching) await select(id);
+  }
+
+  /// `Back up to USB` for the session [id], [name]d so: asks which drive
+  /// when more than one can take it, asks before a
   /// backup already on the drive is touched, and reports a missing drive,
   /// an interruption or a refusal with nothing changed.
-  Future<void> backUp({required String name, required String purpose}) async {
-    final id = state.selectedId;
-    if (id == null || state.backup is LibraryBackupRunning) return;
+  ///
+  /// [saveFirst] saves the open session, once the drive that takes the copy
+  /// is known; when it says false nothing is backed up. Whatever the backup
+  /// asks after that, it is not saved again.
+  Future<void> backUp({
+    required SessionId id,
+    required String name,
+    required String purpose,
+    Future<bool> Function()? saveFirst,
+  }) async {
+    if (state.backup is LibraryBackupRunning || _backupSaving) return;
     _backupPurpose = purpose;
+    _backupDrive = null;
+    _intendedDrive = null;
+    _backupSaveFirst = saveFirst;
     await _runBackup(id, name, ConflictPolicy.ask);
   }
 
   String _backupPurpose = '';
+
+  /// The save this backup still waits for; null once it is made.
+  Future<bool> Function()? _backupSaveFirst;
+
+  /// Whether that save runs: until it ends, no other backup may start.
+  bool _backupSaving = false;
+
+  /// The drive the backup in hand goes to ([RemovableVolume.generation]): the
+  /// only one, or the one the player chose. Kept through its questions, so
+  /// no other drive takes its place unasked.
+  int? _backupDrive;
+
+  /// The same drive by its [RemovableVolume.fingerprint], kept for a retry:
+  /// with only another drive in, it asks. Null before a drive is known.
+  String? _intendedDrive;
+
+  /// Which drive [_backupPolicy] was answered about
+  /// ([RemovableVolume.fingerprint]).
+  String? _policyDrive;
+
+  /// Answers `Which drive?` with the drive [generation].
+  Future<void> chooseBackupDrive(int generation) async {
+    final backup = state.backup;
+    if (backup is! LibraryBackupChoosingDrive) return;
+    _backupDrive = generation;
+    _intendedDrive =
+        _storage.current
+            .where((v) => v.generation == generation)
+            .firstOrNull
+            ?.fingerprint ??
+        '';
+    // The question is answered: a save that fails now leaves none behind, so
+    // the next backup can ask it again.
+    emit(state.copyWith(clearBackup: true));
+    await _runBackup(backup.id, backup.name, _backupPolicy);
+  }
 
   /// Answers `A backup has this name` with `Keep both` or `Replace`.
   Future<void> resolveBackupConflict(ConflictPolicy policy) async {
@@ -396,10 +538,13 @@ class LibraryCubit({
     await _runBackup(backup.id, backup.name, policy);
   }
 
-  /// `Retry` on an interruption: the same backup under the same choice.
+  /// `Retry` on an interruption: the same backup under the same choice. It
+  /// asks which drive again, unless the only one in is the one it was for.
+  /// `Replace` counts only for the drive it was answered about.
   Future<void> retryBackup() async {
     final backup = state.backup;
-    if (backup is! LibraryBackupInterrupted) return;
+    if (backup is! LibraryBackupInterrupted || _backupSaving) return;
+    _backupDrive = null;
     await _runBackup(backup.id, backup.name, _backupPolicy);
   }
 
@@ -416,9 +561,9 @@ class LibraryCubit({
   Future<void> _runBackup(
     SessionId id,
     String name,
-    ConflictPolicy policy,
+    ConflictPolicy answer,
   ) async {
-    _backupPolicy = policy;
+    var policy = _backupPolicy = answer;
     LibraryBackup interrupted(
       LibraryBackupProblem problem, [
       GuardKind? blockedBy,
@@ -428,12 +573,25 @@ class LibraryCubit({
       problem: problem,
       blockedBy: blockedBy,
     );
-    final drive = _storage.current
-        .where(
-          (v) =>
-              v.status == RemovableVolumeStatus.mounted && v.mountPoint != null,
-        )
-        .firstOrNull;
+    final chosen = _backupDrive;
+    final writable = [
+      for (final v in _storage.current)
+        if (v.writable && (chosen == null || v.generation == chosen)) v,
+    ];
+    final another =
+        chosen == null &&
+        _intendedDrive != null &&
+        writable.isNotEmpty &&
+        writable.first.fingerprint != _intendedDrive;
+    if (writable.length > 1 || another) {
+      emit(
+        state.copyWith(
+          backup: LibraryBackupChoosingDrive(id: id, name: name),
+        ),
+      );
+      return;
+    }
+    final drive = writable.firstOrNull;
     if (drive == null) {
       final readOnly = _storage.current.any(
         (v) => v.status == RemovableVolumeStatus.readOnly,
@@ -441,7 +599,9 @@ class LibraryCubit({
       emit(
         state.copyWith(
           backup: interrupted(
-            readOnly
+            chosen != null
+                ? LibraryBackupProblem.driveLost
+                : readOnly
                 ? LibraryBackupProblem.readOnly
                 : LibraryBackupProblem.noDrive,
           ),
@@ -449,10 +609,32 @@ class LibraryCubit({
       );
       return;
     }
+    _backupDrive = drive.generation;
+    _intendedDrive = drive.fingerprint;
+    if (drive.fingerprint != _policyDrive) {
+      _policyDrive = drive.fingerprint;
+      _backupPolicy = policy = ConflictPolicy.ask;
+    }
+    // Once the drive is known, and before anything is read for the copy.
+    if (_backupSaveFirst case final saveFirst?) {
+      _backupSaving = true;
+      final bool saved;
+      try {
+        saved = await saveFirst();
+      } finally {
+        _backupSaving = false;
+      }
+      if (!saved || isClosed) return;
+      _backupSaveFirst = null;
+    }
     _backupCancelRequested = false;
     emit(
       state.copyWith(
-        backup: LibraryBackupRunning(id: id, name: name),
+        backup: LibraryBackupRunning(
+          id: id,
+          name: name,
+          generation: drive.generation,
+        ),
       ),
     );
     OperationGuard? guard;
@@ -495,6 +677,7 @@ class LibraryCubit({
               backup: LibraryBackupRunning(
                 id: id,
                 name: name,
+                generation: drive.generation,
                 fraction: fraction,
               ),
             ),
@@ -504,7 +687,15 @@ class LibraryCubit({
       if (isClosed) return;
       emit(
         state.copyWith(
-          backup: LibraryBackupDone(id: id, name: name),
+          backup: LibraryBackupDone(
+            id: id,
+            name: name,
+            generation: drive.generation,
+          ),
+          // A list being read is not swapped for another drive's.
+          backupsDrive: state.location == LibraryLocation.usb
+              ? null
+              : drive.generation,
         ),
       );
       if (state.location == LibraryLocation.usb) loadBackups();

@@ -13,6 +13,7 @@ import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
 import 'package:segno/control/view/pedal_setup/pedal_control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/pedal_board_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -345,6 +346,26 @@ Color expressionValueColor(
   _ => pedalBoardPalette.mixValue,
 };
 
+/// The dot before a control's name, with the space around it: where a
+/// switch's own dot and name stand, so the rows of a jack share both edges.
+class ControlDot extends StatelessWidget {
+  /// Creates a [ControlDot].
+  const new({required this.color, super.key});
+
+  /// The control's colour.
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 16, right: 18),
+    child: Container(
+      width: 14,
+      height: 14,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    ),
+  );
+}
+
 /// One value an expression pedal moves, as the jacks board draws it: dot,
 /// name, heel, the range over the control's whole span, toe, where the
 /// pedal has it now, and a chevron.
@@ -355,6 +376,7 @@ class ExpressionValueRow extends StatelessWidget {
     required this.mapping,
     required this.calibration,
     required this.onTap,
+    required this.onChooseAnother,
     this.ruled = true,
     super.key,
   });
@@ -374,17 +396,31 @@ class ExpressionValueRow extends StatelessWidget {
   /// Opens the value.
   final VoidCallback onTap;
 
+  /// Moves another value over the same range, once this one's effect was
+  /// removed.
+  final VoidCallback onChooseAnother;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final labels = PedalControlLabels.watch(context, PedalSweep(mapping));
     final target = mapping.target;
+    if (labels.effectRemoved) {
+      return RemovedEffectRow(
+        id: 'ext_value_${target.canonicalString()}',
+        place: labels.destination,
+        ruled: ruled,
+        onTap: onTap,
+        onChooseAnother: onChooseAnother,
+      );
+    }
     final colour = expressionValueColor(context.pedalBoardPalette, target);
     final top = target.mappingTop;
     final position = context.select<PedalCubit, double?>(
       (cubit) => expressionPosition(cubit.state, jack, calibration),
     );
     final now = position == null ? null : mapping.valueAt(position);
+    final fadeUnit = watchFadeUnit(context);
     return BoardTappable(
       key: Key('ext_value_${target.canonicalString()}'),
       semanticLabel: labels.full,
@@ -408,13 +444,7 @@ class ExpressionValueRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            const SizedBox(width: 16),
-            Container(
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(color: colour, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 18),
+            ControlDot(color: colour),
             SizedBox(
               width: 218,
               child: BoardText(
@@ -431,7 +461,12 @@ class ExpressionValueRow extends StatelessWidget {
             SizedBox(
               width: 72,
               child: BoardText(
-                controlValueReadout(l10n, target, mapping.heel),
+                controlValueReadout(
+                  l10n,
+                  target,
+                  mapping.heel,
+                  fadeUnit: fadeUnit,
+                ),
                 size: 16,
                 weight: FontWeight.w700,
                 color: context.pedalBoardPalette.faint,
@@ -457,7 +492,12 @@ class ExpressionValueRow extends StatelessWidget {
             SizedBox(
               width: 72,
               child: BoardText(
-                controlValueReadout(l10n, target, mapping.toe),
+                controlValueReadout(
+                  l10n,
+                  target,
+                  mapping.toe,
+                  fadeUnit: fadeUnit,
+                ),
                 size: 16,
                 weight: FontWeight.w700,
                 color: context.pedalBoardPalette.faint,
@@ -468,7 +508,12 @@ class ExpressionValueRow extends StatelessWidget {
               child: BoardText(
                 now == null
                     ? l10n.extNoReading
-                    : controlValueReadout(l10n, target, now),
+                    : controlValueReadout(
+                        l10n,
+                        target,
+                        now,
+                        fadeUnit: fadeUnit,
+                      ),
                 key: Key('ext_value_now_${target.canonicalString()}'),
                 size: 26,
                 weight: FontWeight.w700,
@@ -485,6 +530,123 @@ class ExpressionValueRow extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The row of a control whose effect was removed: where the effect was, that
+/// it is gone, and "Choose another". The rest of the row opens the control.
+class RemovedEffectRow extends StatelessWidget {
+  /// Creates a [RemovedEffectRow].
+  const new({
+    required this.id,
+    required this.place,
+    required this.onTap,
+    required this.onChooseAnother,
+    this.ruled = true,
+    super.key,
+  });
+
+  /// The row's key; its button's is this with `_choose` after it.
+  final String id;
+
+  /// Where the effect was.
+  final String place;
+
+  /// Whether a line runs under the row.
+  final bool ruled;
+
+  /// Opens the control.
+  final VoidCallback onTap;
+
+  /// Chooses something else in its place.
+  final VoidCallback onChooseAnother;
+
+  /// The row's height without its rule: the button clear of both edges.
+  static const double height = 92;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Container(
+      height: height + (ruled ? 2 : 0),
+      decoration: ruled
+          ? BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: context.stagePalette.bandRule,
+                  width: 2,
+                ),
+              ),
+            )
+          : null,
+      child: Row(
+        children: [
+          Expanded(
+            child: BoardTappable(
+              key: Key(id),
+              semanticLabel: '$place, ${l10n.bindingEffectRemoved}',
+              onTap: onTap,
+              builder: (context, pressed) => AnimatedContainer(
+                duration: boardPressEase(pressed),
+                curve: Curves.easeOut,
+                height: height,
+                color: pressed
+                    ? context.stagePalette.buttonPressed
+                    : context.stagePalette.buttonPressed.withValues(alpha: 0),
+                child: Row(
+                  children: [
+                    // Grey: there is nothing to move.
+                    ControlDot(color: context.pedalBoardPalette.faint),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 3,
+                        children: [
+                          BoardText(place, size: 23, weight: FontWeight.w700),
+                          BoardText(
+                            l10n.bindingEffectRemoved,
+                            size: 18,
+                            color: context.stagePalette.amber,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 18),
+          BoardButton(
+            key: Key('${id}_choose'),
+            label: l10n.bindingChooseAnother,
+            anchor: AlignmentDirectional.centerEnd,
+            onTap: onChooseAnother,
+          ),
+          // The row's own way in, past the button.
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: onTap,
+            child: SizedBox(
+              height: height,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 18),
+                child: Center(
+                  child: BoardGlyphView(
+                    glyph: BoardGlyph.chevron,
+                    color: context.stagePalette.dim,
+                    size: 26,
+                    stroke: 2.6,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

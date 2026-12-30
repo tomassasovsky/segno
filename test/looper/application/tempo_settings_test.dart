@@ -405,6 +405,20 @@ void main() {
       })(owner);
     });
 
+    test('a refused setTempo answers why, and nothing changes', () async {
+      when(() => repository.setTempo(48)).thenReturn(EngineResult.capacity);
+      final owner = TempoSettings(
+        log: silentLog,
+        repository: repository,
+        settings: settings,
+      );
+      addTearDown(owner.close);
+      expect(await owner.setTempo(96), EngineResult.ok);
+      expect(await owner.setTempo(48), EngineResult.capacity);
+      expect(owner.state.bpm, 96);
+      expect(await settings.loadTempoBpm(), 96);
+    });
+
     test('setTempo to the same value as the cache still calls the repository '
         '(no stale-cache-based early return)', () async {
       final owner = (() => TempoSettings(

@@ -407,7 +407,7 @@ class _WaveIcons extends StatelessWidget {
                     border: index == selected
                         ? null
                         : Border.all(
-                            color: context.stagePalette.toggleOff,
+                            color: context.stagePalette.tileEdge,
                             width: 2,
                           ),
                   ),

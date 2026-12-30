@@ -78,7 +78,8 @@ class _TrackTile extends StatelessWidget {
       short: true,
     );
     final hasLoop = track.state != 'empty';
-    final bars = track.bars > 0 ? l10n.stageBarsFigure(track.bars) : '';
+    final length =
+        readoutLength(l10n, bars: track.bars, beats: track.beats) ?? '';
     // The edge insets the content, as the board's border-box does.
     return Container(
       key: Key('readout_track_tile_${track.channel}'),
@@ -143,7 +144,7 @@ class _TrackTile extends StatelessWidget {
                 ),
               ),
               AppText(
-                bars,
+                length,
                 style: readoutText(
                   context,
                   26,

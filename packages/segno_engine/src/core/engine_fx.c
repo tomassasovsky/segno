@@ -4090,6 +4090,35 @@ static inline float le_gain_of_db(float db) {
   return exp2f(db * (1.0f / LE_DB_PER_OCTAVE));
 }
 
+/* ---- Volume (LE_FX_VOLUME, SEG-285) ----
+ *
+ * A gain, the same on both sides. A turn of the knob glides; at 0 dB the
+ * sound passes unchanged. */
+static const le_fx_param_desc LE_FX_VOLUME_PARAMS[] = {
+    {"volume", LE_FX_UNIT_DB, 0, -12.0f, 12.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
+};
+
+typedef struct le_fx_volume {
+  le_fx_glide gain;
+} le_fx_volume;
+
+static void fx_volume_update(void* ks, le_fx_dyn_head* h, const float* p,
+                             int sr, int f) {
+  (void)sr;
+  le_fx_volume* q = (le_fx_volume*)ks;
+  const float tgt =
+      le_gain_of_db((float)le_fx_desc_value(&LE_FX_VOLUME_PARAMS[0], p[0]));
+  h->moving = le_fx_glide_step(&q->gain, tgt,
+                               (f & LE_FX_DYN_SETTLE) ? 1.0f : h->k);
+}
+
+static void fx_volume_kprocess(void* ks, float* l, float* r) {
+  const float g = le_fx_glide_next(&((le_fx_volume*)ks)->gain);
+  *l *= g;
+  *r *= g;
+}
+
+
 /* ---- Compressor (LE_FX_COMPRESSOR, SEG-129) ----
  *
  * The Looper X's compressor (engine_fx_lx_dynamics.c; against the rig's
@@ -6245,6 +6274,7 @@ LE_FX_ROWS_FIT(LE_FX_WHAMMY_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_STUDIO_PITCH_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_VOCAL_PITCH_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_HARMONIZER_PARAMS);
+LE_FX_ROWS_FIT(LE_FX_VOLUME_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_PUMPER_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_SLICER_PARAMS);
 LE_FX_ROWS_FIT(LE_FX_MODE_DELAY_PARAMS);
@@ -7177,6 +7207,10 @@ static const le_fx_vtable LE_FX[] = {
                           .update = fx_harmonizer_update,
                           .rkprocess = fx_harmonizer_rkprocess,
                           .beat = fx_harmonizer_beat},
+    [LE_FX_VOLUME] = {.params = LE_FX_VOLUME_PARAMS,
+                      .state_size = sizeof(le_fx_volume),
+                      .update = fx_volume_update,
+                      .kprocess = fx_volume_kprocess},
 };
 #define LE_FX_TYPE_COUNT ((int32_t)(sizeof(LE_FX) / sizeof(LE_FX[0])))
 
@@ -7222,6 +7256,7 @@ const uint8_t le_fx_widths[LE_FX_WIDTHS] = {
     [LE_FX_STUDIO_PITCH] = LE_FX_ROW_COUNT(LE_FX_STUDIO_PITCH_PARAMS),
     [LE_FX_VOCAL_PITCH] = LE_FX_ROW_COUNT(LE_FX_VOCAL_PITCH_PARAMS),
     [LE_FX_HARMONIZER] = LE_FX_ROW_COUNT(LE_FX_HARMONIZER_PARAMS),
+    [LE_FX_VOLUME] = LE_FX_ROW_COUNT(LE_FX_VOLUME_PARAMS),
 };
 
 /* ---- per-kind state (le_fx_kinds, engine_private.h) ---- */
@@ -7999,10 +8034,16 @@ LE_AUDIO_HOT_AT(4) void fx_apply_chain_with_gain(le_fx_state* fx, int sr, int ca
       float wr = mix >= 1.0f || fades ? ir : ir * mix;
       fx_run(fx, s, ty, sr, cap, &wl, &wr, params[s]);
       /* Sanitize a plugin slot's output before it re-enters the chain (D-RT).
-       * Built-ins are already bounded, so only the plugin row pays this. */
+       * Built-ins are bounded unless their own memory breaks (SEG-73). */
       if (ty == LE_FX_PLUGIN) {
         wl = fx_sanitize(wl);
         wr = fx_sanitize(wr);
+      } else if (!isfinite(wl) || !isfinite(wr)) {
+        /* A built-in that went bad keeps the NaN in its memory. Later entries
+         * may read it as silence, so it is noted here, where it shows. */
+        wl = 0.0f;
+        wr = 0.0f;
+        fx->broken |= (uint64_t)1 << s;
       }
       /* The entry's output choice and then its level, both AFTER its effects
        * (the accepted design's order). Stereo keeps what the effects made and

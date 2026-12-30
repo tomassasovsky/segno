@@ -13,15 +13,20 @@ import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_audio_tab.dart';
 import 'package:segno/library/view/library_backup_view.dart';
 import 'package:segno/library/view/library_list.dart';
+import 'package:segno/library/view/library_manage.dart';
 import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/library/view/new_loop_sheet.dart';
+import 'package:segno/library/view/save_audio_sheet.dart';
+import 'package:segno/library/view/session_repair_sheet.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -35,7 +40,11 @@ import 'package:storage_repository/storage_repository.dart';
 /// [LibraryAudioCubit] is created the first time that section shows.
 class LibraryPage extends StatelessWidget {
   /// Creates the Library page.
-  const new({super.key});
+  const new({this.recording, super.key});
+
+  /// The take to show in Audio, by its directory, now and whenever it is set
+  /// again; the page clears it as it takes it.
+  final ValueNotifier<String?>? recording;
 
   @override
   Widget build(BuildContext context) => MultiBlocProvider(
@@ -43,6 +52,8 @@ class LibraryPage extends StatelessWidget {
       BlocProvider(
         create: (context) {
           final session = context.read<SessionCubit>();
+          // The app's, which outlives the page as the copy does.
+          final notices = context.read<NoticesCubit?>();
           unawaited(session.refreshSessions());
           final cubit = LibraryCubit(
             log: AppLog.sink,
@@ -50,6 +61,20 @@ class LibraryPage extends StatelessWidget {
             storage: context.read<StorageRepository>(),
             pedal: context.read<PedalRepository>(),
             guards: context.read<GuardRegistry>(),
+            onRestoreEndedAway: ({required restored}) {
+              if (restored) {
+                if (!session.isClosed) unawaited(session.refreshSessions());
+                return;
+              }
+              if (notices == null || notices.isClosed) return;
+              notices.show(
+                Notice(
+                  id: AppNoticeId.restoreFailed,
+                  tone: NoticeTone.warning,
+                  title: (l10n) => l10n.libraryRestoreFailed,
+                ),
+              );
+            },
           );
           if (session.state.currentSessionId case final current?) {
             unawaited(cubit.select(current));
@@ -66,7 +91,7 @@ class LibraryPage extends StatelessWidget {
         ),
       ),
     ],
-    child: const LibraryView(),
+    child: LibraryView(recording: recording),
   );
 }
 
@@ -84,7 +109,10 @@ class LibraryPage extends StatelessWidget {
 /// selected; a failed save stays until a later action, as it stays true.
 class LibraryView extends StatefulWidget {
   /// Creates the Library view.
-  const new({super.key});
+  const new({this.recording, super.key});
+
+  /// See [LibraryPage.recording].
+  final ValueNotifier<String?>? recording;
 
   @override
   State<LibraryView> createState() => _LibraryViewState();
@@ -94,6 +122,27 @@ class _LibraryViewState extends State<LibraryView> {
   /// The failure the line does not show ([SessionState.failureCount]): the
   /// one the page opened onto, or one a later selection moved past.
   late int _dismissed = context.read<SessionCubit>().state.failureCount;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.recording?.addListener(_showRecording);
+    _showRecording();
+  }
+
+  @override
+  void dispose() {
+    widget.recording?.removeListener(_showRecording);
+    super.dispose();
+  }
+
+  void _showRecording() {
+    final path = widget.recording?.value;
+    if (path == null) return;
+    widget.recording!.value = null;
+    context.read<LibraryCubit>().showSection(LibrarySection.audio);
+    unawaited(context.read<LibraryAudioCubit>().showRecording(path));
+  }
 
   void _toTracks() => Navigator.popUntil(context, (route) => route.isFirst);
 
@@ -107,7 +156,11 @@ class _LibraryViewState extends State<LibraryView> {
     final selected = library.state.selectedId;
     final current = session.currentSessionId;
     final SessionId? next;
-    if (session.outcome == SessionOutcome.savedAs) {
+    // A session saved apart (SEG-138) is not what the player asked for: the
+    // one being backed up stays selected.
+    if (session.outcome == SessionOutcome.loaded ||
+        (session.outcome == SessionOutcome.savedAs &&
+            session.savedApart == null)) {
       next = current;
     } else if (selected != null &&
         session.sessions.any((s) => s.id == selected)) {
@@ -120,6 +173,33 @@ class _LibraryViewState extends State<LibraryView> {
     } else {
       unawaited(library.select(next));
     }
+  }
+
+  Future<void> _repair(BuildContext context, SessionState session) async {
+    final id = session.failedSessionId;
+    // A sheet already over the page is answered first.
+    if (id == null || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final name = session.sessions.where((s) => s.id == id).firstOrNull?.name;
+    final cubit = context.read<SessionCubit>();
+    final toOpen = await showSessionRepair(
+      context,
+      id: id,
+      name: name ?? id,
+      recordings: session.audioToRepair,
+      liveSettings: context.read<SessionSettingsCoordinator>().forConversion,
+    );
+    if (toOpen == null) return;
+    final copy = toOpen.id == id ? null : toOpen;
+    if (!context.mounted) {
+      if (copy != null) await cubit.discardCopy(copy.id);
+      return;
+    }
+    // Asked again here: a track may have started while the copies were found.
+    await openWithConfirm(
+      context,
+      SessionSummary(id: toOpen.id, name: name ?? id),
+      copy: copy,
+    );
   }
 
   void _dismissOnSelection(BuildContext context, LibraryState _) {
@@ -170,15 +250,27 @@ class _LibraryViewState extends State<LibraryView> {
               current.status == SessionStatus.success,
           listener: _reselect,
         ),
-        // Pen 34's questions: a backup already on the drive, an
-        // interruption, no drive.
+        // A backup's questions: which drive; and pen 34's: a backup already
+        // on the drive, an interruption, no drive.
         BlocListener<LibraryCubit, LibraryState>(
           listenWhen: (previous, current) =>
               previous.backup != current.backup &&
-              (current.backup is LibraryBackupConflict ||
+              (current.backup is LibraryBackupChoosingDrive ||
+                  current.backup is LibraryBackupConflict ||
                   current.backup is LibraryBackupInterrupted),
           listener: (context, state) =>
               unawaited(showLibraryBackupQuestion(context, state.backup!)),
+        ),
+        // New files go to the drive: why it did not eject before is old.
+        BlocListener<LibraryCubit, LibraryState>(
+          listenWhen: (previous, current) =>
+              previous.backup is! LibraryBackupRunning &&
+              current.backup is LibraryBackupRunning,
+          listener: (context, state) {
+            if (state.backup case LibraryBackupRunning(:final generation)) {
+              context.read<StorageCubit>().forgetEjectFailure(generation);
+            }
+          },
         ),
         // A restore added a session: the catalog shows it.
         BlocListener<LibraryCubit, LibraryState>(
@@ -209,6 +301,23 @@ class _LibraryViewState extends State<LibraryView> {
                       current.outcome == SessionOutcome.newLoop) ||
                   current.error == SessionError.newLoopNotSaved),
           listener: (_, _) => _toTracks(),
+        ),
+        // A session with missing or damaged recordings asks for copies of
+        // them, and opens once it has them (SEG-58).
+        BlocListener<SessionCubit, SessionState>(
+          listenWhen: (previous, current) =>
+              previous.failureCount != current.failureCount &&
+              current.error == SessionError.audioDamaged,
+          listener: (context, state) => unawaited(_repair(context, state)),
+        ),
+        // The 19/05 line says when Internal is nearly full, and its space is
+        // read on occasions only: read it as a save fails (SEG-174).
+        BlocListener<SessionCubit, SessionState>(
+          listenWhen: (previous, current) =>
+              previous.failureCount != current.failureCount &&
+              current.error == SessionError.saveFailed,
+          listener: (context, _) =>
+              unawaited(context.read<StorageCubit>().refresh()),
         ),
       ],
       // The listeners hold in both sections: a footswitch, a recording
@@ -246,13 +355,17 @@ class _LibraryViewState extends State<LibraryView> {
                             // The app's messages (#1562), in the band.
                             const Expanded(
                               child: NoticeBarMessage(
+                                twoLines: true,
                                 leaves: {AppNoticeId.backup},
                               ),
                             ),
                           ],
                         ),
                         trailing: audio
-                            ? const [LibraryAudioSearch()]
+                            ? const [
+                                LibraryAudioSearch(),
+                                LibrarySaveAudioButton(),
+                              ]
                             : const [
                                 LibrarySessionSearch(),
                                 LibraryNewSessionButton(),
@@ -419,6 +532,15 @@ enum LibraryFailure {
   /// A New session with Ed's setup no longer fit the effects budget.
   templateDoesNotFit,
 
+  /// An input a New session with Ed's setup records has gone.
+  templateInputsChanged,
+
+  /// A session was to be given a name another one has.
+  nameTaken,
+
+  /// A folder was to be given a name that is taken.
+  folderNameTaken,
+
   /// Any other catalog action failed.
   actionFailed,
 
@@ -447,6 +569,7 @@ LibraryFailure? libraryFailureOf(SessionState state) {
     SessionError.sampleRateMismatch ||
     SessionError.unsupportedVersion ||
     SessionError.unconvertible ||
+    SessionError.audioDamaged ||
     SessionError.modeMismatch => LibraryFailure.actionFailed,
     SessionError.saveFailed => LibraryFailure.saveFailed,
     SessionError.currentSessionProtected => LibraryFailure.deleteCurrentRefused,
@@ -455,7 +578,9 @@ LibraryFailure? libraryFailureOf(SessionState state) {
     SessionError.captureInProgress => LibraryFailure.captureInProgress,
     SessionError.newLoopNotSaved => LibraryFailure.newLoopNotSaved,
     SessionError.templateDoesNotFit => LibraryFailure.templateDoesNotFit,
-    SessionError.nameCollision ||
+    SessionError.templateInputsChanged => LibraryFailure.templateInputsChanged,
+    SessionError.nameCollision => LibraryFailure.nameTaken,
+    SessionError.folderNameCollision => LibraryFailure.folderNameTaken,
     SessionError.corruptLayers ||
     SessionError.unknown => LibraryFailure.actionFailed,
     // No failure is classified: nothing to say.
@@ -480,7 +605,12 @@ class LibraryFailureLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final message = switch (failure) {
-      LibraryFailure.saveFailed => l10n.librarySaveFailed,
+      LibraryFailure.saveFailed => librarySaveFailedText(
+        l10n,
+        lowInternalSpace: context.select<StorageCubit, bool>(
+          (c) => c.state.lowInternalSpace,
+        ),
+      ),
       LibraryFailure.deleteCurrentRefused => l10n.libraryDeleteCurrentRefused,
       LibraryFailure.folderNotEmpty => l10n.libraryFolderNotEmpty,
       LibraryFailure.captureInProgress => l10n.libraryTakeStillRunning,
@@ -488,6 +618,13 @@ class LibraryFailureLine extends StatelessWidget {
         context.read<SessionCubit>().state.currentSessionName ?? '',
       ),
       LibraryFailure.templateDoesNotFit => l10n.sessionTemplateDoesNotFit,
+      LibraryFailure.templateInputsChanged => l10n.sessionTemplateInputsChanged,
+      LibraryFailure.nameTaken => l10n.sessionNameDuplicate(
+        context.read<SessionCubit>().state.takenName ?? '',
+      ),
+      LibraryFailure.folderNameTaken => l10n.libraryFolderNameTaken(
+        context.read<SessionCubit>().state.takenName ?? '',
+      ),
       LibraryFailure.actionFailed => l10n.libraryActionFailed,
       LibraryFailure.busy => l10n.operationBusy(refusedBy?.name ?? 'other'),
     };

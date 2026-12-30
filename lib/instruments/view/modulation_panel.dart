@@ -349,7 +349,7 @@ class _Source extends StatelessWidget {
               weight: FontWeight.w700,
               color: selected
                   ? context.stagePalette.sliderFill
-                  : context.stagePalette.keyLabel,
+                  : context.stagePalette.faintText,
             ),
         ],
       ),
@@ -525,7 +525,7 @@ class _DestinationState extends State<_Destination> {
                 border: Border.all(
                   color: focused
                       ? context.stagePalette.accent
-                      : context.stagePalette.toggleOff,
+                      : context.stagePalette.tileEdge,
                   width: 2,
                 ),
               ),

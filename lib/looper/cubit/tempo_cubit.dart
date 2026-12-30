@@ -15,7 +15,9 @@ class TempoCubit({required TempoSettings settings}) extends Cubit<TempoState> {
   final TempoSettings _settings = settings;
   late final StreamSubscription<TempoState> _subscription;
 
-  Future<void> setTempo(double bpm) => _settings.setTempo(bpm);
+  /// Sets the tempo; the engine's answer, so a refusal can say why.
+  // ignore: prefer_void_public_cubit_methods
+  Future<EngineResult> setTempo(double bpm) => _settings.setTempo(bpm);
 
   /// Clears the tempo; the engine's answer, so a refusal can say why.
   // ignore: prefer_void_public_cubit_methods

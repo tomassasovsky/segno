@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/double_tap.dart';
+import 'package:segno/common/edge_fade_mask.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
@@ -20,6 +21,7 @@ class EditTileData {
     required this.value,
     required this.fraction,
     this.off = false,
+    this.choice,
   });
 
   /// The tile's name.
@@ -34,6 +36,9 @@ class EditTileData {
 
   /// Whether the value means off: it reads grey.
   final bool off;
+
+  /// What the value counts in, a choice beside it, or null.
+  final Widget? choice;
 }
 
 /// A line of text that shrinks to fit its room, down to [least] of its size,
@@ -199,7 +204,7 @@ class _EditTileState extends State<_EditTile> {
   @override
   Widget build(BuildContext context) {
     final _EditTile(:tile, :focused, :onTap) = widget;
-    return Listener(
+    final body = Listener(
       onPointerDown: (event) {
         if (_taps.pressed(event)) widget.onReset();
       },
@@ -274,6 +279,27 @@ class _EditTileState extends State<_EditTile> {
           ),
         ),
       ),
+    );
+    final choice = tile.choice;
+    if (choice == null) return body;
+    // Over the tile and not in it: a touch on the choice is not one on the
+    // tile, and a screen reader finds both.
+    return Stack(
+      children: [
+        Positioned.fill(child: body),
+        Positioned(
+          // Between the value, which stays on the other tiles' line, and the
+          // bar; the middle of the tile stays its own to tap.
+          left: 20,
+          right: 20,
+          bottom: 26,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: choice,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -511,6 +537,7 @@ class EditOptionRow extends StatelessWidget {
   /// Creates an [EditOptionRow].
   const new({
     required this.label,
+    this.note,
     this.trailing,
     this.onTap,
     this.last = false,
@@ -520,6 +547,9 @@ class EditOptionRow extends StatelessWidget {
 
   /// The row's words.
   final String label;
+
+  /// A line under the words, or null.
+  final String? note;
 
   /// Whether the row deletes or removes something: its words are red, in
   /// the surface's rec colour.
@@ -552,17 +582,33 @@ class EditOptionRow extends StatelessWidget {
         spacing: 16,
         children: [
           Expanded(
-            child: AppText(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: destructive
-                    ? context.surface.rec
-                    : context.stagePalette.ink,
-                fontSize: 26,
-                fontWeight: FontWeight.w600,
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppText(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: destructive
+                        ? context.surface.rec
+                        : context.stagePalette.ink,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (note case final note?)
+                  AppText(
+                    note,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.stagePalette.muted,
+                      fontSize: 20,
+                    ),
+                  ),
+              ],
             ),
           ),
           ?trailing,
@@ -629,7 +675,12 @@ class EditToggle extends StatelessWidget {
 /// (160 ms, or at once with reduced motion).
 class ScrollEdgeFade extends StatefulWidget {
   /// Creates a [ScrollEdgeFade] around [child], a scroll view along [axis].
-  const new({required this.child, this.axis = Axis.horizontal, super.key});
+  const new({
+    required this.child,
+    this.axis = Axis.horizontal,
+    this.behind,
+    super.key,
+  });
 
   /// How far a fade reaches in from a side edge.
   static const double width = 64;
@@ -642,6 +693,10 @@ class ScrollEdgeFade extends StatefulWidget {
 
   /// The way it scrolls.
   final Axis axis;
+
+  /// The colour behind the scroll view, where it is known
+  /// ([EdgeFadeMask.behind]).
+  final Color Function(Offset place)? behind;
 
   @override
   State<ScrollEdgeFade> createState() => _ScrollEdgeFadeState();
@@ -687,6 +742,10 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
               start: start,
               end: end,
               axis: widget.axis,
+              reach: widget.axis == Axis.horizontal
+                  ? ScrollEdgeFade.width
+                  : ScrollEdgeFade.height,
+              behind: widget.behind,
               child: child!,
             ),
             child: child,
@@ -696,56 +755,4 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
       ),
     );
   }
-}
-
-/// Masks [child] to transparent at the two ends of [axis]: [start] and [end]
-/// are each fade's strength, 0 (none) to 1 (gone at the edge).
-///
-/// Only what is inside its box is masked: a lifted block or a focused tile's
-/// glow still shows past it.
-class EdgeFadeMask extends StatelessWidget {
-  /// Creates an [EdgeFadeMask].
-  const new({
-    required this.start,
-    required this.end,
-    required this.child,
-    this.axis = Axis.horizontal,
-    super.key,
-  });
-
-  /// The left or top fade's strength.
-  final double start;
-
-  /// The right or bottom fade's strength.
-  final double end;
-
-  /// The way the fades run.
-  final Axis axis;
-
-  /// What fades.
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => ShaderMask(
-    blendMode: BlendMode.dstIn,
-    shaderCallback: (bounds) {
-      final across = axis == Axis.horizontal;
-      final length = across ? bounds.width : bounds.height;
-      final reach = across ? ScrollEdgeFade.width : ScrollEdgeFade.height;
-      final edge = length <= 0 ? 0.0 : math.min(reach / length, 0.5);
-      // Only the alpha masks; the colour never shows.
-      return LinearGradient(
-        begin: across ? Alignment.centerLeft : Alignment.topCenter,
-        end: across ? Alignment.centerRight : Alignment.bottomCenter,
-        colors: [
-          context.stagePalette.ink.withValues(alpha: 1 - start),
-          context.stagePalette.ink,
-          context.stagePalette.ink,
-          context.stagePalette.ink.withValues(alpha: 1 - end),
-        ],
-        stops: [0, edge, 1 - edge, 1],
-      ).createShader(bounds);
-    },
-    child: child,
-  );
 }

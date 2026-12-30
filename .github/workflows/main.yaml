@@ -53,6 +53,8 @@ jobs:
               - 'packages/segno_engine/tool/**'
               - 'packages/segno_engine/hook/**'
               - 'packages/segno_engine/vst3/**'
+              # The null test compares this table with the plugins.
+              - 'packages/daw_export/lib/src/segno_vst3_plugins.dart'
             # The console link contract test in native-tests
             # (firmware/test/run_tests.sh): the firmware, the Dart codec's
             # golden frames, and the ring updater it builds.
@@ -67,8 +69,10 @@ jobs:
             # The appliance shell suites also build the console and ring
             # firmware's link code, read the engine's real-time priorities,
             # and compare exit codes with appliance_client's appliance_env.dart.
+            # Two suites run steps of the release workflow itself.
             deploy:
               - '.github/workflows/main.yaml'
+              - '.github/workflows/appliance-release.yml'
               - 'deploy/**'
               - 'firmware/**'
               - 'packages/segno_engine/src/**'
@@ -207,21 +211,18 @@ jobs:
           very_good packages get --recursive
       - name: Run the package suites against their coverage floors
         run: bash tool/run_package_tests.sh
-  # The design side of a UI change. The design is the Penpot file segno-ui
-  # (#1503); its snapshots, the frozen segno-ui.pen and the design studies
-  # live in tomassasovsky/segno-design (#1496), cloned next to this checkout
-  # as they are for local UI work. The job renders the screenshot suites on
-  # Linux and uploads the PNGs as the `screenshots` artifact, for a reviewer
-  # to compare against the Penpot file. No goldens are committed, so no pixels are compared here,
-  # but a suite that fails to render fails the job. Suites already known to
-  # fail are skipped, each with a comment naming its issue.
+  # The design side of a UI change. The job renders the screenshot suites on
+  # Linux and uploads the PNGs as the `screenshots` artifact, for a reviewer to
+  # look at. No goldens are committed, so no pixels are compared here, but a
+  # suite that fails to render fails the job. Suites already known to fail are
+  # skipped, each with a comment naming its issue.
   #
-  # No check reads the studies at the moment.
-  # The clone is the segno-design commit in .github/segno-design.sha, so the
-  # result depends only on this commit. A change that needs a newer study
-  # (normally a UI change and its design PR) updates that file. Only
-  # docs/design/ is checked out, and only its blobs are downloaded: the
-  # Penpot snapshot (about 117,000 files) and the pen are not needed here.
+  # The design studies live in tomassasovsky/segno-design (#1496), cloned next
+  # to this checkout as they are for local UI work. No check reads them at the
+  # moment. The clone is the segno-design commit in .github/segno-design.sha,
+  # so the result depends only on this commit; a change that needs a newer study
+  # updates that file. Only docs/design/ is checked out, and only its blobs are
+  # downloaded.
   design:
     runs-on: ubuntu-latest
     steps:
@@ -404,7 +405,7 @@ jobs:
           for kind in comp transient hpgate doubler chorus wah overdrive \
               distortion vinyl degrade lpf lpflfo spring dubverb ambverb whammy pumper \
               slicer modedelay drumdelay dubdelay dualoct ampcab mod roomverb smarttune \
-              studiopitch vocalpitch harmonizer; do
+              studiopitch vocalpitch harmonizer volume; do
             packages/segno_engine/build/bench/bench_fx_cpu \
               --kind "$kind" --blocks 2000 >> bench-fx-kinds-arm64.md
           done
@@ -635,11 +636,11 @@ jobs:
   # instantly distinguishable from a logic failure. The firmware protocol test
   # is not repeated here — it is pure fixed-size parsing already covered above.
   #
-  # It runs as three jobs (#1771). Four sanitized processes on one runner's
+  # It runs as four jobs (#1771). Four sanitized processes on one runner's
   # four vCPUs (two cores, two threads each) run at about half speed each,
   # so on one runner the suite took 14 minutes however it was spread. Each
-  # part builds only what it runs; two take half the core suite's 16 shards
-  # each, the third the rest, and the second also runs the race binaries.
+  # part builds only what it runs; three take a third of the core suite's 32
+  # shards each, and the fourth the race binaries and the rest.
   native-tests-asan:
     name: native-tests-asan (${{ matrix.part }})
     needs: changes
@@ -650,14 +651,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: core 1 of 2
+          - part: core 1 of 3
             only: core
-            core_part: 0/2
-          - part: core 2 of 2, races
-            only: core,races
-            core_part: 1/2
-          - part: the rest
-            only: rest
+            core_part: 0/3
+          - part: core 2 of 3
+            only: core
+            core_part: 1/3
+          - part: core 3 of 3
+            only: core
+            core_part: 2/3
+          - part: races and the rest
+            only: races,rest
             core_part: 0/1
     steps:
       - uses: actions/checkout@v7
@@ -790,7 +794,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install shell-test tools
-        run: sudo apt-get update && sudo apt-get install -y jq rauc squashfs-tools
+        run: sudo apt-get update && sudo apt-get install -y busybox jq rauc squashfs-tools
+      # The appliance's /bin/sh. busybox runs the applet its name says.
+      - name: Put busybox ash on the PATH
+        run: sudo ln -s "$(command -v busybox)" /usr/local/bin/ash
       # nmcli for the keyfile check in run_network_config_tests.sh, which
       # reads a keyfile with `nmcli --offline` and needs no daemon. The
       # policy-rc.d keeps the package from starting NetworkManager, which
@@ -805,6 +812,8 @@ jobs:
         run: bash deploy/yocto/meta-segno/recipes-core/images/test/run_bundle_slots_tests.sh
       - name: Run bundle collection tests
         run: bash deploy/yocto/meta-segno/recipes-core/images/test/run_bundle_collection_tests.sh
+      - name: Run mirror sync step tests
+        run: bash deploy/yocto/meta-segno/recipes-core/images/test/run_mirror_sync_tests.sh
       - name: Run update bundle hook tests
         run: bash deploy/yocto/meta-segno/recipes-core/images/test/run_bundle_hook_tests.sh
       - name: Run boot-slot recipe tests
@@ -855,6 +864,8 @@ jobs:
         run: TEST_SHELL=bash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reboot_tests.sh
       - name: Run update-ctl reboot and poweroff tests (dash)
         run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reboot_tests.sh
+      - name: Run update-ctl reboot and poweroff tests (ash)
+        run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reboot_tests.sh
       - name: Run log-persistence tests
         run: bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_log_persist_tests.sh
       - name: Run kernel cmdline tests
@@ -867,24 +878,32 @@ jobs:
         run: bash deploy/yocto/meta-segno/recipes-segno/segno-freeze-watchdog/test/run_freeze_watchdog_tests.sh
       - name: Run screen power lifecycle tests
         run: python3 deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/test_screen_power.py
-      # Twice on purpose: the appliance's /bin/sh is busybox ash, so the
-      # scripts must hold under a strict POSIX shell (dash) as well as bash.
+      # Three times on purpose: under busybox ash, the appliance's /bin/sh, and
+      # under bash and a strict POSIX shell (dash).
       - name: Run reconcile-staged tests (bash)
         run: TEST_SHELL=bash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reconcile_staged_tests.sh
       - name: Run reconcile-staged tests (dash)
         run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reconcile_staged_tests.sh
+      - name: Run reconcile-staged tests (ash)
+        run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reconcile_staged_tests.sh
       - name: Run update attempt-marker tests (bash)
         run: TEST_SHELL=bash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_update_attempt_tests.sh
       - name: Run update attempt-marker tests (dash)
         run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_update_attempt_tests.sh
+      - name: Run update attempt-marker tests (ash)
+        run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_update_attempt_tests.sh
       - name: Run update-from-file tests (bash)
         run: TEST_SHELL=bash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_update_file_tests.sh
       - name: Run update-from-file tests (dash)
         run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_update_file_tests.sh
+      - name: Run update-from-file tests (ash)
+        run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_update_file_tests.sh
       - name: Run update read-only boot tests (bash)
         run: TEST_SHELL=bash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_boot_read_only_tests.sh
       - name: Run update read-only boot tests (dash)
         run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_boot_read_only_tests.sh
+      - name: Run update read-only boot tests (ash)
+        run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_boot_read_only_tests.sh
 
   spell-check:
     uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/spell_check.yml@v2

@@ -20,6 +20,8 @@ void main() {
       expect(EngineResult.fromCode(-17), EngineResult.tracksChanged);
       expect(EngineResult.fromCode(-14), EngineResult.noInstrument);
       expect(EngineResult.fromCode(-15), EngineResult.unknownPatch);
+      expect(EngineResult.fromCode(-20), EngineResult.externalClock);
+      expect(EngineResult.fromCode(-21), EngineResult.syncLocked);
       expect(EngineResult.fromCode(-22), EngineResult.wouldClear);
     });
 

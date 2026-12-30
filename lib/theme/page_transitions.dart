@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/page_picture_transition.dart';
 
 /// Fade + subtle scale-up (96% → 100%) transition shared by
 /// [FadeScalePageTransitionsBuilder] (the app-wide theme default) and
@@ -14,16 +15,11 @@ class FadeScaleTransition extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final curved = CurvedAnimation(parent: animation, curve: Curves.easeInOut);
-    return FadeTransition(
-      opacity: curved,
-      child: ScaleTransition(
-        scale: Tween<double>(begin: 0.96, end: 1).animate(curved),
-        child: child,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => PagePictureTransition(
+    animation: animation,
+    curve: Curves.easeInOut,
+    child: child,
+  );
 }
 
 /// A plain fade + subtle scale-up route transition, wired into

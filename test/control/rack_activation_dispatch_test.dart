@@ -25,6 +25,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Input 1's chain from #1711: Reverb + Delay (its second pedal switched off
@@ -218,7 +219,7 @@ class _Rig {
   }
 
   bool lit(PedalButton button) =>
-      link.lastFrame!.activeButtonMask & (1 << button.index) != 0;
+      link.lastFrame!.onMask & (1 << button.index) != 0;
 
   /// Which racks sound, as the rig holds them and as the engine was told.
   ({bool reverb, bool chords}) sounding() => (

@@ -76,6 +76,45 @@ sealed class PedalControl {
     ),
   };
 
+  /// A copy of [jack] with this control on [target], of the same kind, in the
+  /// same place and with the same range, or values and condition.
+  ExternalJackSetup repointedIn(
+    ExternalJackSetup jack,
+    Object target, {
+    required int button,
+  }) => switch (this) {
+    PedalActivation(target: final old) => _withControls(
+      jack,
+      button,
+      (controls) => controls.repointActivation(old, target as FxBindingTarget),
+    ),
+    PedalParameter(target: final old) => _withControls(
+      jack,
+      button,
+      (controls) =>
+          controls.repointParameter(old, target as ControlValueTarget),
+    ),
+    PedalSweep(target: final old) => jack.copyWith(
+      expression: jack.expression.copyWith(
+        mappings: [
+          for (final m in jack.expression.mappings)
+            if (m.target == old)
+              _sweptOn(target as ControlValueTarget, m)
+            else
+              m,
+        ],
+      ),
+    ),
+  };
+
+  static ExpressionMapping _sweptOn(
+    ControlValueTarget target,
+    ExpressionMapping mapping,
+  ) {
+    final (heel, toe) = target.keepRange(mapping.heel, mapping.toe);
+    return ExpressionMapping(target: target, heel: heel, toe: toe);
+  }
+
   static ExternalJackSetup _withControls(
     ExternalJackSetup jack,
     int button,
@@ -136,6 +175,7 @@ class PedalControlLabels {
     required this.available,
     required this.blocked,
     required this.art,
+    this.effectRemoved = false,
   });
 
   /// Reads [control] from the cubits over [context], which rebuilds when
@@ -161,10 +201,13 @@ class PedalControlLabels {
     return PedalControlLabels(
       destination: destination,
       name: name,
-      full: target is FxParamTarget ? name : '$destination · $name',
+      full: target is FxParamTarget && name != l10n.bindingMissingEffect
+          ? name
+          : '$destination · $name',
       available: availability.resolves(target),
       blocked: blocked,
       art: expressionTargetArt(rig, target),
+      effectRemoved: controlEffectRemoved(rig, target),
     );
   }
 
@@ -175,13 +218,17 @@ class PedalControlLabels {
   final String name;
 
   /// The name of a row that stands on its own: an effect's value already
-  /// names its effect (`Delay · Mix`); any other says where it lives
-  /// (`Track 1 · Volume`).
+  /// names its effect (`Delay · Mix`); any other, and one whose effect is
+  /// missing, says where it lives (`Track 1 · Volume`).
   final String full;
 
   /// Whether the rig still has it. A control that lost its effect keeps its
   /// place and says so; it is never repointed at whatever replaced it.
   final bool available;
+
+  /// Whether it was on an effect that is not in its chain any more. It works
+  /// again if that effect comes back.
+  final bool effectRemoved;
 
   /// Why its values cannot be edited right now, or `null`. The control still
   /// works, and keeps the values it has.

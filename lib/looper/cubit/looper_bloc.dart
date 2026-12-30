@@ -5,7 +5,9 @@ import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/play_all.dart';
 import 'package:segno/app/track_mute.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 part 'looper_event.dart';
@@ -21,6 +23,9 @@ class LooperBloc({
   required final MixSettingsCoordinator _mixSettings,
   required final FxChainPersistence _fxPersistence,
   final SettingsRepository? _settings,
+
+  /// How a stopped track starts again; without it, at once.
+  final TrackTransportSettings? _transport,
   final Duration _fxPersistDebounce = const Duration(milliseconds: 300),
   final bool Function() _takeLocked = _neverLocked,
 }) extends Bloc<LooperEvent, LooperState> {
@@ -37,7 +42,8 @@ class LooperBloc({
       (event, _) => _repository.stopTrack(channel: event.channel),
     );
     on<LooperPlayPressed>(
-      (event, _) => _repository.play(channel: event.channel),
+      (event, _) =>
+          _repository.play(channel: event.channel, aligned: _startsAligned),
     );
     on<LooperClearPressed>((event, _) {
       if (_takeLocked()) return;
@@ -55,8 +61,8 @@ class LooperBloc({
     on<LooperFxHoldNoticeDismissed>(
       (_, _) => _repository.dismissFxHoldNotice(),
     );
-    on<LooperOutputFxWaitingDismissed>(
-      (_, _) => _repository.dismissOutputFxWaitingNotice(),
+    on<LooperMissingPortsDismissed>(
+      (_, _) => _repository.dismissMissingPortsNotice(),
     );
     on<LooperVolumeChanged>((event, _) {
       unawaited(
@@ -68,7 +74,7 @@ class LooperBloc({
       // poll-mirrored [state]: the snapshot is ~16 ms stale, so a fast
       // double-toggle inside the echo window would read the pre-toggle
       // value twice and re-apply the first flip (staying muted) instead of
-      // undoing it. Same discipline as `LooperTrackChainToggled` below.
+      // undoing it.
       (event, _) => _setMute(
         muted: !_repository.trackMuted(event.channel),
         channel: event.channel,
@@ -477,21 +483,6 @@ class LooperBloc({
       if (!result.isOk) return;
       _persistAfterFx(FxAddress(stage: FxStage.track, index: event.channel));
     });
-    on<LooperTrackChainToggled>((event, _) {
-      // Resolved here, against the repository's remembered intent — the same
-      // truth `ControlCubit` toggles from, and the same shape as the mute
-      // toggle above.
-      final result = _repository.setTrackChainEnabled(
-        channel: event.channel,
-        enabled: !_repository.trackChainEnabled(event.channel),
-      );
-      if (!result.isOk) return;
-      _fxPersistence.ordinaryChain(
-        FxAddress(stage: FxStage.track, index: event.channel),
-        enabled: _repository.trackChainEnabled(event.channel),
-      );
-      _persistTrackChain(event.channel);
-    });
     on<LooperOutputEffectsChanged>((event, _) {
       final result = _repository.setOutputEffects(
         bus: event.bus,
@@ -674,46 +665,19 @@ class LooperBloc({
       );
     });
     on<LooperCutSoundPressed>((_, _) => _repository.cutSound());
-    on<LooperCrownPrimaryPressed>(
-      (event, _) => _repository.crownPrimary(channel: event.channel),
+    on<LooperPlayAllPressed>(
+      (_, _) => playAllTracks(_repository, state, aligned: _startsAligned),
     );
-    on<LooperPlayAllPressed>((_, _) {
-      final looper = state;
-      final content = looper.tracks.where((track) => track.hasContent);
-      // Song and Band play one section at a time (#1077, #1323): a Play for
-      // each would start the first and leave the last waiting to replace
-      // it. Start every other track (Band's primary) and one section.
-      final sections = content.where((t) => looper.isSection(t.channel));
-      for (final track in content) {
-        if (!looper.isSection(track.channel)) {
-          _repository.play(channel: track.channel);
-        }
-      }
-      // A section that already sounds, or already waits, needs no Play: the
-      // engine reads a Play on either as a cancel of the waiting request.
-      final section = looper.sectionToStart(sections);
-      if (section != null &&
-          !looper.tracks[section].isRunning &&
-          !looper.tracks[section].isCapturing &&
-          section != looper.songWaitingSection) {
-        _repository.play(channel: section);
-      }
-    });
     on<LooperStopAllPressed>((_, _) {
       for (final track in state.tracks) {
         _repository.stopTrack(channel: track.channel);
       }
     });
     on<LooperOutputEnabledToggled>((event, _) {
-      _repository.setOutputEnabled(
-        output: event.output,
-        enabled: event.enabled,
-      );
-      // Keyed to the open device (the latency-offset precedent): the gate is
-      // a fact about this interface's socket, not about "output N" anywhere.
+      // Saved for the open interface: the gate is a fact about its socket,
+      // not about "output N" anywhere.
       unawaited(
-        _settings?.saveOutputEnabled(
-          device: _repository.state.status.deviceName,
+        _mixSettings.setOutputEnabled(
           output: event.output,
           enabled: event.enabled,
         ),
@@ -725,7 +689,9 @@ class LooperBloc({
     );
     // Persist repository-owned lane changes: inherited chains and accepted
     // mute resets on clear/new take/redo use the same lane save boundary.
-    _repository.onLaneChainChanged = _persistRepositoryLaneChain;
+    _repository
+      ..onLaneChainChanged = _persistRepositoryLaneChain
+      ..onTrackChainChanged = _persistTrackChain;
   }
 
   /// Checks whether [expected] still owns the current engine life. The
@@ -736,6 +702,8 @@ class LooperBloc({
       !isClosed && _repository.mixGeneration == expected;
 
   static bool _neverLocked() => false;
+
+  bool get _startsAligned => _transport?.live.start == TrackStart.aligned;
   late final StreamSubscription<LooperState> _subscription;
 
   /// The engine life the open Reset mixer question was asked in.
@@ -932,6 +900,9 @@ class LooperBloc({
     // later record doesn't call into a closed bloc.
     if (_repository.onLaneChainChanged == _persistRepositoryLaneChain) {
       _repository.onLaneChainChanged = null;
+    }
+    if (_repository.onTrackChainChanged == _persistTrackChain) {
+      _repository.onTrackChainChanged = null;
     }
     unawaited(_subscription.cancel());
     return super.close();

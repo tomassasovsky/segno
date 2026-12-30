@@ -176,6 +176,7 @@ class WaveformDisplayController {
   void start({required bool enabled}) {
     if (_closed || _started) return;
     _started = true;
+    _window.setHighContrast(on: _context.highContrast);
     setEnabled(enabled: enabled);
     _ready = true;
     _requestTransition();
@@ -258,6 +259,10 @@ class WaveformDisplayController {
     if (_closed || context == _context) return;
     final selectionChanged =
         context.cursor != _context.cursor || context.name != _context.name;
+    // Sent while the readout is off too: calibration is drawn there.
+    if (_started && context.highContrast != _context.highContrast) {
+      _window.setHighContrast(on: context.highContrast);
+    }
     _context = context;
     if (_running && selectionChanged) _requestFrame();
   }
@@ -403,10 +408,9 @@ class WaveformDisplayController {
   PerformanceReadout _readoutOf(LooperState looper, CaptureCount count) {
     final transport = looper.transport;
     final playhead = _repository.playhead;
-    final primary = transport.primaryTrack;
     final now = _soundingSection(looper);
     final next = looper.songWaitingSection;
-    final nowBars = now == null ? 0 : _barsOf(looper, now);
+    final nowBeats = now == null ? 0 : _beatsOf(looper, now);
     final nowAt = now == null ? 0.0 : playhead.track(now.channel);
     final track = _trackAt(looper, _context.cursor);
     // Where each loop is and the beat move every frame; they ride the wire
@@ -426,16 +430,13 @@ class WaveformDisplayController {
               state: track.state.name,
               muted: track.muted,
               primary: track.channel == transport.primaryTrack,
-              bars:
-                  track.wholeBars(
-                    transport: transport,
-                    sampleRate: looper.status.sampleRate,
-                  ) ??
-                  0,
+              bars: _barsOf(looper, track),
+              beats: _beatsOf(looper, track),
               captureBar: count.bar,
               captureOfBars: count.ofBars,
               captureSeconds: count.seconds,
               captureApproxBars: count.approxBars,
+              wait: track.wait?.name ?? '',
             ),
       tsNum: transport.tsNum,
       mode: _context.mode,
@@ -450,7 +451,6 @@ class WaveformDisplayController {
       brightness: _context.brightness,
       dimmed: _context.dimmed,
       visibleArea: _context.visibleArea,
-      highContrast: _context.highContrast,
       tracks: [
         for (final track in looper.tracks)
           ReadoutTrack(
@@ -461,20 +461,35 @@ class WaveformDisplayController {
             muted: track.muted,
             primary: track.channel == transport.primaryTrack,
             bars: _barsOf(looper, track),
+            beats: _beatsOf(looper, track),
             progress: places ? _hundredths(playhead.track(track.channel)) : 0,
+            wait: track.wait?.name ?? '',
           ),
       ],
       beat: time ? transport.currentBeat : 0,
-      loopBar: time ? _barIn(transport.loopBars, playhead.track(primary)) : 0,
+      loopBar: time
+          ? _barIn(transport.loopBeats, transport.tsNum, playhead.loop)
+          : 0,
       loopBars: transport.loopBars,
+      loopBeats: transport.loopBeats,
       countInBeatsLeft: transport.countingIn ? transport.countInBeatsLeft : 0,
       song: transport.looperMode == LooperMode.song,
       songNow: now?.channel ?? -1,
       songNext: next ?? -1,
-      songBarsLeft: nowBars - _barIn(nowBars, nowAt) + (nowBars > 0 ? 1 : 0),
+      songBarsLeft: nowBeats > 0
+          ? (nowBeats / transport.tsNum).ceil() -
+                _barIn(nowBeats, transport.tsNum, nowAt) +
+                1
+          : 0,
       songBeatsLeft: next == null || now == null
           ? 0
-          : ((1 - nowAt) * nowBars * transport.tsNum).ceil(),
+          : ((1 - nowAt) * nowBeats).ceil(),
+      waitBeatsLeft: switch (track?.wait) {
+        TrackWait.start when transport.tempoBpm > 0 =>
+          ((1 - playhead.loop) * transport.loopBeats).ceil(),
+        TrackWait.end => _repository.beatsToPassEnd(track!.channel),
+        _ => 0,
+      },
       views: _context.views,
       tuner: _context.tuner,
       pedals: _context.pedals,
@@ -503,9 +518,18 @@ class WaveformDisplayController {
       ) ??
       0;
 
-  /// The `1`-based bar at [progress] through [bars], or `0` with no bars.
-  static int _barIn(int bars, double progress) =>
-      bars <= 0 ? 0 : (progress.clamp(0.0, 0.999999) * bars).floor() + 1;
+  static int _beatsOf(LooperState looper, Track track) =>
+      track.wholeBeats(
+        transport: looper.transport,
+        sampleRate: looper.status.sampleRate,
+      ) ??
+      0;
+
+  /// The `1`-based bar of [tsNum] beats at [progress] through [beats], or
+  /// `0` with no beats.
+  static int _barIn(int beats, int tsNum, double progress) => beats <= 0
+      ? 0
+      : (progress.clamp(0.0, 0.999999) * beats / tsNum).floor() + 1;
 
   static double _hundredths(double progress) =>
       (progress.clamp(0.0, 1.0) * 100).round() / 100;

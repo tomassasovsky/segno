@@ -12,6 +12,8 @@ class MidiMappingRow {
     required this.name,
     required this.targets,
     this.warning,
+    this.removedKey,
+    this.works = true,
   });
 
   /// The mapping.
@@ -26,12 +28,21 @@ class MidiMappingRow {
   /// Why it may not do what it says — a control the rig lost, or a controller
   /// that is not connected — or `null`.
   final String? warning;
+
+  /// The first control whose effect was removed, or `null`. The row then
+  /// offers to choose another.
+  final String? removedKey;
+
+  /// Whether anything it drives is still there, so turning it on or off does
+  /// something.
+  final bool works;
 }
 
 /// The saved mappings of the input in use, as the SetupMidi board lists
 /// them: the control, an arrow, what it drives, what it last received, and
 /// the chevron into the editor, each row 84 high over a rule. The switch
-/// before the chevron turns a mapping on or off at once.
+/// before the chevron turns a mapping on or off at once. A mapping that lost
+/// an effect offers "Choose another" where its last message was.
 class MidiMappingRows extends StatelessWidget {
   /// Creates a [MidiMappingRows].
   const new({
@@ -39,6 +50,7 @@ class MidiMappingRows extends StatelessWidget {
     required this.levels,
     required this.onEdit,
     required this.onEnabled,
+    required this.onChooseAnother,
     super.key,
   });
 
@@ -54,6 +66,10 @@ class MidiMappingRows extends StatelessWidget {
   /// Turns a mapping on or off.
   final void Function(MidiMapping mapping, {required bool enabled}) onEnabled;
 
+  /// Chooses something else for the control `key` of a mapping, whose effect
+  /// was removed.
+  final void Function(MidiMapping mapping, String key) onChooseAnother;
+
   @override
   Widget build(BuildContext context) => ListView.builder(
     padding: EdgeInsets.zero,
@@ -66,6 +82,7 @@ class MidiMappingRows extends StatelessWidget {
         reading: levels[row.mapping.source],
         onEdit: () => onEdit(row.mapping),
         onEnabled: (enabled) => onEnabled(row.mapping, enabled: enabled),
+        onChooseAnother: (key) => onChooseAnother(row.mapping, key),
       );
     },
   );
@@ -78,6 +95,7 @@ class _Row extends StatelessWidget {
     required this.reading,
     required this.onEdit,
     required this.onEnabled,
+    required this.onChooseAnother,
   });
 
   final MidiMappingRow row;
@@ -85,6 +103,7 @@ class _Row extends StatelessWidget {
   final MidiControlEvent? reading;
   final VoidCallback onEdit;
   final ValueChanged<bool> onEnabled;
+  final ValueChanged<String> onChooseAnother;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +111,7 @@ class _Row extends StatelessWidget {
     final id = row.mapping.id;
     final enabled = row.mapping.enabled;
     final warning = row.warning;
+    final removedKey = row.removedKey;
     // A mapping that is off keeps its row, drawn back, so it can be turned
     // on again where it was; its switch stays at full strength.
     final dim = enabled ? 1.0 : 0.4;
@@ -169,26 +189,38 @@ class _Row extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const SizedBox(width: 18),
-                      _Level(
-                        key: Key('midi_row_meter_$id'),
-                        reading: reading,
-                        continuous:
-                            row.mapping.behavior == MidiBehavior.continuous,
-                      ),
+                      if (removedKey == null) ...[
+                        const SizedBox(width: 18),
+                        _Level(
+                          key: Key('midi_row_meter_$id'),
+                          reading: reading,
+                          continuous:
+                              row.mapping.behavior == MidiBehavior.continuous,
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ),
-              const SizedBox(width: 18),
-              SetupSwitch(
-                key: Key('midi_row_enable_$id'),
-                on: enabled,
-                semanticLabel: enabled
-                    ? l10n.a11yMidiDisableMapping(row.name)
-                    : l10n.a11yMidiEnableMapping(row.name),
-                onChanged: onEnabled,
-              ),
+              if (removedKey != null) ...[
+                const SizedBox(width: 18),
+                SetupButton(
+                  key: Key('midi_row_choose_$id'),
+                  label: l10n.bindingChooseAnother,
+                  onTap: () => onChooseAnother(removedKey),
+                ),
+              ],
+              if (row.works) ...[
+                const SizedBox(width: 18),
+                SetupSwitch(
+                  key: Key('midi_row_enable_$id'),
+                  on: enabled,
+                  semanticLabel: enabled
+                      ? l10n.a11yMidiDisableMapping(row.name)
+                      : l10n.a11yMidiEnableMapping(row.name),
+                  onChanged: onEnabled,
+                ),
+              ],
               const SizedBox(width: 18),
               SetupGlyphIcon(
                 SetupGlyph.chevron,

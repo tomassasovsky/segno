@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:test/test.dart';
 
+import 'helpers/analysis_file.dart';
+
 /// One chunk: its id, its size and its body, padded to an even length.
 List<int> _chunk(String id, List<int> body, {int? size}) {
   final head = ByteData(8)..setUint32(4, size ?? body.length);
@@ -401,6 +403,15 @@ void main() {
       final sample = (await kept.read(place))!;
       expect(sample.markers, isEmpty);
       expect(sample.int16, [7, 8]);
+    });
+
+    test("reads a sample's onsets beside its markers", () async {
+      LiveSamples.analysisOf(source)
+          .writeAsBytesSync(analysisWithOnsets([0, 1, 2], [0, 1]));
+      expect(await kept.keep(source, place), isTrue);
+      final sample = (await kept.read(place))!;
+      expect(sample.markers, [0, 1, 2]);
+      expect(sample.onsets, [0, 1]);
     });
 
     test('reads no markers from an analysis file over the limit', () async {

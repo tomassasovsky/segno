@@ -312,6 +312,22 @@ void main() {
     expect(touches, 1);
   });
 
+  test('High contrast reaches a readout that is off, and one that comes up '
+      'after it was set', () async {
+    final first = <bool>[];
+    startReadout().link.highContrasts.listen(first.add);
+    await service.close();
+    await settle();
+    service.setHighContrast(on: true);
+    await settle();
+    expect(first.last, isTrue);
+
+    final second = <bool>[];
+    startReadout().link.highContrasts.listen(second.add);
+    await settle();
+    expect(second, [true]);
+  });
+
   group('touch calibration', () {
     test('draws a target on the readout and brings its taps back', () async {
       final link = startReadout();

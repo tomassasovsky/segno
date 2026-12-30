@@ -16,10 +16,12 @@ class SessionPreview {
     required this.tracks,
     required this.fxCount,
     required this.sampleRate,
+    this.trackNames,
     this.backingCount = 0,
     this.hasMixdown = false,
     this.looperMode = LooperMode.multi,
     this.loopBars = 0,
+    this.loopBeats = 0,
     this.inputChains = const [],
     this.trackChains = const [],
     this.allTracksChain = '',
@@ -35,6 +37,11 @@ class SessionPreview {
 
   /// The populated tracks, in channel order.
   final List<SessionPreviewTrack> tracks;
+
+  /// The names the session gives its tracks, by channel; a track with its
+  /// default name is not in it. Null when the session was saved before
+  /// sessions carried names (schema 24).
+  final Map<int, String>? trackNames;
 
   /// Effect entries across every chain stage.
   final int fxCount;
@@ -52,6 +59,10 @@ class SessionPreview {
   /// The loop length in bars the session's grid is set to; 0 when it has
   /// none.
   final int loopBars;
+
+  /// The loop length in beats, also when they do not make whole bars; 0 when
+  /// it has none.
+  final int loopBeats;
 
   /// The stored chain of each input that has one, in input order. Like every
   /// chain here it is the manifest's own string: this package does not look

@@ -234,6 +234,7 @@ class _ActionChooserState<T> extends State<ActionChooser<T>> {
                                                   'pedal_choice_${shown[i].id}',
                                                 ),
                                                 label: shown[i].label,
+                                                detail: shown[i].detail,
                                                 current:
                                                     shown[i].value ==
                                                     widget.current,
@@ -361,22 +362,25 @@ class _GroupRow extends StatelessWidget {
   );
 }
 
-/// An action: its name, and a tick on the one the control does now.
+/// An action: its name, a line on what it does where the name does not say,
+/// and a tick on the one the control does now.
 class _ActionRow extends StatelessWidget {
   const new({
     required this.label,
+    required this.detail,
     required this.current,
     required this.onTap,
     super.key,
   });
 
   final String label;
+  final String? detail;
   final bool current;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => BoardTappable(
-    semanticLabel: label,
+    semanticLabel: [label, ?detail].join(', '),
     selected: current,
     onTap: onTap,
     builder: (context, pressed) => AnimatedContainer(
@@ -400,7 +404,21 @@ class _ActionRow extends StatelessWidget {
       child: Row(
         spacing: 16,
         children: [
-          Expanded(child: BoardText(label, size: 25, weight: FontWeight.w700)),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                BoardText(label, size: 25, weight: FontWeight.w700),
+                if (detail case final detail?)
+                  BoardText(
+                    detail,
+                    size: 18,
+                    color: context.stagePalette.muted,
+                  ),
+              ],
+            ),
+          ),
           if (current)
             SizedBox.square(
               dimension: 30,

@@ -1,6 +1,7 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
+import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
 import 'package:segno/control/binding/foot_fx_words.dart';
 import 'package:segno/control/binding/pedal_binding.dart';
@@ -11,6 +12,7 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_speed.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/foot_mode_name.dart';
 
 /// The pedals the readout's Pedals view and foot mode take-over draw, in
 /// the console's order from Undo rightwards: the rear pair, then the front
@@ -33,15 +35,19 @@ const List<PedalButton> kReadoutPedals = [
 /// takes over.
 ///
 /// [bank] is the bank the track pedals reach, [trackNames] every track's
-/// stored name, and [pedalSetup] what Custom mode's pedals were given. [fx]
+/// stored name, [selected] the selected track, which Custom's Stop, Undo and
+/// Rec/Play act on, and [pedalSetup] what Custom mode's pedals were given. [fx]
 /// is what each pedal drives in FX mode, so both screens say the same words.
 /// The Mixer pages on its own, so its track pedals follow [mixer] instead of
 /// [bank]; on an Inputs page they reach what [mixerInput] names by slot.
+/// [inputName] is what a live input or an instrument is called.
 ReadoutPedals? readoutPedalsOf(
   AppLocalizations l10n, {
   required InteractionMode mode,
   required int bank,
   required List<String> trackNames,
+  required SelectedTrack selected,
+  required String Function(int input) inputName,
   FootFxProjection? fx,
   PedalSetup pedalSetup = const PedalSetup(),
   FootMixerSelection mixer = const FootMixerSelection(),
@@ -50,8 +56,12 @@ ReadoutPedals? readoutPedalsOf(
   if (mode == InteractionMode.tuner) return null;
   final mixerInputs =
       mode == InteractionMode.mixer && mixer.domain == FootMixerDomain.inputs;
+  final fxInputs =
+      mode == InteractionMode.fx && fx?.view.domain == FootMixerDomain.inputs;
   // The track pedals are 1 to 4 on every page of inputs.
-  final reached = mode != InteractionMode.mixer
+  final reached = fxInputs
+      ? 0
+      : mode != InteractionMode.mixer
       ? bank
       : mixerInputs
       ? 0
@@ -77,7 +87,13 @@ ReadoutPedals? readoutPedalsOf(
           ? l10n.actionModeExit
           : press == null
           ? ''
-          : controlActionLabel(l10n, trackNames, press);
+          : selectedTrackCommandLabel(
+                  l10n,
+                  trackNames,
+                  press,
+                  selected: selected,
+                ) ??
+                controlActionLabel(l10n, trackNames, press);
     }
     if (button == PedalButton.mode) {
       return mode.isPlateState ? l10n.readoutPedalModes : l10n.actionModeExit;
@@ -96,12 +112,18 @@ ReadoutPedals? readoutPedalsOf(
       },
       InteractionMode.fx => switch (button) {
         PedalButton.undo => l10n.readoutPedalUndo,
+        PedalButton.bank when fxInputs => l10n.footSessionsNextPage,
         PedalButton.bank =>
           bank == 0
               ? l10n.footMixerTracksPage(5, 8)
               : l10n.footMixerTracksPage(1, 4),
         _ when fx != null =>
-          FootFxWords(l10n, trackNames).press(fx[button]) ?? '',
+          FootFxWords(
+                l10n,
+                trackNames,
+                inputName: inputName,
+              ).press(fx[button], named: true) ??
+              '',
         _ => '',
       },
       InteractionMode.mixer => switch (button) {
@@ -137,7 +159,45 @@ ReadoutPedals? readoutPedalsOf(
           SpeedFactor.eightfold => l10n.footSpeedEightfold,
           null => '',
         },
+      InteractionMode.transpose => switch (button) {
+        PedalButton.undo => l10n.footTransposeDown,
+        PedalButton.clear => l10n.footTransposeUp,
+        PedalButton.bank => l10n.footTransposeSwitchBank,
+        _ when track => l10n.actionSelectTrack(trackName(button)),
+        _ => '',
+      },
+      InteractionMode.quantize => switch (button) {
+        PedalButton.undo => l10n.footQuantizeCoarser,
+        PedalButton.clear => l10n.footQuantizeFiner,
+        PedalButton.bank => l10n.footTransposeSwitchBank,
+        _ when track => l10n.actionSelectTrack(trackName(button)),
+        _ => '',
+      },
+      InteractionMode.tempo => switch (button) {
+        PedalButton.undo => l10n.stageTempoSlower,
+        PedalButton.clear => l10n.stageTempoFaster,
+        PedalButton.track1 => l10n.loopTempoTap,
+        PedalButton.track2 => l10n.loopTempoHearClick,
+        PedalButton.track3 => l10n.loopTempoCountIn,
+        PedalButton.track4 => l10n.stageTempoHalf,
+        _ => '',
+      },
+      InteractionMode.bounce => switch (button) {
+        PedalButton.undo => l10n.readoutPedalUndo,
+        PedalButton.clear => l10n.readoutPedalBounceOptions,
+        PedalButton.bank => l10n.actionNextBank,
+        _ when track => l10n.actionSelectTrack(trackName(button)),
+        _ => '',
+      },
+      InteractionMode.backing => switch (button) {
+        PedalButton.undo => l10n.footBackingPrevious,
+        PedalButton.clear => l10n.stageBackingNext,
+        PedalButton.bank => l10n.footBackingNextPage,
+        _ when track => l10n.readoutPedalBackingFile,
+        _ => '',
+      },
       InteractionMode.peel => switch (button) {
+        PedalButton.undo => l10n.readoutPedalUndo,
         PedalButton.bank => l10n.footPeelSwitchBank,
         _ when track => l10n.readoutPedalPeelTrack(trackName(button)),
         _ => '',
@@ -167,6 +227,14 @@ ReadoutPedals? readoutPedalsOf(
     };
   }
 
+  // Custom's Undo names its track, and still undoes as Tracks' does.
+  bool differs(PedalButton button) =>
+      job(mode, button) != job(InteractionMode.record, button) &&
+      !(mode == InteractionMode.custom &&
+          button == PedalButton.undo &&
+          pedalSetup.customFor(button, bank: bank).press ==
+              const CommandAction(ControlCommand.undo));
+
   String name(PedalButton button) => switch (button) {
     PedalButton.undo => l10n.readoutPedalUndo,
     PedalButton.clear => l10n.readoutPedalClear,
@@ -176,8 +244,8 @@ ReadoutPedals? readoutPedalsOf(
   };
 
   return ReadoutPedals(
-    title: l10n.readoutFootModeTitle(_modeName(l10n, mode)).toUpperCase(),
-    help: _help(l10n, mode),
+    title: l10n.readoutFootModeTitle(footModeName(l10n, mode)).toUpperCase(),
+    help: fxInputs ? l10n.readoutPedalHelpFxInputs : _help(l10n, mode),
     tone: readoutModeToneOf(mode),
     pedals: [
       for (final button in kReadoutPedals)
@@ -185,7 +253,7 @@ ReadoutPedals? readoutPedalsOf(
           button: button.name,
           name: name(button),
           job: job(mode, button),
-          differs: job(mode, button) != job(InteractionMode.record, button),
+          differs: differs(button),
           exit: button == PedalButton.mode && !mode.isPlateState,
         ),
     ],
@@ -201,26 +269,16 @@ ReadoutModeTone readoutModeToneOf(InteractionMode mode) => switch (mode) {
   InteractionMode.fade ||
   InteractionMode.reverse ||
   InteractionMode.speed ||
+  InteractionMode.transpose ||
+  InteractionMode.quantize ||
+  InteractionMode.tempo ||
+  InteractionMode.bounce ||
+  InteractionMode.backing ||
   InteractionMode.peel ||
   InteractionMode.tuner ||
   InteractionMode.multiply ||
   InteractionMode.divide ||
   InteractionMode.sessions => ReadoutModeTone.tool,
-};
-
-String _modeName(AppLocalizations l10n, InteractionMode mode) => switch (mode) {
-  InteractionMode.record || InteractionMode.mute => l10n.readoutFootModeTracks,
-  InteractionMode.fx => l10n.actionModeFx,
-  InteractionMode.custom => l10n.actionModeCustom,
-  InteractionMode.mixer => l10n.footMixerTitle,
-  InteractionMode.fade => l10n.actionModeFade,
-  InteractionMode.reverse => l10n.actionModeReverse,
-  InteractionMode.speed => l10n.actionModeSpeed,
-  InteractionMode.peel => l10n.actionModePeel,
-  InteractionMode.tuner => l10n.actionModeTuner,
-  InteractionMode.multiply => l10n.actionModeMultiply,
-  InteractionMode.divide => l10n.actionModeDivide,
-  InteractionMode.sessions => l10n.actionModeSessions,
 };
 
 String _help(AppLocalizations l10n, InteractionMode mode) => switch (mode) {
@@ -232,6 +290,11 @@ String _help(AppLocalizations l10n, InteractionMode mode) => switch (mode) {
   InteractionMode.fade => l10n.readoutPedalHelpFade,
   InteractionMode.reverse => l10n.readoutPedalHelpReverse,
   InteractionMode.speed => l10n.readoutPedalHelpSpeed,
+  InteractionMode.transpose => l10n.readoutPedalHelpTranspose,
+  InteractionMode.quantize => l10n.readoutPedalHelpQuantize,
+  InteractionMode.tempo => l10n.readoutPedalHelpTempo,
+  InteractionMode.bounce => l10n.readoutPedalHelpBounce,
+  InteractionMode.backing => l10n.readoutPedalHelpBacking,
   InteractionMode.peel => l10n.readoutPedalHelpPeel,
   InteractionMode.tuner => l10n.readoutPedalHelpTuner,
   InteractionMode.multiply => l10n.readoutPedalHelpMultiply,

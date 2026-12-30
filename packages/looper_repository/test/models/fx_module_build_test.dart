@@ -254,8 +254,11 @@ void main() {
   });
 
   group('building a whole rack', () {
-    test('Master Vol becomes the rack level, on the last entry, and no '
-        'module parameter', () {
+    double volumeDb(BuiltInEffect entry) =>
+        TrackEffectType.volume.params.single.valueAt(entry.params.first);
+
+    test('Master Vol becomes a Volume pedal after the others, and no other '
+        "pedal's level (SEG-285)", () {
       final entries = fxRackEntries(
         _preset(const {
           'Comp': 1,
@@ -265,63 +268,42 @@ void main() {
         }),
       );
 
-      expect(entries.map((e) => e.module), ['Compressor', 'Delay']);
-      // Read back the way the editor reads a rack's level.
-      final group = fxChainGroups([
-        for (final e in entries)
-          e.copyWith(
-            rack: const FxRack(id: 'r', name: 'Rack'),
-          ),
-      ]).single;
+      expect(entries.map((e) => e.module), ['Compressor', 'Delay', 'Volume']);
+      expect(entries.last.type, TrackEffectType.volume);
+      expect(entries.last.enabled, isTrue);
       // 0.7083 is -12 + 24 * 0.7083 = 5.0 dB on the Looper X's scale.
-      expect(fxRackLevelDb(group.channels.level), 5.0);
-      expect(group.channels.level, closeTo(1.7783, 1e-4));
-      expect(entries.first.channels, FxChannels.defaults);
+      expect(volumeDb(entries.last), closeTo(5, 1e-3));
       for (final entry in entries) {
+        expect(entry.channels, FxChannels.defaults);
+      }
+      for (final entry in entries.take(2)) {
         expect(entry.source.containsKey('Master Vol'), isFalse);
       }
     });
 
-    test('a preset without Master Vol leaves the rack at unity', () {
-      final entries = fxRackEntries(_preset(const {'Delay': 1}));
-
-      expect(entries.single.channels.level, 1);
-    });
-
-    test('Master Vol 0.5 is unity, and a level above +6 dB plays as set', () {
-      expect(
-        fxRackEntries(_preset(const {'Delay': 1, 'Master Vol': 0.5}))
-            .single
-            .channels
-            .level,
-        1,
-      );
-      // Guitar Rack / Rhythm Atmos: +10.6 dB, past the old ceiling of x2.
-      final loud = fxRackEntries(
-        _preset(const {'Delay': 1, 'Master Vol': 0.94166667}),
-      ).single.channels.level;
-      expect(fxRackLevelDb(loud), 10.6);
-      expect(loud, closeTo(3.3884, 1e-4));
+    test('a preset without Master Vol, or with it at 0 dB, has no Volume '
+        'pedal', () {
+      for (final params in const [
+        {'Delay': 1.0},
+        {'Delay': 1.0, 'Master Vol': 0.5},
+      ]) {
+        final entry = fxRackEntries(_preset(params)).single;
+        expect(entry.module, 'Delay');
+        expect(entry.channels.level, 1);
+      }
     });
 
     test('a Master Vol outside 0..1 is clamped to -12 and +12 dB', () {
-      final low = fxRackEntries(_preset(const {'Delay': 1, 'Master Vol': -0.2}))
-          .single
-          .channels
-          .level;
-      final high = fxRackEntries(_preset(const {'Delay': 1, 'Master Vol': 1.3}))
-          .single
-          .channels
-          .level;
+      double at(double setting) => volumeDb(
+        fxRackEntries(_preset({'Delay': 1, 'Master Vol': setting})).last,
+      );
 
-      expect(fxRackLevelDb(low), -12);
-      expect(low, closeTo(0.2512, 1e-4));
-      expect(fxRackLevelDb(high), 12);
-      expect(high, closeTo(3.9811, 1e-4));
+      expect(at(-0.2), -12);
+      expect(at(1.3), 12);
     });
 
-    test('only the modules the preset turns on, with the level on the last '
-        'one kept when the last module is off (#1513)', () {
+    test('only the modules the preset turns on, and its Volume '
+        '(#1513)', () {
       final preset = _preset(const {
         'Comp': 1,
         'Delay': 0,
@@ -332,11 +314,9 @@ void main() {
       final all = fxRackEntries(preset);
       final on = fxRackEntries(preset, onlyEnabled: true);
 
-      expect(all.map((e) => e.module), ['Compressor', 'Delay']);
-      expect(on.map((e) => e.module), ['Compressor']);
-      expect(on.single.enabled, isTrue);
-      expect(fxRackLevelDb(on.single.channels.level), 5.0);
-      expect(on.single.params, all.first.params);
+      expect(all.map((e) => e.module), ['Compressor', 'Delay', 'Volume']);
+      expect(on.map((e) => e.module), ['Compressor', 'Volume']);
+      expect(on.first.params, all.first.params);
     });
   });
 
@@ -1246,6 +1226,7 @@ void main() {
           'Ambience': FxModulePath.amb,
           'Compressor': null,
           'Parametric EQ': null,
+          'Volume': null,
         },
       );
       // Outside a rack an entry runs on no path, and so does a Dub path
@@ -1277,6 +1258,7 @@ void main() {
         null,
         null,
         null,
+        null,
       ]);
       // Every other family's modules run on none, the Studio, Vocal and Vocal
       // Tuner doublers included (their presets carry no Doubler Sep).
@@ -1299,7 +1281,7 @@ void main() {
       final engine = trackEffectsToEngine(entries);
       expect(
         [for (final e in engine) e.toJson()['rackPath']],
-        ['dub', 'dub', 'dub', 'amb', null, null],
+        ['dub', 'dub', 'dub', 'amb', null, null, null],
       );
     });
 
@@ -1730,7 +1712,12 @@ void main() {
       for (final name in names) {
         final entries = fxRackEntries(guitar(name));
         final gate = entries.first;
-        expect(entries, hasLength(8), reason: name);
+        // A Volume pedal closes the ones that change their level.
+        expect(
+          entries.where((e) => e.type != TrackEffectType.volume),
+          hasLength(8),
+          reason: name,
+        );
         expect(gate.module, 'High-pass gate', reason: name);
         expect(gate.type, TrackEffectType.hpGate, reason: name);
         expect(gate.variant, 'Guitar Rack', reason: name);
@@ -1754,15 +1741,15 @@ void main() {
         'Modulation',
         'Spring reverb',
         'Delay',
+        'Volume',
       ]);
       final built = fxRackEntries(source);
       final pedals = [
         for (final module in fxPresetModules(source))
           fxModuleEntry(module, source),
       ];
-      expect(built.skip(1).take(6), pedals.take(6));
-      // The rack level still rides the last entry.
-      expect(built.last.channels.level, fxRackLevelGainAt(0.45));
+      expect(built.skip(1), pedals);
+      expect(built.last.params.first, closeTo(0.45, 1e-6));
     });
 
     test("keeps the Vocal Rack's gate the Looper X's: its release at the "

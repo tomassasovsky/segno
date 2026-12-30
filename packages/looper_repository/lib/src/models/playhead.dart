@@ -11,12 +11,17 @@ import 'package:equatable/equatable.dart';
 class Playhead extends Equatable {
   /// Creates a [Playhead].
   const new({
+    this.loop = 0,
     this.tracks = const [],
     this.captures = const [],
     this.tempoEstimateBpm = 0,
     this.tempoConfidence = 0,
     this.tempoEstimateTrack = -1,
   });
+
+  /// The shared loop's position as a share of it, `0..1`; `0` without one. It
+  /// moves on while the track that set the loop is stopped.
+  final double loop;
 
   /// Each track's play position as a share of its loop, `0..1`, indexed by
   /// channel. `0` while the track has no length. A take recording over a
@@ -58,6 +63,7 @@ class Playhead extends Equatable {
 
   @override
   List<Object?> get props => [
+    loop,
     tracks,
     captures,
     tempoEstimateBpm,

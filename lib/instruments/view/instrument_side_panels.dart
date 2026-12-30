@@ -15,6 +15,7 @@ import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
 import 'package:segno/instruments/view/played_by_page.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_names.dart';
@@ -241,6 +242,10 @@ class LiveSoundBlock extends StatelessWidget {
       (cubit) => cubit.state.forInput(source),
     );
     final monitors = context.read<MonitorCubit>();
+    // Both rows need the factory effects; pressing one reads them again.
+    final effectsFailed = context.select<FxCatalogueCubit, bool>(
+      (cubit) => cubit.state.status == FxCatalogueStatus.failed,
+    );
     return BoardBlock(
       title: l10n.instrumentsLiveSound,
       gap: 12,
@@ -318,6 +323,17 @@ class LiveSoundBlock extends StatelessWidget {
               ),
             ],
           ),
+          if (effectsFailed)
+            Semantics(
+              liveRegion: true,
+              child: BoardText(
+                l10n.fxCatalogueFailedRow,
+                key: const Key('instruments_effects_failed'),
+                size: 18,
+                color: context.stagePalette.muted,
+                maxLines: 2,
+              ),
+            ),
         ],
       ),
     );

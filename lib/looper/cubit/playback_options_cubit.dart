@@ -77,6 +77,21 @@ class PlaybackOptionsCubit({required PlaybackSettings settings})
     );
   }
 
+  /// Sets Quantize for [channel] (null: the default); a null [value] on a
+  /// track removes its override (Use default).
+  Future<void> setLoopQuantize({
+    required LoopQuantize? value,
+    int? channel,
+  }) async {
+    final address = channel == null
+        ? const AudioTempoAddress.defaults()
+        : AudioTempoAddress.track(channel);
+    await _settings.loopQuantizeOwner.update(
+      (live) => live.withValue(address, value),
+      address: address,
+    );
+  }
+
   @override
   Future<void> close() async {
     await _subscription.cancel();

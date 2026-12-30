@@ -38,6 +38,11 @@ abstract final class ScreenLinkOp {
   /// Main to readout: draw nothing (the readout preference is off).
   static const hide = 'hide';
 
+  /// Main to readout: whether the high-contrast colours are on, under `on`.
+  /// Sent whether or not the readout is drawn, because calibration is drawn
+  /// there either way.
+  static const highContrast = 'highContrast';
+
   /// Main to readout: one waveform frame, with `seq`, `progress`,
   /// `selectedTrack` and, only when the peaks changed, `samples`.
   static const waveform = 'waveform';

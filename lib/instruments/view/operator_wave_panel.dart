@@ -282,7 +282,7 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
                   l10n.deviceEditorHarmonicsCaption,
                   color: focused
                       ? context.stagePalette.accent
-                      : context.stagePalette.keyLabel,
+                      : context.stagePalette.faintText,
                 ),
                 Expanded(
                   child: Stack(

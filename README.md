@@ -124,9 +124,8 @@ Two sibling repositories hold the rest of the project:
 [segno-hardware](https://github.com/tomassasovsky/segno-hardware) has the PCBs
 (KiCad), the enclosure generator (Python/CadQuery) and the manufacturing files,
 and [segno-design](https://github.com/tomassasovsky/segno-design) has the
-design's history and studies. The UI design itself is a Penpot file on a
-self-hosted Penpot server; segno-design keeps snapshots of it, and the
-earlier Pencil file (`segno-ui.pen`), now frozen.
+design's history and studies, with the snapshots of the earlier Penpot and
+Pencil design files. The app itself is the reference for its current design.
 
 ## Building
 

@@ -541,6 +541,8 @@ class _SetChoice extends StatelessWidget {
           ),
         ),
         child: Stack(
+          // The tick reaches 4 px into the padding.
+          clipBehavior: Clip.none,
           children: [
             Align(
               alignment: AlignmentDirectional.centerStart,
@@ -554,22 +556,26 @@ class _SetChoice extends StatelessWidget {
               ),
             ),
             if (chosen)
+              // Level with the words, which are alone in the card.
               Positioned(
-                top: 2,
+                top: 0,
+                bottom: 0,
                 right: -4,
-                child: Container(
-                  width: 30,
-                  height: 30,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: context.stagePalette.ink,
-                    shape: BoxShape.circle,
-                  ),
-                  child: SizedBox.square(
-                    dimension: 20,
-                    child: CustomPaint(
-                      painter: PedalPageCheck(
-                        colour: context.stagePalette.ground,
+                child: Center(
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: context.stagePalette.ink,
+                      shape: BoxShape.circle,
+                    ),
+                    child: SizedBox.square(
+                      dimension: 20,
+                      child: CustomPaint(
+                        painter: PedalPageCheck(
+                          colour: context.stagePalette.ground,
+                        ),
                       ),
                     ),
                   ),

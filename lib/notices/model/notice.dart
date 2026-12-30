@@ -40,6 +40,7 @@ class NoticeActionOf<L> {
     this.icon,
     this.id,
     this.filled = false,
+    this.closes = false,
   });
 
   /// The button's label.
@@ -57,6 +58,10 @@ class NoticeActionOf<L> {
   /// Whether the button is the white one, for a task the message invites
   /// (`ExternalPlugged`'s Set up).
   final bool filled;
+
+  /// Whether the button only takes the message away: drawn as a close cross
+  /// at the message's end, with [label] read out.
+  final bool closes;
 }
 
 /// One target a brief confirmation changed, and its value (SEG-230).
@@ -99,6 +104,7 @@ class NoticeOf<L> {
     required this.title,
     this.tone = NoticeTone.neutral,
     this.body,
+    this.shortBody,
     this.overline,
     this.icon,
     this.action,
@@ -121,6 +127,9 @@ class NoticeOf<L> {
 
   /// A second part: the consequence or what to do.
   final NoticeTextOf<L>? body;
+
+  /// What a bar says in place of [body] where that does not fit on one line.
+  final NoticeTextOf<L>? shortBody;
 
   /// A track's message: the short cause over it.
   final NoticeTextOf<L>? overline;
@@ -178,4 +187,13 @@ class NoticeOf<L> {
 
   /// How long the message stays up: [settle], then [duration].
   Duration get onScreen => settle + duration;
+
+  /// How long the time line stays full before it shrinks: [settle] for a
+  /// brief confirmation; for the rest, until the message has faded in, so
+  /// the line is first seen as wide as the message (SEG-281). The message
+  /// stays up no longer for it.
+  Duration get lineHold => brief ? settle : const Duration(milliseconds: 200);
+
+  /// How long the time line takes to shrink, after [lineHold].
+  Duration get lineRun => onScreen - lineHold;
 }

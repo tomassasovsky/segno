@@ -106,10 +106,8 @@ class InstrumentsRig {
   /// Builds the rig; [start] loads it.
   new() {
     looperEngine = FakeAudioEngine();
-    looper = LooperRepository(
-      engine: looperEngine,
-      ticker: const Stream.empty(),
-    )..startEngine(const EngineConfig());
+    looper = LooperRepository(engine: looperEngine, ticker: looperTicks.stream)
+      ..startEngine(const EngineConfig());
     mix = MixSettingsCoordinator(
       log: silentLog,
       repository: looper,
@@ -168,6 +166,9 @@ class InstrumentsRig {
     midiCaptures.firstWhere((c) => c.session?.device == id).send(input);
     await Future<void>.delayed(Duration.zero);
   }
+
+  /// Each event polls the looper.
+  final looperTicks = StreamController<void>.broadcast();
 
   /// The store the settings write.
   final store = FailingStore();

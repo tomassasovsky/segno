@@ -9,6 +9,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/view/fade_unit_choice.dart';
 import 'package:segno/looper/view/foot_fade_view.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
@@ -33,7 +34,10 @@ void main() {
   late LooperRepository repository;
   late Map<PedalButton, Object> contacts;
 
-  setUpAll(() => registerFallbackValue(Object()));
+  setUpAll(() {
+    registerFallbackValue(Object());
+    registerFallbackValue(PedalButton.track1);
+  });
 
   setUp(() {
     control = _Control();
@@ -77,25 +81,33 @@ void main() {
 
   // Storage I/O runs outside the fake clock: awaiting it inside the
   // widget-test zone never completes.
-  Future<void> durations(WidgetTester tester, {bool load = true}) =>
-      tester.runAsync(() async {
-        final store = SettingsRepository(store: FakeKeyValueStore());
-        await store.saveFadeDurations(
-          FadeDurations(overrides: const {1: 8000}),
-        );
-        repository = LooperRepository(
-          engine: FakeAudioEngine(),
-          ticker: const Stream.empty(),
-        );
-        settings = FadeSettings(
-          log: silentLog,
-          repository: repository,
-          settings: store,
-          blocked: () => false,
-          sessionBlocked: () => false,
-        );
-        if (load) await settings.load();
-      });
+  Future<void> durations(
+    WidgetTester tester, {
+    bool load = true,
+    FadeUnit unit = FadeUnit.seconds,
+    bool Function()? blocked,
+  }) => tester.runAsync(() async {
+    final store = SettingsRepository(store: FakeKeyValueStore());
+    await store.saveFadeDurations(
+      FadeDurations(
+        unit: unit,
+        overrides: const {1: 8000},
+        passOverrides: const {1: 0.25},
+      ),
+    );
+    repository = LooperRepository(
+      engine: FakeAudioEngine(),
+      ticker: const Stream.empty(),
+    );
+    settings = FadeSettings(
+      log: silentLog,
+      repository: repository,
+      settings: store,
+      blocked: blocked ?? () => false,
+      sessionBlocked: () => false,
+    );
+    if (load) await settings.load();
+  });
 
   void given(ControlState state) => whenListen(
     control,
@@ -106,9 +118,11 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     bool load = true,
+    FadeUnit unit = FadeUnit.seconds,
     AppearanceCubit? appearance,
+    bool Function()? blocked,
   }) async {
-    await durations(tester, load: load);
+    await durations(tester, load: load, unit: unit, blocked: blocked);
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -143,6 +157,15 @@ void main() {
     matching: find.text(value),
   );
 
+  Finder clearHold(String words) => find.descendant(
+    of: find.byKey(const Key('foot_hold_clear')),
+    matching: find.text(words),
+  );
+  Finder choice(String unit) => find.descendant(
+    of: find.byType(FadeUnitChoice),
+    matching: find.text(unit),
+  );
+
   testWidgets('the columns show each fade, its state and its time', (
     tester,
   ) async {
@@ -158,13 +181,16 @@ void main() {
     // Track 2 is faded out: its pedal fades it in. Track 3 is fading out.
     expect(find.text('Fade out'), findsOneWidget);
     expect(find.text('Fade in'), findsNWidgets(2));
-    expect(find.text('Fade time'), findsNWidgets(3));
+    // The three pedals' Holds, and the name of the Loops and Seconds choice.
+    expect(find.text('Fade time'), findsNWidgets(4));
     expect(find.text('Bank B'), findsOneWidget);
     expect(find.text('Time −'), findsOneWidget);
     expect(
       find.textContaining('Reset default', findRichText: true),
-      findsNWidgets(2),
+      findsOneWidget,
     );
+    // Holding Clear switches to the other unit, by its name.
+    expect(clearHold('Loops'), findsOneWidget);
   });
 
   testWidgets('each pedal is a press card over its hold card, the action '
@@ -305,8 +331,48 @@ void main() {
     expect(selectedTime('8.0 s'), findsOneWidget);
     expect(
       find.textContaining('Reset TRACK 2', findRichText: true),
-      findsNWidgets(2),
+      findsOneWidget,
     );
+  });
+
+  testWidgets('in Loops the times are passes, and the choice switches both '
+      'ways', (tester) async {
+    given(const ControlState(mode: InteractionMode.fade));
+    await pump(tester, unit: FadeUnit.loops);
+    expect(selectedTime('1×'), findsNWidgets(2));
+    expect(find.textContaining('0.25×', findRichText: true), findsOneWidget);
+
+    Future<void> choose(String unit) async {
+      await tester.runAsync(() async {
+        await tester.tap(choice(unit));
+        await pumpEventQueue();
+      });
+      await tester.pumpAndSettle();
+    }
+
+    expect(clearHold('Seconds'), findsOneWidget);
+    await choose('Seconds');
+    expect(clearHold('Loops'), findsOneWidget);
+    expect(settings.live.unit, FadeUnit.seconds);
+    expect(selectedTime('4.0 s'), findsNWidgets(2));
+    expect(find.textContaining('8.0 s', findRichText: true), findsOneWidget);
+    await choose('Loops');
+    expect(settings.live.unit, FadeUnit.loops);
+    expect(selectedTime('1×'), findsNWidgets(2));
+    // The choice is the screen's alone: no pedal was pressed.
+    verifyNever(() => control.footFadePressed(any(), any()));
+  });
+
+  testWidgets('the choice does nothing while takes are locked', (tester) async {
+    given(const ControlState(mode: InteractionMode.fade));
+    await pump(tester, unit: FadeUnit.loops, blocked: () => true);
+    await tester.runAsync(() async {
+      await tester.tap(choice('Seconds'));
+      await pumpEventQueue();
+    });
+    await tester.pumpAndSettle();
+    expect(settings.live.unit, FadeUnit.loops);
+    expect(selectedTime('1×'), findsNWidgets(2));
   });
 
   testWidgets('an inherited track time reads Uses default', (tester) async {
@@ -359,5 +425,6 @@ void main() {
     given(const ControlState(mode: InteractionMode.fade));
     await pump(tester, load: false);
     expect(selectedTime('—'), findsNWidgets(3));
+    expect(find.text('Loops'), findsNothing);
   });
 }

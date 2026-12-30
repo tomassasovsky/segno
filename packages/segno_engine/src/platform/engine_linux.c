@@ -553,23 +553,9 @@ static int le_alsa_enumerate_cards(le_device_info* out, int32_t max,
   while (n < max && fgets(line, sizeof(line), f) != NULL) {
     /* Card header lines start with the index: " 2 [USB    ]: USB-Audio - Name".
      * The indented continuation line (the longname) has no leading digit. */
-    const char* p = line;
-    while (*p == ' ') ++p;
-    if (*p < '0' || *p > '9') continue;
-    const int card = (int)strtol(p, NULL, 10);
-    if (card < 0) continue;
-
-    /* Card name = text after " - " (the driver's card name, e.g. the friendly
-     * interface name), trimmed. */
-    char* name = strstr(line, " - ");
-    if (name == NULL) continue;
-    name += 3;
-    size_t len = strlen(name);
-    while (len > 0 && (name[len - 1] == '\n' || name[len - 1] == '\r' ||
-                       name[len - 1] == ' ')) {
-      name[--len] = '\0';
-    }
-    if (len == 0) continue;
+    int card = -1;
+    char name[256];
+    if (!le_alsa_card_from_line(line, &card, name, sizeof(name))) continue;
 
     /* Drop the SoC HDMI audio outputs — a live-looping appliance routes through
      * its audio interface, not the display's HDMI audio, so they are only clutter
@@ -918,6 +904,20 @@ int le_platform_fx_worker_setup(int32_t core, int rt) {
 void le_platform_fx_wait(_Atomic uint32_t* word, uint32_t seen) {
   (void)syscall(SYS_futex, (uint32_t*)word, FUTEX_WAIT_PRIVATE, seen, NULL,
                 NULL, 0);
+}
+
+void le_platform_wait_until(_Atomic uint32_t* word, uint32_t seen,
+                            uint64_t until_ns) {
+  if (until_ns == UINT64_MAX) {
+    le_platform_fx_wait(word, seen);
+    return;
+  }
+  /* FUTEX_WAIT_BITSET takes an absolute CLOCK_MONOTONIC time, so a late
+   * start of the wait does not move its end. */
+  const struct timespec ts = {(time_t)(until_ns / 1000000000ull),
+                              (long)(until_ns % 1000000000ull)};
+  (void)syscall(SYS_futex, (uint32_t*)word, FUTEX_WAIT_BITSET_PRIVATE, seen,
+                &ts, NULL, FUTEX_BITSET_MATCH_ANY);
 }
 
 void le_platform_fx_wake(_Atomic uint32_t* word, int n) {

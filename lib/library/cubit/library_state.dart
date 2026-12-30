@@ -162,13 +162,30 @@ sealed class LibraryBackup extends Equatable {
 /// Copying: the inline progress with `Cancel`.
 final class LibraryBackupRunning extends LibraryBackup {
   /// Creates the running backup of [id].
-  const new({required super.id, required super.name, this.fraction = 0});
+  const new({
+    required super.id,
+    required super.name,
+    required this.generation,
+    this.fraction = 0,
+  });
+
+  /// Which drive it goes to ([RemovableVolume.generation]).
+  final int generation;
 
   /// The share of its bytes copied.
   final double fraction;
 
   @override
-  List<Object?> get props => [id, name, fraction];
+  List<Object?> get props => [id, name, generation, fraction];
+}
+
+/// Two or more drives can take it: which one is being asked.
+final class LibraryBackupChoosingDrive extends LibraryBackup {
+  /// Creates the question for [id].
+  const new({required super.id, required super.name});
+
+  @override
+  List<Object?> get props => [id, name];
 }
 
 /// The drive already holds a backup of this session: `Keep both` or
@@ -204,10 +221,13 @@ final class LibraryBackupInterrupted extends LibraryBackup {
 /// The backup landed on the drive.
 final class LibraryBackupDone extends LibraryBackup {
   /// Creates the done state for [id].
-  const new({required super.id, required super.name});
+  const new({required super.id, required super.name, required this.generation});
+
+  /// Which drive it is on ([RemovableVolume.generation]).
+  final int generation;
 
   @override
-  List<Object?> get props => [id, name];
+  List<Object?> get props => [id, name, generation];
 }
 
 /// Why `Restore to Library` failed.
@@ -243,9 +263,12 @@ class LibraryState extends Equatable {
     this.backup,
     this.backups = const [],
     this.selectedBackup,
+    this.restoring,
     this.restoreError,
+    this.restoreBlockedBy,
     this.restoredId,
     this.driveFreeBytes,
+    this.backupsDrive,
   });
 
   /// The section on screen.
@@ -298,8 +321,15 @@ class LibraryState extends Equatable {
   /// The selected backup's directory name on the drive.
   final String? selectedBackup;
 
+  /// The name of the backup a running `Restore to Library` copies, or null
+  /// when none runs.
+  final String? restoring;
+
   /// Why the last `Restore to Library` failed.
   final LibraryRestoreError? restoreError;
+
+  /// What refused it, on [LibraryRestoreError.busy].
+  final GuardKind? restoreBlockedBy;
 
   /// The session the last `Restore to Library` added.
   final SessionId? restoredId;
@@ -307,6 +337,23 @@ class LibraryState extends Equatable {
   /// The readable drive's free space, once measured; null before, or when
   /// it cannot be measured.
   final int? driveFreeBytes;
+
+  /// The drive whose backups the player looks at, by its
+  /// [RemovableVolume.generation]: the one chosen, or the one the last backup
+  /// went to; null before either.
+  final int? backupsDrive;
+
+  /// The drives whose backups can be read.
+  List<RemovableVolume> get readableVolumes => [
+    for (final v in volumes)
+      if (v.readable) v,
+  ];
+
+  /// The drive whose backups show: [backupsDrive], else the first; null when
+  /// none is readable.
+  RemovableVolume? get backupsVolume =>
+      readableVolumes.where((v) => v.generation == backupsDrive).firstOrNull ??
+      readableVolumes.firstOrNull;
 
   /// Whether a drive is mounted and readable.
   bool get hasReadableVolume => volumes.any((v) => v.readable);
@@ -352,12 +399,16 @@ class LibraryState extends Equatable {
     LibraryBackup? backup,
     List<SessionSummary>? backups,
     String? selectedBackup,
+    String? restoring,
     LibraryRestoreError? restoreError,
+    GuardKind? restoreBlockedBy,
     SessionId? restoredId,
     int? driveFreeBytes,
+    int? backupsDrive,
     bool clearDriveFreeBytes = false,
     bool clearBackup = false,
     bool clearSelectedBackup = false,
+    bool clearRestoring = false,
     bool clearRestoreError = false,
     bool clearPreview = false,
     bool clearListen = false,
@@ -382,13 +433,18 @@ class LibraryState extends Equatable {
     selectedBackup: clearSelectedBackup
         ? null
         : (selectedBackup ?? this.selectedBackup),
+    restoring: clearRestoring ? null : (restoring ?? this.restoring),
     restoreError: clearRestoreError
         ? null
         : (restoreError ?? this.restoreError),
+    restoreBlockedBy: clearRestoreError
+        ? null
+        : (restoreBlockedBy ?? this.restoreBlockedBy),
     restoredId: restoredId ?? this.restoredId,
     driveFreeBytes: clearDriveFreeBytes
         ? null
         : (driveFreeBytes ?? this.driveFreeBytes),
+    backupsDrive: backupsDrive ?? this.backupsDrive,
   );
 
   @override
@@ -408,8 +464,11 @@ class LibraryState extends Equatable {
     backup,
     backups,
     selectedBackup,
+    restoring,
     restoreError,
+    restoreBlockedBy,
     restoredId,
     driveFreeBytes,
+    backupsDrive,
   ];
 }

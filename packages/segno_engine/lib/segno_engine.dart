@@ -10,6 +10,7 @@ export 'src/audio_engine.dart'
     show
         AudioEngine,
         BackingControl,
+        ClockSync,
         EffectsControl,
         EngineAudition,
         EngineException,
@@ -49,6 +50,8 @@ export 'src/backing.dart'
         DecodedAudio,
         DecodedAudioOwnership,
         DecodedAudioPayload;
+export 'src/bounce.dart' show BounceGroup, BounceRecovery, BounceRequest;
+export 'src/clock_sync.dart';
 export 'src/engine_config.dart' show EngineConfig, kMaxLoopSeconds;
 export 'src/engine_snapshot.dart'
     show
@@ -63,8 +66,12 @@ export 'src/engine_snapshot.dart'
         LaneSnapshot,
         LaneSource,
         LatencyState,
+        LoopQuantize,
+        LoopQuantizeNote,
+        LoopQuantizeState,
         LooperMode,
         LooperModeGate,
+        MonitorThrough,
         PendingLaunchAction,
         PerfStopReason,
         PitchMode,
@@ -75,6 +82,8 @@ export 'src/engine_snapshot.dart'
         TempoSource,
         TrackSnapshot,
         TrackState,
+        TrackStop,
+        TrackWait,
         TransposePitch,
         XrunKind,
         kMaxChannels,
@@ -86,20 +95,33 @@ export 'src/fx_draining.dart' show FxDraining;
 export 'src/fx_fingerprint.dart' show FxFingerprint;
 export 'src/fx_recipe.dart'
     show FxOwner, FxRackEdge, FxRecipe, FxRecipeSlot, fxInstanceId;
+export 'src/held_image.dart'
+    show HeldBusy, HeldFrames, HeldGone, HeldImage, HeldImageGone, HeldRead;
 export 'src/history_entry.dart' show HistoryEntry, HistoryKind, TrackHistory;
 export 'src/instruments.dart'
     show
-        ImpulseSample,
         InstrumentDevice,
+        InstrumentEffect,
+        InstrumentEffectSound,
+        InstrumentEffectValues,
+        InstrumentNoteEffect,
+        InstrumentNoteEffectValues,
+        InstrumentPad,
+        InstrumentRackChain,
+        InstrumentRange,
         InstrumentRemap,
         InstrumentRoute,
+        InstrumentSampleWarp,
         InstrumentSampleZone,
         InstrumentsSnapshot,
         MidiCaptureHandle,
         MidiInputSnapshot,
         MidiRemapKind,
+        PadSample,
+        SampleWarpMode,
+        SampleWarpRepeat,
         kImpulsePadFields,
-        kImpulsePads,
+        kInstrumentEffectsMax,
         kInstrumentSourceBase,
         kMaxChordNotes,
         kMaxInstrumentRemaps,
@@ -108,8 +130,13 @@ export 'src/instruments.dart'
         kMaxRemapNotes,
         kMaxSources,
         kMaxVoiceLimit,
+        kNoteEffectsMax,
+        kPadsMax,
+        kRackChainsMax,
+        kRackReturnsMax,
         kSamplerFramesMax,
         kSamplerMarkersMax,
+        kSamplerWarpPointsMax,
         kSamplerZoneSettings,
         kSamplerZonesMax,
         kWavetableFrame,
@@ -132,6 +159,7 @@ export 'src/midi_client.dart'
         OpenMidiCapture,
         OpenMidiCaptures,
         openNativeMidiClient;
+export 'src/midi_output_client.dart' hide NativeMidiOutputBindings;
 export 'src/mix_settings.dart'
     show
         EngineMixSettings,
@@ -170,6 +198,7 @@ export 'src/selected_render.dart'
         RenderTails,
         RenderTarget,
         renderTracksOfMask;
+export 'src/simulated_clock_sync.dart' show SimulatedClockSync;
 export 'src/simulated_instruments.dart'
     show SimulatedInstruments, SimulatedVoice;
 export 'src/storage_io.dart'
@@ -182,6 +211,7 @@ export 'src/storage_io.dart'
         FileUnreadable,
         NativeStorageIo,
         RenameOutcome,
+        StorageDigest,
         StorageIo;
 export 'src/synth_catalogue.dart'
     show

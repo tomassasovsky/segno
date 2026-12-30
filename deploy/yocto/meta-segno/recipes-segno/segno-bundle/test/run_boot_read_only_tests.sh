@@ -16,7 +16,8 @@
 #   - an unreadable mount table does not block an install.
 #
 # The appliance's /bin/sh is busybox ash; the script under test is run via
-# TEST_SHELL (default `sh`) so CI can prove it under bash AND dash.
+# TEST_SHELL (default `sh`) so CI can prove it under bash,
+# dash AND busybox ash.
 set -uo pipefail
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

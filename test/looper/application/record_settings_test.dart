@@ -22,6 +22,7 @@ void main() {
     settings = SettingsRepository(store: FakeKeyValueStore());
     repository = _MockLooperRepository();
     confirmedLength = 0;
+    registerFallbackValue(<int>{});
     registerFallbackValue(LooperMode.multi);
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.recordLengthCaptureLocked).thenReturn(false);
@@ -57,6 +58,7 @@ void main() {
         .thenAnswer((_) async => EngineResult.ok);
     when(() => repository.setRecDub(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
+    when(() => repository.setRhythmTracks(any())).thenReturn(EngineResult.ok);
     when(() => repository.setDefaultLengthPreset(any())).thenAnswer((call) {
       confirmedLength = call.positionalArguments.single as int;
       return EngineResult.ok;
@@ -101,6 +103,14 @@ void main() {
   group('RecordSettings', () {
     test('defaults to RecDub off', () {
       expect(build().state, const RecordOptions());
+    });
+
+    test("load restores Band's rhythm tracks (SEG-203)", () async {
+      await settings.saveRhythmTracks(0x6);
+      final options = build();
+      addTearDown(options.close);
+      await options.load();
+      verify(() => repository.setRhythmTracks({1, 2})).called(1);
     });
 
     test('load restores persisted options and applies them', () async {

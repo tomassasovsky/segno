@@ -13,13 +13,16 @@ import 'package:segno/theme/theme.dart';
 
 /// What the gate reads off a projection: whether the audio device is open
 /// (with it closed every change applies as posted), the count-in, the mode
-/// and the primary track, and every track's state, queued trigger, in-flight
-/// layer and length. A change in any of them can open or close a card.
+/// and the primary track, the loop's beats, and every track's state, queued
+/// trigger, in-flight layer and length. A change in any of them can open or
+/// close a card.
 int loopModeGateSignature(LooperState state) => Object.hashAll([
   state.transport.deviceRunning,
   state.transport.countingIn,
   state.transport.looperMode,
   state.transport.primaryTrack,
+  state.transport.primaryDesignation,
+  state.transport.loopBeats,
   for (final track in state.tracks) ...[
     track.state,
     track.pending,
@@ -299,6 +302,7 @@ final class _TrackFact extends Equatable {
   const new({
     required this.channel,
     required this.state,
+    required this.runs,
     required this.lengthFrames,
     required this.bars,
     required this.seconds,
@@ -307,6 +311,9 @@ final class _TrackFact extends Equatable {
 
   final int channel;
   final TrackState state;
+
+  /// Whether its loop plays, or will from the loop's next top.
+  final bool runs;
   final int lengthFrames;
 
   /// The length in whole bars, or `null` when it is not a whole number.
@@ -318,6 +325,7 @@ final class _TrackFact extends Equatable {
   List<Object?> get props => [
     channel,
     state,
+    runs,
     lengthFrames,
     bars,
     seconds,
@@ -338,6 +346,7 @@ final class _TrackFacts extends Equatable {
         _TrackFact(
           channel: track.channel,
           state: track.state,
+          runs: track.isRunning || track.waitsToStart,
           lengthFrames: track.lengthFrames,
           bars: track.wholeBars(
             transport: state.transport,
@@ -352,12 +361,8 @@ final class _TrackFacts extends Equatable {
   final List<_TrackFact> tracks;
 
   /// Whether a loop is playing: the switch stops it.
-  bool get anyPlaying => tracks.any(
-    (track) =>
-        track.lengthFrames > 0 &&
-        (track.state == TrackState.playing ||
-            track.state == TrackState.overdubbing),
-  );
+  bool get anyPlaying =>
+      tracks.any((track) => track.lengthFrames > 0 && track.runs);
 
   _TrackFact? of(int channel) {
     for (final track in tracks) {
@@ -818,6 +823,7 @@ class _TrackChips extends StatelessWidget {
       ArmTrigger.grid => l10n.loopModeChipGrid(name),
       ArmTrigger.sound => l10n.loopModeChipSound(name),
       ArmTrigger.handoff => l10n.loopModeChipHandoff(name),
+      ArmTrigger.clock => l10n.loopModeChipClock(name),
       null => name,
     };
   }

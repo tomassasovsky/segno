@@ -4,15 +4,24 @@
 
 /* Silence in 64-frame blocks with control's poll and a breath for the cache
  * worker between them, until track [t]'s tail is rendered, added and let go
- * of, or [max] frames pass. Returns the frames run. */
+ * of, or [max] frames pass. Returns the frames run. Those that pass while the
+ * worker has the tail do not count: how long it renders depends on the machine
+ * (it runs at low priority), not on the engine's clock. A worker that takes a
+ * minute is stuck. */
 static int32_t tail_settle(le_engine* e, int t, int32_t max) {
   int32_t ran = 0;
+  int32_t rendering = 0;
   int seen = 0;
-  for (; ran < max; ran += 64) {
+  while (ran < max) {
     heard_silence(e, 64, 64, NULL);
     le_engine_drain_events(e);
     if (e->heard_tail_ctl[t] != NULL) seen = 1;
     if (seen && e->heard_tail_ctl[t] == NULL) break;
+    if (e->heard_tail_ctl[t] != NULL && e->heard_tail[t] == NULL) {
+      if (++rendering > 60000) return max;
+    } else {
+      ran += 64;
+    }
     test_sleep_ms(1);
   }
   return ran;
@@ -167,10 +176,21 @@ static void test_heard_tail_after_a_punch_out(void) {
   static float before_l[N];
   static float before_r[N];
   tail_image(e, 0, N, before_l, before_r);
+  /* A session saved now names the take and its overdub. */
+  uint32_t saved[4] = {0};
+  uint32_t held[4] = {0};
+  le_engine_drain_events(e); /* files the overdub */
+  CHECK(le_engine_export_image_keys(e, 0, saved, 4) == 2);
+  const uint32_t untailed = atomic_load(&e->tracks[0].a_src_key);
   CHECK(tail_settle(e, 0, 4 * N) < 4 * N);
   static float after_l[N];
   static float after_r[N];
   tail_image(e, 0, N, after_l, after_r);
+  /* The tail is content, so renders go stale, but the overdub it ends is the
+   * one that was saved. */
+  CHECK(atomic_load(&e->tracks[0].a_src_key) != untailed);
+  CHECK(le_engine_export_image_keys(e, 0, held, 4) == 2);
+  CHECK(held[0] == saved[0] && held[1] == saved[1]);
   double added = 0.0;
   for (int32_t q = 0; q < N; ++q) added += fabs((double)after_l[q] - before_l[q]);
   CHECK(added > 1e-2);
@@ -184,6 +204,60 @@ static void test_heard_tail_after_a_punch_out(void) {
   double back = 0.0;
   for (int32_t q = 0; q < N; ++q) back += fabs((double)undone_l[q] - after_l[q]);
   CHECK(back > 1e-2);
+  /* So it is on the Redo side too. */
+  CHECK(le_engine_export_image_keys(e, 0, held, 4) == 2);
+  CHECK(held[0] == saved[0] && held[1] == saved[1]);
+  le_engine_destroy(e);
+}
+
+/* SEG-299: a tail that is rendered while the pass's undo layer is still being
+ * filled waits for it, so Undo gives back the image without a frame of the
+ * tail. The callback runs one frame at a time here, so filling the layer takes
+ * a few hundred of them, and the pass ends just before a chunk that the layer
+ * gets late. */
+static void test_heard_tail_waits_for_the_layer(void) {
+  printf("test_heard_tail_waits_for_the_layer\n");
+  enum { N = 144000, DUB = 4800, NEXT = 500 }; /* the chunk after the pass */
+  static float before_l[N], before_r[N], after_l[N], after_r[N];
+  le_engine* e = heard_take_fixture(N, 45);
+  le_track* t = &e->tracks[0];
+  le_engine_drain_events(e);
+  tail_image(e, 0, N, before_l, before_r);
+  heard_silence(e, NEXT * LE_DUB_CHUNK - 40 - 480 - DUB - e->clock.position, 64,
+                NULL);
+  CHECK(le_engine_set_monitor_input_mute(e, 0, 0) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  heard_feed(e, 0, DUB, 64, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK); /* punch out */
+  CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
+  const uint32_t gen = e->heard_pass[0].gen;
+  for (int k = 0; k < 960 && e->heard_pass[0].gen == gen; ++k) {
+    heard_silence(e, 1, 1, NULL);
+  }
+  /* The worker renders the tail while the callback stands still. */
+  for (int k = 0; k < 60000 && e->heard_tail[0] == NULL; ++k) {
+    le_engine_drain_events(e);
+    test_sleep_ms(1);
+  }
+  CHECK(e->heard_tail[0] != NULL);
+  CHECK(layer_filling(t));
+  heard_silence(e, 100, 1, NULL); /* the tail is due in that chunk */
+  CHECK(layer_filling(t) && !le_dub_map_has(t->dub_retire_map, NEXT));
+  for (int k = 0; k < N && load_i32(&t->a_layer_in_flight); ++k) {
+    heard_silence(e, 1, 1, NULL);
+  }
+  CHECK(tail_settle(e, 0, 4 * N) < 4 * N);
+  tail_image(e, 0, N, after_l, after_r);
+  double added = 0.0;
+  for (int32_t q = NEXT * LE_DUB_CHUNK; q < N; ++q) {
+    added += fabs((double)after_l[q] - before_l[q]);
+  }
+  CHECK(added > 1e-2); /* it came all the same */
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  drain(e);
+  tail_image(e, 0, N, after_l, after_r);
+  CHECK(memcmp(before_l, after_l, sizeof(before_l)) == 0);
+  CHECK(memcmp(before_r, after_r, sizeof(before_r)) == 0);
   le_engine_destroy(e);
 }
 
@@ -310,6 +384,7 @@ static void run_heard_tail_tests(void) {
   test_heard_tail_keeps_a_delay_past_its_gap();
   test_heard_tail_not_while_capturing();
   test_heard_tail_after_a_punch_out();
+  test_heard_tail_waits_for_the_layer();
   test_heard_tail_wraps_a_short_loop();
   test_heard_tail_stop_drops_it();
 }

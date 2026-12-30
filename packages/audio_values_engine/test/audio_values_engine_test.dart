@@ -56,6 +56,11 @@ void main() {
         TempoSource.values,
         (v) => v.toRepo,
       );
+      expectSameNames(
+        engine.SpeedFactor.values,
+        SpeedFactor.values,
+        (v) => v.toRepo,
+      );
     });
 
     test('values that go both ways come back as themselves', () {

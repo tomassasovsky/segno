@@ -13,27 +13,9 @@ enum RecordStartEditKind {
   restore,
 }
 
-/// The global playback speed.
-enum SpeedFactor {
-  /// Half speed, an octave down.
-  half,
-
-  /// The recorded speed.
-  normal,
-
-  /// Double speed, an octave up.
-  twice,
-
-  /// Four times the speed, two octaves up.
-  fourfold,
-
-  /// Eight times the speed, three octaves up.
-  eightfold,
-}
-
 /// What a song-tempo change does to recorded tracks.
 enum TempoFollowState {
-  /// No recorded material: the tempo changes freely.
+  /// Nothing recorded uses the tempo: it changes freely.
   free,
 
   /// A change retimes the recorded tracks that follow the tempo.
@@ -47,6 +29,19 @@ enum TempoFollowState {
 
   /// Locked while a track records, overdubs, is armed, or a count-in runs.
   busy,
+}
+
+/// What a track with Quantize sounds (SEG-306).
+enum LoopQuantizeState {
+  /// The take as recorded: Quantize is off or bypassed, or the loop has no
+  /// beat to move notes to.
+  asPlayed,
+
+  /// The corrected copy for the setting in force is still to come.
+  preparing,
+
+  /// The corrected copy sounds.
+  corrected,
 }
 
 /// A track's stored and sounding transpose, in semitones.
@@ -99,6 +94,30 @@ enum PendingLaunchAction {
 
   /// Starts an overdub over existing audio.
   overdub,
+}
+
+/// How a track stops when it is stopped alone (Track stop).
+enum TrackStop {
+  /// At once.
+  now,
+
+  /// At the end of the pass it plays.
+  end,
+
+  /// Faded out.
+  fade,
+}
+
+/// The start or the stop that waits on a track.
+enum TrackWait {
+  /// A Play waits for the loop's next top.
+  start,
+
+  /// A stop waits for the end of the track's pass.
+  end,
+
+  /// A stop fades the track out.
+  fade,
 }
 
 /// One coherent Fade envelope and its material identity.

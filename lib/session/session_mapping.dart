@@ -54,25 +54,28 @@ SessionChains chainsFromLooper(
     // dry-but-enabled monitor must round-trip too, or it would be dropped on
     // save and disabled on the next load.
     for (final monitor in looper.allMonitors().values)
-      SessionMonitor(
-        input: monitor.input,
-        mode: monitor.mode.name,
-        outputMask: monitor.outputMask,
-        volume: mix?.monitorLevels[monitor.input] ?? monitor.volume,
-        muted: monitor.muted,
-        // No pan: on load the monitors' pans are rebuilt from the session's
-        // input setup (`loopSettingsFromLooper`), which is what produced
-        // them, so a written copy would never be read back.
-        encoded: encodeFxChain(
-          projection.project(
-            FxAddress(stage: FxStage.input, index: monitor.input),
-            FxChainEnvelope(
-              chainEnabled: monitor.chainEnabled,
-              entries: monitor.effects,
+      // One that differs only by its pan has nothing to write here.
+      if (monitor.pan == 0 ||
+          monitor.copyWith(pan: 0) != InputMonitor(input: monitor.input))
+        SessionMonitor(
+          input: monitor.input,
+          mode: monitor.mode.name,
+          outputMask: monitor.outputMask,
+          volume: mix?.monitorLevels[monitor.input] ?? monitor.volume,
+          muted: monitor.muted,
+          // No pan: on load the monitors' pans are rebuilt from the session's
+          // input pans (`loopSettingsFromLooper`), which is what produced
+          // them, so a written copy would never be read back.
+          encoded: encodeFxChain(
+            projection.project(
+              FxAddress(stage: FxStage.input, index: monitor.input),
+              FxChainEnvelope(
+                chainEnabled: monitor.chainEnabled,
+                entries: monitor.effects,
+              ),
             ),
           ),
         ),
-      ),
   ],
   // The bus stages. All go through the same envelope codec as the stages
   // above; the output chains are keyed by destination (manifest v9).
@@ -104,6 +107,7 @@ SessionChains chainsFromLooper(
 );
 
 /// Captures repository-owned settings without depending on an engine report.
+/// The input pans and output settings are left out unless [interfaceKnown].
 SessionSettings settingsFromLooper(
   LooperRepository looper, {
   required double clickVolume,
@@ -113,13 +117,16 @@ SessionSettings settingsFromLooper(
   required OneShotSnapshot oneShot,
   required InheritSnapshot<bool> followTempo,
   required InheritSnapshot<PitchMode> pitchMode,
+  required InheritSnapshot<LoopQuantize> loopQuantize,
   required RecordLengthSnapshot recordLength,
   required RecordTimingSnapshot recordTiming,
   required FadeDurations fade,
   MixSettingsSnapshot? mix,
+  bool interfaceKnown = true,
   SessionBacking backing = const SessionBacking(),
   double clickPan = 0,
   SessionInstruments instruments = const SessionInstruments(),
+  Map<int, String> trackNames = const {},
 }) {
   final transport = looper.sessionTransport;
   final snapshot = mix ?? looper.mixSettingsSnapshot;
@@ -141,8 +148,13 @@ SessionSettings settingsFromLooper(
     trackFollowTempoOverrides: followTempo.trackOverrides,
     defaultPitchMode: pitchMode.defaultValue,
     trackPitchModeOverrides: pitchMode.trackOverrides,
+    defaultLoopQuantize: loopQuantize.defaultValue,
+    trackLoopQuantizeOverrides: loopQuantize.trackOverrides,
+    trackMonitorThrough: looper.allMonitorThrough(),
     defaultFadeDurationMs: fade.defaultMs,
     trackFadeDurationOverrides: fade.overrides,
+    defaultFadePasses: fade.defaultPasses,
+    trackFadePassOverrides: fade.passOverrides,
     defaultLengthPresetBars: recordLength.defaultBars,
     trackRecordTimingOverrides: recordTiming.trackOverrides,
     trackOverdubDecayOverrides: decay.trackOverrides,
@@ -165,12 +177,11 @@ SessionSettings settingsFromLooper(
             recordedInput: track.lanes[lane].recordedInput,
           ),
     },
-    inputSetup: SessionInputSetup(
-      trimDb: snapshot.inputSetup.trimDb,
-      pan: snapshot.inputSetup.pan,
-      pairs: snapshot.inputSetup.pairs,
-    ),
-    outputSetup: _sessionOutputSetup(snapshot.outputSetup),
+    interfaceKnown: interfaceKnown,
+    inputPans: interfaceKnown ? snapshot.inputSetup.pan : const {},
+    outputSetup: interfaceKnown
+        ? sessionOutputSetup(snapshot.outputSetup)
+        : const SessionOutputSetup(),
     clickMode: clickMode,
     clickMask: transport.clickMask,
     clickVolume: clickVolume,
@@ -179,9 +190,11 @@ SessionSettings settingsFromLooper(
     autoRecord: recordStart.soundStart,
     looperMode: transport.looperMode,
     primaryTrack: transport.primaryTrack,
+    rhythmTracks: transport.rhythmTracks,
     backing: backing,
     clickPan: clickPan,
     instruments: instruments,
+    trackNames: trackNames,
   );
 }
 
@@ -200,12 +213,7 @@ SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
                 soundId: id,
                 params: params,
               ),
-              AbletonSound(:final device, :final presetName, :final values) =>
-                SessionAbletonSound(
-                  device: device,
-                  preset: presetName,
-                  values: values,
-                ),
+              final AbletonSound sound => _sessionSoundOf(sound),
             },
             midi: SessionMidiInput(
               enabled: i.midi.enabled,
@@ -245,57 +253,175 @@ SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
 /// in are kept as written: the instruments' owner leaves that slot silent
 /// and reports it unavailable, or its device disconnected. A device's sound
 /// is its values, so it opens with the drive it came from removed.
-InstrumentsWorkingCopy instrumentsFromSession(
-  SessionInstruments instruments,
-) => InstrumentsWorkingCopy(
-  instruments: [
-    for (final i in instruments.definitions)
-      Instrument(
-        id: i.id,
-        slot: i.slot,
-        name: i.name,
-        sound: switch (i.sound) {
-          SessionPatchSound(:final soundId, :final params) => PatchSound(
-            id: soundId,
-            params: params,
-          ),
-          SessionAbletonSound(:final device, :final preset, :final values) =>
-            AbletonSound(device: device, presetName: preset, values: values),
-        },
-        midi: MidiNoteInput(
-          enabled: i.midi.enabled,
-          deviceId: i.midi.deviceId,
-          channel: i.midi.channel,
-          low: i.midi.low,
-          high: i.midi.high,
-          remaps: [
-            for (final r in i.midi.remaps)
-              NoteRemap(
-                trigger: RemapTrigger.values.byName(r.trigger),
-                number: r.number,
-                channel: r.channel,
-                notes: r.notes,
+InstrumentsWorkingCopy instrumentsFromSession(SessionInstruments instruments) =>
+    InstrumentsWorkingCopy(
+      instruments: [
+        for (final i in instruments.definitions)
+          Instrument(
+            id: i.id,
+            slot: i.slot,
+            name: i.name,
+            sound: switch (i.sound) {
+              SessionPatchSound(:final soundId, :final params) => PatchSound(
+                id: soundId,
+                params: params,
               ),
-          ],
+              final SessionAbletonSound sound => _soundFromSession(sound),
+            },
+            midi: MidiNoteInput(
+              enabled: i.midi.enabled,
+              deviceId: i.midi.deviceId,
+              channel: i.midi.channel,
+              low: i.midi.low,
+              high: i.midi.high,
+              remaps: [
+                for (final r in i.midi.remaps)
+                  NoteRemap(
+                    trigger: RemapTrigger.values.byName(r.trigger),
+                    number: r.number,
+                    channel: r.channel,
+                    notes: r.notes,
+                  ),
+              ],
+            ),
+            keys: ComputerKeys(
+              enabled: i.keys.enabled,
+              mappings: [
+                for (final m in i.keys.mappings)
+                  KeyMapping(key: m.key, notes: m.notes),
+              ],
+            ),
+            buttonNotes: i.buttonNotes,
+          ),
+      ]..sort((a, b) => a.slot.compareTo(b.slot)),
+      tombstones: [
+        for (final t in instruments.tombstones)
+          Tombstone(slot: t.slot, name: t.name),
+      ],
+    );
+
+SessionAbletonSound _sessionSoundOf(AbletonSound sound) => SessionAbletonSound(
+  device: sound.device,
+  preset: sound.presetName,
+  values: sound.values,
+  wavetables: sound.wavetables,
+  zones: [
+    for (final zone in sound.zones)
+      SessionSampleZone(place: zone.place, values: zone.values),
+  ],
+  effects: _sessionEffectsOf(sound.effects),
+  chains: [
+    for (final chain in sound.chains)
+      SessionSoundChain(
+        sound: _sessionSoundOf(chain.sound),
+        noteEffects: _sessionEffectsOf(chain.noteEffects),
+        rests: SessionChainRests(
+          modulation: chain.rests.modulation,
+          pressure: chain.rests.pressure,
+          slide: chain.rests.slide,
         ),
-        keys: ComputerKeys(
-          enabled: i.keys.enabled,
-          mappings: [
-            for (final m in i.keys.mappings)
-              KeyMapping(key: m.key, notes: m.notes),
-          ],
-        ),
-        buttonNotes: i.buttonNotes,
+        pad: switch (chain.pad) {
+          null => null,
+          ChainPad(:final note, :final plays, :final choke) => SessionChainPad(
+            note: note,
+            plays: plays,
+            choke: choke,
+          ),
+        },
+        keys: _sessionRangeOf(chain.keys),
+        velocities: _sessionRangeOf(chain.velocities),
+        output: chain.output,
+        sends: chain.sends,
       ),
-  ]..sort((a, b) => a.slot.compareTo(b.slot)),
-  tombstones: [
-    for (final t in instruments.tombstones)
-      Tombstone(slot: t.slot, name: t.name),
+  ],
+  returns: [
+    for (final each in sound.returns)
+      SessionSoundReturn(
+        effects: _sessionEffectsOf(each.effects),
+        output: each.output,
+        sends: each.sends,
+      ),
   ],
 );
 
+List<SessionSoundEffect> _sessionEffectsOf(List<AbletonEffect> effects) => [
+  for (final effect in effects)
+    SessionSoundEffect(
+      device: effect.device,
+      values: effect.values,
+      samples: effect.samples,
+    ),
+];
+
+SessionChainRange _sessionRangeOf(ChainRange range) => SessionChainRange(
+  low: range.low,
+  high: range.high,
+  fadeLow: range.fadeLow,
+  fadeHigh: range.fadeHigh,
+);
+
+AbletonSound _soundFromSession(SessionAbletonSound sound) => AbletonSound(
+  device: sound.device,
+  presetName: sound.preset,
+  values: sound.values,
+  wavetables: sound.wavetables,
+  zones: [
+    for (final zone in sound.zones)
+      SampleZone(place: zone.place, values: zone.values),
+  ],
+  effects: _effectsFromSession(sound.effects),
+  chains: [
+    for (final chain in sound.chains)
+      AbletonChain(
+        sound: _soundFromSession(chain.sound),
+        noteEffects: _effectsFromSession(chain.noteEffects),
+        rests: ChainRests(
+          modulation: chain.rests.modulation,
+          pressure: chain.rests.pressure,
+          slide: chain.rests.slide,
+        ),
+        pad: switch (chain.pad) {
+          null => null,
+          SessionChainPad(:final note, :final plays, :final choke) => ChainPad(
+            note: note,
+            plays: plays,
+            choke: choke,
+          ),
+        },
+        keys: _rangeFromSession(chain.keys),
+        velocities: _rangeFromSession(chain.velocities),
+        output: chain.output,
+        sends: chain.sends,
+      ),
+  ],
+  returns: [
+    for (final each in sound.returns)
+      AbletonReturn(
+        effects: _effectsFromSession(each.effects),
+        output: each.output,
+        sends: each.sends,
+      ),
+  ],
+);
+
+List<AbletonEffect> _effectsFromSession(List<SessionSoundEffect> effects) => [
+  for (final effect in effects)
+    AbletonEffect(
+      device: effect.device,
+      values: effect.values,
+      samples: effect.samples,
+    ),
+];
+
+ChainRange _rangeFromSession(SessionChainRange range) => ChainRange(
+  low: range.low,
+  high: range.high,
+  fadeLow: range.fadeLow,
+  fadeHigh: range.fadeHigh,
+);
+
 /// The manifest form of the looper domain's [setup].
-SessionOutputSetup _sessionOutputSetup(OutputSetup setup) {
+SessionOutputSetup sessionOutputSetup(OutputSetup setup) {
   final maps = setup.toMaps();
   return SessionOutputSetup(
     level: maps.level,
@@ -353,8 +479,9 @@ PerformanceChains performanceChainsFromLooper(LooperRepository looper) {
     monitors: [
       // Every CONFIGURED monitor, not just inputs carrying an FX chain —
       // same rule as [chainsFromLooper]: a dry-but-enabled monitor is part of
-      // the rig the capture is documenting.
-      for (final monitor in looper.allMonitors().values)
+      // the rig the capture is documenting. As heard: both of a linked pair
+      // play the pair's chain, as the log's effect changes describe it.
+      for (final monitor in looper.monitorsAsHeard().values)
         PerformanceMonitorState(
           input: monitor.input,
           enabled: monitor.mode != MonitorMode.off,
@@ -425,6 +552,7 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   // off the manifest rather than through `_rigTracks`.
   looperMode: bundle.session.looperMode,
   primaryTrack: bundle.session.primaryTrack,
+  rhythmTracks: bundle.session.rhythmTracks,
   // Desired settings are independent of the audio tracks kept by _rigTracks.
   tempoBpm: bundle.session.tempoBpm,
   tempoSource: bundle.session.tempoSource,
@@ -441,6 +569,12 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   trackFollowTempoOverrides: bundle.session.trackFollowTempoOverrides,
   defaultPitchMode: bundle.session.defaultPitchMode,
   trackPitchModeOverrides: bundle.session.trackPitchModeOverrides,
+  defaultLoopQuantize: bundle.session.defaultLoopQuantize,
+  trackLoopQuantizeOverrides: bundle.session.trackLoopQuantizeOverrides,
+  trackMonitorThrough: bundle.session.trackMonitorThrough,
+  speed: bundle.session.speed,
+  transposeBypass: bundle.session.transposeBypass,
+  loopQuantizeBypass: bundle.session.loopQuantizeBypass,
   defaultLengthPresetBars: bundle.session.defaultLengthPresetBars,
   trackRecordTimingOverrides: bundle.session.trackRecordTimingOverrides,
   trackOverdubDecayOverrides: bundle.session.trackOverdubDecayOverrides,
@@ -459,16 +593,12 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   autoRecord: bundle.session.autoRecord,
   recordTiming: bundle.session.recordTiming,
   overdubDecay: bundle.session.overdubDecay,
-  // The input setup (slice 3): trims, pans and pairs. The monitors' pans are
-  // not mapped from the manifest's monitors — the repository derives them
-  // from this on apply, the same way it did when the session was saved.
-  // Instruments load centred.
-  inputSetup: InputSetup(
-    trimDb: bundle.session.inputSetup.trimDb,
-    pan: bundle.session.inputSetup.pan,
-    pairs: bundle.session.inputSetup.pairs,
-  ).withInstrumentsCentred(),
-  // The output setup (slice 3b), session-owned like the input setup.
+  // The monitors' pans: the repository derives them from these on apply,
+  // with the console's pairs (SEG-204). Instruments load centred.
+  inputPans: InputSetup(pan: bundle.session.inputPans)
+      .withInstrumentsCentred()
+      .pan,
+  // The output setup (slice 3b), session-owned like the input pans.
   outputSetup: outputSetupFromSession(bundle.session.outputSetup),
 );
 
@@ -477,12 +607,14 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
 /// [rigFromBundle] an Open uses, so the two cannot disagree about a setting.
 ///
 /// The transforms reset with the clear inside the apply: lane mutes go with
-/// the tracks, and Fade and Reverse reset with the material
-/// (`LE_CMD_RESET_TRANSFORMS`). Speed and Transpose resets belong in that same
-/// apply path when they land, not here.
+/// the tracks, Fade, Reverse and Transpose reset with the material
+/// (`LE_CMD_RESET_TRANSFORMS`) and Speed with the last take. The Transpose
+/// bypass outlives the takes, so the apply turns it off.
 ///
 /// A [template] (#1513 D2) replaces the track chains of its channels with
-/// its own and drops their lane chains; every other chain stays.
+/// its own and drops their lane chains; every other chain stays. The tracks
+/// it sets inputs for (SEG-280) record exactly those, one per lane, and all
+/// their lanes play to the outputs the first one had.
 ///
 /// Without [keepSetup] the new session starts with no effects and no tempo
 /// ([Session.forNewLoop]); a template's chains still go on its tracks.
@@ -492,6 +624,7 @@ SessionRig rigForNewLoop(
   bool keepSetup = true,
 }) {
   final channels = template?.trackChains.keys.toSet() ?? const <int>{};
+  final inputs = template?.trackInputs ?? const <int, List<int>>{};
   final session = template == null
       ? live.forNewLoop(keepSetup: keepSetup)
       : live.forNewLoop(
@@ -511,12 +644,48 @@ SessionRig rigForNewLoop(
               for (final chain in live.laneChains)
                 if (!channels.contains(chain.channel)) chain,
           ],
+          laneInputs: {
+            for (final MapEntry(:key, :value) in live.laneInputs.entries)
+              if (!inputs.containsKey(key.$1)) key: value,
+            for (final MapEntry(key: channel, :value) in inputs.entries)
+              for (final (lane, input) in value.indexed) (channel, lane): input,
+          },
+          laneOutputs: {
+            for (final MapEntry(:key, :value) in live.laneOutputs.entries)
+              if (!inputs.containsKey(key.$1)) key: value,
+            for (final MapEntry(key: channel, :value) in inputs.entries)
+              if (live.laneOutputs[(channel, 0)] case final outputs?)
+                for (final lane in value.indexed) (channel, lane.$1): outputs,
+          },
+          laneCounts: {
+            ...live.laneCounts,
+            for (final MapEntry(key: channel, :value) in inputs.entries)
+              channel: value.length,
+          },
         );
   return rigFromBundle((
     session: session,
     laneStems: const {},
     heardStems: const {},
   ));
+}
+
+/// What [monitors] of a manifest say of how each input is heard.
+Map<int, InputMonitor> monitorsFromSession(List<SessionMonitor> monitors) => {
+  for (final monitor in monitors) monitor.input: _monitorFromSession(monitor),
+};
+
+InputMonitor _monitorFromSession(SessionMonitor monitor) {
+  final chain = decodeFxChain(monitor.encoded);
+  return InputMonitor(
+    input: monitor.input,
+    mode: _monitorMode(monitor),
+    outputMask: monitor.outputMask,
+    volume: monitor.volume,
+    muted: monitor.muted,
+    effects: chain.entries,
+    chainEnabled: chain.chainEnabled,
+  );
 }
 
 /// Projects one manifest monitor + its decoded chain into the rig's Input-stage
@@ -579,6 +748,7 @@ List<SessionRigTrack> _rigTracks(SessionBundle bundle) {
           reversed: track.reversed,
           spanFrames: track.spanFrames,
           anchorLap: track.anchorLap,
+          transposeSemitones: track.transposeSemitones,
           lanes: lanes,
         ),
       );

@@ -4,6 +4,7 @@ import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_art.dart';
+import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 
 /// What one pedal shows: how it looks ([spec]), its knobs and its LED.
@@ -63,7 +64,7 @@ enum FxStompLed {
 /// One knob on a pedal.
 class FxStompKnob extends Equatable {
   /// Creates an [FxStompKnob].
-  const new({required this.label, required this.setting});
+  const new({required this.label, required this.setting, this.value});
 
   /// The label under the knob.
   final String label;
@@ -71,8 +72,12 @@ class FxStompKnob extends Equatable {
   /// Where the knob points, from 0 (fully left) to 1 (fully right).
   final double setting;
 
+  /// The setting as the pedal prints it ([FxStompFaceKind.dial]), or `null`
+  /// for none.
+  final String? value;
+
   @override
-  List<Object?> get props => [label, setting];
+  List<Object?> get props => [label, setting, value];
 }
 
 /// The controls a pedal of [look] shows as knobs on a face with room for
@@ -173,6 +178,17 @@ FxStompFace? fxStompFace(AppLocalizations l10n, FxPedalPicture pedal) {
           setting: live && effect is BuiltInEffect
               ? fxEntryShownSetting(effect, controls.params[i])
               : _kRestingSettings[n % _kRestingSettings.length],
+          value:
+              live &&
+                  spec.face == FxStompFaceKind.dial &&
+                  effect is BuiltInEffect
+              ? l10n.fxPedalDbText(
+                  fxEntryParam(
+                    effect,
+                    controls.params[i],
+                  ).valueAt(fxEntryShownSetting(effect, controls.params[i])),
+                )
+              : null,
         ),
     ],
   );

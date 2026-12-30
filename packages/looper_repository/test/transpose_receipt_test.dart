@@ -7,8 +7,11 @@ import 'package:segno_engine/segno_engine.dart' show TrackSnapshot;
 
 import 'helpers/fake_audio_engine.dart';
 
-TrackSnapshot _playing(TransposePitch transpose) => TrackSnapshot(
-  state: le.TrackState.playing,
+TrackSnapshot _playing(
+  TransposePitch transpose, {
+  le.TrackState state = le.TrackState.playing,
+}) => TrackSnapshot(
+  state: state,
   volume: 1,
   muted: false,
   lengthFrames: 48000,
@@ -68,6 +71,86 @@ void main() {
         expect(engine.lastTransposeBypass, isTrue);
       },
     );
+
+    test('a track whose render the engine gave up on reads refused, and the '
+        'engine is asked only while a pitch waits', () async {
+      final states = <LooperState>[];
+      final subscription = repository.looperState.listen(states.add);
+      await Future<void>.delayed(Duration.zero);
+      engine
+        ..seededTransposeCacheStates[0] = le.LaneCacheState.gaveUp
+        ..seededTransposeCacheStates[1] = le.LaneCacheState.rendering
+        ..seededTransposeCacheStates[2] = le.LaneCacheState.gaveUp
+        ..nextSnapshot = engine.nextSnapshot.copyWith(
+          tracks: [
+            _playing((stored: 2, effective: 0)),
+            _playing((stored: 2, effective: 0)),
+            _playing((stored: 2, effective: 2)),
+          ],
+        );
+      ticks.add(null);
+      expect(
+        [for (final track in repository.state.tracks) track.transposeRefused],
+        [true, false, false],
+      );
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(transposeBypass: true);
+      ticks.add(null);
+      expect(repository.state.tracks.first.transposeRefused, isFalse);
+      await subscription.cancel();
+    });
+
+    test('a punch-in refused as transformed at 1x is reported as the '
+        "track's Transpose", () async {
+      final transposed = <int>[];
+      final speed = <int>[];
+      final subscriptions = [
+        repository.transposeRecordRefusals.listen(transposed.add),
+        repository.speedRecordRefusals.listen(speed.add),
+      ];
+      engine
+        ..recordResult = le.EngineResult.transformed
+        ..nextSnapshot = engine.nextSnapshot.copyWith(
+          tracks: [_playing((stored: 2, effective: 2))],
+        );
+      expect(repository.record(), EngineResult.transformed);
+      await Future<void>.delayed(Duration.zero);
+      expect(transposed, [0]);
+      // The same refusal of a track at its recorded pitch is a take a tempo
+      // change moved, and of a bypassed one too: not Transpose's to explain.
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(transposeBypass: true);
+      repository.record();
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(
+        transposeBypass: false,
+        tracks: [_playing((stored: 0, effective: 0))],
+      );
+      repository.record();
+      await Future<void>.delayed(Duration.zero);
+      expect(transposed, [0]);
+      expect(speed, isEmpty);
+      for (final subscription in subscriptions) {
+        await subscription.cancel();
+      }
+    });
+
+    test('Record plays a stopped transposed track, which takes no '
+        'overdub', () async {
+      final transposed = <int>[];
+      final subscription = repository.transposeRecordRefusals.listen(
+        transposed.add,
+      );
+      engine
+        ..recordResult = le.EngineResult.transformed
+        ..nextSnapshot = engine.nextSnapshot.copyWith(
+          tracks: [
+            _playing((stored: 2, effective: 2), state: le.TrackState.stopped),
+          ],
+        );
+      expect(repository.record(), EngineResult.ok);
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.calls, contains('play'));
+      expect(transposed, isEmpty);
+      await subscription.cancel();
+    });
 
     test('an admission refusal completes at once and posts nothing', () async {
       engine.transposeAdmission =

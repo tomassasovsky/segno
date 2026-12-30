@@ -229,7 +229,17 @@ class Vst3FaceArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pedal = fxStompFace(context.l10n, fxEntryArt(effect, live: true)!)!;
+    final drawn = fxStompFace(context.l10n, fxEntryArt(effect, live: true)!)!;
+    // The plugin prints a dial's value itself, in its chip.
+    final pedal = FxStompFace(
+      spec: drawn.spec,
+      name: drawn.name,
+      led: drawn.led,
+      knobs: [
+        for (final knob in drawn.knobs)
+          FxStompKnob(label: knob.label, setting: knob.setting),
+      ],
+    );
     return Align(
       alignment: Alignment.topLeft,
       child: RepaintBoundary(

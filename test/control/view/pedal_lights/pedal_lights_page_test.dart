@@ -77,7 +77,7 @@ void main() {
       (PedalLight.recording, 1),
       (PedalLight.overdub, 3),
       (PedalLight.playing, 6),
-      (PedalLight.selected, 0),
+      (PedalLight.selected, 1),
       (PedalLight.pressed, 0),
     ]) {
       await tester.tap(find.byKey(Key('pedal_lights_${light.name}')));

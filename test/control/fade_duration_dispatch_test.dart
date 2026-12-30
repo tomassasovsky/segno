@@ -82,7 +82,14 @@ class _Midi extends MidiDeviceRepository {
 double _travel(int milliseconds) => (milliseconds - 500) / 29500;
 
 class _Rig {
-  new(this.clock, {required ExternalJackSetup jack}) {
+  new(
+    this.clock, {
+    required ExternalJackSetup jack,
+    FadeUnit unit = FadeUnit.seconds,
+  }) {
+    store.values['looper.fade_durations'] = jsonEncode(
+      FadeDurations(unit: unit).toJson(),
+    );
     engine.nextSnapshot = const EngineSnapshot.initial().copyWith(
       tracks: [
         const TrackSnapshot(
@@ -195,6 +202,8 @@ class _Rig {
     FadeValueTarget target, {
     MidiBehavior behavior = MidiBehavior.momentary,
     MidiProtocol protocol = MidiProtocol.standard,
+    double? low,
+    double? high,
   }) {
     final owner = Object();
     cubit.beginMidiEdit(device: 'fade-test', owner: owner);
@@ -213,8 +222,8 @@ class _Rig {
               controls: [
                 MidiParameterControl(
                   key: target.canonicalString(),
-                  low: _travel(2000),
-                  high: _travel(10000),
+                  low: low ?? _travel(2000),
+                  high: high ?? _travel(10000),
                 ),
               ],
             ),
@@ -284,9 +293,14 @@ void main() {
     String name,
     void Function(_Rig) body, {
     ExternalJackSetup? jack,
+    FadeUnit unit = FadeUnit.seconds,
   }) => test(name, () {
     fakeAsync((clock) {
-      final rig = _Rig(clock, jack: jack ?? ExternalJackSetup.empty);
+      final rig = _Rig(
+        clock,
+        jack: jack ?? ExternalJackSetup.empty,
+        unit: unit,
+      );
       try {
         body(rig);
       } finally {
@@ -336,9 +350,9 @@ void main() {
           protocol: MidiProtocol.relative,
         )
         ..cc(1);
-      expect(r.live.effectiveMs(5), 4500);
+      expect(r.live.valueOf(5), 4500);
       r.cc(127);
-      expect(r.live.effectiveMs(5), 4000);
+      expect(r.live.valueOf(5), 4000);
       expect(r.stored.overrides, {5: 4000});
     });
 
@@ -354,9 +368,7 @@ void main() {
     });
 
     for (final target in const [DefaultFadeTarget(), TrackFadeTarget(3)]) {
-      int at(FadeDurations durations) => target.channel == null
-          ? durations.defaultMs
-          : durations.effectiveMs(target.channel!);
+      num at(FadeDurations durations) => durations.valueOf(target.channel);
 
       check(
         'an External held button holds $target and restores Released',
@@ -376,7 +388,7 @@ void main() {
           // The first reading seeds the position and writes nothing.
           r.ctrl(128, kind: PedalCtrlKind.expression);
           expect(at(r.live), 4000);
-          expect(r.store.values.containsKey('looper.fade_durations'), isFalse);
+          expect(r.stored, FadeDurations(unit: FadeUnit.seconds));
           for (final (raw, milliseconds) in [
             (255, 30000),
             (0, 500),
@@ -393,5 +405,151 @@ void main() {
         },
       );
     }
+
+    check(
+      'in Loops an expression pedal sweeps the six times',
+      jack: _expression(const DefaultFadeTarget()),
+      unit: FadeUnit.loops,
+      (r) {
+        r.ctrl(128, kind: PedalCtrlKind.expression);
+        for (final (raw, passes) in [
+          (255, 8),
+          (0, 0.25),
+          (51, 0.5),
+          (102, 1),
+          (153, 2),
+          (204, 4),
+        ]) {
+          r.ctrl(raw, kind: PedalCtrlKind.expression);
+          expect(
+            (r.live.valueOf(null), r.stored.valueOf(null)),
+            (passes, passes),
+          );
+        }
+        expect(r.live.defaultMs, 4000);
+      },
+    );
+
+    check('in Loops a relative detent moves one time', unit: FadeUnit.loops, (
+      r,
+    ) {
+      r
+        ..bind(
+          const TrackFadeTarget(5),
+          behavior: MidiBehavior.continuous,
+          protocol: MidiProtocol.relative,
+          low: 0,
+          high: 1,
+        )
+        ..cc(1);
+      expect(r.live.valueOf(5), 2);
+      r
+        ..cc(127)
+        ..cc(127);
+      expect(r.live.valueOf(5), 0.5);
+      expect(r.stored.passOverrides, {5: 0.5});
+    });
+
+    // A change of unit reports every track's time, a track's on Default too.
+    // It must not come back as that track's own when a control lets go.
+    void afterSwitch(_Rig r) {
+      unawaited(r.fade.setUnit(FadeUnit.loops));
+      r.pump();
+      unawaited(r.fade.setDefault(4));
+      r.pump();
+      expect(r.live.valueOf(0), 4);
+    }
+
+    check('after a change of unit and of Default, a momentary MIDI control '
+        'on a track lets go to its own Released', (r) {
+      r.bind(const TrackFadeTarget(0), low: 0, high: 1);
+      afterSwitch(r);
+      r.cc(127);
+      expect((r.live.valueOf(0), r.stored.valueOf(0)), (8, 0.25));
+      r.cc(0);
+      expect((r.live.valueOf(0), r.stored.valueOf(0)), (0.25, 0.25));
+    });
+
+    check(
+      'after a change of unit and of Default, an External held button on a '
+      'track lets go to its own Released',
+      jack: _heldButton(const TrackFadeTarget(0)),
+      (r) {
+        afterSwitch(r);
+        r.ctrl(255);
+        expect((r.live.valueOf(0), r.stored.valueOf(0)), (1, 0.25));
+        r.ctrl(0);
+        expect((r.live.valueOf(0), r.stored.valueOf(0)), (0.25, 0.25));
+      },
+    );
+
+    check(
+      'a control held through a change of unit and of Default leaves its '
+      'track on Default when it lets go',
+      jack: _heldButton(const TrackFadeTarget(0)),
+      (r) {
+        r.ctrl(255);
+        afterSwitch(r);
+        r.ctrl(0);
+        expect(r.live.valueOf(0), 4);
+        expect(r.live.passOverrides, isEmpty);
+        expect(r.stored.passOverrides, isEmpty);
+      },
+    );
+
+    for (final midi in [true, false]) {
+      check(
+        '${midi ? 'a MIDI' : 'an External'} press refused by a change of unit '
+        'leaves its track on Default when it lets go',
+        jack: midi ? null : _heldButton(const TrackFadeTarget(0)),
+        (r) {
+          if (midi) r.bind(const TrackFadeTarget(0));
+          // The unit changes while the press waits behind it.
+          unawaited(r.fade.setUnit(FadeUnit.loops));
+          if (midi) {
+            r.midi.push(127);
+          } else {
+            r.link.emit(
+              const CtrlMessage(
+                jack: PedalCtrlJack.ctrl1,
+                kind: PedalCtrlKind.switchPedal,
+                value: 255,
+              ),
+            );
+          }
+          r.pump();
+          expect(r.live.passOverrides, isEmpty);
+          unawaited(r.fade.setDefault(4));
+          r.pump();
+          if (midi) {
+            r.cc(0);
+          } else {
+            r.ctrl(0);
+          }
+          expect(r.live.passOverrides, isEmpty);
+          expect(r.stored.passOverrides, isEmpty);
+        },
+      );
+    }
+
+    check('a mapping saved in Seconds moves the nearest time in Loops, and '
+        'its release after a switch writes nothing', (r) {
+      r
+        ..bind(const DefaultFadeTarget())
+        ..cc(127);
+      expect(r.live.defaultMs, 10000);
+      unawaited(r.fade.setUnit(FadeUnit.loops));
+      r.pump();
+      expect(r.live.valueOf(null), 1);
+      r.cc(0);
+      expect((r.live.valueOf(null), r.live.defaultMs), (1, 2000));
+      // 10 s of 0.5 to 30 s is a third of the travel: the second of the six
+      // steps after the first.
+      r.cc(127);
+      expect(r.live.valueOf(null), 1);
+      r.cc(0);
+      expect(r.live.valueOf(null), 0.25);
+      expect(r.stored.defaultMs, 2000);
+    });
   });
 }

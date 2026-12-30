@@ -74,7 +74,7 @@ extension _FootTunerControl on ControlCubit {
     final projection = _tunerProjection();
     final pedal = projection[button];
     if (pedal.role == FootTunerRole.exit) {
-      setMode(InteractionMode.record);
+      exitMode();
       return;
     }
     if (!_tunerEditable || !pedal.available) return;
@@ -136,6 +136,17 @@ extension _FootTunerControl on ControlCubit {
 
   Future<void> _stepTunerReference(int delta) async {
     final refusal = await _footTunerActions.stepReference(delta);
+    if (refusal != null) _reportTunerRefusal(refusal);
+  }
+
+  /// Turns the A4 reference. The detents of one turn are stored together, so
+  /// only the first of them reports a refusal.
+  Future<void> _turnTunerReference(int delta) async {
+    final first = !_tunerTurning;
+    _tunerTurning = true;
+    final refusal = await _footTunerActions.turnReference(delta);
+    if (!first) return;
+    _tunerTurning = false;
     if (refusal != null) _reportTunerRefusal(refusal);
   }
 

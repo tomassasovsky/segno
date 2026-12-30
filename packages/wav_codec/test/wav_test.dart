@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:test/test.dart';
@@ -54,11 +55,52 @@ void main() {
       expect(() => WavCodec.decodeFloat32(bytes), throwsFormatException);
     });
 
+    test('rejects a file cut short', () {
+      final bytes = WavCodec.encodeFloat32(
+        samples: Float32List.fromList([0, 0]),
+        sampleRate: 48000,
+        channels: 1,
+      );
+      expect(
+        () => WavCodec.decodeFloat32(bytes.sublist(0, bytes.length - 1)),
+        throwsFormatException,
+      );
+    });
+
     test('rejects a WAVE with no data chunk', () {
       final header = Uint8List(12)
         ..setRange(0, 4, 'RIFF'.codeUnits)
         ..setRange(8, 12, 'WAVE'.codeUnits);
       expect(() => WavCodec.decodeFloat32(header), throwsFormatException);
+    });
+
+    test('writeFloat32 writes in parts what encodeFloat32 does', () async {
+      final dir = Directory.systemTemp.createTempSync('wav_codec');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final samples = Float32List.fromList([0, 0.5, -0.5, 1, -1, 0.25]);
+      final file = File('${dir.path}/loop.wav');
+
+      final result = await WavCodec.writeFloat32(
+        file,
+        (to) async {
+          await to.writeFrom(Uint8List.sublistView(samples, 0, 4));
+          await to.writeFrom(Uint8List.sublistView(samples, 4));
+          return 'done';
+        },
+        frames: 3,
+        sampleRate: 48000,
+        channels: 2,
+      );
+
+      expect(result, 'done');
+      expect(
+        file.readAsBytesSync(),
+        WavCodec.encodeFloat32(
+          samples: samples,
+          sampleRate: 48000,
+          channels: 2,
+        ),
+      );
     });
 
     group('encodeFloat32 chunk size guard', () {

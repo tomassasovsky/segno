@@ -9,6 +9,7 @@ void main() {
       state: 'recording',
       primary: true,
       bars: 4,
+      beats: 12,
     ),
     tsNum: 3,
     mode: 'fx',
@@ -19,11 +20,13 @@ void main() {
     beat: 2,
     loopBar: 3,
     loopBars: 4,
+    loopBeats: 12,
     song: true,
     songNow: 0,
     songNext: 1,
     songBarsLeft: 2,
     songBeatsLeft: 6,
+    waitBeatsLeft: 2,
     views: ReadoutViews(
       shown: [ReadoutView.selectedTrack, ReadoutView.time],
       startsOn: ReadoutView.time,
@@ -74,6 +77,7 @@ void main() {
       expect(track.state, 'empty');
       expect(track.primary, isFalse);
       expect(track.bars, 0);
+      expect(track.beats, 0);
       expect(track.defaultName, isFalse);
     });
 
@@ -128,13 +132,6 @@ void main() {
         PerformanceReadout.fromMap(readout.toMap()).selected!.captureCount,
         (bar: 2, ofBars: 4, seconds: 0, approxBars: 0),
       );
-    });
-
-    test('High contrast crosses the channel; a sender without it means '
-        'standard', () {
-      const readout = PerformanceReadout(highContrast: true);
-      expect(PerformanceReadout.fromMap(readout.toMap()), readout);
-      expect(PerformanceReadout.fromMap(const {}).highContrast, isFalse);
     });
 
     test('a garbled dim reads as none', () {
