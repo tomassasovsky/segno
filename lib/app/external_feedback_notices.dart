@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:segno/app/app_notices.dart';
+import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/view/external_feedback_text.dart';
@@ -12,7 +13,9 @@ import 'package:settings_repository/settings_repository.dart' show FadeUnit;
 /// confirmation, which the readout's band repeats.
 ///
 /// One id for every external control, so the newest replaces the last in
-/// place: a moving pedal's value stays up while it moves. The countdown
+/// place: a moving pedal's value stays up while it moves. Only a press that
+/// has the keyboard play another instrument has its own, which the stage
+/// leaves out: its band names the instrument (SEG-346). The countdown
 /// waits [Notice.settle] after the last change, then runs for
 /// [Notice.duration]. A moving expression pedal reports many times a second;
 /// its message changes at most once an [interval], always ending on the
@@ -61,6 +64,18 @@ class ExternalFeedbackNotices {
     if (pending != null) _show(pending);
   }
 
+  /// Whether what [feedback] says first is that the keyboard plays another
+  /// instrument.
+  static bool _changesInstrument(ExternalFeedback feedback) =>
+      switch (feedback.actions.firstOrNull?.action) {
+        CommandAction(
+          command: ControlCommand.instrumentNext ||
+              ControlCommand.instrumentPrevious,
+        ) =>
+          true,
+        _ => false,
+      };
+
   void _show(ExternalFeedback feedback) {
     if (_notices.isClosed) return;
     final names = _trackNames();
@@ -81,7 +96,9 @@ class ExternalFeedbackNotices {
         : externalFeedbackTracks(feedback);
     _notices.show(
       Notice(
-        id: AppNoticeId.externalControl,
+        id: !multiTarget && _changesInstrument(feedback)
+            ? AppNoticeId.externalInstrument
+            : AppNoticeId.externalControl,
         tone: NoticeTone.success,
         brief: true,
         title: (l10n) => text(l10n).title,

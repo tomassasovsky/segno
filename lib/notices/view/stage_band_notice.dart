@@ -126,6 +126,10 @@ class StageNoticeMessage extends StatelessWidget {
   /// own; null for nothing.
   final Widget? standing;
 
+  /// The passing messages the band says itself: which instrument the
+  /// keyboard plays, on its button on the centre (SEG-346).
+  static const Set<String> _saidByBand = {AppNoticeId.externalInstrument};
+
   /// Whether the band has a message to show.
   static bool shows(BuildContext context) {
     final cards = stageTrackCards(context);
@@ -133,7 +137,7 @@ class StageNoticeMessage extends StatelessWidget {
     return context.selectNotices<bool>(
       (state) =>
           state.bannerExcept(said) != null ||
-          state.passing(onCard: cards) != null,
+          state.passing(onCard: cards, leaves: _saidByBand) != null,
     );
   }
 
@@ -141,7 +145,7 @@ class StageNoticeMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     final cards = stageTrackCards(context);
     final passing = context.selectNotices<({int? channel, ShownNotice shown})?>(
-      (state) => state.passing(onCard: cards),
+      (state) => state.passing(onCard: cards, leaves: _saidByBand),
     );
     final said = saidByEditPanel(context);
     final banner = context.selectNotices<ShownNotice?>(

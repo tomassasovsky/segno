@@ -22,6 +22,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/owned_value_port.dart';
+import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/segno_navigator.dart';
@@ -36,7 +37,9 @@ import 'package:segno/common/edge_fade_mask.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/common/system_sheet.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/view/library_page.dart';
@@ -8061,6 +8064,70 @@ void main() {
       await tester.pumpAndSettle();
       expect(key('stage_keyboard_panel'), findsNothing);
     });
+
+    for (final (command, first, name, place) in [
+      (ControlCommand.instrumentNext, 'Bass', 'Lead', '2 of 3 · Next: Pads'),
+      (
+        ControlCommand.instrumentPrevious,
+        'Lead',
+        'Bass',
+        '1 of 3 · Next: Lead',
+      ),
+    ]) {
+      testWidgets('is on the band straight after an external press of '
+          '${command.name}, in place of what a control said before', (
+        tester,
+      ) async {
+        instruments = stageMenuInstruments([
+          played('Bass', 0),
+          played('Lead', 1),
+          played('Pads', 2),
+        ])..choose(first);
+        await pump(tester);
+        final feedback = StreamController<ExternalFeedback>();
+        final said = ExternalFeedbackNotices(
+          feedback: feedback.stream,
+          notices: notices,
+          trackNames: () => const ['Drums'],
+          rig: () => const ControlRig(),
+          fadeUnit: () => FadeUnit.loops,
+        );
+        addTearDown(() async {
+          await said.close();
+          await feedback.close();
+        });
+        double shown() => tester
+            .widget<Opacity>(
+              find
+                  .ancestor(
+                    of: key('stage_keyboard_button'),
+                    matching: find.byType(Opacity),
+                  )
+                  .first,
+            )
+            .opacity;
+
+        feedback.add(ExternalFeedback(values: {const MasterGainTarget(): 0.5}));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(key('notice_bar_text'), findsOneWidget);
+        expect(shown(), 0);
+
+        instruments.choose(name);
+        feedback.add(
+          ExternalFeedback(
+            actions: [ExternalActionResult(CommandAction(command), const [])],
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(key('notice_bar_text'), findsNothing);
+        expect(shown(), 1);
+        expect(text(tester, 'stage_keyboard_name'), name);
+        expect(text(tester, 'stage_keyboard_place'), place);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
 
     testWidgets('a message leaves the open panel its keys', (tester) async {
       instruments = stageMenuInstruments([

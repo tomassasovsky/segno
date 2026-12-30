@@ -82,14 +82,20 @@ class NoticesStateOf<L> extends Equatable {
   ///
   /// A track whose card is on the bar's screen ([onCard]) says its message
   /// on the card, so the bar leaves it out; with no [onCard] the screen has
-  /// no track cards and the bar says every track's. Null while [held].
+  /// no track cards and the bar says every track's. A [message] whose id is in
+  /// [leaves] is left out too: the bar's screen already says it. Null while
+  /// [held].
   ({int? channel, ShownNoticeOf<L> shown})? passing({
     bool Function(int channel)? onCard,
+    Set<String> leaves = const {},
   }) {
     if (held) return null;
     ({int? channel, ShownNoticeOf<L> shown})? newest = switch (message) {
-      final message? => (channel: null, shown: message),
-      null => null,
+      final message? when !leaves.contains(message.notice.id) => (
+        channel: null,
+        shown: message,
+      ),
+      _ => null,
     };
     for (final MapEntry(key: channel, value: shown) in tracks.entries) {
       if (onCard?.call(channel) ?? false) continue;

@@ -86,6 +86,10 @@ abstract final class AppNoticeId {
   static const footPeelRefused = 'footPeelRefused';
   static const assignedActionRefused = 'assignedActionRefused';
   static const externalControl = 'externalControl';
+
+  /// An external control had the keyboard play another instrument. The stage
+  /// leaves it out: its band names the instrument.
+  static const externalInstrument = 'externalInstrument';
   static const footTunerRefused = 'footTunerRefused';
   static const interfaceSwitchRefused = 'interfaceSwitchRefused';
   static const footFxFailure = 'footFxFailure';
