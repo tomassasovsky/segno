@@ -1,0 +1,11 @@
+{
+  "kind": "pedalMove",
+  "chain": "loop:0:0",
+  "slot": "1f2e3d4c-4",
+  "to": "track:0",
+  "index": 1,
+  "t": "do",
+  "id": 12,
+  "rev": 3,
+  "at": 81200344
+}

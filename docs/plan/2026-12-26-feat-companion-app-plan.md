@@ -216,6 +216,7 @@ absolute. A gain is linear. The fader's travel is the app's matter, through `mix
 | `SetKnob` `knob` | `chain`, `slot`, `i`, `setting` 0..1 | `BoardControl.written(setting)`, then `FxEdits.setParameter` (today FX:1096) |
 | `AddPedal` `pedalAdd` | `chain`, `at`, `look` | `shelfPedal(look)`, moved by phase 1, then `FxEdits.insertChoice` (FX:685) |
 | `RemovePedal` `pedalRemove` | `chain`, `slot` | `FxEdits.removeEntry` (FX:768) |
+| `MovePedal` `pedalMove` | `chain`, `slot`, `to` (a chain of the same board), `index` (how many pedals stand before it there) | `FxEdits.moveEntry`, or `FxEdits.carryEntry` into another chain |
 | `LoadSound` `soundLoad` | `spot`, `sound` (id, or null for none) | `FxEdits.replaceSound` (FX:815), or new `FxEdits.clear` |
 | `SetEffectsOn` `effectsOn` | `spot`, `on` | new `FxEdits.setAllOn`, from `BoardEdits.allEffects` `board_edits.dart:389` |
 | `UndoEdit` `undoEdit` | `undo` | the steps back that `FxEdits` returned; a changed chain goes back with `restoreChain` (FX:865) |

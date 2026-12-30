@@ -61,10 +61,11 @@ class WordsConsole extends ScriptedConsole {
     run();
   }
 
-  final WordsClock _clock = WordsClock();
+  final ScriptedClock _clock = ScriptedClock()
+    ..epoch = (boot: 'a', revision: 1);
 
   @override
-  WordsClock get clock => _clock;
+  ScriptedClock get clock => _clock;
 
   /// Of one bar, in µs.
   static const int bar = 2 * Duration.microsecondsPerSecond;
@@ -108,10 +109,4 @@ class WordsConsole extends ScriptedConsole {
 
   /// The player goes [bars] further.
   void pass(num bars) => clock.now += (bars * bar).round();
-}
-
-/// A [ScriptedClock] of a console that can start again.
-class WordsClock extends ScriptedClock {
-  @override
-  ({String boot, int revision})? epoch = (boot: 'a', revision: 1);
 }

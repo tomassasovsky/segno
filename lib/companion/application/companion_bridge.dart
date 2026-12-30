@@ -255,6 +255,7 @@ class CompanionBridge implements CompanionConsole {
         SetKnob() => _fx.setKnob(command),
         AddPedal() => _fx.addPedal(command, deviceId: deviceId),
         RemovePedal() => _fx.removePedal(command, deviceId: deviceId),
+        MovePedal() => _fx.movePedal(command, deviceId: deviceId),
         LoadSound() => _fx.loadSound(command, deviceId: deviceId),
         SetEffectsOn() => _fx.setEffectsOn(command, deviceId: deviceId),
         UndoEdit() => _undoEdit(command, deviceId),

@@ -163,6 +163,52 @@ class FxArea extends BridgeArea {
     ),
   );
 
+  /// Moves a pedal along a board, as a drag on the Sound page does: alone, in
+  /// or out of a rack, and into another chain of the same board.
+  Future<CommandAnswer> movePedal(
+    MovePedal command, {
+    required String deviceId,
+  }) => _onChain(command.chain, slot: command.slot, (chain, cables) async {
+    final MovePedal(:slot, :to, :index) = command;
+    final target = _chainsOf(cables)
+        .where((chain) => chain.text == to)
+        .firstOrNull;
+    final isStaying = target?.address == chain.address;
+    final others = (target?.entries.length ?? 0) - (isStaying ? 1 : 0);
+    final refused = target == null
+        ? CommandReason.notFound
+        : index < 0 || index > others
+        ? CommandReason.invalid
+        : others == kTrackEffectMax
+        ? CommandReason.noRoom
+        : null;
+    if (refused != null) return CommandAnswer.refused(refused);
+    return await _edited(() async {
+      if (isStaying) {
+        return _ofOne(
+          chain.address,
+          await _fxEdits.moveEntry(chain.address, slot, index),
+        );
+      }
+      final (:into, :out) = await _fxEdits.carryEntry(
+        chain.destination,
+        slot,
+        target!.destination,
+        at: index,
+        placement: _placementOn(cables),
+      );
+      final arrived = _ofOne(target.address, into);
+      if (out == null) return arrived;
+      final left = _ofOne(chain.address, out);
+      return (
+        status: left.status == FxEditStatus.applied
+            ? arrived.status
+            : left.status,
+        changes: [...arrived.changes, ...left.changes],
+      );
+    }, deviceId: deviceId);
+  });
+
   /// Replaces what a board has with a sound, or takes every pedal off it.
   Future<CommandAnswer> loadSound(
     LoadSound command, {
