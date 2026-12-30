@@ -175,6 +175,7 @@ if [ "$WANT_REST" = 1 ]; then
     E4=$E0
   fi
   queue_compile "$OBJ/fuzz_backing_decode.o" $CC $F4 src/test/fuzz_backing_decode.c
+  queue_compile "$OBJ/test_loudness.o" $CC $F0 src/test/test_loudness.c
   for src in src/test/test_midi_core.c src/midi/midi.c src/midi/midi_backend_linux.c \
       src/midi/midi_backend_apple.c src/midi/midi_backend_serial.c \
       src/midi/le_clock_send.c src/midi/le_clock_follow.c; do
@@ -241,6 +242,9 @@ if [ "$WANT_REST" = 1 ]; then
   lnk segno_pitch_oracle.exe $F3 "$OBJ/test_pitch_oracle.o" "$OBJ/pitch_ref.o" $E3 \
     "$STRETCH_OBJ" $ENGINE_LIBS
   lnk segno_fuzz_decode.exe $F4 "$OBJ/fuzz_backing_decode.o" $E4 "$STRETCH_OBJ" $ENGINE_LIBS
+  # A recording's loudness (SEG-350) needs nothing of the engine.
+  lnk segno_loudness_tests.exe $F0 "$OBJ/test_loudness.o" \
+    "$OBJ/e0/$(engine_object_name src/core/loudness.c)" -lm
   midi_objs=""
   for src in src/test/test_midi_core.c src/midi/midi.c src/midi/midi_backend_linux.c \
       src/midi/midi_backend_apple.c src/midi/midi_backend_serial.c \
@@ -292,6 +296,7 @@ if [ "$WANT_REST" = 1 ]; then
   # configuration, so the ASan job fuzzes it on every run. SEGNO_FUZZ_ITERATIONS
   # and SEGNO_FUZZ_SEED widen a local run.
   add_test fuzz-decode "$OUT/segno_fuzz_decode.exe"
+  add_test loudness "$OUT/segno_loudness_tests.exe"
 fi
 # The race binaries run in every configuration (their handshakes are
 # functional properties TSAN cannot check); the TSAN job runs only these.

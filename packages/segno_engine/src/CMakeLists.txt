@@ -153,6 +153,7 @@ add_library(segno_engine SHARED
   core/perf_drain.c          # perf-capture drain thread: rings -> raw PCM + sidecar
   core/perf_checkpoint.c     # durable two-slot take checkpoints (#1198 D4)
   core/json_read.c           # minimal read-only JSON parser (performance.json)
+  core/loudness.c            # one loudness for every recording: meter + limiter (SEG-350)
   core/perf_render.c         # offline renderer: replay capture dir -> dry stems
   # Control-thread plugin-slot lifecycle (load/clear + quiescent handshake).
   # Always compiled; calls le_plugin_slot_create which is the real host on a
