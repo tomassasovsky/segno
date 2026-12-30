@@ -48,7 +48,9 @@
 #include "engine_miniaudio.h"
 #include "engine_platform.h"
 #include "engine_hold.h"     /* images a save reads (SEG-300) */
+#include "engine_memory.h"   /* what may be taken (SEG-300) */
 #include "engine_prefault.h" /* the background prefaulter (#900) */
+#include "engine_take.h"     /* how long a take can get (SEG-300) */
 #include "engine_workers.h" /* the effects workers (#1515) */
 #include "engine_private.h"
 #include "engine_clock_send.h" /* le_clock_send_create/_reset/_destroy */
@@ -876,6 +878,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
   engine->in_channels = input_channels;
   engine->out_channels = output_channels;
   engine->max_loop_frames = max_loop_frames;
+  le_take_reset(engine);
   engine->fx_delay_frames = sample_rate; /* 1 s of delay line per slot */
 
   /* Backing player (#1200): a buffer queued in the ring dies with it below,
@@ -1631,6 +1634,7 @@ void le_engine_destroy(le_engine* engine) {
   le_heard_tail_free_all(engine); /* #1713 part 3: worker joined */
   le_bounce_abandon_all(engine); /* #1202: no callback will apply them */
   le_prefault_shutdown(engine); /* its jobs name the pool buffers below */
+  le_mem_publish(NULL);         /* its takes write no more (SEG-300) */
   le_analysis_destroy(engine->analysis); /* #1936: joins its worker */
   engine->analysis = NULL;
   le_chords_destroy(engine->chords); /* SEG-85: likewise */

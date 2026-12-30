@@ -1,27 +1,15 @@
 /* Loops recorded at another rate under the memory rule (SEG-288, SEG-300): a
  * pass over one is refused without the memory for what it writes, an image
  * counts once however many steps have it, and a save reads one whatever becomes
- * of its slot. Included by test_engine_core.c after test_engine_own_rate.h and
- * test_engine_hold.h (uses the rig of test_engine_memory.h). */
+ * of its slot. Included by test_engine_core.c after test_engine_own_rate.h (uses
+ * the rig of test_engine_memory.h and ask_full of test_engine_memory_ask.h). */
 
 /* Over a second at MEM_RATE, so an overdub asks for one layer at a time, and
  * recorded at half of that, so an image takes less than the buffers do. */
 enum { OMEM_LEN = 47000, OMEM_FRAMES = 23500, OMEM_RATE = 22050 };
 
-/* A budget nothing here reaches. */
-#define OMEM_PLENTY (1024 * MEM_MB)
 /* What one buffer of a layer, or of the loop, takes. */
 #define OMEM_BUFFER ((int64_t)LE_LAYER_QUANTUM * (int64_t)sizeof(float))
-
-/* From here on nothing is free: what no step uses is given back first. */
-static void omem_full(le_engine* e) {
-  mem_fill(e);
-  CHECK(!le_mem_make_room(e, -1, 2 * OMEM_PLENTY, LE_MEM_LAP));
-  CHECK(e->steps_dropped == 0);
-  g_mem_budget = 0;
-  g_mem_budget = -le_mem_free(e);
-  CHECK(le_mem_free(e) == 0);
-}
 
 /* Frame [f] of image [i]. */
 static float omem_audio(int32_t i, int32_t f) {
@@ -35,7 +23,7 @@ static le_engine* omem_rig(int32_t mode, int32_t steps, int heard) {
   static float pcm[OMEM_FRAMES], both[2 * OMEM_FRAMES];
   /* No effect on the input: what rings on after a pass would be written over
    * the loop by a worker, whenever it gets to it. */
-  le_engine* e = mem_rig(OMEM_PLENTY, 4 * MEM_LOOP, 0);
+  le_engine* e = mem_rig(MEM_PLENTY, 4 * MEM_LOOP, 0);
   CHECK(le_engine_set_looper_mode(e, mode) == LE_OK);
   drain(e);
   for (int32_t i = 0; i <= steps; ++i) {
@@ -104,12 +92,12 @@ static void test_own_memory_of_a_pass(void) {
     for (int room = 0; room < 2; ++room) {
       le_engine* e = omem_rig(LE_LOOPER_MODE_FREE, 0, how == OMEM_HEARD);
       le_track* t = &e->tracks[0];
-      omem_full(e);
+      ask_full(e);
       g_mem_budget += room ? need : need - 1;
       omem_export(e, was);
       CHECK(le_own_unwritable(e, 0, omem_live(e)));
       const int32_t rc = omem_press(e, how);
-      CHECK(rc == (room ? LE_OK : LE_ERR_INVALID));
+      CHECK(rc == (room ? LE_OK : LE_ERR_CAPACITY));
       CHECK(le_own_unwritable(e, 0, omem_live(e)) == !room);
       int64_t peak = 0;
       mem_rig_run(e, .1f, 8192, &peak);
@@ -156,10 +144,10 @@ static void test_own_memory_of_a_pass_after_an_undo(void) {
       CHECK(le_own_needs(le_own_at(e, 0, omem_live(e))) != NULL);
       CHECK(le_own_unwritable(e, 0, omem_live(e)));
       /* The Redo step goes for it: a pass ends that one anyway. */
-      omem_full(e);
+      ask_full(e);
       g_mem_budget -= !room;
       const int32_t rc = omem_press(e, how);
-      CHECK(rc == (room ? LE_OK : LE_ERR_INVALID));
+      CHECK(rc == (room ? LE_OK : LE_ERR_CAPACITY));
       mem_rig_run(e, .1f, 4096, NULL);
       CHECK(load_i32(&t->a_state) ==
             (room ? LE_TRACK_OVERDUBBING : LE_TRACK_PLAYING));
@@ -192,12 +180,12 @@ static void test_own_memory_of_a_layer_in_an_opened_slot(void) {
       CHECK(le_own_unwritable(e, 0, undone) && !le_own_alone(e, 0, undone));
       const int64_t img =
           le_own_bytes(le_own_image_of(le_own_at(e, 0, undone)));
-      omem_full(e);
+      ask_full(e);
       g_mem_budget += 2 * OMEM_BUFFER - img - !room;
       const int64_t before = mem_held(e);
       const int32_t rc = omem_press(e, how);
       /* A pedal's press goes ahead without a step (SEG-300). */
-      CHECK(rc == (room || how == OMEM_PLAIN ? LE_OK : LE_ERR_INVALID));
+      CHECK(rc == (room || how == OMEM_PLAIN ? LE_OK : LE_ERR_CAPACITY));
       CHECK(t->outstanding_count == room);
       if (room) {
         CHECK(t->outstanding_slots[0] == undone);
@@ -233,7 +221,7 @@ static void test_own_memory_of_a_joined_lane(void) {
     mem_rig_run(e, 0.0f, 1024, NULL);
     CHECK(omem_live(e) == step && le_own_unwritable(e, 0, step));
     if (!room) g_mem_budget = 0;
-    CHECK(omem_press(e, OMEM_PLAIN) == (room ? LE_OK : LE_ERR_INVALID));
+    CHECK(omem_press(e, OMEM_PLAIN) == (room ? LE_OK : LE_ERR_CAPACITY));
     CHECK(le_own_unwritable(e, 0, step) == !room);
     mem_rig_run(e, .1f, 4096, NULL);
     CHECK(load_i32(&t->a_state) ==
@@ -255,7 +243,7 @@ static void test_own_memory_undo_under_a_waiting_press(void) {
     CHECK(omem_press(e, OMEM_IMAGE) == LE_OK);
     mem_rig_run(e, 0.0f, 512, NULL);
     CHECK(e->armed[0] && load_i32(&t->a_state) == LE_TRACK_PLAYING);
-    omem_full(e);
+    ask_full(e);
     g_mem_budget += room ? OMEM_BUFFER : OMEM_BUFFER - 1;
     CHECK(le_engine_undo(e, 0) == LE_OK);
     CHECK(le_own_unwritable(e, 0, omem_live(e)) == !room);
@@ -266,7 +254,7 @@ static void test_own_memory_undo_under_a_waiting_press(void) {
       omem_export(e, now);
       CHECK(memcmp(was, now, sizeof(was)) == 0);
       /* Pressed again with the memory there, it records. */
-      g_mem_budget = OMEM_PLENTY;
+      g_mem_budget = MEM_PLENTY;
       CHECK(timing_gate(e, 0) == LE_OK);
       CHECK(omem_press(e, OMEM_IMAGE) == LE_OK);
       mem_rig_run(e, .1f, 4096, NULL);
@@ -292,7 +280,7 @@ static void test_own_memory_counts_an_image_once(void) {
     CHECK(le_own_needs(le_own_at(e, 0, s)) == img);
     CHECK(le_own_alone(e, 0, s) == (i == 0));
   }
-  omem_full(e);
+  ask_full(e);
   int64_t held = mem_held(e);
   /* The newest step stays, so one step's buffer is all there is to give. */
   CHECK(!le_mem_make_room(e, 1, OMEM_BUFFER + 1, LE_MEM_LAP));
@@ -319,13 +307,46 @@ static void test_own_memory_counts_an_image_once(void) {
   CHECK(le_own_unwritable(e, 0, t->undo_stack[1].slot));
   const int64_t one =
       le_own_bytes(le_own_image_of(le_own_at(e, 0, t->undo_stack[0].slot)));
-  omem_full(e);
+  ask_full(e);
   held = mem_held(e);
   CHECK(!le_mem_make_room(e, 1, 3 * one + 1, LE_MEM_LAP));
   CHECK(e->steps_dropped == 0 && mem_held(e) == held);
   CHECK(le_mem_make_room(e, 1, 3 * one, LE_MEM_LAP));
   CHECK(e->steps_dropped == 3 && mem_held(e) == held - 3 * one);
   mem_rig_close(e);
+}
+
+/* A performance that records gets a copy of what an Undo brings back. An image
+ * needs none, whatever is free; the pieces an overdub made do. Without the
+ * memory for them the loss is counted, and once more as the next Undo replaces
+ * that image, which the performance still has nothing of. */
+static void test_own_memory_of_a_performance_copy(void) {
+  printf("test_own_memory_of_a_performance_copy\n");
+  static float was[OMEM_LEN], now[OMEM_LEN];
+  for (int room = 0; room < 2; ++room) {
+    le_engine* e = omem_rig(LE_LOOPER_MODE_FREE, 0, 0);
+    le_track* t = &e->tracks[0];
+    omem_export(e, was);
+    for (int i = 0; i < 2; ++i) omem_pass(e, OMEM_IMAGE, 8192);
+    CHECK(perf_arm_dir(e, render_test_dir("own-memory-copy")) == LE_OK);
+    mem_rig_run(e, 0.0f, 1024, NULL);
+    ask_full(e);
+    g_mem_budget += OMEM_LEN * (int64_t)sizeof(float) - !room;
+    for (int i = 0; i < 2; ++i) { /* the step with pieces, then the image */
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      mem_rig_run(e, 0.0f, 4096, NULL);
+      CHECK(atomic_load_explicit(&e->a_perf_layer_overruns,
+                                 memory_order_relaxed) ==
+            (uint32_t)(room ? 0 : 1 + i));
+      CHECK((atomic_load(&e->perf.slot_image[0][omem_live(e)]) != 0) ==
+            (room || i == 1));
+    }
+    CHECK(t->undo_count == 0 && t->redo_count == 2);
+    omem_export(e, now);
+    CHECK(memcmp(was, now, sizeof(was)) == 0);
+    CHECK(le_perf_disarm(e) == LE_OK);
+    mem_rig_close(e);
+  }
 }
 
 /* What a save reads of image [id], which it began to read as [clean]. Not ready
@@ -429,7 +450,7 @@ static void test_own_memory_held_images(void) {
   uint32_t stamp = 0;
   CHECK(le_engine_hold_read(e, ids[0], 0, 0, 0, 0, NULL, &stamp) ==
         LE_ERR_NOT_FOUND); /* the step gave way */
-  g_mem_budget = OMEM_PLENTY;
+  g_mem_budget = MEM_PLENTY;
 #undef OMEM_READ_ALL
   for (int i = 0; i < HELD; ++i) {
     CHECK(le_engine_hold_release(e, ids[i]) == LE_OK);
@@ -440,7 +461,7 @@ static void test_own_memory_held_images(void) {
   CHECK(e->own_retired != NULL);
   CHECK(le_engine_stop_track(e, 0) == LE_OK);
   mem_rig_run(e, 0.0f, 1024, NULL);
-  CHECK(!le_mem_make_room(e, -1, 2 * OMEM_PLENTY, LE_MEM_LAP));
+  CHECK(!le_mem_make_room(e, -1, 2 * MEM_PLENTY, LE_MEM_LAP));
   CHECK(e->own_retired == NULL && mem_own_held(e) == 0);
   CHECK(own_wrong(e) == NULL);
   atomic_store(&e->a_running, 0);
@@ -519,6 +540,7 @@ static void run_own_memory_tests(void) {
   test_own_memory_of_a_joined_lane();
   test_own_memory_undo_under_a_waiting_press();
   test_own_memory_counts_an_image_once();
+  test_own_memory_of_a_performance_copy();
   test_own_memory_held_images();
   test_own_memory_held_until_read();
 }

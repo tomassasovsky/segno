@@ -1514,8 +1514,8 @@ static void test_own_rate_overtaken_press(void) {
   for (int i = 0; i < 64; ++i) in[i] = 0.5f;
   le_engine_process(p.own, out, in, 64);
   CHECK(load_i32(&tr->a_state) == LE_TRACK_PLAYING);
-  CHECK(le_engine_record(p.own, 0) == LE_ERR_TRANSFORMED);
-  CHECK(own_record(p.own, 0, 1) == LE_ERR_TRANSFORMED);
+  CHECK(le_engine_record(p.own, 0) == LE_ERR_CAPACITY);
+  CHECK(own_record(p.own, 0, 1) == LE_ERR_CAPACITY);
   le_engine_process(p.own, out, in, 64);
   CHECK(load_i32(&tr->a_state) == LE_TRACK_PLAYING);
   CHECK(le_own_alone(p.own, 0, under));

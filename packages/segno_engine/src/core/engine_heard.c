@@ -22,9 +22,11 @@
 #include "engine_core.h"
 #include "engine_fx.h" /* le_fx_enable_force_bypass, le_fx_rack_reset */
 #include "engine_instruments.h"
+#include "engine_memory.h"
 #include "engine_internal.h" /* le_plog_push */
 #include "engine_own_rate.h"
 #include "engine_prefault.h"
+#include "engine_take.h"
 #include "rt_alloc.h"
 
 /* ---- either thread ---- */
@@ -457,9 +459,24 @@ int32_t le_engine_heard_attach(le_engine* engine, int32_t channel,
   for (int32_t s = 0; s < load_i32(&ln->a_fx_count) && s < LE_FX_MAX; ++s) {
     if (load_i32(&ln->a_fx_type[s]) != LE_FX_NONE) return LE_ERR_INVALID;
   }
+  int32_t buffers = LE_HEARD_PLANES;
+  for (int32_t l = 0; l < le_lanes_active(t); ++l) {
+    buffers += le_slot_heard(engine, channel, l, live) ? 1 + LE_HEARD_PLANES : 1;
+  }
+  const int64_t bytes = (int64_t)len * LE_HEARD_PLANES * (int64_t)sizeof(float);
+  /* No step goes for a track that takes no overdub, and its Record is refused
+   * for that reason, not for the memory. */
+  const int32_t refused = le_overdub_refused(engine, channel);
+  if (refused != LE_OK) {
+    if (le_mem_free(engine) < bytes) return refused;
+  } else {
+    const int32_t room =
+        le_take_room_edit(engine, channel, bytes, len, buffers, 0);
+    if (room != LE_OK) return room;
+  }
   float* pl;
   float* pr;
-  if (!le_heard_alloc(cap, &pl, &pr)) return LE_ERR_INVALID;
+  if (!le_heard_alloc(cap, &pl, &pr)) return LE_ERR_CAPACITY;
   /* A dry take sounded as its clean signal, so that is what it was heard
    * as, in both planes. Copying it faults the planes in. A take at a rate of
    * its own (SEG-288) is copied as far as its buffers hold it. */
