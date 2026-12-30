@@ -1,0 +1,5 @@
+tags:
+  # It plays through the real audio engine, which needs a sound device of its
+  # own making (Linux with ALSA).
+  engine:
+    skip: "Run it with --tags engine --run-skipped."

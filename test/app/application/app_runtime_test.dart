@@ -1,9 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' show Timeline;
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:backing_repository/backing_repository.dart';
+import 'package:bloc/bloc.dart' show StateStreamable;
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:companion_repository/companion_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -39,6 +43,7 @@ import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
+import '../../companion/helpers/fake_companion_server.dart';
 import '../../helpers/helpers.dart';
 import '../../helpers/open_power.dart';
 
@@ -133,6 +138,8 @@ void main() {
   late _CountingBacking backing;
   late StorageRepository storage;
   late _Installer installer;
+  late FakeCompanionServer companionServer;
+  late CompanionRepository companion;
   var closeFailureExpected = false;
   var halts = 0;
 
@@ -187,7 +194,15 @@ void main() {
       exportsRoot: () async => exportsDirectory,
     );
     addTearDown(performance.dispose);
+    companionServer = FakeCompanionServer();
+    companion = companionRepository(
+      server: companionServer,
+      settings: await companionSettings(
+        devices: [pairedDevice('a', name: 'Tablet')],
+      ),
+    );
     runtime = AppRuntime(
+      companion: (repository: companion, fxCatalogue: TestFxCatalogue()),
       guards: GuardRegistry(),
       repository: repository,
       settings: settings,
@@ -219,6 +234,87 @@ void main() {
       await midi.dispose();
       await controllers.dispose();
       await repository.dispose();
+    });
+  });
+
+  group('phones and tablets', () {
+    test('are let in only by startCompanion', () async {
+      await runtime.start();
+      await pumpEventQueue();
+      expect(companionServer.binds, 0);
+
+      runtime.startCompanion();
+      await pumpEventQueue();
+      expect(companionServer.openPort, isNotNull);
+    });
+
+    test('stay out of a runtime that closed first', () async {
+      await runtime.close();
+      runtime.startCompanion();
+      await pumpEventQueue();
+
+      expect(companionServer.binds, 0);
+    });
+
+    test('change nothing once the last save runs', () async {
+      await runtime.start();
+      runtime.startCompanion();
+      await pumpEventQueue();
+      final connection = companionServer.connect('a');
+      final greeted = Completer<int>();
+      final answered = Completer<CommandAnswer>();
+      connection.onMessage = (message) {
+        if (message case Snapshot(:final revision)) greeted.complete(revision);
+        if (message case Result(:final answer)) answered.complete(answer);
+      };
+      final revision = await greeted.future;
+
+      final saved = Completer<void>();
+      runtime.power.shutDown(const PowerSnapshot(), save: () => saved.future);
+      connection.say(
+        Do(
+          id: 1,
+          revision: revision,
+          at: Timeline.now,
+          command: const SetTempo(96),
+        ),
+      );
+
+      expect(
+        await answered.future,
+        const CommandAnswer.refused(CommandReason.notReady),
+      );
+    });
+
+    test('hear that the console shuts down before a cubit closes', () async {
+      await runtime.start();
+      runtime.startCompanion();
+      await pumpEventQueue();
+      final connection = companionServer.connect('a');
+      final order = <String>[];
+      final greeted = Completer<void>();
+      connection.onMessage = (message) {
+        if (message is Snapshot) greeted.complete();
+        if (message is ServerBye) order.add(message.reason.name);
+      };
+      await greeted.future;
+      for (final cubit in <StateStreamable<Object?>>[
+        runtime.power,
+        runtime.session,
+        runtime.control,
+        runtime.looper,
+        runtime.tracks,
+        runtime.inputs,
+        runtime.storage,
+      ]) {
+        cubit.stream.listen(null, onDone: () => order.add('a cubit closed'));
+      }
+
+      await runtime.close();
+
+      expect(order.first, ByeReason.shuttingDown.name);
+      expect(order, hasLength(8));
+      expect(companionServer.openPort, isNull);
     });
   });
 

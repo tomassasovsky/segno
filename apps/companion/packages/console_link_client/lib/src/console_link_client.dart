@@ -1,0 +1,88 @@
+import 'dart:typed_data';
+
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:console_link_client/src/console_address.dart';
+import 'package:console_link_client/src/link_exception.dart';
+import 'package:equatable/equatable.dart';
+
+/// Talks to a console. Every method throws a [LinkException], and no other
+/// one.
+abstract interface class ConsoleLinkClient {
+  /// Asks who is at [address]. It needs no pairing.
+  Future<HelloReply> hello(ConsoleAddress address);
+
+  /// Pairs this device with the [code] that the console shows.
+  ///
+  /// Throws: a [WrongCode], a [PairingClosed] or a [SlowDown] when the console
+  /// refuses.
+  Future<PairAccepted> pair(
+    ConsoleAddress address, {
+    required String code,
+    required String deviceName,
+    required String installId,
+  });
+
+  /// Opens the link and says [hello] on it.
+  ///
+  /// Throws: an [UnknownDevice] when the console forgot this device, a
+  /// [TooManyDevices] when it takes no more.
+  Future<ConsoleLink> open(ConsoleAccess access, {required ClientHello hello});
+
+  /// Lists the files of a take.
+  Future<TakeFilesReply> takeFiles(ConsoleAccess access, String takeId);
+
+  /// The picture of a take: [kPeakCount] peaks, each 0 to 255.
+  ///
+  /// Throws: a [TakeRunning] or a [StillPlaying] while the console does not
+  /// make one.
+  Future<Uint8List> takePeaks(ConsoleAccess access, String takeId);
+
+  /// Downloads [file] of a take to the path [to], and says how many bytes are
+  /// there so far.
+  ///
+  /// It goes on from what an earlier call left beside [to], unless the file
+  /// changed on the console. The file is at [to] only when it is whole. To
+  /// stop, cancel the subscription.
+  ///
+  /// Throws, in the stream: a [TakeRunning] while the console records, a
+  /// [NoSpace] when this device is full.
+  Stream<int> download(
+    ConsoleAccess access, {
+    required String takeId,
+    required TakeFileInfo file,
+    required String to,
+  });
+}
+
+/// An open link.
+abstract interface class ConsoleLink {
+  /// What the console says, to one listener. Each message comes in the turn
+  /// its frame did, so the time of a [ClockReply] is the time it is heard.
+  Stream<ServerMessage> get messages;
+
+  /// Says [message]. After the end it does nothing.
+  void send(ClientMessage message);
+
+  /// How the link ended, after the last of [messages]. It never fails.
+  Future<LinkEnd> get done;
+
+  /// Says goodbye and ends the link.
+  Future<void> close();
+}
+
+/// How a link ended.
+class LinkEnd extends Equatable {
+  /// Creates a [LinkEnd].
+  const new({this.reason, this.protocol});
+
+  /// What the console said, [ByeReason.badMessage] when it said something that
+  /// is not the protocol, [ByeReason.closing] when this side ended it, or null
+  /// when it just stopped.
+  final ByeReason? reason;
+
+  /// The version the console speaks, with [ByeReason.wrongVersion].
+  final int? protocol;
+
+  @override
+  List<Object?> get props => [reason, protocol];
+}

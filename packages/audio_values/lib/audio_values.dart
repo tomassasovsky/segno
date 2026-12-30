@@ -9,6 +9,7 @@ export 'src/effect_snapshot.dart';
 export 'src/engine_result.dart';
 export 'src/loop_quantize.dart';
 export 'src/looper_mode.dart';
+export 'src/mix_value_scale.dart';
 export 'src/monitor_through.dart';
 export 'src/pitch_mode.dart';
 export 'src/record_timing.dart';

@@ -3880,7 +3880,8 @@ static void le_pr_channel_seal(le_pr_channel_run* c) {
 
 /* Writes `stems/stems.json` (#1824, docs/formats/performance-manifest-
  * format.md): every lane stem this render published, by track and lane, so
- * a reader lists them rather than guessing which lanes a track had. Written
+ * a reader lists them rather than guessing which lanes a track had, and
+ * `partial` when a stem it should have is missing or wrong. Written
  * under `.part`, synced and published like a stem. Returns 0 when it could
  * not be written: then there is none, a reader finds no stems, and the
  * render reports every track failed. */
@@ -3897,8 +3898,10 @@ static int le_pr_write_stem_index(const char* capture_dir,
   }
   int ok = fprintf(f, "{\"version\":1,\"lanes\":[") > 0;
   int first = 1;
+  int partial = 0;
   for (int i = 0; i < count && ok; ++i) {
     const le_pr_channel_run* c = &runs[i];
+    partial |= !c->ok;
     if (!c->dry_file.published && !c->wet_file.published) continue;
     ok = fprintf(f, "%s{\"channel\":%d,\"lane\":%d", first ? "" : ",",
                  c->channel, c->lane) > 0;
@@ -3913,7 +3916,8 @@ static int le_pr_write_stem_index(const char* capture_dir,
     ok = ok && fputc('}', f) != EOF;
     first = 0;
   }
-  ok = ok && fprintf(f, "]}\n") > 0 && fflush(f) == 0;
+  ok = ok && fprintf(f, "]%s}\n", partial ? ",\"partial\":true" : "") > 0 &&
+       fflush(f) == 0;
 #if defined(_WIN32)
   ok = ok && _commit(_fileno(f)) == 0;
 #else

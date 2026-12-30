@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:brightness_client/brightness_client.dart';
 import 'package:brightness_repository/brightness_repository.dart';
+import 'package:companion_repository/companion_repository.dart';
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -228,7 +229,8 @@ class DestinationHarness {
 
   /// Mounts [home] under a root navigator that carries every provider the
   /// five destination pages read, the way the app provides them above its
-  /// navigator. [largeText] turns on Setup › Appearance › Text size › Large;
+  /// navigator. [companion] are the phones and tablets, which a build may be
+  /// without. [largeText] turns on Setup › Appearance › Text size › Large;
   /// [isConsole] mounts them as the console does.
   Future<void> pump(
     WidgetTester tester, {
@@ -240,6 +242,7 @@ class DestinationHarness {
     ConsoleFactsClient? factsClient,
     PedalLink? pedalLink,
     WaveformWindowState waveformState = const WaveformWindowState(),
+    CompanionRepository? companion,
     bool largeText = false,
     bool isConsole = false,
     Locale? locale,
@@ -375,6 +378,7 @@ class DestinationHarness {
           RepositoryProvider<StorageRepository>.value(value: storage),
           RepositoryProvider.value(value: ReadoutRepository(link: link)),
           RepositoryProvider.value(value: ApplianceHost(isConsole: isConsole)),
+          if (companion != null) RepositoryProvider.value(value: companion),
         ],
         child: MultiBlocProvider(
           providers: [

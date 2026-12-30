@@ -1,0 +1,10 @@
+{
+  "kind": "pedalAdd",
+  "chain": "input:0",
+  "index": 2,
+  "look": "Spring reverb",
+  "t": "do",
+  "id": 12,
+  "rev": 3,
+  "at": 81200344
+}

@@ -1,0 +1,11 @@
+{
+  "key": "rig",
+  "value": {
+    "running": true,
+    "starting": false,
+    "mode": "multi",
+    "takeArmed": false,
+    "busy": false,
+    "trackCount": 8
+  }
+}

@@ -27270,6 +27270,20 @@ static void test_perf_render_multi_channel_dry_fail_isolated(void) {
   CHECK(good == 1);
   CHECK(bad == 1);
 
+  /* The index names what is there, and that it is not all of it. */
+  char index_path[700];
+  snprintf(index_path, sizeof(index_path), "%s/stems/stems.json", dir);
+  char index[512];
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strcmp(index,
+               "{\"version\":1,\"lanes\":["
+               "{\"channel\":0,\"lane\":0,"
+               "\"dry\":\"stems/dry/track0-lane0.wav\","
+               "\"wet\":\"stems/wet/track0-lane0.wav\"},"
+               "{\"channel\":1,\"lane\":0,"
+               "\"wet\":\"stems/wet/track1-lane0.wav\"}],"
+               "\"partial\":true}\n") == 0);
+
   /* Both channels' wet stems land on disk with real content regardless of
    * status — the forced failure only ever touches channel 1's dry write. */
   float wet0[4];

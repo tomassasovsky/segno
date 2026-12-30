@@ -1,0 +1,53 @@
+import 'package:companion/connect/cubit/connect_cubit.dart';
+import 'package:companion/l10n/l10n.dart';
+import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Why it did not work, and what to do.
+class const ConnectTroubleText(final ConnectTrouble trouble, {super.key})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final words = switch (trouble) {
+      ConnectTrouble.badAddress => l10n.connectBadAddress,
+      ConnectTrouble.noAnswer => l10n.connectNoAnswer,
+      ConnectTrouble.turnedOff => l10n.connectTurnedOff,
+      ConnectTrouble.notSegno => l10n.connectNotSegno,
+      ConnectTrouble.consoleTooOld => l10n.connectConsoleOldText,
+      ConnectTrouble.appTooOld => l10n.connectAppOldText,
+      ConnectTrouble.wrongCode => l10n.connectWrongCode,
+      ConnectTrouble.noCodeShown => l10n.connectNoCodeShown,
+      ConnectTrouble.tooFast => l10n.connectTooFast,
+      ConnectTrouble.notKept => l10n.connectNotKept,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: context.scale(8),
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            words,
+            style: context.type.label.copyWith(color: context.colors.error),
+          ),
+        ),
+        if (trouble == ConnectTrouble.noAnswer) const LocalNetworkHint(),
+      ],
+    );
+  }
+}
+
+/// An iPhone or iPad does not say that it keeps the app off the network: it
+/// looks as if nobody were there.
+class const LocalNetworkHint({super.key}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) =>
+      defaultTargetPlatform == TargetPlatform.iOS
+      ? Text(
+          context.l10n.connectLocalNetwork,
+          style: context.type.small.copyWith(color: context.colors.sub),
+        )
+      : const SizedBox.shrink();
+}

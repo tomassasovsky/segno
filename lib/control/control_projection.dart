@@ -49,6 +49,21 @@ bool isParked(LooperState looper) {
   return anyContent;
 }
 
+/// Whether a Play for the whole rig would start it (`ControlCubit.resumeAll`):
+/// a take exists and nothing runs. False while a count-in or a launch is on
+/// its way, which a second Play would call off, and while Song records a
+/// section, since a Play would then only queue another one behind it.
+/// [takeLocked] is the app's own lock (the power dialog, a session change).
+bool canResume(LooperState looper, {required bool takeLocked}) =>
+    !takeLocked &&
+    isParked(looper) &&
+    !looper.transport.countingIn &&
+    !looper.tracks.any(
+      (track) =>
+          track.pendingLaunch != null ||
+          (track.isCapturing && looper.transport.looperMode == LooperMode.song),
+    );
+
 /// Whether [track] is actually sounding in the mix: unmuted recorded content
 /// with a running playhead.
 bool isSounding(Track track) =>

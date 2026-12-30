@@ -23,6 +23,12 @@ is in `AGENTS.md`, "Verify loop".
   (sparse, blobless) next to the checkout, at the commit in
   `.github/segno-design.sha`; no check reads it at the moment. Compare the
   PNGs against the approved artifact, when there is one.
+- **The companion app** (`apps/companion`) is an app of its own, with its own
+  packages. Run `flutter pub get`, its tests and its screenshot suites from
+  there, and `bash tool/run_companion_tests.sh` for its packages' tests. The
+  analyzer, `bloc lint .` and `tool/check_no_widget_methods.dart` cover it from
+  the root. Its tests build flutter_soloud, which needs clang. The commands
+  are in [`COMPANION.md`](COMPANION.md).
 - **Scaffolding:** prefer the Very Good CLI templates for normal packages.
   The Very Good MCP `create` tool only makes federated method-channel plugins.
 - **The engine is a code asset (#1783).** `segno_engine` is a plain package

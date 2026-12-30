@@ -1,0 +1,197 @@
+@Tags(['screenshots'])
+library;
+
+import 'package:companion/app/app.dart';
+import 'package:companion/app/app_tab.dart';
+import 'package:companion/l10n/l10n.dart';
+import 'package:companion/sounds/board/sound_board.dart';
+import 'package:companion/sounds/cubit/sounds_cubit.dart';
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pedal_art/pedal_art.dart';
+
+import '../connect/test_console.dart';
+import '../helpers/helpers.dart';
+import '../sounds/pump_sounds.dart';
+
+const _all = [
+  Size(1194, 834),
+  Size(1500, 960),
+  Size(1280, 800),
+  Size(1024, 768),
+  Size(768, 1024),
+  Size(440, 956),
+  Size(390, 844),
+];
+const _two = [Size(1194, 834), Size(390, 844)];
+
+typedef _Act = Future<void> Function(WidgetTester tester, TestConsole console);
+
+void main() {
+  setUpAll(() async {
+    if (rendersScreenshots) await loadScreenshotFonts();
+  });
+
+  void shows(
+    String name, {
+    _Act? act,
+    List<Size> sizes = _two,
+    String? locale,
+  }) {
+    for (final size in sizes) {
+      final at = '$name-${size.width.toInt()}x${size.height.toInt()}';
+      testWidgets(at, (tester) async {
+        tester.useScreen(size);
+        if (locale != null) {
+          tester.platformDispatcher.localesTestValue = [Locale(locale)];
+          addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+        }
+        await tester.runAsync(
+          () => FxStompTextures.instance.load(onError: (_, _) {}),
+        );
+        final console = TestConsole(isKnown: true, tab: AppTab.sounds);
+        await tester.pumpAppThatPlays(console.repositories);
+        await act?.call(tester, console);
+        await tester.pumpASecond();
+        await expectLater(
+          find.byType(App),
+          matchesGoldenFile('goldens/sounds-$at.png'),
+        );
+        await console.close(tester);
+      }, skip: !rendersScreenshots);
+    }
+  }
+
+  SoundsCubit cubit(WidgetTester tester) =>
+      tester.element(find.byType(SoundBoard)).read<SoundsCubit>();
+
+  shows('input', sizes: _all);
+  shows(
+    'track',
+    sizes: _all,
+    act: (tester, _) async => cubit(tester).choose(const BoardPlace.track(0)),
+  );
+  shows(
+    'plugin',
+    act: (tester, console) async {
+      cubit(tester).choose(const BoardPlace.track(0));
+      console.repository
+          .send(const LoadSound(spot: 'track:0', sound: 'mine-1'))
+          .ignore();
+    },
+  );
+  shows(
+    'no-pedals',
+    act: (tester, _) async => cubit(tester).choose(const BoardPlace.track(5)),
+  );
+  shows(
+    'two-inputs',
+    act: (tester, console) async {
+      cubit(tester).choose(const BoardPlace.track(4));
+      console.repository
+          .send(const SetInputRecords(input: 1, channel: 4, on: true))
+          .ignore();
+    },
+  );
+  shows(
+    'chosen-last',
+    sizes: const [Size(390, 844)],
+    act: (tester, _) async => cubit(tester).choose(const BoardPlace.track(6)),
+  );
+  shows(
+    'muted-effects-off',
+    act: (tester, _) async => cubit(tester)
+      ..switchMute()
+      ..switchEffects(),
+  );
+  shows(
+    'speaker',
+    sizes: const [Size(390, 844), Size(440, 956)],
+    act: (tester, _) async {
+      await tester.drag(find.byType(SoundBoard), const Offset(-1500, 0));
+    },
+  );
+  shows('es', locale: 'es');
+
+  Future<void> tap(WidgetTester tester, Finder button) async {
+    await tester.pumpASecond();
+    await tester.ensureVisible(button.first);
+    await tester.tap(button.first);
+    await tester.pumpASecond();
+  }
+
+  final l10n = lookupAppLocalizations(const Locale('en'));
+  final allKnobs = find.text(l10n.soundsAllKnobs);
+  final sound = find.byType(CompanionPill);
+
+  shows(
+    'knobs',
+    sizes: _all,
+    act: (tester, _) async {
+      cubit(tester).choose(const BoardPlace.track(0));
+      await tap(tester, allKnobs);
+    },
+  );
+  shows(
+    'knobs-reverb',
+    act: (tester, _) async {
+      cubit(tester).choose(const BoardPlace.input(0));
+      await tester.pumpASecond();
+      final reverb = cubit(tester).state.pedals
+          .firstWhere((pedal) => pedal.look == 'Reverb');
+      await tap(
+        tester,
+        find.bySemanticsLabel(l10n.soundsEveryKnob(reverb.name)),
+      );
+    },
+  );
+  shows(
+    'knobs-plugin',
+    act: (tester, console) async {
+      cubit(tester).choose(const BoardPlace.track(0));
+      console.repository
+          .send(const LoadSound(spot: 'track:0', sound: 'mine-1'))
+          .ignore();
+      await tap(
+        tester,
+        find.bySemanticsLabel(l10n.soundsEveryKnob('Tape Machine')),
+      );
+    },
+  );
+  shows(
+    'shelf',
+    sizes: _all,
+    act: (tester, _) => tap(tester, find.bySemanticsLabel(l10n.soundsAddPedal)),
+  );
+  shows(
+    'sounds',
+    sizes: _all,
+    act: (tester, console) async {
+      cubit(tester).choose(const BoardPlace.track(0));
+      console.repository
+          .send(const LoadSound(spot: 'track:0', sound: 'drums-gate'))
+          .ignore();
+      await tap(tester, sound);
+    },
+  );
+  shows(
+    'sounds-long-names',
+    act: (tester, console) async {
+      console.repository
+          .send(const LoadSound(spot: 'input:0', sound: 'ed-s-keys'))
+          .ignore();
+      await tap(tester, sound);
+    },
+  );
+  shows(
+    'sounds-saved',
+    act: (tester, _) async {
+      await tap(tester, sound);
+      await tap(tester, find.text(l10n.soundsSaved));
+    },
+  );
+  shows('sounds-es', locale: 'es', act: (tester, _) => tap(tester, sound));
+}

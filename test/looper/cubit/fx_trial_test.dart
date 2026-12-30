@@ -6,6 +6,7 @@ import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
@@ -87,8 +88,11 @@ void main() {
     persistence = FxChainPersistence(looper: repository);
     cubit = FxCubit(
       repository: repository,
-      settings: settings,
-      persistence: persistence,
+      edits: FxEdits(
+        looper: repository,
+        settings: settings,
+        persistence: persistence,
+      ),
       initial: track,
     );
     addTearDown(() async {

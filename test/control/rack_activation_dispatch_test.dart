@@ -17,6 +17,7 @@ import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
@@ -547,8 +548,11 @@ void main() {
         await rig.fill();
         final fx = FxCubit(
           repository: rig.looper,
-          settings: rig.settings,
-          persistence: rig.persistence,
+          edits: FxEdits(
+            looper: rig.looper,
+            settings: rig.settings,
+            persistence: rig.persistence,
+          ),
         );
         addTearDown(fx.close);
 
