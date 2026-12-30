@@ -5579,6 +5579,14 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
   prints "ALL PASSED"; the script exits non-zero on any compile or test
   failure.
 
+  It compiles with `-O1` (SEG-331): without it, the core suite takes about
+  three times the processor time. `EXTRA_CFLAGS` comes after it, so `-O0`
+  there turns it off. That helps while working on one test, because
+  `test_engine_core.c` then compiles in 3 s instead of 21 s on a Mac, and in
+  a debugger. On a Mac it also gives the exact line in an AddressSanitizer
+  report, where `-O1` gives the caller's line for a function the compiler
+  inlined.
+
   Since #1771 it compiles each engine TU once per flag set, in parallel and
   through `ccache` when installed, then runs the test binaries side by side,
   each in a `TMPDIR` of its own, and prints each one's output when all are
