@@ -56,7 +56,44 @@ typedef struct le_inst_device {
   /* whether a sustain contributor holds the device (the feedback line's
    * Sustain) */
   int32_t (*sustained)(const void* d);
+  /* What the notes take of the time (SEG-341). voices_added: the voices
+   * the device plays more of once `note` has started, `more` of them already
+   * on their way from notes before it. 0 for a note that takes over the voices
+   * that play. voices_kept: the voices that play and do not fade, and those the
+   * events waiting for the device's next block start; one that only rings out
+   * counts too, as its rendering costs as much. */
+  int32_t (*voices_added)(const void* d, int32_t more, int32_t note, float velocity);
+  int32_t (*voices_kept)(const void* d);
 } le_inst_device;
+
+/* Times the voices of an instrument apart from its effects. `now` is a clock;
+ * `timed` and `frames` say what the reading being taken ends (NULL: nothing),
+ * for a test's clock, whose time is the work done. */
+typedef struct le_voice_timer {
+  uint64_t (*now)(void* ctx);
+  void* ctx;
+  uint64_t ns; /* the voices' time so far */
+  const void* timed;
+  int32_t frames;
+} le_voice_timer;
+
+static inline uint64_t le_timer_read(le_voice_timer* t, const void* timed, int32_t frames) {
+  t->timed = timed;
+  t->frames = frames;
+  return t->now(t->ctx);
+}
+
+/* Renders device `d`, its time added to `t`'s (NULL: not timed). */
+static inline void le_device_render(const le_inst_device* dv, void* d, float* left, float* right,
+                                    int32_t frames, le_voice_timer* t) {
+  if (t == NULL || dv->active(d) + dv->fading(d) == 0) {
+    dv->render(d, left, right, frames);
+    return;
+  }
+  const uint64_t t0 = le_timer_read(t, NULL, 0);
+  dv->render(d, left, right, frames);
+  t->ns += le_timer_read(t, d, frames) - t0;
+}
 
 /* The devices; entry i is LE_INST_DEVICE_DRIFT + i. */
 #define LE_INST_DEVICE_COUNT 12
