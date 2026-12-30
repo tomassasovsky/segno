@@ -423,6 +423,7 @@ extension _Bounce on LooperRepository {
   /// Lets the Bounce's tracks go, and does what the player asked meanwhile.
   void _endBounce() {
     _bounceSent = false;
+    _bounceFx = null;
     _bounceTracks = const {};
     final acts = _afterBounce.toList();
     _afterBounce.clear();
@@ -555,6 +556,9 @@ extension _Bounce on LooperRepository {
     return _reportBounceRecovery(
       await _admitBounce(
         () {
+          // The notes give way before the engine can run them (SEG-341).
+          _bounceFx = _bounceFxOf(destination, side, chains);
+          _fitNotes();
           final admission = _engine.recoverBounce(
             BounceRecovery(
               destination: destination,
@@ -588,6 +592,26 @@ extension _Bounce on LooperRepository {
         refused: unstage,
       ),
       redo: redo,
+    );
+  }
+
+  /// [chains] and their switches, by address.
+  ({Map<FxAddress, List<TrackEffect>> chains, Map<FxAddress, bool> switches})
+  _bounceFxOf(int channel, _BounceSide side, _BounceChains chains) {
+    FxAddress at(int lane) =>
+        FxAddress(stage: FxStage.loop, index: channel, lane: lane);
+    final track = FxAddress(stage: FxStage.track, index: channel);
+    return (
+      chains: {
+        for (var lane = 0; lane < side.lanes; lane++)
+          at(lane): chains.laneEffects[lane] ?? const [],
+        track: chains.trackEffects,
+      },
+      switches: {
+        for (var lane = 0; lane < side.lanes; lane++)
+          at(lane): side.chainSwitches[lane] ?? true,
+        track: side.trackChainOn,
+      },
     );
   }
 
