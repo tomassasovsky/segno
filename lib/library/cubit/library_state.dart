@@ -1,9 +1,12 @@
 part of 'library_cubit.dart';
 
-/// The Library's two sections, the topbar's crumb tabs.
+/// The Library's sections, the topbar's crumb tabs.
 enum LibrarySection {
   /// Saved sessions (pen 19/01).
   sessions,
+
+  /// The setlists: sessions in the order they are played (SEG-309).
+  setlists,
 
   /// Recordings and session mixdowns (pen 18/01, #1178 Part 7).
   audio,

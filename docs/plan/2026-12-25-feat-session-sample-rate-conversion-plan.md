@@ -136,27 +136,30 @@ memory for them, the loop plays on and Record is refused, as on a reversed loop.
 
 The filter costs processor time for as long as the loop plays, so it is only the
 start. When a track's live image is at another rate, a background worker
-converts it whole, with the same filter, into a free buffer.
+converts it whole, with the same filter (`engine_own_copy.c`).
 
 - The worker needs no lock and no snapshot, because an original is never
-  written. Its buffer is not reused until the worker is done.
-- The finished copy is swapped in at the start of a block, as Undo swaps images
-  today. The swap fails if anything else has become live or a pass has started.
-  The copy holds the samples the filter gives, so nothing is heard.
-- The loop is then an ordinary one at the device's rate. Playing, overdubbing,
-  the renders and the crossfades run today's code.
-- The original stays behind the copy. Undo, Redo, Clear and Save name the
-  original, not the copy. The layer a pass leaves holds what the original holds
-  when both have the same content key, and then the original is filed in its
-  place.
+  written. It holds a reference to the original until it is done.
+- The callback puts what the worker has converted into the buffers that the
+  track has for overdubs, a little in each block, and plays it from there. An
+  overdub, an Undo or a Clear can come at any point of that. The copy holds the
+  samples the filter gives, so nothing is heard. (The first design was to swap a
+  finished copy in, which would have needed a second set of buffers.)
+- The loop then plays like an ordinary one at the device's rate.
+- The original stays behind the copy. What was copied and not written over since
+  is marked, and an overdub's layer leaves that part to the original. Undo,
+  Redo, Clear and Save name the original, not the copy.
 - Every track gets a copy after an Open, and so does a track whose Undo or Redo
   makes an original live. Undo layers get none: they do not play, and they are
-  most of a large session.
-- Copies follow SEG-300's rule for free memory (`engine_memory.c`). A copy is
-  made only while 1 GB would stay free (`LE_MEM_RESERVE_BYTES`), and no Undo
-  step goes for it. When something else needs the room, copies are dropped first
-  and their loops play through the filter again. They are not made again before
-  1.5 GB is free.
+  most of a large session. An image that an Undo takes off the track gives its
+  copy back.
+- Copies follow SEG-300's rule for free memory (`engine_memory.c`). What a copy
+  fills counts as free, and an overdub of its loop asks for it like for any other
+  memory. So no press is refused, and no Undo step goes, that would not without
+  copies. A copy is made only while 1.5 GB would stay free. Copies are given up
+  when less than 1.25 GB is, before anything else, and their loops play through
+  the filter again. The last 1 GB is never used for loops
+  (`LE_MEM_RESERVE_BYTES`).
 
 ### Everything else that reads a loop
 
@@ -339,8 +342,8 @@ Four stacked pull requests:
   import of one, and `le_slot_read` everywhere in the table above. The engine's
   own bench gains a row for it.
 - **p2** Overdub, Undo, Redo and Clear on such an image.
-- **p3** The copy a loop plays from: the worker, the swap, and what the history
-  and the save name. It waits for SEG-300's Part 1, which brings the rule for
+- **p3** The copy a loop plays from: the worker, the callback's part, and what
+  the history and the save name. It waits for SEG-300's Part 1, which brings the rule for
   free memory. That rule finds a loop's audio only in the ordinary buffers, so
   p3 also makes it count and free the images kept at their own rate.
 - **p4** Prints for Transpose and tempo at the loop's own rate.

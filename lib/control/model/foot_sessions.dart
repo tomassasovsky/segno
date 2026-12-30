@@ -18,6 +18,7 @@ class FootSessionEntry extends Equatable {
     this.trackCount = 0,
     this.tempoBpm = 0,
     this.looperMode,
+    this.instruments = const [],
   });
 
   /// The session's identity: what an Open is asked with.
@@ -41,6 +42,9 @@ class FootSessionEntry extends Equatable {
   /// the card names the setup first.
   final LooperMode? looperMode;
 
+  /// The names of its instruments, in slot order.
+  final List<String> instruments;
+
   @override
   List<Object?> get props => [
     id,
@@ -49,7 +53,50 @@ class FootSessionEntry extends Equatable {
     trackCount,
     tempoBpm,
     looperMode,
+    instruments,
   ];
+}
+
+/// The set being played as the pedals show it (SEG-309). While there is one,
+/// the face lists its songs in its order in place of every session, and a Hold
+/// opens one as a song of the set.
+class FootSetlist extends Equatable {
+  /// Creates the set.
+  const new({
+    required this.name,
+    required this.songs,
+    required this.now,
+    this.waiting,
+    this.savedLoops = const {},
+  });
+
+  /// The setlist's name.
+  final String name;
+
+  /// The sessions its songs are, in order.
+  final List<String> songs;
+
+  /// The song now.
+  final String now;
+
+  /// The song that opens once the loops stop, or null.
+  final String? waiting;
+
+  /// The songs that start with their saved loops; the others start with empty
+  /// tracks.
+  final Set<String> savedLoops;
+
+  /// The place of [id] in the set, from 1.
+  int numberOf(String id) => songs.indexOf(id) + 1;
+
+  /// The song [step] from the one now, or null past either end.
+  String? songBy(int step) => songs.elementAtOrNull(
+    // Before the first is no element, as past the last.
+    numberOf(now) - 1 + step < 0 ? songs.length : numberOf(now) - 1 + step,
+  );
+
+  @override
+  List<Object?> get props => [name, songs, now, waiting, savedLoops];
 }
 
 /// The session catalogue as the session layer last reported it. The control
@@ -57,7 +104,12 @@ class FootSessionEntry extends Equatable {
 /// it changes.
 class FootSessionCatalogue extends Equatable {
   /// Creates a catalogue.
-  const new({this.sessions = const [], this.openId, this.failureCount = 0});
+  const new({
+    this.sessions = const [],
+    this.openId,
+    this.failureCount = 0,
+    this.setlist,
+  });
 
   /// Every saved session, in no particular order, listed on the face or
   /// not.
@@ -70,8 +122,11 @@ class FootSessionCatalogue extends Equatable {
   /// face that is followed by a higher count did not open.
   final int failureCount;
 
+  /// The set being played, or null.
+  final FootSetlist? setlist;
+
   @override
-  List<Object?> get props => [sessions, openId, failureCount];
+  List<Object?> get props => [sessions, openId, failureCount, setlist];
 }
 
 /// The Sessions face's transient choices while the mode is up: the page of
@@ -391,13 +446,18 @@ List<FootSessionEntry> orderedSessions(List<FootSessionEntry> sessions) =>
       return byName != 0 ? byName : a.id.compareTo(b.id);
     });
 
-/// The sessions of [catalogue] the face lists, in its order: the ones the
-/// player did not turn off, by name.
-List<FootSessionEntry> footSessionsListed(FootSessionCatalogue catalogue) =>
-    orderedSessions([
-      for (final session in catalogue.sessions)
-        if (session.onFace) session,
-    ]);
+/// The sessions of [catalogue] the face lists, in its order: the songs of the
+/// set being played, or the ones the player did not turn off, by name.
+List<FootSessionEntry> footSessionsListed(FootSessionCatalogue catalogue) {
+  if (catalogue.setlist case final setlist?) {
+    final byId = {for (final s in catalogue.sessions) s.id: s};
+    return [for (final song in setlist.songs) ?byId[song]];
+  }
+  return orderedSessions([
+    for (final session in catalogue.sessions)
+      if (session.onFace) session,
+  ]);
+}
 
 /// Projects the Sessions face from the [catalogue] and the transient
 /// [selection]. Pure.

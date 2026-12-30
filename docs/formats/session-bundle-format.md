@@ -24,6 +24,7 @@ sessions/
       <hex>.wav           # a layer: mono 32-bit-float WAV
       <hex>_stereo.wav    # v19: a layer's heard image, stereo 32-bit float
       ...
+  setlists.json           # the setlists, and the set being played
   <folder>/               # a directory with no manifest: one level of folders
     <id>/                 # a filed bundle, same shape
 ```
@@ -53,6 +54,13 @@ level deep; bundles directly under the root are "Unfiled". Moving a bundle is
 a directory rename. A manifest-less directory that holds `audio/`, layer WAVs
 or a `mixdown.wav` is an interrupted save, not a folder: the catalog lists it
 nowhere and leaves it alone, and a folder holding one cannot be deleted.
+
+**Setlists.** `setlists.json` sits beside the bundles and is not part of any
+of them: `{"version": 1, "setlists": [{"id", "name", "songs": [{"session",
+"savedLoops"}]}], "playing": {"setlist", "song"}}`. `session` is a bundle's
+id. `savedLoops` opens the song with the loops it holds; otherwise it opens
+with every track empty. `playing` is there while a set is played. A song whose
+bundle is gone is left out as the file is read.
 
 **Saving.** A new session is written in its own directory: an empty
 `mixdown.wav` first, then the audio, then the manifest, every file and

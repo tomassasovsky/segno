@@ -17,6 +17,8 @@ void main() {
             NewSessionCommand() => 'new',
             SaveSessionCommand() => 'save',
             OpenSessionCommand(:final id) => 'open $id',
+            OpenSongCommand(:final id, :final setlist, :final savedLoops) =>
+              'song $id of $setlist, loops: $savedLoops',
             RefreshSessionsCommand() => 'refresh',
           }),
         )
@@ -26,6 +28,7 @@ void main() {
         ..command(const NewSessionCommand())
         ..command(const SaveSessionCommand())
         ..command(const OpenSessionCommand('a'))
+        ..command(const OpenSongCommand('b', setlist: 'Gig', savedLoops: false))
         ..command(const RefreshSessionsCommand());
 
       expect(heard, [
@@ -35,8 +38,36 @@ void main() {
         'new',
         'save',
         'open a',
+        'song b of Gig, loops: false',
         'refresh',
       ]);
+    });
+
+    test('a follower of the setlist commands can answer one with a session '
+        'command', () {
+      final controls = SessionControls();
+      final heard = <String>[];
+      controls
+        ..commands.listen((command) {
+          if (command is OpenSongCommand) heard.add('song ${command.id}');
+        })
+        ..setlistCommands.listen((command) {
+          switch (command) {
+            case NextSongCommand():
+              heard.add('next');
+            case PreviousSongCommand():
+              heard.add('previous');
+            case GoToSongCommand(:final id):
+              controls.command(
+                OpenSongCommand(id, setlist: 'Gig', savedLoops: true),
+              );
+          }
+        })
+        ..setlistCommand(const NextSongCommand())
+        ..setlistCommand(const PreviousSongCommand())
+        ..setlistCommand(const GoToSongCommand('a'));
+
+      expect(heard, ['next', 'previous', 'song a']);
     });
 
     test('a send with no follower does nothing, and is not kept for a '

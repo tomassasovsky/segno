@@ -24,6 +24,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "engine_own_copy.h"
 #include "engine_own_rate.h"
 #include "engine_private.h"
 #include "segno_engine_api.h"
@@ -207,6 +208,34 @@ static void overdub(int round) {
   }
 }
 
+/* Whether the track plays its original from a whole copy of it. */
+static int copy_plays(void) {
+  (void)track_now(); /* drains */
+  const struct le_own_slot* own = le_own_at(
+      g_engine, 0, atomic_load(&g_engine->tracks[0].lanes[0].a_live));
+  return own != NULL && own->map != NULL && le_own_needs(own) == NULL &&
+         le_own_untouched(own) && !own->giving;
+}
+
+/* The copy of the live image is made, given up and made again, and what comes
+ * next finds it at any of that. */
+static void copies(int round) {
+  static float before[LEN], after[LEN];
+  CHECK(le_engine_export_track_lane(g_engine, 0, 0, before, LEN) == LEN);
+  UNTIL(copy_plays());
+  CHECK(le_engine_export_track_lane(g_engine, 0, 0, after, LEN) == LEN);
+  CHECK(memcmp(before, after, sizeof(after)) == 0);
+  if (round % 4 == 0) return;
+  UNTIL((track_now(), le_own_copy_give(g_engine, INT64_MAX) > 0));
+  if (round % 4 == 1) return;
+  const struct le_own_slot* own = le_own_at(
+      g_engine, 0, atomic_load(&g_engine->tracks[0].lanes[0].a_live));
+  UNTIL((track_now(), !own->giving)); /* and the next one begins */
+  CHECK(le_engine_export_track_lane(g_engine, 0, 0, after, LEN) == LEN);
+  CHECK(memcmp(before, after, sizeof(after)) == 0);
+  if (round % 4 == 2) UNTIL(copy_plays());
+}
+
 int main(void) {
   static float first[LEN];
   uint64_t id;
@@ -229,6 +258,7 @@ int main(void) {
     UNTIL_OK(le_engine_play(e, 0));
     blocks_pass(round % 7);
     check_export(first, round);
+    if (round % 3 != 0) copies(round);
     UNTIL_OK(le_engine_undo(e, 0));
     UNTIL_OK(le_engine_redo(e, 0));
     UNTIL_OK(le_engine_redo(e, 0));
@@ -244,6 +274,7 @@ int main(void) {
     UNTIL_OK(le_engine_undo(e, 0));
     UNTIL_OK(le_engine_toggle_reverse(e, 0, &id)); /* forwards again */
     blocks_pass(1);
+    if (round % 5 == 0) copies(round);
     overdub(round);
     UNTIL_OK(le_engine_clear_undoable(e, 0));
     blocks_pass(round % 4);

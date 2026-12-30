@@ -37,6 +37,13 @@
  * all of whose pieces are made lets go of the image, and is a slot like any
  * other (le_own_settle).
  *
+ * THE COPY. The filter costs processor time while the loop plays, so a worker
+ * converts the image a track plays, and the callback puts the pieces into the
+ * slot's buffers (engine_own_copy.h). Such a piece is marked clean until
+ * something is written over it: it holds what the image does, so a layer takes
+ * it from there, and a loop all of whose pieces are clean is still the original
+ * (le_own_untouched).
+ *
  * THE FILTER. A windowed sinc (Kaiser, beta 10.06: the window
  * le_resample_offline converts files with) over 32 recorded frames each side,
  * more when the device's rate is the lower one, so nothing above its half
@@ -121,6 +128,7 @@ struct le_own_image {
   int32_t frames; /* recorded frames */
   int32_t len;    /* the device frames they stand for */
   int32_t rate;   /* the rate they were recorded at */
+  int32_t lanes;  /* the lanes it has audio for are below this */
   const struct le_rate_table* table;
   /* Each lane's clean take: frames + taps of them, the last `taps` the first
    * ones again. NULL for a silent lane. */
@@ -149,6 +157,20 @@ struct le_own_slot {
   _Atomic uint8_t* map;
   int32_t chunks;
   _Atomic int32_t a_made; /* how many pieces [map] marks */
+  /* Which of those were converted for the loop to play from (engine_own_copy.h)
+   * and not written since: they hold what the image does. A byte per chunk, NULL
+   * before the first. The callback sets and clears it. */
+  _Atomic uint8_t* _Atomic clean;
+  _Atomic int32_t a_clean; /* how many pieces [clean] marks */
+  /* Control: the buffers whose memory the copy brought, which counts as free
+   * (le_own_copy_lent) until a pass asks for it. Bits as in a_unfilled. Then
+   * whether all of the buffers are in memory for certain, whether that is being
+   * given back, how far that is, and the block it waits for. */
+  uint32_t lent;
+  int resident;
+  int giving;
+  int gave_marks;
+  uint64_t give_ticket;
   /* Which of the buffers hold no memory yet, for nothing has asked for their
    * pages: bit l is lane l's, bit LE_MAX_LANES + l both of its heard image's.
    * Control writes it. */
@@ -254,6 +276,23 @@ int64_t le_own_unfilled_bytes(const le_engine* e, int32_t ch, int32_t slot);
 /* Those pages are there now: a pass may write the slot. */
 void le_own_filled(le_engine* e, int32_t ch, int32_t slot);
 
+/* Which buffers slot [slot] has: a_unfilled with none of them filled. */
+uint32_t le_own_buffers(const le_engine* e, int32_t ch, int32_t slot);
+
+/* How far lane [l]'s buffers of slot [slot] are filled for a loop at a rate of
+ * its own: a lane that joined later has room for the longest take in them. */
+int32_t le_own_fill_frames(const le_engine* e, int32_t ch, int32_t slot,
+                           int32_t l);
+
+/* Frames [from, from + n) of everything [img] holds, one after the other: each
+ * lane's clean take, then its heard image's sides, as far as it has them. The
+ * worker's half of a copy. */
+void le_own_convert(const struct le_own_image* img, int32_t from, int32_t n,
+                    float* out);
+
+/* How many of those [img] has. */
+int32_t le_own_parts(const struct le_own_image* img);
+
 /* Lane [l], which joins the track, has just got a buffer in slot [slot] whose
  * pages are not there yet. */
 void le_own_joined(le_engine* e, int32_t ch, int32_t slot, int32_t l);
@@ -324,6 +363,17 @@ static inline const struct le_own_image* le_own_needs(
              : NULL;
 }
 
+/* Whether what a slot holds is what its image does: nothing was written over it.
+ * It can go back to the image alone. */
+static inline int le_own_untouched(const struct le_own_slot* own) {
+  struct le_own_slot* o = (struct le_own_slot*)own;
+  if (o == NULL || le_own_image_of(o) == NULL) return 0;
+  /* A piece is counted clean before it is counted made. */
+  const int32_t made = atomic_load_explicit(&o->a_made, memory_order_acquire);
+  return o->map == NULL ||
+         made <= atomic_load_explicit(&o->a_clean, memory_order_acquire);
+}
+
 /* Whether slot [slot] is an image alone, with no buffer to write. */
 static inline int le_own_alone(const le_engine* e, int32_t ch, int32_t slot) {
   const struct le_own_slot* own = le_own_at(e, ch, slot);
@@ -346,10 +396,16 @@ static inline int le_own_unwritable(const le_engine* e, int32_t ch,
   return own != NULL && (own->map == NULL || le_own_unfilled(own) != 0u);
 }
 
+/* Which of its buffers a pass has to ask the memory for: those, and what a copy
+ * was lent. Control thread. */
+static inline uint32_t le_own_owed(const struct le_own_slot* own) {
+  return own == NULL ? 0u : le_own_unfilled(own) | own->lent;
+}
+
 /* How many of lane [l]'s buffers those are. */
-static inline int le_own_unfilled_buffers(const struct le_own_slot* own,
-                                          int32_t l) {
-  const uint32_t u = le_own_unfilled(own) >> l;
+static inline int le_own_owed_buffers(const struct le_own_slot* own,
+                                      int32_t l) {
+  const uint32_t u = le_own_owed(own) >> l;
   return (u & 1u ? 1 : 0) + ((u >> LE_MAX_LANES) & 1u ? LE_HEARD_PLANES : 0);
 }
 
@@ -430,6 +486,12 @@ void le_own_attached(le_engine* e, int32_t ch, int32_t slot, int32_t l,
  * image. */
 int32_t le_own_fill(le_engine* e, int32_t ch, int32_t slot, int32_t lanes,
                     int32_t from, int32_t n);
+
+/* Puts what le_own_convert made of image [id] at [from], whole chunks, into the
+ * live slot of [ch], where that is still played from it: the pieces its buffers
+ * do not hold. */
+void le_own_take_in(le_engine* e, int32_t ch, uint32_t id, int32_t from,
+                    int32_t n, const float* parts);
 
 /* Before the chunks (LE_DUB_CHUNK) that the [n] frames from [at] on are, whole
  * ones, are copied on [lanes] lanes from slot [from] to slot [to], one of them
