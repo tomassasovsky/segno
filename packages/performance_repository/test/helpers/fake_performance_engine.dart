@@ -36,7 +36,11 @@ class _FakeTrack {
 /// persistLiveLanes without the native engine, plus the perf-capture surface
 /// (armed flag, captureDir, forced result codes).
 class FakePerformanceEngine
-    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
+    with
+        SimulatedInstruments,
+        SimulatedClockSync,
+        SimulatedListeningCopy,
+        CopiedHolds
     implements AudioEngine {
   new({this.sampleRate = 48000});
 

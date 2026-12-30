@@ -1,5 +1,6 @@
 import 'package:companion_ui/src/theme/companion_colors.dart';
 import 'package:companion_ui/src/theme/companion_scale.dart';
+import 'package:companion_ui/src/theme/companion_slider_look.dart';
 import 'package:companion_ui/src/theme/companion_spacing.dart';
 import 'package:companion_ui/src/theme/companion_type.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,7 +23,13 @@ ThemeData companionThemeAt(CompanionScale scale) {
       onSurfaceVariant: colors.sub,
       error: colors.error,
     ),
-    extensions: [colors, scale, CompanionType(scale), CompanionSpacing(scale)],
+    extensions: [
+      colors,
+      scale,
+      CompanionType(scale),
+      CompanionSpacing(scale),
+      CompanionSliderLook(scale),
+    ],
     // The page's ground is behind the navigator.
     scaffoldBackgroundColor: Colors.transparent,
     focusColor: colors.focus.withValues(alpha: .5),

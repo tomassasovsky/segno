@@ -24,6 +24,8 @@ Settings → Privacy & Security → Open Anyway** for Segno Transfer and confirm
 2. Click **Connect**. The newest performance's main recording is selected.
 3. Select performances in the left column. Click a performance to choose its
    main recording, individual inputs, loops, dry tracks, or tracks with effects.
+   The main recording is the console's copy of it at the loudness of released
+   music, once the console has made one; the original is what the Live set uses.
 4. Edit **Save as** for each selected file and choose a destination using **Change**.
 5. Click **Download**. **Show in Finder** reveals the verified copies.
 

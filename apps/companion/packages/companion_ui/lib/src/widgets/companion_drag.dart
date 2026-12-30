@@ -30,6 +30,8 @@ class CompanionDrag extends StatefulWidget {
     this.steps,
     this.snap,
     this.radius = 8,
+    this.lead = 0,
+    this.isFinerBeside = false,
     super.key,
   });
 
@@ -73,7 +75,15 @@ class CompanionDrag extends StatefulWidget {
   /// Its corner, for the ring of the keyboard.
   final double radius;
 
-  /// Draws it. `held` is true while a gesture lasts.
+  /// How much of its length along [axis] is no way for the value, such as the
+  /// text over a fader.
+  final double lead;
+
+  /// Whether a finger far beside where it began turns it finer. Not for what
+  /// has to stay under the finger, such as a line on a picture.
+  final bool isFinerBeside;
+
+  /// Draws it. `held` is true while a finger is on it or a key turns it.
   final Widget Function(BuildContext context, {required bool held}) builder;
 
   @override
@@ -83,11 +93,16 @@ class CompanionDrag extends StatefulWidget {
 enum _Hand { finger, key }
 
 class _CompanionDragState extends State<CompanionDrag> {
-  static const Duration _doubleTap = Duration(milliseconds: 320);
+  static const Duration _doubleTap = Duration(milliseconds: 300);
   static const DeviceGestureSettings _slop = DeviceGestureSettings(
     touchSlop: 4,
   );
   static const double _keyStep = .02;
+
+  /// A finger that is further than this beside where it began turns it finer,
+  /// by half at [_finerBy] more.
+  static const double _finerFrom = 70;
+  static const double _finerBy = 60;
 
   /// Fifty swipes from one end to the other are too many.
   static const double _readerStep = .05;
@@ -104,7 +119,17 @@ class _CompanionDragState extends State<CompanionDrag> {
   /// The last value that was told.
   double _told = 0;
 
+  /// Whether a finger is on it, also before it turns anything.
+  bool _touched = false;
+
+  /// Where that finger began.
+  Offset _from = Offset.zero;
+
   int _fingers = 0;
+
+  /// The first of the fingers that are down, and where it came down.
+  int? _pointer;
+  Offset _pressedAt = Offset.zero;
   Duration? _lastPress;
 
   /// Whether the fingers that are down made a double tap, and turn nothing.
@@ -115,12 +140,15 @@ class _CompanionDragState extends State<CompanionDrag> {
   @override
   void didUpdateWidget(CompanionDrag oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_hand != null && !_enabled) _abandon(oldWidget);
+    if (_enabled) return;
+    _touched = false;
+    if (_hand != null) _abandon(oldWidget);
   }
 
   // Before `dispose`: by then the finger's recognizer has ended too.
   @override
   void deactivate() {
+    _touched = false;
     if (_hand != null) _abandon(widget);
     super.deactivate();
   }
@@ -174,17 +202,43 @@ class _CompanionDragState extends State<CompanionDrag> {
 
   void _pressed(PointerDownEvent event) {
     if (_fingers++ > 0) return;
+    _pointer = event.pointer;
+    _pressedAt = event.position;
     final last = _lastPress;
     final second = last != null && event.timeStamp - last < _doubleTap;
     _lastPress = second ? null : event.timeStamp;
     final reset = widget.resetValue;
     if (!second || reset == null) return;
     _set(reset);
-    _reset = true;
+    setState(() => _reset = true);
+  }
+
+  /// What moves is no tap, also when a page takes it to scroll.
+  void _moved(PointerMoveEvent event) {
+    if (event.pointer != _pointer) return;
+    // From where a page would take it, which each device says for itself.
+    final slop =
+        MediaQuery.maybeGestureSettingsOf(context)?.touchSlop ?? kTouchSlop;
+    if ((event.position - _pressedAt).distance > slop) _lastPress = null;
+  }
+
+  void _cancelled(PointerCancelEvent event) {
+    _lastPress = null;
+    _lifted(event);
   }
 
   void _lifted(PointerEvent event) {
     if (--_fingers == 0) _reset = false;
+  }
+
+  void _touch(DragDownDetails details) {
+    _from = details.localPosition;
+    setState(() => _touched = true);
+  }
+
+  void _letGo() {
+    if (_touched) setState(() => _touched = false);
+    _end(_Hand.finger);
   }
 
   void _dragStarted(DragStartDetails details) {
@@ -195,10 +249,14 @@ class _CompanionDragState extends State<CompanionDrag> {
 
   void _dragged(DragUpdateDetails details) {
     final size = context.size!;
-    final part = widget.axis == Axis.vertical
-        ? -details.primaryDelta! / size.height
-        : details.primaryDelta! / size.width;
-    _turn(_Hand.finger, _at + part);
+    final way = details.localPosition - _from;
+    final (part, beside) = widget.axis == Axis.vertical
+        ? (-details.primaryDelta! / (size.height - widget.lead), way.dx.abs())
+        : (details.primaryDelta! / (size.width - widget.lead), way.dy.abs());
+    final finer = widget.isFinerBeside
+        ? 1 + math.max(0, beside - _finerFrom) / _finerBy
+        : 1;
+    _turn(_Hand.finger, _at + part / finer);
   }
 
   double get _oneStep => widget.steps == null ? 0 : 1 / (widget.steps! - 1);
@@ -252,8 +310,9 @@ class _CompanionDragState extends State<CompanionDrag> {
         },
         child: Listener(
           onPointerDown: _pressed,
+          onPointerMove: _moved,
           onPointerUp: _lifted,
-          onPointerCancel: _lifted,
+          onPointerCancel: _cancelled,
           child: RawGestureDetector(
             behavior: HitTestBehavior.opaque,
             excludeFromSemantics: true,
@@ -272,7 +331,10 @@ class _CompanionDragState extends State<CompanionDrag> {
             child: ExcludeSemantics(
               child: Opacity(
                 opacity: _enabled ? 1 : .38,
-                child: widget.builder(context, held: _hand != null),
+                child: widget.builder(
+                  context,
+                  held: _hand != null || (_touched && !_reset),
+                ),
               ),
             ),
           ),
@@ -287,8 +349,9 @@ class _CompanionDragState extends State<CompanionDrag> {
     ..gestureSettings = _slop
     // Without this a finger that only rests on it is a gesture as well.
     ..onlyAcceptDragOnThreshold = true
+    ..onDown = _touch
     ..onStart = _dragStarted
     ..onUpdate = _dragged
-    ..onEnd = ((_) => _end(_Hand.finger))
-    ..onCancel = (() => _end(_Hand.finger));
+    ..onEnd = ((_) => _letGo())
+    ..onCancel = _letGo;
 }

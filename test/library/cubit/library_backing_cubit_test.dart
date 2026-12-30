@@ -13,10 +13,13 @@ import 'package:session_repository/session_repository.dart';
 
 import '../../helpers/backing_fixture.dart';
 
+class _MockPerformance extends Mock implements PerformanceRepository;
+
 class _MockSessions extends Mock implements SessionRepository;
 
 void main() {
   late BackingFixture f;
+  late _MockPerformance performance;
   late _MockSessions sessions;
   late GuardRegistry guards;
   late LibraryBackingCubit cubit;
@@ -24,10 +27,12 @@ void main() {
   setUp(() async {
     f = BackingFixture();
     await f.start();
+    performance = _MockPerformance();
     sessions = _MockSessions();
     guards = GuardRegistry();
     cubit = LibraryBackingCubit(
       player: f.player,
+      performance: performance,
       sessions: sessions,
       guards: guards,
     );
@@ -49,7 +54,7 @@ void main() {
         ..createSync(recursive: true)
         ..writeAsStringSync('frames=300;$name$i');
     }
-    return LibraryRecording(
+    final recording = LibraryRecording(
       CaptureSummary(
         path: dir,
         name: name,
@@ -67,6 +72,9 @@ void main() {
         ],
       ),
     );
+    when(() => performance.listeningParts(recording.capture))
+        .thenReturn(recording.capture.masterParts);
+    return recording;
   }
 
   test('a recording is copied, prepared and loaded, stopped', () async {
@@ -82,6 +90,26 @@ void main() {
     expect(backing.loaded, backing.prepared.single);
     expect(backing.player.playing, isFalse);
     expect(guards.active, isEmpty);
+  });
+
+  test('a recording with a listening copy plays that', () async {
+    final item = take('Evening loop');
+    const file = 'listening/master-001.wav';
+    File('${item.capture.path}/$file')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('frames=300;louder');
+    when(() => performance.listeningParts(item.capture)).thenReturn(const [
+      CapturePart(stream: 0, index: 1, file: file, frames: 300, bytes: 2),
+    ]);
+
+    await cubit.use(item);
+
+    expect(cubit.state, LibraryBackingDone(item.key, loaded: true));
+    final copy = await f.player.importFile(
+      '${item.capture.path}/$file',
+      name: 'copy.wav',
+    );
+    expect(f.player.state.loaded!.digest, copy.digest);
   });
 
   test("a session export is read from the session's bundle", () async {

@@ -1,6 +1,7 @@
 import 'package:companion_ui/src/theme/companion_colors.dart';
 import 'package:companion_ui/src/theme/companion_layout.dart';
 import 'package:companion_ui/src/theme/companion_scale.dart';
+import 'package:companion_ui/src/theme/companion_slider_look.dart';
 import 'package:companion_ui/src/theme/companion_spacing.dart';
 import 'package:companion_ui/src/theme/companion_theme.dart';
 import 'package:companion_ui/src/theme/companion_type.dart';
@@ -16,6 +17,10 @@ extension CompanionLook on BuildContext {
 
   /// The distances and the corners.
   CompanionSpacing get spacing => Theme.of(this).extension<CompanionSpacing>()!;
+
+  /// How the sliders are drawn and how they move.
+  CompanionSliderLook get sliderLook =>
+      Theme.of(this).extension<CompanionSliderLook>()!;
 
   /// Makes a size of the design larger on a large screen.
   CompanionScale get scale => Theme.of(this).extension<CompanionScale>()!;

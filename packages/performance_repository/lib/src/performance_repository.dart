@@ -1914,6 +1914,44 @@ class PerformanceRepository {
     );
   }
 
+  /// The folder of a take that holds its listening copy (SEG-350): a file for
+  /// each part of the main output, under the same name. The engine writes it
+  /// beside the take and gives it this name when every file is complete.
+  static const String listeningDirName = 'listening';
+
+  /// What is heard, exported and shared as [capture], in order: its listening
+  /// copy, each file under [listeningDirName] with the frames of the part it is
+  /// of, or the [CaptureSummary.masterParts] of a take without one.
+  ///
+  /// Read from the disk each time: a copy is made while the take is listed.
+  List<CapturePart> listeningParts(CaptureSummary capture) {
+    final copy = _listeningCopyOf(capture.path, capture.parts);
+    return copy.isEmpty ? capture.masterParts : copy;
+  }
+
+  /// The listening copy of the take in [dir], or nothing when it has none or
+  /// a file of it is missing.
+  List<CapturePart> _listeningCopyOf(String dir, List<CapturePart> parts) {
+    if (!_isDirectory('$dir/$listeningDirName')) return const [];
+    final copy = <CapturePart>[];
+    for (final part in parts) {
+      if (!part.isMaster) continue;
+      final file = '$listeningDirName/${part.file}';
+      final bytes = _fileBytes('$dir/$file');
+      if (bytes == null) return const [];
+      copy.add(
+        CapturePart(
+          stream: part.stream,
+          index: part.index,
+          file: file,
+          frames: part.frames,
+          bytes: bytes,
+        ),
+      );
+    }
+    return copy;
+  }
+
   /// The take's id: the sidecar's, or for a take from before ids one made
   /// from the slug it was armed under. That slug was its folder's name, and a
   /// rename changes only the folder.
@@ -2010,34 +2048,47 @@ class PerformanceRepository {
     ];
   }
 
-  /// The files of [capture] a phone or tablet may read, relative to its
-  /// directory: the sidecar, the event log, the main output and each input as
-  /// it was heard, and once they are all rendered the stems with their index.
-  /// Everything else in a take is the console's own. The app runs as root, so
-  /// a link is never listed.
-  List<String> companionFiles(CaptureSummary capture) => [
-    for (final file in _companionFiles(capture.path, capture.parts)) file.name,
-  ];
+  /// The files of [capture] a phone or tablet may read, each under the
+  /// `name` it is known by there and the `path` it is at, both relative to the
+  /// take's directory: the sidecar, the event log, the main output and each
+  /// input as it was heard, and once they are all rendered the stems with
+  /// their index. Everything else in a take is the console's own. The app runs
+  /// as root, so a link is never listed.
+  ///
+  /// The two differ for the main output of a take with a listening copy
+  /// ([listeningParts]): that is what the phone plays and shares, under the
+  /// name of the part it is of.
+  List<({String name, String path})> companionFiles(CaptureSummary capture) {
+    final files = _companionFiles(capture.path, capture.parts);
+    return [for (final file in files) (name: file.name, path: file.path)];
+  }
 
-  List<({String name, int bytes})> _companionFiles(
+  List<({String name, String path, int bytes})> _companionFiles(
     String dir,
     List<CapturePart> parts,
   ) {
-    final names = [
-      manifestName,
-      'events.log',
+    final copies = {
+      for (final copy in _listeningCopyOf(dir, parts)) copy.index: copy.file,
+    };
+    final files = [
+      for (final name in const [manifestName, 'events.log'])
+        (name: name, path: name),
       for (final part in parts)
-        if (part.stream < PerfTarget.rawStreamBase) part.file,
+        if (part.stream < PerfTarget.rawStreamBase)
+          (
+            name: part.file,
+            path: (part.isMaster ? copies[part.index] : null) ?? part.file,
+          ),
       if (_hasEveryStem(dir)) ...[
-        _stemIndex,
+        (name: _stemIndex, path: _stemIndex),
         for (final folder in const ['stems/wet', 'stems/dry'])
-          ..._wavsIn(dir, folder),
+          for (final name in _wavsIn(dir, folder)) (name: name, path: name),
       ],
     ];
     return [
-      for (final name in names)
-        if (_fileBytes('$dir/$name') case final bytes?)
-          (name: name, bytes: bytes),
+      for (final (:name, :path) in files)
+        if (_fileBytes('$dir/$path') case final bytes?)
+          (name: name, path: path, bytes: bytes),
     ];
   }
 
@@ -2148,10 +2199,10 @@ class PerformanceRepository {
     }
   }
 
-  /// Plays [capture]'s first main-output part on the engine's audition voice
-  /// (the Library's `Preview`), decoded by the engine's one decoder off the
-  /// UI isolate. A take with no main-output part is refused with
-  /// [EngineResult.invalid] before the engine.
+  /// Plays the first of [capture]'s [listeningParts] on the
+  /// engine's audition voice (the Library's `Preview`), decoded by the engine's
+  /// one decoder off the UI isolate. A take with no main-output part is refused
+  /// with [EngineResult.invalid] before the engine.
   ///
   /// [stillWanted] is handed to the engine: a start the caller withdrew
   /// while it decoded never reaches the voice ([AuditionStart.cancelled]).
@@ -2159,7 +2210,7 @@ class PerformanceRepository {
     CaptureSummary capture, {
     bool Function()? stillWanted,
   }) async {
-    final first = capture.masterParts.firstOrNull;
+    final first = listeningParts(capture).firstOrNull;
     final path = first == null ? null : '${capture.path}/${first.file}';
     if (path == null || !File(path).existsSync()) {
       return const AuditionStart(result: EngineResult.invalid);
@@ -2338,14 +2389,18 @@ class PerformanceRepository {
     }
   }
 
-  /// [buckets] absolute peaks over [capture]'s main output, streamed off the
-  /// UI isolate through the engine's one decoder, the parts concatenated in
-  /// proportion to their lengths; null when no part reads.
-  Future<Float32List?> readPeaks(
-    CaptureSummary capture, {
-    int buckets = 256,
-  }) async {
-    final parts = capture.masterParts;
+  /// [buckets] absolute peaks over [capture]'s main output as it is heard
+  /// ([listeningParts]), streamed off the UI isolate through
+  /// the engine's one decoder, the parts concatenated in proportion to their
+  /// lengths; null when no part reads.
+  Future<Float32List?> readPeaks(CaptureSummary capture, {int buckets = 256}) =>
+      _readPeaks(capture.path, listeningParts(capture), buckets);
+
+  Future<Float32List?> _readPeaks(
+    String dir,
+    List<CapturePart> parts,
+    int buckets,
+  ) async {
     final total = parts.fold<int>(0, (sum, p) => sum + p.frames);
     if (parts.isEmpty || total <= 0) return null;
     final out = Float32List(buckets);
@@ -2358,7 +2413,7 @@ class PerformanceRepository {
           : (framesBefore * buckets / total).round();
       final share = end - filled;
       if (share <= 0) continue;
-      final path = '${capture.path}/${part.file}';
+      final path = '$dir/${part.file}';
       final peaks = File(path).existsSync()
           ? await _engine.filePeaks(path, buckets: share)
           : null;
@@ -2373,7 +2428,9 @@ class PerformanceRepository {
   static const int pictureColumns = 512;
 
   /// The file a take's picture is kept in, one byte a column. The console's
-  /// own: in no export and not in [companionFiles].
+  /// own: in no export and not in [companionFiles]. The picture of a
+  /// listening copy is kept beside it, so it comes and goes with the copy it
+  /// shows.
   static const String pictureName = 'picture.bin';
 
   /// Ends when the last picture asked for is done, however it went; null
@@ -2391,7 +2448,7 @@ class PerformanceRepository {
     CaptureSummary capture, {
     bool Function()? mayRead,
   }) async {
-    final kept = _keptPicture(capture.path);
+    final kept = _keptPicture(capture);
     if (kept != null) return kept;
     final previous = _lastPicture;
     final done = Completer<void>();
@@ -2399,7 +2456,7 @@ class PerformanceRepository {
     if (previous != null) await previous;
     try {
       // The one before may have been this take's.
-      return _keptPicture(capture.path) ??
+      return _keptPicture(capture) ??
           ((mayRead?.call() ?? true) ? await _makePicture(capture) : null);
     } finally {
       if (_lastPicture == done.future) _lastPicture = null;
@@ -2407,9 +2464,14 @@ class PerformanceRepository {
     }
   }
 
-  Uint8List? _keptPicture(String dir) {
+  /// Where the picture of [parts] is kept: beside them.
+  String _pictureFolder(CaptureSummary capture, List<CapturePart> parts) =>
+      _dirname('${capture.path}/${parts.firstOrNull?.file ?? ''}');
+
+  Uint8List? _keptPicture(CaptureSummary capture) {
     try {
-      final bytes = File('$dir/$pictureName').readAsBytesSync();
+      final folder = _pictureFolder(capture, listeningParts(capture));
+      final bytes = File('$folder/$pictureName').readAsBytesSync();
       return bytes.length == pictureColumns ? bytes : null;
     } on FileSystemException {
       return null; // none yet
@@ -2417,14 +2479,16 @@ class PerformanceRepository {
   }
 
   Future<Uint8List?> _makePicture(CaptureSummary capture) async {
-    final peaks = await readPeaks(capture, buckets: pictureColumns);
+    // Once: a copy can be made while the audio is read.
+    final parts = listeningParts(capture);
+    final peaks = await _readPeaks(capture.path, parts, pictureColumns);
     if (peaks == null) return null;
     final picture = Uint8List.fromList([
-      // A take is recorded ahead of the limiter: a peak can pass 1.
+      // A take as played is recorded ahead of the limiter: a peak can pass 1.
       for (final peak in peaks) (peak.clamp(0, 1) * 255).round(),
     ]);
     try {
-      await writeTakeFile(capture.path, pictureName, picture);
+      await writeTakeFile(_pictureFolder(capture, parts), pictureName, picture);
     } on FileSystemException {
       // The drive is full, or the take was renamed or deleted meanwhile: the
       // picture is good, and made again the next time.
