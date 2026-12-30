@@ -667,10 +667,78 @@ static void test_take_waiting_for_its_pattern(void) {
   }
 }
 
+/* SEG-226: a steady beat has a grid of its own beside its pattern. Stopped, and
+ * pressed long after, it still ends where the playing did, not on the beat
+ * nearest the press. */
+static void test_take_steady_beat_then_silence(void) {
+  printf("test_take_steady_beat_then_silence\n");
+  const int sr = 48000;
+  const int offs_ms[] = {700, 1500, 3000};
+  for (size_t o = 0; o < sizeof(offs_ms) / sizeof(offs_ms[0]); ++o) {
+    le_engine* e = tg_make_engine_cap(sr, sr * 20);
+    le_engine_set_take_snap(e, 1);
+    int len = 0;
+    float* x = ana_clicks(sr, 120.0, 8, &len);
+    const int32_t line = 4 * sr; /* eight beats */
+    memset(x + line - sr / 100, 0,
+           (size_t)(len - line + sr / 100) * sizeof(float));
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    ana_feed(e, x, line + offs_ms[o] * sr / 1000);
+    ana_sleep_us(50000); /* the worker's last look */
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    ana_feed(e, x + len - sr, sr);
+    snap_settle(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    printf("  %+d ms: length %d (line %d)\n", offs_ms[o],
+           s.tracks[0].length_frames, line);
+    CHECK(abs(s.tracks[0].length_frames - line) <= sr / 50);
+    CHECK(s.tracks[0].take_snaps == 1);
+    free(x);
+    le_engine_destroy(e);
+  }
+}
+
+/* SEG-226: with no memory for the trimmed take's Undo copy, the trim stands and
+ * counts, but as one that Undo does not give back. */
+static void test_take_trim_without_memory_for_undo(void) {
+  printf("test_take_trim_without_memory_for_undo\n");
+  const int sr = 48000;
+  le_engine* e = tg_make_engine_cap(sr, sr * 20);
+  le_engine_set_take_snap(e, 1);
+  int len = 0;
+  float* x = ana_clicks(sr, 120.0, 4, &len);
+  const int32_t line = 4 * sr;
+  const int32_t press = line + 150 * sr / 1000;
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ana_feed(e, x, press);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ana_feed(e, x + press, sr / 100 + 64);
+  g_mem_avail = LE_MEM_RESERVE_BYTES; /* nothing is free from here on */
+  le_test_mem_available_hook = mem_avail_fixed;
+  CHECK(ana_wait_settled(e, 5000));
+  snap_settle(e);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[0].length_frames == line);
+  CHECK(s.tracks[0].take_snaps == 1);
+  CHECK(s.tracks[0].take_snap_undos == 0);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  ana_feed(e, x, 512);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[0].state == LE_TRACK_EMPTY);
+  le_test_mem_available_hook = test_mem_unknown;
+  g_mem_avail = -1;
+  free(x);
+  le_engine_destroy(e);
+}
+
 /* The two long ones, test_take_first_one_meets_the_end and
  * test_take_over_a_loop_meets_the_end, are entries of their own in main. */
 static void run_take_tests(void) {
   test_take_waiting_for_its_pattern();
+  test_take_steady_beat_then_silence();
+  test_take_trim_without_memory_for_undo();
   test_take_without_the_first_track();
   test_take_gives_up_old_steps();
   test_take_over_a_long_loop();
