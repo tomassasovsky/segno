@@ -356,6 +356,12 @@ void le_engine_set_lane_count_unsafe_for_test(le_engine* engine,
 void le_engine_lane_fx_chain_for_test(le_engine* engine, int32_t channel,
                                       int32_t lane, float* l, float* r);
 
+/* Whether the wet cache's worker has a render to make or is making one.
+ * LE_CACHE_RENDERING also covers the copy of the loop that control makes for it
+ * first, a piece per poll. Does not poll. Control thread; not part of the FFI
+ * surface. */
+int le_engine_cache_worker_busy_for_test(le_engine* engine);
+
 /* ---- performance-recording capture test seams ----
  * Part 1 has no drain thread (that lands in part 2), so these are the only way
  * to read back what le_perf_arm's rings actually captured — draining the

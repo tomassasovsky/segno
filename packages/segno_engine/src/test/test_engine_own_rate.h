@@ -1608,22 +1608,31 @@ static void test_own_rate_heard_attach(void) {
 /* ---- what is made of the images off the audio thread ---- */
 
 /* Plays both until each answers [ready], then past the windows of the switch:
- * the two get there at their own times. */
+ * the two get there at their own times. With [hold] the audio waits while a
+ * worker renders, but not while control copies the loop for it. */
 static void own_until_at(own_pair* p, int (*ready)(le_engine*), int32_t past,
-                         int line) {
-  le_engine* both[2] = {p->own, p->twin};
+                         int hold, int line) {
+  int waited = 0;
   for (int k = 0; k < 4000; ++k) {
-    if (ready(both[0]) && ready(both[1])) {
+    if (ready(p->own) && ready(p->twin)) {
       own_settle(p, past);
       return;
     }
-    test_sleep_ms(1);
+    do {
+      test_sleep_ms(1);
+    } while (hold && ++waited < 60000 && /* a minute: only in a failure */
+             (le_engine_cache_worker_busy_for_test(p->own) ||
+              le_engine_cache_worker_busy_for_test(p->twin)));
     own_settle(p, 256);
   }
   printf("  FAIL: never ready (line %d)\n", line);
   g_failures++;
 }
-#define own_until(p, ready, past) own_until_at(p, ready, past, __LINE__)
+#define own_until(p, ready, past) own_until_at(p, ready, past, 0, __LINE__)
+/* For a print, which may start at one loop top only (#939): on a busy machine
+ * the worker is too late for it. */
+#define own_until_printed(p, ready, past) \
+  own_until_at(p, ready, past, 1, __LINE__)
 
 static int own_lane_printed(le_engine* e) {
   le_lane_cache_info i;
@@ -1656,13 +1665,13 @@ static void test_own_rate_prints(void) {
     if (!heard) { /* a heard lane has nothing to print of its own */
       OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, 0, 1, 1));
       OWN_OK(&p, le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE));
-      own_until(&p, own_lane_printed, 2 * t.len);
+      own_until_printed(&p, own_lane_printed, 2 * t.len);
       own_run_loud(&p, 2 * t.len);
     }
     /* The track's is made of the lanes' prints, takes and heard images. */
     OWN_OK(&p, le_engine_set_track_fx_count(e, 0, 1, 1));
     OWN_OK(&p, le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE));
-    own_until(&p, own_track_printed, 2 * t.len);
+    own_until_printed(&p, own_track_printed, 2 * t.len);
     own_run_loud(&p, 2 * t.len);
     OWN_OK(&p, le_engine_set_track_fx_count(e, 0, 0, 0));
     OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, 0, 0, 0));
@@ -1704,7 +1713,7 @@ static void test_own_rate_pitch_step_during_a_print(void) {
   OWN_OK(&p, le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE));
   OWN_OK(&p, le_engine_set_track_fx_count(e, 0, 1, 1));
   OWN_OK(&p, le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE));
-  own_until(&p, own_track_printed, 0);
+  own_until_printed(&p, own_track_printed, 0);
 
   p.block = 256; /* one poll per block, and each copies more of the print */
   OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, 0, 0, 0));
@@ -1740,7 +1749,7 @@ static void test_own_rate_print_of_finished_prints(void) {
   }
   OWN_OK(&p, le_engine_set_track_fx_count(e, 0, 1, 1));
   OWN_OK(&p, le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE));
-  own_until(&p, own_track_printed, 0);
+  own_until_printed(&p, own_track_printed, 0);
   OWN_OK(&p, le_engine_set_track_fx_param(e, 0, 0, 0, 0.3f));
   own_settle(&p, p.block);
   CHECK(!own_track_printing(p.own)); /* the new key, settling */

@@ -46,6 +46,7 @@ enum {
   LANES = 2,
   IMAGES = 3, /* one Undo step, the live one, one Redo step */
   BLOCK = 64,
+  PASS = 125, /* blocks of an overdub, at most */
   ROUNDS = 40
 };
 #define LEVEL 0.2f
@@ -63,8 +64,14 @@ static void sleep_us(long us) {
 static void* audio_thread(void* arg) {
   (void)arg;
   float in[BLOCK * 2], out[BLOCK * 2];
-  for (int i = 0; i < BLOCK * 2; ++i) in[i] = 0.05f;
+  int dubbed = 0;
   while (!atomic_load_explicit(&g_stop, memory_order_acquire)) {
+    /* Each lap of a pass adds the input once more. However late control ends
+     * it, it adds no more than PASS blocks. */
+    const int state = atomic_load_explicit(&g_engine->tracks[0].a_state,
+                                           memory_order_relaxed);
+    dubbed = state == LE_TRACK_OVERDUBBING ? dubbed + 1 : 0;
+    for (int i = 0; i < BLOCK * 2; ++i) in[i] = dubbed < PASS ? 0.05f : 0.0f;
     le_engine_process(g_engine, out, in, BLOCK);
     for (int i = 0; i < BLOCK * 2; ++i) {
       /* Two lanes, and a turn over the old audio at most. */
@@ -80,11 +87,12 @@ static void* audio_thread(void* arg) {
 }
 
 /* Waits until [cond], which may have to wait for the callback... */
-#define UNTIL(cond)                                     \
-  do {                                                  \
-    int tries = 0;                                      \
-    while (!(cond) && ++tries < 200000) sleep_us(100);  \
-    CHECK(tries < 200000);                              \
+#define UNTIL(cond) UNTIL_IN(200000, cond)
+#define UNTIL_IN(most, cond)                           \
+  do {                                                 \
+    int tries = 0;                                     \
+    while (!(cond) && ++tries < (most)) sleep_us(100); \
+    CHECK(tries < (most));                             \
   } while (0)
 /* ...and [call], until the engine takes it. */
 #define UNTIL_OK(call) UNTIL((call) == LE_OK)
@@ -148,6 +156,15 @@ static le_track_snapshot track_now(void) {
   return snap.tracks[0];
 }
 
+/* Whether the live image has the echoes of its last pass: the engine keeps the
+ * key it had without them (le_audio_rev_bump_finished). */
+static int echoes_added(void) {
+  le_track* t = &g_engine->tracks[0];
+  (void)track_now(); /* drains */
+  const uint32_t key = atomic_load(&t->a_src_key);
+  return le_track_unfinished_key(t, key) != key;
+}
+
 /* Passes over the live image, the last ones over what the first left, with a
  * heard image for a lane that has none in between. In some rounds the echoes of
  * the last are added to the lanes'. Taken back, the last one often while its
@@ -155,21 +172,29 @@ static le_track_snapshot track_now(void) {
 static void overdub(int round) {
   static float before[LANES][LEN], after[LEN];
   le_engine* e = g_engine;
+  const int echoes = round % 20 == 1;
+  if (echoes) {
+    /* They are added only while the loop plays at its own timing. Speed and
+     * Reverse have moved it off that; a Clear and its Undo put it back. */
+    UNTIL_OK(le_engine_clear_undoable(e, 0));
+    UNTIL_OK(le_engine_undo(e, 0));
+  }
   UNTIL(track_now().undo_depth == 1);
   for (int l = 0; l < LANES; ++l) {
     CHECK(le_engine_export_track_lane(e, 0, l, before[l], LEN) == LEN);
   }
   for (int pass = 0; pass < 3; ++pass) {
     UNTIL_OK(le_engine_record(e, 0));
-    blocks_pass(5 + (7 * round + 40 * pass) % 120); /* a lap is 75 */
+    blocks_pass(5 + (7 * round + 40 * pass) % (PASS - 5)); /* a lap is 75 */
     UNTIL_OK(le_engine_record(e, 0));
     blocks_pass(2 + (round + pass) % 4);
     if (pass == 1) UNTIL_OK(le_engine_heard_attach(e, 0, LANES));
   }
-  if (round % 20 == 1) {
-    /* Added in as little as one block, so it is told by the revision. */
-    const uint32_t rev = atomic_load(&e->tracks[0].a_audio_rev);
-    UNTIL((track_now(), atomic_load(&e->tracks[0].a_audio_rev) != rev));
+  if (echoes) {
+    blocks_pass(20); /* the last pass has faded out */
+    /* The worker renders them first, at a low priority: with a sanitizer on a
+     * busy machine that took 16 s. */
+    UNTIL_IN(1000000, echoes_added());
     blocks_pass(10);
   }
   do {
