@@ -342,6 +342,9 @@ void le_tension_render(le_tension* d, float* left, float* right, int32_t frames)
 int32_t le_tension_active(const le_tension* d);
 /* The voices fading out, and while a cut's fade plays, the voices it cut. */
 int32_t le_tension_fading(const le_tension* d);
+/* instrument_devices.h: the voices `note` adds, and those that play on. */
+int32_t le_tension_voices_added(const le_tension* d, int32_t more, int32_t note, float velocity);
+int32_t le_tension_voices_kept(const le_tension* d);
 /* The samples rendered ahead and not yet delivered (0 at a block's edge). */
 int32_t le_tension_buffered(const le_tension* d);
 /* The samples into the next block that the following notes fall (0 by

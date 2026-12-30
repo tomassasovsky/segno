@@ -325,6 +325,9 @@ void le_drift_render(le_drift* d, float* left, float* right, int32_t frames);
 /* Sounding voices (busy and not fading), and voices still fading. */
 int32_t le_drift_active(const le_drift* d);
 int32_t le_drift_fading(const le_drift* d);
+/* instrument_devices.h: the voices `note` adds, and those that play on. */
+int32_t le_drift_voices_added(const le_drift* d, int32_t more, int32_t note, float velocity);
+int32_t le_drift_voices_kept(const le_drift* d);
 
 #ifdef __cplusplus
 }

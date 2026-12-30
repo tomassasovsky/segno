@@ -42,6 +42,7 @@ typedef struct le_rack {
   uint64_t* clock;      /* the engine's count of note starts */
   int32_t voice_limit;
   float tempo;          /* 0: none yet */
+  le_voice_timer* timer; /* NULL: its voices are not timed */
   le_note_time time;    /* where the note effects are in the song */
   /* the pedals, which a set taken later starts with */
   float expression[3];
@@ -93,9 +94,13 @@ int32_t le_rack_fade_oldest(le_rack* r, int released);
 void le_rack_set_tempo(le_rack* r, float bpm);
 /* The song's beat at the next frame rendered, before each block. */
 void le_rack_set_beat(le_rack* r, const le_inst_beat* beat);
+/* Times its instruments' voices from the next block on; NULL: no more. */
+void le_rack_set_timer(le_rack* r, le_voice_timer* timer);
 void le_rack_render(le_rack* r, float* left, float* right, int32_t frames);
 int32_t le_rack_active(const le_rack* r);
 int32_t le_rack_fading(const le_rack* r);
+int32_t le_rack_voices_added(const le_rack* r, int32_t more, int32_t note, float velocity);
+int32_t le_rack_voices_kept(const le_rack* r);
 uint32_t le_rack_stolen(const le_rack* r);
 
 #ifdef __cplusplus

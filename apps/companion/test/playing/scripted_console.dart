@@ -189,7 +189,7 @@ class ScriptedClock implements ConsoleClock {
   ({String boot, int revision})? get epoch => null;
 
   @override
-  int? get roundTrip => null;
+  LinkDelay? get delay => null;
 
   @override
   Stream<void> get changes => _changes.stream;

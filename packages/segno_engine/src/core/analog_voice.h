@@ -308,6 +308,9 @@ void le_analog_set_tempo(le_analog* d, float bpm);
 void le_analog_render(le_analog* d, float* left, float* right, int32_t frames);
 int32_t le_analog_active(const le_analog* d);
 int32_t le_analog_fading(const le_analog* d);
+/* instrument_devices.h: the voices `note` adds, and those that play on. */
+int32_t le_analog_voices_added(const le_analog* d, int32_t more, int32_t note, float velocity);
+int32_t le_analog_voices_kept(const le_analog* d);
 /* The samples rendered ahead and not yet delivered (0 at a block's edge). */
 int32_t le_analog_buffered(const le_analog* d);
 /* 1 when the last block found every voice idle (Live stops rendering the

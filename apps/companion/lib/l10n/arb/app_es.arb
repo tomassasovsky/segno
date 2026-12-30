@@ -69,7 +69,7 @@
     "connectOnText": "Este dispositivo está conectado a {name}.",
     "connectOffText": "{name} no responde. Se conectará solo cuando Segno esté encendido y en la misma red Wi-Fi.",
     "connectOffTextUnknown": "Nadie responde ahí. Se conectará solo cuando Segno esté encendido y en la misma red Wi-Fi.",
-    "connectRoundTrip": "Ida y vuelta: {ms} ms",
+    "connectDelay": "Retardo de ida y vuelta: {usual} ms, máximo {slowest} ms",
     "connectConsoles": "Tus consolas",
     "connectPaired": "Vinculado",
     "connectConnected": "Conectado",

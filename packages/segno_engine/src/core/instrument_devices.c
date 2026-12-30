@@ -59,7 +59,11 @@
     P##_render((T*)d, l, r, n);                                                      \
   }                                                                                  \
   static int32_t P##_active_v(const void* d) { return P##_active((const T*)d); }     \
-  static int32_t P##_fading_v(const void* d) { return P##_fading((const T*)d); }
+  static int32_t P##_fading_v(const void* d) { return P##_fading((const T*)d); }     \
+  static int32_t P##_voices_added_v(const void* d, int32_t m, int32_t n, float v) {  \
+    return P##_voices_added((const T*)d, m, n, v);                                   \
+  }                                                                                  \
+  static int32_t P##_voices_kept_v(const void* d) { return P##_voices_kept((const T*)d); }
 
 /* The counts a device keeps in fields of its own. */
 #define LE_DEVICE_COUNTS(T, P)                                                      \
@@ -79,7 +83,8 @@
    P##_held_v,            P##_cut_v,                  P##_set_voice_limit_v, P##_share_clock_v, \
    P##_oldest_v,          P##_fade_oldest_v,                                                \
    P##_set_tempo_v,       P##_render_v,               P##_active_v,    P##_fading_v,        \
-   P##_stolen_v,          PREP,                       P##_sustained_v}
+   P##_stolen_v,          PREP,                       P##_sustained_v, P##_voices_added_v,     \
+   P##_voices_kept_v}
 
 LE_DEVICE_FUNCTIONS(le_drift, le_drift)
 LE_DEVICE_FUNCTIONS_BASE(le_operator, le_operator)
