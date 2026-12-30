@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Quantize setting</title>
+<meta name="claude:search" content="A working drawing of a looper's Quantize setting on its dark Loop settings screen. Switch between the page for all tracks and one track's page, choose a note value, drag the amount, and see the setting dimmed with its reason in Free mode, in Song mode and with tempo sync off. Buttons under the drawing approve it or ask for a change.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#050506;color:#F3F4F7;font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid #38BDF8;outline-offset:3px}
+main{max-width:1240px;margin:auto;padding:24px 16px 48px}
+h1{font-size:32px;line-height:1.1;letter-spacing:-.5px;margin:0 0 16px}
+h2{font-size:22px;line-height:1.2;margin:32px 0 10px}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.pick button{min-height:48px;border-radius:12px;border:2px solid #2E2E36;background:#111115;font-weight:700;padding:6px 18px}
+.pick button[aria-pressed=true]{background:#F3F4F7;color:#050506;border-color:#F3F4F7}
+.pick i{width:12px}
+.scroll{overflow-x:auto}
+#frame{position:relative;width:100%;min-width:860px;aspect-ratio:16/9;overflow:hidden;border-radius:10px;border:1px solid #2E2E36}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:#050506;line-height:1.2}
+#band{height:112px;padding:0 24px;display:flex;align-items:center;border-bottom:2px solid #1A1A1F}
+#band button{width:64px;height:64px;margin-left:-12px;border:0;background:none;display:grid;place-items:center}
+#band b{font-size:36px;font-weight:800;margin-left:0}
+#body{height:968px;padding:14px 24px 18px;overflow:hidden;display:grid;gap:12px;grid-template-columns:repeat(3,1fr)}
+#body.loop{align-content:end;grid-auto-rows:221px}
+#body.track{grid-template-rows:1fr 1fr 1fr 160px}
+.blk{border:2px solid #1A1A1F;border-radius:18px;background:#08080A;padding:18px 22px;display:flex;flex-direction:column}
+.s2{grid-column:span 2}.s3{grid-column:span 3}
+.head{flex:1;display:flex;gap:12px;align-items:flex-start}
+.head>div{flex:1}
+.head h3{margin:0;font-size:26px;font-weight:700;line-height:31px;display:flex;align-items:center;gap:12px}
+.head p{margin:4px 0 0;font-size:19px;line-height:1.3;color:#A0A0AA}
+.q{width:28px;height:28px;border-radius:50%;border:2px solid #8C8C96;background:none;color:#8C8C96;font-size:16px;font-weight:700;padding:0;line-height:1;flex:none}
+.foot{height:107px;display:flex;gap:10px;align-items:stretch;flex:none}
+.loop .foot{height:107px}.track .short .foot{height:72px}
+.opt{flex:1;position:relative;border:2px solid #2E2E36;border-radius:14px;background:#0D0D10;padding:8px 14px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;text-align:left;font-size:23px;font-weight:700;white-space:nowrap;line-height:1.2}
+.opt small{font-size:18px;font-weight:400;color:#A0A0AA;margin-top:6px}
+.opt.on{border:3px solid #F3F4F7;background:#17171C;padding:7px 13px}
+.opt.on::after{content:"";position:absolute;right:10px;top:10px;width:30px;height:30px;border-radius:50%;background:#F3F4F7 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23050506' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E") center/20px no-repeat}
+.under .opt{padding-top:42px;font-size:21px;padding-inline:12px}.under .opt.on{padding-top:41px;padding-inline:11px}
+.opt.small{font-size:19px}.n19 .opt{font-size:19px}
+.short .opt.on::after{top:18px}
+.wide{flex:1.5}
+.btn{height:64px;padding:0 24px;border-radius:12px;border:2px solid #2E2E36;background:none;color:#D4D4DA;font-size:23px;font-weight:700;white-space:nowrap;flex:none}
+.still{cursor:default}
+.sl{align-self:flex-end;width:100%}
+.sl .r{display:flex;align-items:center;gap:16px}
+.trk{flex:1;height:56px;border-radius:12px;background:#15151A;position:relative;overflow:hidden;touch-action:none}
+.trk[role=slider]{cursor:pointer}
+.trk u{position:absolute;inset:0 auto 0 0;background:#3A3A44}
+.trk u::after{content:"";position:absolute;right:-2px;top:0;width:4px;height:100%;background:#F3F4F7}
+.sl b{min-width:70px;text-align:right;font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ends{display:flex;justify-content:space-between;font-size:18px;color:#A0A0AA;margin-top:8px;margin-right:0}
+.qz{display:grid;gap:32px;width:100%;grid-template-columns:1120px 1fr}
+.track .qz{gap:28px;grid-template-columns:792px 1fr}
+.qz .opts{display:flex;gap:10px}
+.qz .amt{display:flex}
+.no{opacity:.4}.no *{cursor:default!important}
+.bpm{display:flex;gap:10px;width:340px;height:64px;margin-bottom:-20px}.bpm .opt{font-size:21px}.bpm .opt.on::after{top:14px}
+.pic{width:100px;height:32px;margin-bottom:6px}
+#tip{position:absolute;max-width:560px;background:#17171C;border:2px solid #3A3A44;border-radius:14px;padding:18px 22px;font-size:21px;line-height:1.4;color:#D4D4DA}
+ul{margin:0;padding-left:1.2em;color:#D4D4DA;max-width:75ch}li{margin:6px 0}
+#ans{border-top:1px solid #2E2E36;margin-top:32px;padding-top:4px;max-width:760px}
+#ans .pick{margin:0 0 12px}
+textarea{width:100%;min-height:96px;background:#111115;border:2px solid #2E2E36;border-radius:12px;color:inherit;font:inherit;padding:12px}
+#save{min-height:48px;padding:0 24px;border-radius:12px;border:0;background:#F3F4F7;color:#050506;font-weight:800;margin-top:8px}
+#save:disabled{opacity:.4;cursor:default}
+#st{color:#A0A0AA;min-height:1.5em;margin:10px 0 0}
+</style></head><body><main>
+<h1>Quantize setting</h1>
+<div class="pick" id="pages"></div>
+<div class="pick" id="modes"></div>
+<div class="scroll"><div id="frame"><div id="stage"></div></div></div>
+<h2>What changes on the screen</h2>
+<ul>
+<li>On the Loop page, Quantize gets its own row, under When the tempo changes and Pitch.</li>
+<li>On a track’s page, it sits beside Pitch. The Tracks choice moves to a lower row across the whole width, which makes the room.</li>
+<li>With Off chosen, the amount is dimmed because it has nothing to act on. It keeps its place and its value.</li>
+<li>With no beat to snap to, the whole setting is dimmed. The line under the title says why. Your choice is kept and comes back with the beat.</li>
+<li>After a change, that line says Preparing until the new version is ready. The old one plays on.</li>
+</ul>
+<section id="ans"><h2>Your answer</h2>
+<div class="pick"><button id="yes" aria-pressed="false">Approve</button><button id="no" aria-pressed="false">Change something</button></div>
+<label for="note">What to change, or anything to add</label>
+<textarea id="note"></textarea>
+<button id="save" disabled>Save</button>
+<p id="st" role="status"></p></section>
+</main>
+<script>{
+const $=i=>document.getElementById(i);
+const VAL=['Off','1/4','1/8','1/8 triplet','1/16','1/16 triplet'];
+const WHY={
+ free:'Free mode has no shared beat to snap to. Choose Multi, Sync or Band to use it.',
+ song:'Song mode has no shared beat to snap to. Choose Multi, Sync or Band to use it.',
+ sync:'Tempo sync is off in this session, so its loops have no beat to snap to.'};
+const PAGES=[['loop','All tracks'],['track','One track']];
+const MODES=[['ok','With a beat'],['free','Free mode'],['song','Song mode'],['sync','Tempo sync off']];
+let page='loop',mode='ok',track=1,tip=false,prep=0,timer;
+let base={v:0,a:100};
+const own=[null,{v:4,a:70},null,null];
+const cur=()=>page==='loop'?base:own[track]||base;
+const opt=(l,o={})=>`<button class="opt ${o.on?'on':''} ${o.c||''} ${o.d?'':'still'}" ${o.d||'tabindex="-1"'} ${o.d?`aria-pressed="${!!o.on}"`:''}>${o.pic||''}${l}${o.sub?`<small>${o.sub}</small>`:''}</button>`;
+const blk=(t,help,foot,o={})=>`<div class="blk ${o.c||''}"><div class="head"><div><h3>${t}${o.q?`<button class="q ${o.tip?'':'still'}" ${o.tip?'data-tip aria-label="What Quantize does"':'tabindex="-1"'}>?</button>`:''}</h3>${help?`<p>${help}</p>`:''}</div>${o.r||''}</div><div class="foot ${o.f||''}">${foot}</div></div>`;
+const slider=(pc,label,lo,hi,live)=>`<div class="sl"><div class="r"><div class="trk" ${live?`role="slider" tabindex="0" id="amt" aria-label="Quantize amount" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}" aria-valuetext="${label}"`:''}><u style="width:${pc}%"></u></div><b>${label}</b></div><div class="ends"><span>${lo}</span><span>${hi}</span></div></div>`;
+const pic=x=>`<svg class="pic" viewBox="0 0 100 32"><rect y="22" width="100" height="3" fill="#3A3A44"/>${[1,34,67,98].map(p=>`<rect x="${p-1}" y="14" width="2" height="16" fill="#A0A0AA"/>`).join('')}<rect x="44" y="4" width="3" height="26" fill="#F3F4F7"/><rect x="${x}" y="18" width="${100-x}" height="11" rx="2" fill="#FF3B4E"/></svg>`;
+const quantize=()=>{const q=cur(),bad=mode!=='ok',mine=page==='track'&&own[track];
+ const scope=page==='track'?(mine?'Custom · ':'Default · '):'';
+ const help=bad?WHY[mode]:scope+(prep?'Preparing. The old version plays on.':q.v?`Notes move to the nearest ${VAL[q.v]}.`:'Loops play as recorded.');
+ const opts=VAL.map((l,i)=>opt(l,{on:q.v===i,c:i===3||i===5?'wide':'',d:bad?'disabled':`data-v="${i}"`})).join('');
+ return blk('Quantize',help,`<div class="qz ${bad?'no':''}"><div class="opts under">${opts}</div><div class="amt ${!bad&&!q.v?'no':''}">${slider(q.a,q.a+'%','As played','On the beat',!bad&&q.v)}</div></div>`,
+ {q:1,tip:1,c:page==='loop'?'s3':'s2',r:mine&&!bad?'<button class="btn" data-def>Use default</button>':''})};
+const follow=s=>blk('When the tempo changes',s+'Recorded audio follows the session tempo.',opt('Loops follow it',{on:1})+opt('Loops keep their speed',{c:'small'}));
+const pitch=s=>blk('Pitch',s+'Changes speed without changing the notes.',opt('Unchanged',{on:1})+opt('Follows speed'));
+const next=()=>blk('Or on the next note','',['1/2 note','1/4 note','1/8 note','1/16 note'].map(l=>opt(l)).join(''),{f:'under n19'});
+const names=[0,1,2,3].map(i=>'TRACK '+(i+1));
+const loop=()=>
+ blk('Move the tempo','',slider(20,'84 BPM','30 BPM','300 BPM'),{c:'s2',r:`<span class="bpm">${opt('1 BPM',{on:1})}${opt('0.01 BPM')}</span>`})+
+ blk('Bars and tempo','÷2 and ×2 read the loop as half or twice its bars.','<button class="btn still" tabindex="-1" style="align-self:end;opacity:.4;padding:0 22px">÷2</button><button class="btn still" tabindex="-1" style="align-self:end;margin-right:auto;opacity:.4;padding:0 22px">×2</button><button class="btn still" tabindex="-1" style="align-self:end">Clear tempo</button>',{q:1})+
+ next()+follow('')+pitch('')+quantize()+
+ blk('Each track','A track can keep its own length, start, playback, pitch and Quantize.',names.map((n,i)=>opt(n,{d:`data-t="${i}"`,sub:own[i]?'1 own setting':'Uses the defaults'})).join(''),{c:'s3'});
+const one=()=>
+ blk('First loop length','Default · Set: the first loop ends by itself after 4 bars.',opt('Auto')+opt('Set',{on:1})+opt('−&emsp;4 bars&emsp;+',{c:'wide'}),{q:1})+
+ blk('New takes start','Default',opt('At once',{pic:pic(44)})+opt('Next bar',{pic:pic(67),on:1})+opt('Loop end',{pic:pic(97)}),{q:1})+
+ next()+
+ blk('Loops play','Default',opt('Again and again',{on:1})+opt('Once'))+
+ blk('Older layers when overdubbing','Default',slider(0,'Off','Keep','Replace'),{q:1})+
+ follow('Default · ')+pitch('Default · ')+quantize()+
+ blk('Tracks','',names.map((n,i)=>opt(n,{d:`data-t="${i}"`,on:i===track})).join(''),{c:'s3 short'});
+const picks=(id,list,now)=>$(id).innerHTML=list.map(([k,l])=>`<button data-k="${k}" aria-pressed="${k===now}">${l}</button>`).join('');
+function draw(){
+ const f=document.activeElement,keep=f&&f.closest('#stage')&&(f.id?'#'+f.id:f.dataset.v?`[data-v="${f.dataset.v}"]`:f.dataset.t?`[data-t="${f.dataset.t}"]`:null);
+ picks('pages',PAGES,page);picks('modes',MODES,mode);
+ $('stage').innerHTML=`<div id="band"><button aria-label="Back" data-back><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#F3F4F7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><b>${page==='loop'?'Loop':names[track]}</b></div><div id="body" class="${page}">${page==='loop'?loop():one()}</div>${tip?`<div id="tip" style="left:${page==='loop'?200:830}px;top:${page==='loop'?645:680}px">Moves the notes in a recorded loop onto the beat. The recording is kept, so Off brings back what you played.</div>`:''}`;
+ if(keep)document.querySelector(keep)?.focus({preventScroll:true})}
+const change=c=>{const q={...cur(),...c};if(page==='loop')base=q;else own[track]=q;ready()};
+const ready=()=>{clearTimeout(timer);prep=1;timer=setTimeout(()=>{prep=0;draw()},1600);draw()};
+const calm=()=>{clearTimeout(timer);prep=0};
+$('pages').onclick=e=>{const b=e.target.closest('button');if(b){page=b.dataset.k;tip=false;calm();draw();$('pages').querySelector(`[data-k=${page}]`).focus()}};
+$('modes').onclick=e=>{const b=e.target.closest('button');if(b){mode=b.dataset.k;tip=false;calm();draw();$('modes').querySelector(`[data-k=${mode}]`).focus()}};
+$('stage').onclick=e=>{const b=e.target.closest('button');const was=tip;tip=false;
+ if(!b||b.disabled){if(was)draw();return}const d=b.dataset;
+ if('tip'in d){tip=!was;draw()}
+ else if('v'in d){if(+d.v!==cur().v)change({v:+d.v});else draw()}
+ else if('t'in d){track=+d.t;page='track';calm();draw()}
+ else if('def'in d){own[track]=null;ready()}
+ else if('back'in d){page='loop';calm();draw()}
+ else if(was)draw()};
+let drag=false;
+const at=e=>{const r=$('amt').getBoundingClientRect();return Math.round(Math.min(1,Math.max(0,(e.clientX-r.left)/r.width))*20)*5};
+const show=a=>{const s=$('amt');s.firstChild.style.width=a+'%';s.parentNode.querySelector('b').textContent=a+'%';drag=a};
+$('stage').addEventListener('pointerdown',e=>{if(e.target.closest('#amt')){e.preventDefault();$('amt').focus();show(at(e))}});
+addEventListener('pointermove',e=>{if(drag!==false)show(at(e))});
+addEventListener('pointerup',()=>{if(drag!==false){const a=drag;drag=false;change({a})}});
+addEventListener('pointercancel',()=>{if(drag!==false){drag=false;draw()}});
+$('stage').addEventListener('keydown',e=>{if(e.target.id!=='amt')return;const d={ArrowLeft:-5,ArrowDown:-5,ArrowRight:5,ArrowUp:5}[e.key];if(d){e.preventDefault();change({a:Math.min(100,Math.max(0,cur().a+d))})}});
+const ro=new ResizeObserver(()=>$('stage').style.transform=`scale(${$('frame').clientWidth/1920})`);ro.observe($('frame'));draw();
+
+// The answer is saved in the page's own database, where Claude reads it.
+let pick=null,ref=null,dirty=false;
+const mark=()=>{$('yes').setAttribute('aria-pressed',pick==='approve');$('no').setAttribute('aria-pressed',pick==='change');$('save').disabled=!ref||!pick||!dirty};
+const set=p=>{pick=p;dirty=true;mark()};
+$('yes').onclick=()=>set('approve');$('no').onclick=()=>set('change');
+$('note').oninput=()=>{dirty=true;mark()};
+$('save').onclick=async()=>{$('save').disabled=true;$('st').textContent='Saving…';
+ try{await ref.set({answer:pick,note:$('note').value,at:new Date().toISOString()});dirty=false;$('st').textContent='Saved. Claude can read it now.'}catch{$('st').textContent='Not saved. Try again.'}mark()};
+(async()=>{try{const db=await window.claude?.use('db');if(!db){$('st').textContent='Answers can’t be saved in this view. Tell Claude in the chat instead.';return}
+ ref=db.doc('answers/setting');mark();const s=await ref.get();if(s.exists&&!dirty){const d=s.data();pick=d.answer;$('note').value=d.note||'';$('st').textContent='This is your saved answer.';mark()}}catch{$('st').textContent='Your saved answer could not be loaded.'}})();
+}</script></body></html>
