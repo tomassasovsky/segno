@@ -7,8 +7,8 @@ abstract interface class CompanionRequests {
   /// Says who the console is.
   HelloReply hello();
 
-  /// Pairs a device, or says why not.
-  Future<PairReply> pair(PairAsk ask);
+  /// Pairs the device at [address] on the network, or says why not.
+  Future<PairReply> pair(PairAsk ask, {required String address});
 
   /// The id of the device that [token] belongs to, or null for none: the
   /// server answers `unknownDevice`.

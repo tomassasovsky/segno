@@ -16,6 +16,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/app_runtime.dart';
 import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/setlists_sessions.dart';
 import 'package:segno/companion/application/companion_bridge.dart';
 import 'package:segno_engine/segno_engine.dart'
     show EngineSnapshot, NativeStorageIo, OpenMidiCaptures, PumpedNativeEngine;
@@ -291,14 +292,20 @@ class CompanionRig {
       inputs: runtime.inputs,
       instruments: runtime.instruments,
       session: runtime.session,
+      setlists: runtime.setlists,
       sessionControls: sessions.controls,
       performance: performance,
       takeLocked: () => locked || runtime.takeLocked,
       shutsDown: () => runtime.shutsDown,
       log: log.sink,
     );
+    // As the app's root does.
+    final following = runtime.session.stream.listen(
+      (state) => handSessionsToSetlists(runtime.setlists, state),
+    );
     _ends.addAll([
       bridge.close,
+      following.cancel,
       runtime.close,
       instruments.dispose,
       pedal.dispose,

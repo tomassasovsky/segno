@@ -58,7 +58,11 @@ class Rig {
   }
 
   /// Asks to pair, with the code on the console unless there is another one.
-  PairReply pair({String installId = 'tablet', String? code}) {
+  PairReply pair({
+    String installId = 'tablet',
+    String? code,
+    String address = '10.0.0.2',
+  }) {
     late PairReply reply;
     unawaited(
       requests
@@ -68,6 +72,7 @@ class Rig {
               deviceName: "Ana's $installId",
               installId: installId,
             ),
+            address: address,
           )
           .then((value) => reply = value),
     );

@@ -22,6 +22,11 @@ decides who may connect and what may be read.
   thread that streams memory at full speed slows the console's audio callback.
   The number is a guess until it is measured on a console.
 - One device has one download. Its newest one ends the one before.
+- `GuardedServerSocket` limits the open connections, per address and in all, and
+  ends the ones above that. Without it a device that is not paired could use up
+  the files the console's app may have open.
+- `StrangerRequests` limits how many requests a second it answers without a
+  paired device's token. It drops the others without an answer.
 
 ## Testing
 

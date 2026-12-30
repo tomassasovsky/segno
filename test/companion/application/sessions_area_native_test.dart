@@ -8,6 +8,7 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/companion/application/sessions_area.dart';
+import 'package:segno/setlists/setlists.dart';
 
 import '../helpers/companion_rig.dart';
 
@@ -185,6 +186,72 @@ void main() {
         await rig.run(OpenSession(second)),
         _refused(CommandReason.wouldInterrupt),
       );
+    });
+
+    group('while a set is played', () {
+      SetlistsCubit setlists() => rig.runtime.setlists;
+
+      /// Saves the two sessions and plays the set of [songs] from its first.
+      Future<({String first, String second})> play(
+        List<String> Function(({String first, String second}) saved) songs,
+      ) async {
+        final saved = await save();
+        final set = songs(saved);
+        await setlists().create('Friday gig');
+        final id = setlists().state.setlists.single.id;
+        await setlists().addSongs(id, set);
+        setlists().start(id);
+        await rig.until(
+          () => setlists().state.now == set.first,
+          what: 'first song',
+        );
+        await opened();
+        return saved;
+      }
+
+      test('opens a song as the set does, and keeps its session as it was '
+          'saved', () async {
+        final (:first, :second) = await play((it) => [it.second, it.first]);
+
+        expect(await rig.run(OpenSession(first)), _ok);
+        expect(shown().status, SessionsStatus.working);
+        final info = await opened();
+        expect((info.status, info.current), (SessionsStatus.idle, first));
+        expect(info.currentName, 'First');
+        expect(setlists().state.now, first);
+        expect(rig.track(0).state, TrackState.empty);
+
+        await rig.record(1);
+        await rig.record(2);
+        expect(
+          await rig.run(OpenSession(second)),
+          _refused(CommandReason.wouldInterrupt),
+        );
+        expect(setlists().state.now, first);
+        expect(rig.transport.playing, isTrue);
+
+        expect(await rig.run(OpenSession(second, interrupt: true)), _ok);
+        final after = await opened();
+        expect(after.current, second);
+        expect(setlists().state.now, second);
+        expect(after.items.firstWhere((item) => item.id == first).tracks, 1);
+        expect(
+          [
+            for (final item in after.items)
+              if (item.id != first && item.id != second) item.tracks,
+          ],
+          [2],
+          reason: 'the new loops are a session of their own',
+        );
+      });
+
+      test('opens a session that is no song of it with its loops', () async {
+        final (:first, second: _) = await play((it) => [it.second]);
+
+        expect(await rig.run(OpenSession(first)), _ok);
+        expect((await opened()).current, first);
+        expect(rig.track(0).state, isNot(TrackState.empty));
+      });
     });
   });
 }

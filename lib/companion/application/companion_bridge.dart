@@ -26,6 +26,7 @@ import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
+import 'package:segno/setlists/setlists.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -51,6 +52,7 @@ class CompanionBridge implements CompanionConsole {
     required InputsCubit inputs,
     required InstrumentSettings? instruments,
     required SessionCubit session,
+    required SetlistsCubit setlists,
     required SessionControls sessionControls,
     required PerformanceRepository performance,
     required bool Function() takeLocked,
@@ -103,6 +105,7 @@ class CompanionBridge implements CompanionConsole {
       performance: performance,
       fxPersistence: fxPersistence,
       session: session,
+      setlists: setlists,
       sessionControls: sessionControls,
       takeLocked: takeLocked,
       log: log,

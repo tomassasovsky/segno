@@ -291,6 +291,7 @@ class AppRuntime {
               inputs: inputs,
               instruments: this.instruments,
               session: session,
+              setlists: setlists,
               sessionControls: sessions.controls,
               performance: performance,
               takeLocked: () => takeLocked,

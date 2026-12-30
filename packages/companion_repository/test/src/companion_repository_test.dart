@@ -362,26 +362,26 @@ void main() {
       });
     });
 
-    test('shows a new code after five wrong ones', () {
+    test('keeps its code while another device sends wrong ones', () {
       inFakeTime((rig) {
         rig.start();
         rig.repository.openPairing();
         final code = rig.state.code!;
-        final wrong = code == '000000' ? '000001' : '000000';
-        for (var tries = 1; tries <= 5; tries++) {
-          expect(rig.state.code, code);
+        for (var tries = 1; tries <= 20; tries++) {
           expect(
-            rig.pair(code: wrong),
+            rig.pair(installId: 'other', code: 'x', address: '10.0.0.9'),
             const PairRefused(RouteReason.wrongCode),
           );
           rig.wait(1000);
         }
-        expect(rig.state.code, isNot(code));
-        expect(rig.pair(code: code), const PairRefused(RouteReason.wrongCode));
+        rig.pair(installId: 'other', code: 'x', address: '10.0.0.9');
+
+        expect(rig.state.code, code);
+        expect(rig.pair(), isA<PairAccepted>());
       });
     });
 
-    test('takes one try a second', () {
+    test('takes one try a second from an address', () {
       inFakeTime((rig) {
         rig.start();
         rig.repository.openPairing();
@@ -391,6 +391,27 @@ void main() {
         expect(rig.pair(), const PairRefused(RouteReason.slowDown));
         // The try that was refused does not make the player wait longer.
         rig.wait(100);
+        expect(rig.pair(), isA<PairAccepted>());
+      });
+    });
+
+    test('takes five tries a second from all addresses together', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.openPairing();
+        PairReply guess(int host) =>
+            rig.pair(installId: '$host', code: 'x', address: '10.0.1.$host');
+        for (var second = 0; second < 3; second++) {
+          expect(
+            [for (var host = 0; host < 50; host++) guess(host)],
+            [
+              ...List.filled(5, const PairRefused(RouteReason.wrongCode)),
+              ...List.filled(45, const PairRefused(RouteReason.slowDown)),
+            ],
+          );
+          expect(rig.pair(), const PairRefused(RouteReason.slowDown));
+          rig.wait(1000);
+        }
         expect(rig.pair(), isA<PairAccepted>());
       });
     });

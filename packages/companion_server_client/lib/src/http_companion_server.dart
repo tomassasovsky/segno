@@ -6,9 +6,11 @@ import 'dart:typed_data';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_server_client/src/companion_requests.dart';
 import 'package:companion_server_client/src/companion_server_client.dart';
+import 'package:companion_server_client/src/guarded_server_socket.dart';
 import 'package:companion_server_client/src/metered_socket.dart';
 import 'package:companion_server_client/src/served_take.dart';
 import 'package:companion_server_client/src/socket_companion_connection.dart';
+import 'package:companion_server_client/src/stranger_requests.dart';
 import 'package:companion_server_client/src/take_downloads.dart';
 import 'package:crypto/crypto.dart';
 
@@ -30,7 +32,9 @@ typedef _Reply = ({int status, Uint8List body, ContentType type});
 
 /// The [CompanionServer] over `dart:io`.
 class HttpCompanionServer implements CompanionServer {
-  new _(this._http, this._requests, this._log) : port = _http.port {
+  new _(this._socket, this._requests, this._log)
+    : _http = HttpServer.listenOn(_socket),
+      port = _socket.port {
     // Now, so that it knows before the first request whether to wait.
     _downloads = TakeDownloads(
       paused: _requests.downloadsPaused,
@@ -52,18 +56,27 @@ class HttpCompanionServer implements CompanionServer {
     required void Function(String message)? log,
   }) async {
     // A console without IPv6 cannot open `anyIPv6`.
-    final http = await HttpServer.bind(InternetAddress.anyIPv4, port);
-    final server = HttpCompanionServer._(http, requests, log);
+    final socket = await ServerSocket.bind(InternetAddress.anyIPv4, port);
+    final server = HttpCompanionServer._(
+      GuardedServerSocket(socket),
+      requests,
+      log,
+    );
     await server._readAddresses();
     return server;
   }
 
+  final GuardedServerSocket _socket;
   final HttpServer _http;
   final CompanionRequests _requests;
   final void Function(String message)? _log;
   late final TakeDownloads _downloads;
   final Set<SocketCompanionConnection> _links = {};
   late final Timer _addressTimer;
+  final Stopwatch _clock = Stopwatch()..start();
+  late final StrangerRequests _strangers = StrangerRequests(
+    () => _clock.elapsed,
+  );
   bool _isClosed = false;
 
   @override
@@ -83,6 +96,8 @@ class HttpCompanionServer implements CompanionServer {
       link.cut();
     }
     await _downloads.close();
+    // The HTTP server does not close a socket that it was given.
+    await _socket.close();
     await _http.close(force: true);
   }
 
@@ -129,6 +144,17 @@ class HttpCompanionServer implements CompanionServer {
 
   /// What to say to [request], or null when that has been said.
   Future<_Reply?> _route(HttpRequest request) async {
+    // Null when the device is gone already.
+    final address = request.connectionInfo?.remoteAddress.address ?? '';
+    final token = _tokenOf(request);
+    final deviceId = token == null ? null : await _requests.deviceOf(token);
+    if (deviceId != null) {
+      _socket.trust(address);
+    } else if (!_strangers.mayAnswer(address)) {
+      // To say why would be as much work as to answer.
+      request.response.deadline = Duration.zero;
+      return null;
+    }
     // A browser says which page asks. No page has any business here.
     if (request.headers['origin'] != null) {
       return _refuse(.badMessage, status: HttpStatus.forbidden);
@@ -150,10 +176,8 @@ class HttpCompanionServer implements CompanionServer {
       case ['hello']:
         return _say(_requests.hello());
       case ['pair']:
-        return await _pair(request);
+        return await _pair(request, address);
     }
-    final token = _tokenOf(request);
-    final deviceId = token == null ? null : await _requests.deviceOf(token);
     if (deviceId == null) return _refuse(.unknownDevice);
     switch (path) {
       case ['takes', final takeId, 'peaks']:
@@ -199,7 +223,7 @@ class HttpCompanionServer implements CompanionServer {
         _ => null,
       };
 
-  Future<_Reply> _pair(HttpRequest request) async {
+  Future<_Reply> _pair(HttpRequest request, String address) async {
     final body = await _bodyOf(request);
     if (body == null) {
       return _refuse(.badMessage, status: HttpStatus.requestEntityTooLarge);
@@ -212,7 +236,7 @@ class HttpCompanionServer implements CompanionServer {
     } on CompanionFormatException {
       return _refuse(.badMessage);
     }
-    return switch (await _requests.pair(ask)) {
+    return switch (await _requests.pair(ask, address: address)) {
       final PairAccepted accepted => _say(accepted),
       PairRefused(:final reason) => _refuse(reason),
     };

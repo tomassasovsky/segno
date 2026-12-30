@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_server_client/companion_server_client.dart';
+import 'package:companion_server_client/src/guarded_server_socket.dart';
+import 'package:companion_server_client/src/stranger_requests.dart';
 import 'package:test/test.dart';
 
 import '../helpers/helpers.dart';
@@ -150,6 +152,7 @@ void main() {
           ),
           accepted,
         );
+        expect(requests.pairAddresses, ['127.0.0.1']);
         expect(
           requests.pairAsks.single.toJson(),
           jsonDecode(utf8.decode(pairAsk)),
@@ -350,6 +353,56 @@ void main() {
         }
 
         await expectAnswers();
+      });
+
+      test('while a device holds more connections than it may', () async {
+        final tablet = await RawClient.connect(server.port);
+        tablet.upgrade(token: FakeRequests.token);
+        await requests.nextLink();
+        var isLinked = true;
+        unawaited(tablet.ended.whenComplete(() => isLinked = false));
+        final flood = [
+          for (var i = 0; i < 300; i++) await RawClient.connect(server.port),
+        ];
+        var ended = 0;
+        for (final client in flood) {
+          unawaited(client.ended.whenComplete(() => ended++));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+
+        // The link is one of those that stay.
+        expect(300 - ended, lessThan(kMaxConnectionsPerAddress));
+        expect(isLinked, isTrue);
+
+        for (final client in flood) {
+          client.socket.destroy();
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await expectAnswers();
+      });
+
+      test('and answers a device that asks without a pause only so '
+          'often', () async {
+        var answers = 0;
+        final clock = Stopwatch()..start();
+        for (var i = 0; i < 100; i++) {
+          try {
+            await ask('/hello', token: null);
+            answers++;
+          } on HttpException {
+            // It was dropped.
+          } on SocketException {
+            // It was dropped.
+          }
+          // A paired device is always answered.
+          if (i % 25 == 0) await expectAnswers();
+        }
+
+        final seconds = clock.elapsed.inSeconds + 2;
+        expect(
+          answers,
+          lessThanOrEqualTo(seconds * kMaxStrangerRequestsPerAddress),
+        );
       });
 
       test('and drops a request that does not arrive in 5 s', () async {

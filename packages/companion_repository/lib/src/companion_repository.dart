@@ -252,8 +252,10 @@ class CompanionRepository {
 
   // The devices.
 
-  Future<PairReply> _pair(PairAsk ask) async {
-    if (_codes.refusalOf(ask) case final refusal?) return PairRefused(refusal);
+  Future<PairReply> _pair(PairAsk ask, {required String address}) async {
+    if (_codes.refusalOf(ask, address: address) case final refusal?) {
+      return PairRefused(refusal);
+    }
     final token = base64UrlEncode(_bytes(32));
     final others = [
       for (final device in _settings.devices)
@@ -361,7 +363,8 @@ class _Requests implements CompanionRequests {
   );
 
   @override
-  Future<PairReply> pair(PairAsk ask) => _repository._pair(ask);
+  Future<PairReply> pair(PairAsk ask, {required String address}) =>
+      _repository._pair(ask, address: address);
 
   @override
   Future<String?> deviceOf(String token) async => _repository._deviceOf(token);

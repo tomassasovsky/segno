@@ -10,6 +10,7 @@ class FakeRequests implements CompanionRequests {
 
   /// What it was asked to pair, and what it answers.
   final List<PairAsk> pairAsks = [];
+  final List<String> pairAddresses = [];
   PairReply pairReply = const PairRefused(RouteReason.pairingClosed);
 
   /// Its takes, by their ids.
@@ -56,8 +57,9 @@ class FakeRequests implements CompanionRequests {
   }
 
   @override
-  Future<PairReply> pair(PairAsk ask) async {
+  Future<PairReply> pair(PairAsk ask, {required String address}) async {
     pairAsks.add(ask);
+    pairAddresses.add(address);
     return pairReply;
   }
 

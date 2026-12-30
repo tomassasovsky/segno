@@ -7,6 +7,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
+import 'package:segno/setlists/setlists.dart';
 import 'package:session_repository/session_repository.dart';
 
 /// The saved sessions, for the companion app.
@@ -17,6 +18,7 @@ class SessionsArea extends BridgeArea {
     required this.performance,
     required this.fxPersistence,
     required this.session,
+    required this.setlists,
     required this.sessionControls,
     required this.takeLocked,
     required this.log,
@@ -33,6 +35,9 @@ class SessionsArea extends BridgeArea {
 
   /// The sessions and the open one.
   final SessionCubit session;
+
+  /// The set that is played, if there is one.
+  final SetlistsCubit setlists;
 
   /// What opens a session.
   final SessionControls sessionControls;
@@ -108,6 +113,10 @@ class SessionsArea extends BridgeArea {
 
   /// Opens a session. It answers when that has begun; how it went is in the
   /// state. Without `interrupt` it ends no recording and no music.
+  ///
+  /// A song of the set that is played opens as that song, as a Hold on the
+  /// console's Sessions face does: with or without its loops, and its session
+  /// changes only by a Save.
   Future<CommandAnswer> open(OpenSession command) async {
     final OpenSession(session: id, :interrupt) = command;
     // One that was saved since the last list.
@@ -115,7 +124,9 @@ class SessionsArea extends BridgeArea {
     final takeArmed =
         await performance.captureStatus.first == PerformanceCaptureStatus.armed;
     // Nothing is awaited from here on, so nothing starts in between.
-    if (fxPersistence.sessionTransitionActive) {
+    final set = setlists.state;
+    // While a song is asked for, the set takes no other.
+    if (fxPersistence.sessionTransitionActive || set.opening != null) {
       return const CommandAnswer.refused(CommandReason.sessionBusy);
     }
     if (session.state.currentSessionId == id) return const CommandAnswer.ok();
@@ -129,7 +140,11 @@ class SessionsArea extends BridgeArea {
         ? CommandReason.wouldInterrupt
         : null;
     if (refused != null) return CommandAnswer.refused(refused);
-    sessionControls.command(OpenSessionCommand(id));
+    if ((set.playing?.indexOf(id) ?? -1) >= 0) {
+      sessionControls.setlistCommand(GoToSongCommand(id));
+    } else {
+      sessionControls.command(OpenSessionCommand(id));
+    }
     return const CommandAnswer.ok();
   }
 
