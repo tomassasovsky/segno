@@ -13,7 +13,7 @@ that went back, since removing a recent file is ordinary work.
 
 A change that means to do this says so in the pull request's description, on a
 line of its own: `Undoes #2344, #2345`. GitHub's own `Reverts owner/repo#2344`
-counts too.
+counts too. A commit that has no pull request is named by its hash.
 
     python3 tool/check_merge_undo.py              # this branch against master
     python3 tool/check_merge_undo.py --base HEAD^1  # CI, on the merge commit
@@ -77,9 +77,11 @@ def find_undone(base, head, window=WINDOW):
 
 
 def stated(body):
-    """The pull request numbers the description says it undoes."""
+    """The pull request numbers and hashes the description says it undoes."""
     lines = re.findall(r"^\W*(?:undoes|reverts)\b(.*)$", body or "", re.I | re.M)
-    return {number for line in lines for number in re.findall(r"#(\d+)", line)}
+    numbers = {n for line in lines for n in re.findall(r"#(\d+)", line)}
+    hashes = {h for line in lines for h in re.findall(r"\b[0-9a-f]{7,40}\b", line)}
+    return numbers, hashes
 
 
 def main():
@@ -89,11 +91,13 @@ def main():
     args = parser.parse_args()
     base = args.base or git("merge-base", "origin/master", args.head).strip()
 
-    allowed = stated(os.environ.get("PR_BODY"))
+    numbers, hashes = stated(os.environ.get("PR_BODY"))
     undone = {}
     for commit, paths in find_undone(base, args.head).items():
         number = re.search(r"\(#(\d+)\)$", commit)
-        if not (number and number.group(1) in allowed):
+        if number and number.group(1) in numbers:
+            continue
+        if not commit.startswith(tuple(hashes)):
             undone[commit] = paths
     if not undone:
         print("No merged change is undone.")
@@ -110,6 +114,7 @@ def main():
     print(
         "\nIf that is a mistake, bring those changes back. If it is meant, say so"
         "\nin the pull request's description: Undoes #<number>, #<number>"
+        "\nA commit without a number is named by its hash."
     )
     return 1
 

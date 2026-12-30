@@ -74,6 +74,17 @@ class CheckMergeUndoTest(unittest.TestCase):
         self.commit("feat: four", {"a.txt": "two\n"})
         self.assertEqual(self.check("Follows #3, which nothing undoes.")[0], 1)
 
+    def test_a_commit_without_a_number_is_stated_by_its_hash(self):
+        self.git("switch", "-q", "master")
+        self.commit("fix: pushed directly", {"a.txt": "four\n"})
+        self.git("switch", "-q", "-c", "more")
+        self.commit("fix: take it back", {"a.txt": "three\n"})
+        code, output = self.check()
+        self.assertEqual(code, 1)
+        sha = output.split(" fix: pushed directly")[0].split()[-1]
+        self.assertEqual(self.check(f"Undoes {sha}")[0], 0)
+        self.assertEqual(self.check("Undoes 0123456789")[0], 1)
+
     def test_removing_a_recent_file_alone_passes(self):
         self.commit("refactor: drop it", {"new.txt": None})
         self.assertEqual(self.check()[0], 0)
