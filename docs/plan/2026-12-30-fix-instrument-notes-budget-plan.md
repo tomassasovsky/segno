@@ -26,35 +26,37 @@ message, nothing to restore. A late moment with another cause cuts no notes.
 - Heavy sounds keep fewer. With Ed's Rack on only 2 inputs and 2 tracks, more than
   half of the instrument racks play one voice at a time (calculated).
 - **Large effects rigs get smaller,** also without an instrument: with Ed's Rack on
-  4 inputs, 3 tracks can have it instead of 7. Rigs up to that size do not change.
+  4 inputs, 4 tracks can have it instead of 7. Rigs up to that size do not change.
 
-**What is not solved.** A note can still cause a click in the fullest rigs, so "it
-cannot happen" is not fully met. On paper it is 1 of the 38 sounds tried, against
-11 or 12 today in rigs of that size. In the hardest test, notes of a light sound
-raised the late periods from 1 to 7 up to 21 to 33, in 5 seconds.
+**What is not solved.** A note can still make the sound late in the fullest rigs, so
+"it cannot happen" is not fully met. With Ed's Rack on 4 inputs and 4 tracks it is
+2 or 3 of the 38 sounds tried, against 13 today (calculated). In the hardest bench test,
+notes of a light sound raised the late periods from 1 to 7 up to 21 to 33 in 5
+seconds. A late period is not always heard: the app had 24 in ten minutes, with no
+notes and no dropout, in today's fullest rig.
 
-**Recommended:** approve it with 60 µs set aside for notes.
+**Recommended:** approve it with 40 µs set aside for notes.
 
 ### What only the owner can decide
 
-**How much room do large rigs give up, so that notes do not click?**
+**How much room do large rigs give up, so that notes stay in time?**
 
-| | Nothing | 40 µs | **60 µs (recommended)** |
+| | Nothing | **40 µs (recommended)** | 60 µs |
 |---|---|---|---|
 | **Tracks that can have Ed's Rack, with it on:** | | | |
-| nothing else | 8, as today | 7 | **6** |
-| 2 inputs | 8 | 6 | **5** |
-| 4 inputs | 7 | 4 | **3** |
-| an output | 4 | 2 | **1** |
-| an output and 2 inputs | 3 | 0 | **does not fit** |
-| **Sounds that can click in the fullest rig:** | | | |
-| of the 38 tried, most of them the heaviest | 6 to 22 | 2 to 5 | **0 to 1** |
-| of 167 ordinary ones | 5 to 19 | 2 to 3 | **1 to 2** |
+| nothing else | 8, as today | **7** | 6 |
+| 2 inputs | 8 | **6** | 5 |
+| 4 inputs | 7 | **4** | 3 |
+| an output | 4 | **2** | 1 |
+| an output and 2 inputs | 3 | **0** | does not fit |
+| **Sounds that can be late, effects at the limit:** | | | |
+| of the 38 tried, most of them the heaviest | 6 | **4** | 1 |
+| of 167 ordinary ones | 7 | **2** | 2 |
+| **Drift, which asks for 20 voices, keeps there** | 4 | **4** | 9 |
 
-The sounds that can click are calculated, not played in the app. The first number
-takes the app to be as fast as its own figures say; the second takes it 16 %
-slower, as it once measured. The first step of the build finds out which is right.
-If it is the first, 40 may be enough.
+The time the effects take was measured in the app on 2026-12-30, in three rigs. The
+sounds and the voices are calculated from it, not played. In a rig that fits with
+60, 40 gives the same notes: it only allows more rigs.
 
 A saved session with more effects than fit opens with some held off, as today.
 
@@ -132,21 +134,43 @@ note of the heaviest racks costs more than 60 µs by itself. What matters is the
 whole period: the engine's own 45 µs, the effects, and the worst period of the
 sound.
 
-**The app is slower than its figures.** In the app, all but the slowest 0.1 % of
-the periods took up to 1.16 times what `fx_cost.dart` charges for the rig (the note
-at `kFxBudgetShare`). With the effects at today's limit that is 595 of 667 µs: 72 µs
-are free, not 154. That run was slowed by tracing, so 1.16 may be too high, and it
-was not measured again. How many of the 38 sounds pass 667 µs, both ways, calculated:
+**What the effects take in the app,** measured on the console on 2026-12-30: build
+340, 48 kHz, 32 frames, no tracing, no instruments, four takes playing. "Most" is all
+but the slowest 0.1 % of the periods, worked out from counts in steps of 83 µs.
 
-| Ed's Rack on | Free, 1 / 1.16 | Today, 1 / 1.16 | With this plan, 1 / 1.16 | At 96 kHz, 1 / 1.16 |
+| Ed's Rack on | The app's own figure | Most periods | Late | Dropouts |
 |---|---|---|---|---|
-| 2 inputs, 2 tracks | 422 / 383 µs | 11 / 11 | 0 / 0 | 1 / 1 |
-| 4 inputs, 3 tracks | 325 / 271 | 11 / 11 | **0 / 1** | 2 / 3 |
-| 4 inputs, 4 tracks | 286 / 226 | 11 / 14 | 0 / 3 | 3 / 7 |
-| 4 inputs, 7 tracks | 170 / 91 | 15 / 27 | **6 / 17** | 12 / 24 |
+| 2 inputs, 2 tracks, 1 min | 245 µs | 332 µs | 0 | 0 |
+| 4 inputs, 3 tracks, 3 min | 342 | 410 | 0 | 0 |
+| 4 inputs, 7 tracks, 10 min | 497 | 516 | 24 | 0 |
 
-The one is Mars Attacks. The last two rows are why the plan does not let those rigs
-stay. The effects are taken at what the app charges at 48 kHz.
+One factor does not describe this: it is 1.36, 1.20 and 1.04. **158 µs, plus 0.72 of
+the app's figure,** does, within 5 µs in all three. A likely reason: the app has a
+fixed cost that the figure leaves out (sound card, screens), and the figure takes the
+worst way to share the effects over the cores. This replaces the 1.16 in the note at
+`kFxBudgetShare`, which came from a traced run.
+
+Limits of that run: the racks on tracks beyond the fourth had no take, all levels
+were at zero, and no screen was changed and no take recorded. Setting up the fullest
+rig did cause 49 late periods. There was no rack on an output, and no 96 kHz.
+
+**Which of the 38 sounds can then be late,** calculated: the time of most periods,
+plus the worst period of the sound, is over 667 µs.
+
+| Ed's Rack on | Free for notes | Today | With this plan |
+|---|---|---|---|
+| 2 inputs, 2 tracks | 332 µs | 11 | 0 |
+| 4 inputs, 3 tracks | 262 | 12 | 1 |
+| 4 inputs, 4 tracks | 233 | 13 | **2 or 3** |
+| The limit with 40 µs set aside | 210 | 15 | 4 |
+| 4 inputs, 7 tracks | 149 | 21 | 5 |
+
+The two are Mars Attacks and Daysleeper Swells Pad. Chromatone Kit is the third: it
+passed with 60 µs of room and not with 40, and this rig has 53. At the limit, Plymouth
+Kit and MPE Synth Lab Kit join the first two. It is not every chord: with 4 inputs and 4 tracks,
+about 1 in 100 for Mars Attacks. Notes that are held also count. In today's fullest
+rig, 40 µs of them would take the late periods from 24 to about 57 in ten minutes,
+and 60 µs to about 87. That is why the plan does not let that rig stay.
 
 Then another thread took the core for 1 ms, about every 6 ms, as a late cause
 elsewhere would, while four sounds were held:
@@ -245,9 +269,9 @@ than what is set aside for them.
 
 > time for notes = (whole budget − effects' load) ÷ 2.5
 
-- **60 µs are set aside,** for a period of 667 µs, and scale with it
-  (`kNotesReserveUs` in `fx_cost.dart`). The effects then have 318 µs of today's
-  468, because the 60 count 2.5 times. It is set aside with or without an
+- **40 µs are set aside,** for a period of 667 µs, and scale with it
+  (`kNotesReserveUs` in `fx_cost.dart`). The effects then have 368 µs of today's
+  468, because the 40 count 2.5 times. It is set aside with or without an
   instrument, so adding one never fails and never switches an effect off.
 - **The 2.5** is today's `kFxSerialFactor`, used for notes too. They run on the
   audio thread, before the effects are shared out over three cores.
@@ -259,20 +283,25 @@ than what is set aside for them.
   changes, and **before** an effect that makes it smaller, so the notes give way
   first.
 
-**The ways that were compared,** in the fullest rig each one allows. Calculated;
-the counts are at 1 and at 1.16.
+**The ways that were compared,** with the effects at the limit each one allows.
+Calculated.
 
-| | Rigs lost | Of 38, late | Of 167 ordinary, late | Ordinary sounds that lose notes |
-|---|---|---|---|---|
-| 60 µs from the spare time | none | 6 / 22 | 5 / 19 | 43 % |
-| 40 µs from the spare time | none | 5 / 23 | 5 / 19 | 63 % |
-| 40 µs set aside | some | 2 / 5 | 2 / 3 | 63 % |
-| **60 µs set aside** | more | **0 / 1** | **1 / 2** | 43 % |
-| 60 µs set aside, on three cores | more | not known | not known | 25 % |
+| Set aside | Tracks beside 4 inputs | Of 38, can be late | Of 167 ordinary | Of 146 heaviest | Ordinary sounds that lose notes there |
+|---|---|---|---|---|---|
+| Nothing, 60 µs from the spare time | 7 | 6 | 7 | 16 | 43 % |
+| Nothing, 40 µs from the spare time | 7 | 6 | 7 | 16 | 63 % |
+| 20 µs, and 20 from the spare time | 6 | 5 | 3 | 8 | 63 % |
+| **40 µs** | **4** | **4** | **2** | **3** | 63 % |
+| 60 µs | 3 | 1 | 2 | 0 | 43 % |
 
-Keeping every rig was the aim, and these figures do not support it. Less time for
-notes does not help there: one note always plays, and one note is what costs too
-much. Setting time aside is the only one that comes close to the owner's rule.
+- **Below 40, ordinary sounds become late too.** From 40 to 60 they do not get better:
+  the two that are left are racks whose one note costs too much.
+- **What 60 would add** is three of the heaviest of the 38 in time at the limit. It
+  would cost one or two tracks in most large rigs.
+- **Keeping every rig** was the aim, and these figures do not support it: the notes
+  would more than double the late periods of the fullest rig.
+- In a rig that fits with 60, the notes have the same time with 40. The 63 % is only
+  for the larger rigs that 60 would refuse.
 
 ### How many voices each sound keeps
 
@@ -282,36 +311,36 @@ prototype kept a few less in some heavy sounds.
 
 **Ordinary sounds,** the middle one of up to 16 taken at random:
 
-| Instrument | No effects (187 µs) | Ed's Rack on 2 inputs, 2 tracks (107 µs) | 4 inputs, 3 tracks (69 µs) | The least (60 µs) |
-|---|---|---|---|---|
-| Electric | 32 of 32 | 32 of 32 | 32 of 32 | 32 of 32 |
-| Drift | 20 of 20 | 18 of 20 | 12 of 20 | 9 of 20 |
-| Analog | 8 of 8 | 8 of 8 | 8 of 8 | 7 of 8 |
-| Tension | 12 of 12 | 12 of 12 | 6 of 12 | 4 of 12 |
-| Collision | 6 of 6 | 6 of 6 | 6 of 6 | 6 of 6 |
-| Sampler | 5 of 5 | 5 of 5 | 4 of 5 | 4 of 5 |
-| Simpler | 1 of 1 | 1 of 1 | 1 of 1 | 1 of 1 |
-| Operator | 7 of 7 | 6 of 7 | 4 of 7 | 2 of 7 |
-| Drum rack | 14 of 15 | 14 of 15 | 13 of 15 | 11 of 15 |
-| Wavetable | 1 of 1 | 1 of 1 | 1 of 1 | 1 of 1 |
-| Instrument rack | 3 of 4 | 1 of 4 | 1 of 4 | 1 of 4 |
-| **Sounds that lose any note** | 10 % | 20 % | 37 % | 43 % |
+| Instrument | No effects (187 µs) | Ed's Rack on 2 inputs, 2 tracks (107 µs) | 4 inputs, 3 tracks (69 µs) | 4 inputs, 4 tracks (53 µs) | The least (40 µs) |
+|---|---|---|---|---|---|
+| Electric | 32 of 32 | 32 of 32 | 32 of 32 | 31 of 32 | 21 of 32 |
+| Drift | 20 of 20 | 18 of 20 | 12 of 20 | 6 of 20 | 4 of 20 |
+| Analog | 8 of 8 | 8 of 8 | 8 of 8 | 5 of 8 | 3 of 8 |
+| Tension | 12 of 12 | 12 of 12 | 6 of 12 | 3 of 12 | 2 of 12 |
+| Collision | 6 of 6 | 6 of 6 | 6 of 6 | 6 of 6 | 5 of 6 |
+| Sampler | 5 of 5 | 5 of 5 | 4 of 5 | 4 of 5 | 3 of 5 |
+| Simpler | 1 of 1 | 1 of 1 | 1 of 1 | 1 of 1 | 1 of 1 |
+| Operator | 7 of 7 | 6 of 7 | 4 of 7 | 2 of 7 | 1 of 7 |
+| Drum rack | 14 of 15 | 14 of 15 | 13 of 15 | 10 of 15 | 5 of 15 |
+| Wavetable | 1 of 1 | 1 of 1 | 1 of 1 | 1 of 1 | 1 of 1 |
+| Instrument rack | 3 of 4 | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 |
+| **Sounds that lose any note** | 10 % | 20 % | 37 % | 50 % | 63 % |
 
 **The heaviest sounds,** the middle one of the 12 heaviest:
 
-| Instrument | No effects (187 µs) | 2 inputs, 2 tracks (107 µs) | 4 inputs, 3 tracks (69 µs) | The least (60 µs) |
-|---|---|---|---|---|
-| Electric | 32 of 32 | 32 of 32 | 32 of 32 | 32 of 32 |
-| Drift | 32 of 32 | 27 of 32 | 16 of 32 | 14 of 32 |
-| Analog | 16 of 16 | 14 of 16 | 7 of 16 | 6 of 16 |
-| Tension | 12 of 12 | 12 of 12 | 7 of 12 | 5 of 12 |
-| Collision | 11 of 11 | 9 of 11 | 7 of 11 | 6 of 11 |
-| Sampler | 16 of 16 | 16 of 16 | 10 of 16 | 8 of 16 |
-| Simpler | 12 of 12 | 12 of 12 | 9 of 12 | 6 of 12 |
-| Operator | 12 of 28 | 5 of 28 | 2 of 28 | 1 of 28 |
-| Drum rack | 4 of 20 | 1 of 20 | 1 of 20 | 1 of 20 |
-| Wavetable | 4 of 8 | 1 of 8 | 1 of 8 | 1 of 8 |
-| Instrument rack | 1 of 14 | 1 of 14 | 1 of 14 | 1 of 14 |
+| Instrument | No effects (187 µs) | 2 inputs, 2 tracks (107 µs) | 4 inputs, 3 tracks (69 µs) | 4 inputs, 4 tracks (53 µs) | The least (40 µs) |
+|---|---|---|---|---|---|
+| Electric | 32 of 32 | 32 of 32 | 32 of 32 | 28 of 32 | 19 of 32 |
+| Drift | 32 of 32 | 27 of 32 | 16 of 32 | 12 of 32 | 8 of 32 |
+| Analog | 16 of 16 | 14 of 16 | 7 of 16 | 5 of 16 | 3 of 16 |
+| Tension | 12 of 12 | 12 of 12 | 7 of 12 | 4 of 12 | 2 of 12 |
+| Collision | 11 of 11 | 9 of 11 | 7 of 11 | 5 of 11 | 3 of 11 |
+| Sampler | 16 of 16 | 16 of 16 | 10 of 16 | 7 of 16 | 5 of 16 |
+| Simpler | 12 of 12 | 12 of 12 | 9 of 12 | 4 of 12 | 2 of 12 |
+| Operator | 12 of 28 | 5 of 28 | 2 of 28 | 1 of 28 | 1 of 28 |
+| Drum rack | 4 of 20 | 1 of 20 | 1 of 20 | 1 of 20 | 1 of 20 |
+| Wavetable | 4 of 8 | 1 of 8 | 1 of 8 | 1 of 8 | 1 of 8 |
+| Instrument rack | 1 of 14 | 1 of 14 | 1 of 14 | 1 of 14 | 1 of 14 |
 
 **Many racks play one voice at a time,** also in middle rigs. Of the instrument racks
 that ask for more, 7 of 12 ordinary ones and 10 of 12 heavy ones do so with Ed's Rack
@@ -448,7 +477,7 @@ no rule about memory.
 | Keep `_watchOverload` and make it smarter | It acts after the sound was late, and cannot tell why |
 | A lower fixed number of notes | Cuts Drift, which is cheap, to protect Wavetable |
 | Shorter fades instead of a line | A cut inside one period clicks, and a chord would still start all at once |
-| Keep every rig, with the notes in the spare time | 6 to 22 of the 38 sounds could be late in the fullest rigs. It is the first choice in the table at the top |
+| Keep every rig, with the notes in the spare time | 6 of the 38 sounds and 7 of 167 ordinary ones could be late at the limit, and notes would more than double the late periods of the fullest rig. It is the first choice in the table at the top |
 | Set it aside only when there is an instrument | Adding one to a full rig would then fail or switch effects off |
 | Charge notes at 1 | Up to 232 late periods in 5 seconds when the memory is busy, against 1 or 2 at 2.5 |
 | Use the time of the whole callback | It includes every other late cause, so it would cut notes for them |
@@ -478,20 +507,18 @@ up in a fixed order, and runs the instrument's effects.
 
 **It gives more notes.** Sounds that lose any note, calculated:
 
-| | No effects | 2 inputs, 2 tracks | 4 inputs, 3 tracks | The least (60 µs) |
+| | No effects | 2 inputs, 2 tracks | 4 inputs, 3 tracks | The least (40 µs) |
 |---|---|---|---|---|
-| Ordinary, this plan | 10 % | 20 % | 37 % | 43 % |
-| Wavetable, Operator and racks on three cores | 7 % | 16 % | 35 % | 40 % |
-| **Every instrument on three cores** | 7 % | 11 % | **20 %** | **25 %** |
-| Heaviest, this plan | 37 % | 64 % | 78 % | 81 % |
-| Wavetable, Operator and racks on three cores | 24 % | 64 % | 78 % | 81 % |
-| **Every instrument on three cores** | 21 % | 35 % | **47 %** | **57 %** |
+| Ordinary, this plan | 10 % | 20 % | 37 % | 63 % |
+| Wavetable, Operator and racks on three cores | 7 % | 16 % | 35 % | 57 % |
+| **Every instrument on three cores** | 7 % | 11 % | **20 %** | **42 %** |
+| Heaviest, this plan | 37 % | 64 % | 78 % | 92 % |
+| Wavetable, Operator and racks on three cores | 24 % | 64 % | 78 % | 92 % |
+| **Every instrument on three cores** | 21 % | 35 % | **47 %** | **79 %** |
 
-So three instruments are not worth it, and all of them are: about half as many
-ordinary sounds lose notes in large rigs. Or, with the same notes as this plan, 40 µs
-set aside would do instead of 60 (42 % against 43 %), and Ed's Rack beside 4 inputs
-would fit on 4 tracks. The rows for racks assume one core for each chain. Only
-Wavetable and Operator were built.
+So three instruments are not worth it, and all of them are: with 4 inputs and 3
+tracks, about half as many ordinary sounds lose notes. The rows for racks assume one
+core for each chain. Only Wavetable and Operator were built.
 
 **Why it is not in this plan all the same**
 
@@ -516,12 +543,6 @@ periods than the audio thread alone, build it one instrument at a time. Each wor
 alone, because one not yet moved stays on the audio thread.
 
 ## The parts
-
-**First, on the console, before any code.** The app as it is, with no tracing, for ten
-minutes each with Ed's Rack on 2 inputs and 2 tracks, on 4 and 3, and on 4 and 7:
-how much slower than its figures it is, today taken as 1.16, and how many late
-periods it has with no notes. If it is near 1, less time may need to be set aside, and
-the owner is told before part 2.
 
 | Part | What | Lines, about |
 |---|---|---|
@@ -581,7 +602,7 @@ the instruments' state.
    alone takes 578 µs to hold.
 2. The same with another thread that takes the core for 1 ms: held notes stay.
 3. In the app, for ten minutes each with a take recorded and a screen change:
-   Ed's Rack on two inputs and two tracks and on four and three, three times with no
+   Ed's Rack on two inputs and two tracks and on four and four, three times with no
    notes, then with that sound, a heavy rack and a heavy drum rack. No dropout, and
    no more late periods than the highest of the three runs without notes. If there
    are more, the time set aside or the factor goes up before the release.
@@ -591,9 +612,13 @@ the instruments' state.
 ## Limits that remain
 
 - **A note can still make the sound late in the fullest rigs.** One note always
-  plays, and one note of Mars Attacks takes up to 279 µs in a period at 48 kHz and
-  440 µs at 96 kHz. With Ed's Rack on 4 inputs and 3 tracks, on paper, that is 0 or 1
-  of the 38 sounds at 48 kHz and 2 or 3 at 96 kHz.
+  plays, and one note of Mars Attacks takes up to 279 µs in a period at 48 kHz. On
+  paper that is 2 or 3 of the 38 sounds with Ed's Rack on 4 inputs and 4 tracks, and 4
+  with the effects at the limit. At 96 kHz notes cost twice as much, up to 440 µs,
+  and the app was not measured there. More sounds will be late.
+- **Some things were not measured in the app:** a rack on an output, a screen change,
+  a take being recorded, and any rig between 4 inputs with 3 tracks and with 7.
+  There the line through the three rigs is used.
 - **The effects of an instrument are not notes, and fading notes does not make
   them cheaper.** In 18 of the 313 presets they cost more than 60 µs, and in two
   drum kits about 190 µs.
@@ -601,9 +626,9 @@ the instruments' state.
   plays a chord. If the console check finds them late, a rack gets a line of its
   own.
 - **An instrument costs a little while silent:** 3 to 10 µs. Eight of them can use
-  most of 60 µs.
+  all of 40 µs.
 - **After a heavier sound or knob arrives, the figure is right after three
-  periods,** 2 ms. What is spare for that depends on the first step of the build.
+  periods,** 2 ms. With the effects at the limit, 210 µs are free for that and the notes together.
 - **The thread's own time also grows when the other cores keep the memory busy,**
   and may include work the system does in an interrupt. The third largest of 16
   covers short ones. When it lasts, the notes measure dearer and fewer are kept.
@@ -619,14 +644,14 @@ the instruments' state.
 - [ ] No setting, message or button about the number of notes remains.
 - [ ] The console scenario fails before parts 1 and 2, and passes after.
 - [ ] Ten minutes in the app with the heavy sounds, with Ed's Rack on two inputs and
-      two tracks and on four and three: no dropout, and no more late periods than the
+      two tracks and on four and four: no dropout, and no more late periods than the
       highest of three runs without notes.
 - [ ] A late period with another cause leaves every held note playing.
 - [ ] At 48 kHz, a chord on each of the 38 sounds tested here, with Ed's Rack on four
-      inputs and three tracks: no click. If Mars Attacks has one, it is written down.
+      inputs and four tracks: no dropout. Those with a late period are written down.
 - [ ] No note starts more than 10 ms and its turn in the chord late.
-- [ ] Ed's Rack on four inputs and three tracks still fits, with and without an
-      instrument. On four inputs and four tracks it is refused.
+- [ ] Ed's Rack on four inputs and four tracks still fits, with and without an
+      instrument. On four inputs and five tracks it is refused.
 - [ ] A note too dear for the room fades no note of another instrument.
 - [ ] The default Electric and Analog sounds keep all their notes over Ed's Rack
       on two inputs and two tracks.
