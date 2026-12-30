@@ -39,6 +39,7 @@ add_library(segno_engine SHARED
   core/engine_heard_tail.c   # the heard image's rendered tails (#1713)
   core/engine_live.c         # the live input through a track's chain (SEG-125)
   core/engine_own_rate.c     # images kept at the rate they were recorded at (SEG-288)
+  core/engine_own_copy.c     # the converted copies those play from (SEG-288)
   core/engine_mix_heard.c    # the mixer with the heard image compiled in (#1713)
   core/engine_mix_jobs.c     # the mixer whose track chains run as jobs (#1729)
   core/engine_mix_own.c      # the heard one, reading images at a rate of their own (SEG-288)

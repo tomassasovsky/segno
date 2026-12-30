@@ -20,6 +20,9 @@
  * (engine_prefault.h). Where the kernel does not report it (macOS and Windows,
  * the development builds) there is no limit.
  *
+ * The converted copies of loops recorded at another rate count as free: those
+ * loops play on without them (engine_own_copy.h).
+ *
  * What does not play gives way, in this order:
  *   1. buffers that no loop and no Undo or Redo step uses;
  *   2. the oldest Undo steps, of all tracks together;
