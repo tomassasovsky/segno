@@ -5693,15 +5693,30 @@ LE_EXPORT int32_t le_engine_render_cancel(le_engine* engine, uint32_t job);
  * waits STOPPED. The sources and the destination move as one group from then
  * on: le_engine_bounce_recover brings them all back, or takes them all away
  * again, in one drain. Nothing is erased: every cleared source keeps its take
- * and its layers behind a Clear restore point. */
+ * and its layers behind a Clear restore point.
+ *
+ * An import (SEG-225) puts the audio of a decoded file on an EMPTY track the
+ * same way, from `buffer` in place of a render. Its topology's levels, pans and
+ * chains stay as given: only the stereo pair's image pans are set. A mute ends,
+ * as for a recording. Where the
+ * shared loop is free to be defined, as for a first recording, the import
+ * defines it. Undoing it empties the track, through the same call as a Bounce. */
 typedef struct le_bounce_request {
-  uint32_t job;          /* a DONE memory render */
+  uint32_t job;          /* a DONE memory render; 0 for an import */
   int32_t destination;   /* the track that receives the result */
   int32_t keep_sources;  /* 0: clear the sources, the destination aside */
   const le_mix_settings* topology; /* NULL: keep lane count and routing */
   const le_fx_recipe* lane_fx; /* lane_fx_count recipes; NULL: empty chains */
   int32_t lane_fx_count;
   const le_fx_recipe* track_fx; /* NULL: an empty track chain */
+  /* An import only (SEG-225), else NULL and 0. */
+  const le_backing_buffer* buffer; /* stereo at the engine rate; copied before
+                                    * the call returns, so the caller keeps it */
+  int32_t length_frames; /* the take's length: silence follows a shorter file.
+                          * 0: the file's own */
+  int32_t bars; /* > 0: the take is this many bars, which sets the tempo; only
+                 * where no other track holds or needs the loop. 0 leaves the
+                 * tempo to the rule a first recording follows */
 } le_bounce_request;
 
 /* Admits a bounce. Returns LE_OK with *request (read the callback outcome
@@ -5714,7 +5729,14 @@ typedef struct le_bounce_request {
  * LE_ERR_INVALID. A refusal, here or by the callback, changes no track, and
  * so does a device lost before the callback applied it. The history entries
  * are filed when the outcome is collected (the next le_engine_drain_events
- * after the callback applied). */
+ * after the callback applied).
+ *
+ * An import also returns LE_ERR_NOT_READY (its track is not empty, or another
+ * one is recording or waiting to record the take that defines the loop),
+ * LE_ERR_TOO_LONG (the file is longer than length_frames: it is never cut),
+ * LE_ERR_TRACKS_CHANGED (`bars` beside another take), LE_ERR_EXTERNAL_CLOCK
+ * (`bars` under an external clock) and LE_ERR_INVALID (another sample rate, or
+ * bars at a tempo outside 30..300 BPM). */
 LE_EXPORT int32_t le_engine_bounce(le_engine* engine,
                                    const le_bounce_request* request,
                                    uint64_t* receipt);
