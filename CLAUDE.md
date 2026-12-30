@@ -1,3 +1,4 @@
 @AGENTS.md
 
-Cubit ownership, layer direction, and branch names are `.claude/rules/cubit-ownership.md`, `.claude/rules/layered-dependencies.md`, and `.claude/rules/branch-names.md`. Claude loads every `.claude/rules` file with no `paths` field at session start.
+`.claude/rules/` holds the rules for one kind of file. Claude Code loads each
+one when a file that matches its `paths` is read.

@@ -3,7 +3,7 @@ title: "fix: the effects and racks of an instrument ask for their memory"
 type: fix
 date: 2026-12-30
 issue: SEG-330
-status: waiting for the owner's approval
+status: approved by the owner 2026-12-30
 ---
 
 <!-- cspell:words convolver -->

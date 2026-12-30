@@ -42,7 +42,7 @@ open.
 | `superseded` | A later decision or issue replaced it | The issue, PR, or doc section that replaced it |
 | `stale-pr` | Open PR whose branch is merged, abandoned, or replaced | The replacing PR, or the merge that already contains its commits |
 | `stale` | No activity and no evidence either way | None. Flag for the user; never propose closing it |
-| `active` | Live branch, recent commits, or an Active threads row | None |
+| `active` | Live branch or recent commits | None |
 
 If the evidence is partial (a PR delivered some of the scope), classify the
 item `active` or `stale` and say what remains. Do not round it up to `done`.
@@ -58,8 +58,7 @@ you would post. Draft comments state the evidence, for example:
 > Duplicate of SEG-178, which carries the Library work and its PRs.
 
 Also list label drift you noticed (a `stage-*` label or a column that lags its
-PRs), and rows to add or remove in the Active threads table in
-`docs/PROGRESS.md`.
+PRs).
 
 ## 4. Apply only what the user approves
 
