@@ -333,6 +333,95 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('a touch hides the mark; the next turn or press shows it where '
+        'it was and does nothing else', (tester) async {
+      final activated = <String>[];
+      FocusHighlightMode mode() => FocusManager.instance.highlightMode;
+      await pump(tester);
+      await openPage(tester, stops(activated));
+      await turn(tester, 2);
+      expect(mode(), FocusHighlightMode.traditional);
+
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pump();
+      expect(mode(), FocusHighlightMode.touch);
+      await press(tester);
+      expect(mode(), FocusHighlightMode.traditional);
+      expect(activated, isEmpty);
+      await press(tester);
+      expect(activated, ['b']);
+
+      await tester.tapAt(const Offset(5, 5));
+      await turn(tester, 1);
+      expect(focused(tester, 'b'), isTrue);
+      await turn(tester, 1);
+      expect(focused(tester, 'c'), isTrue);
+      await finish(tester);
+    });
+
+    testWidgets('a control in the middle of a list stops clear of its faded '
+        'edges, either way', (tester) async {
+      await pump(tester);
+      await openPage(
+        tester,
+        SizedBox(
+          height: 240,
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                for (var i = 0; i < 12; i++)
+                  SetupButton(key: Key('row$i'), label: '$i', onTap: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      final view = tester.getRect(find.byType(SingleChildScrollView));
+      Future<void> stopsClear(int turns, String key) async {
+        await turn(tester, turns);
+        await tester.pump();
+        expect(focused(tester, key), isTrue);
+        final rect = tester.getRect(find.byKey(Key(key)));
+        expect(rect.top - view.top, greaterThanOrEqualTo(47.9));
+        expect(view.bottom - rect.bottom, greaterThanOrEqualTo(47.9));
+      }
+
+      await stopsClear(8, 'row7');
+      await stopsClear(-4, 'row3');
+      await finish(tester);
+    });
+
+    testWidgets('the mark comes back on the screen when a finger scrolled its '
+        'control away', (tester) async {
+      await pump(tester);
+      await openPage(
+        tester,
+        SizedBox(
+          height: 240,
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                for (var i = 0; i < 12; i++)
+                  SetupButton(key: Key('row$i'), label: '$i', onTap: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      await turn(tester, 2);
+      final view = find.byType(SingleChildScrollView);
+      await tester.drag(view, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const Key('row1'));
+      expect(tester.getRect(row).bottom, lessThan(tester.getRect(view).top));
+
+      await turn(tester, 1);
+      await tester.pump();
+      expect(focused(tester, 'row1'), isTrue);
+      expect(tester.getRect(row).top, greaterThan(tester.getRect(view).top));
+      await finish(tester);
+    });
+
     testWidgets('a press activates the focused control', (tester) async {
       final activated = <String>[];
       await pump(tester);
@@ -518,6 +607,21 @@ void main() {
         await finish(tester);
       });
 
+      testWidgets('a touch elsewhere leaves it held, and the next press ends '
+          'it', (tester) async {
+        await openSlider(tester);
+        await press(tester);
+        await turn(tester, 1);
+        await tester.tapAt(const Offset(5, 590));
+        await tester.pump();
+        await press(tester);
+        expect(told, ['0.6']);
+        await turn(tester, 1);
+        await press(tester);
+        expect(taps, 1);
+        await finish(tester);
+      });
+
       testWidgets('two presses with no turn change nothing', (tester) async {
         await openSlider(tester);
         await press(tester);
@@ -578,7 +682,8 @@ void main() {
         await tester.drag(find.byType(SetupSliderTrack), const Offset(80, 0));
         await tester.pump();
         expect(told, ['0.5']);
-        await turn(tester, 1);
+        // The first click shows the mark the drag hid; the second moves it.
+        await turn(tester, 2);
         await press(tester);
         expect(taps, 1);
 
@@ -601,7 +706,7 @@ void main() {
         expect(value, closeTo(0.5, 0.01));
         // Any tap says cancel first, for the drag it could have been.
         expect(told, ['cancel', '0.5']);
-        await turn(tester, 1);
+        await turn(tester, 2);
         await press(tester);
         expect(taps, 1);
         await finish(tester);

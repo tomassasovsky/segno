@@ -633,6 +633,7 @@ class _NetworkRow extends StatelessWidget {
       excludeSemantics: true,
       child: SetupFocusable(
         key: Key('network_row_${network.ssid}'),
+        ringGap: SetupFocusable.rowGap,
         onActivate: onTap,
         child: Container(
           // 84 inside the 2 px rule, as the board's rows are.

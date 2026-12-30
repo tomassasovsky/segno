@@ -132,6 +132,7 @@ class _Row extends StatelessWidget {
         onTap: onEdit,
         child: SetupFocusable(
           key: Key('midi_row_edit_$id'),
+          ringGap: SetupFocusable.rowGap,
           onActivate: onEdit,
           child: Row(
             children: [

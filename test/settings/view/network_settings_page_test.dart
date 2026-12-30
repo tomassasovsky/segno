@@ -5,7 +5,6 @@ import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:local_storage_client/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/system_sheet.dart';
@@ -21,6 +20,7 @@ import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../../companion/helpers/fake_companion_server.dart';
+import '../../helpers/helpers.dart';
 import '../../helpers/standard_palettes.dart';
 
 /// A radio with just enough behaviour to drive the page through pen 29's
@@ -307,6 +307,7 @@ void main() {
             .data,
         isEmpty,
       );
+      expectKnobReachesEveryTap(tester);
 
       await type(tester, 'segno123');
       // Masked until Show.

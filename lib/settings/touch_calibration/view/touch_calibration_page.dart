@@ -188,6 +188,7 @@ class _TouchCalibrationViewState extends State<TouchCalibrationView> {
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): _cancel},
         child: Focus(
           autofocus: true,
+          skipTraversal: true,
           child: !_readout
               ? MainCalibrationView(onCancel: _cancel)
               : SetupFrame(

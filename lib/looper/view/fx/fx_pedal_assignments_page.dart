@@ -100,6 +100,7 @@ class _FxPedalAssignmentsPageState extends State<FxPedalAssignmentsPage>
       },
       child: Focus(
         autofocus: true,
+        skipTraversal: true,
         // A page of its own route: the Material gives its text the theme's
         // typeface.
         child: Material(

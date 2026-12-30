@@ -11,6 +11,7 @@ import 'package:segno/audio_setup/view/audio_device_scan_scope.dart';
 import 'package:segno/audio_setup/view/audio_interface_page.dart';
 import 'package:segno/audio_setup/view/audio_interfaces.dart';
 import 'package:segno/audio_setup/view/console/cable_test_dialog.dart';
+import 'package:segno/common/focus_ring.dart';
 import 'package:segno/common/leave_guard.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
@@ -41,8 +42,8 @@ class _DevicePageState extends State<DevicePage> {
   late final AudioSetupCubit _cubit;
 
   /// The Buffer size choice, which takes the encoder when the interface
-  /// opens at another buffer, so its block shows the focus with the line
-  /// that says so.
+  /// opens at another buffer, so the ring is on it with the line that says
+  /// so.
   final FocusNode _buffer = FocusNode(
     debugLabel: 'DeviceBuffer',
     skipTraversal: true,
@@ -678,17 +679,20 @@ class _BufferBlock extends StatelessWidget {
             padding: const EdgeInsets.only(top: 14),
             child: Focus(
               focusNode: focus,
-              child: SetupChoice<int>(
-                values: AudioSetupState.bufferSizes,
-                selected: shown.bufferFrames,
-                label: (frames) => '$frames',
-                sub: (frames) => shown.sampleRate <= 0
-                    ? null
-                    : l10n.setupIoBufferMs(
-                        (frames * 1000 / shown.sampleRate).toStringAsFixed(1),
-                      ),
-                keyOf: (frames) => Key('device_buffer_$frames'),
-                onChanged: cubit.editBuffer,
+              child: FocusRing(
+                radius: 14,
+                child: SetupChoice<int>(
+                  values: AudioSetupState.bufferSizes,
+                  selected: shown.bufferFrames,
+                  label: (frames) => '$frames',
+                  sub: (frames) => shown.sampleRate <= 0
+                      ? null
+                      : l10n.setupIoBufferMs(
+                          (frames * 1000 / shown.sampleRate).toStringAsFixed(1),
+                        ),
+                  keyOf: (frames) => Key('device_buffer_$frames'),
+                  onChanged: cubit.editBuffer,
+                ),
               ),
             ),
           ),

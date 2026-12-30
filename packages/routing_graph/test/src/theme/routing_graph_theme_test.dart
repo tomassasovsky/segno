@@ -11,6 +11,7 @@ const _a = RoutingGraphTheme(
   textPrimary: Color(0xFF505050),
   textSecondary: Color(0xFF606060),
   textTertiary: Color(0xFF707070),
+  focus: Color(0xFF707070),
 );
 
 const _b = RoutingGraphTheme(
@@ -22,6 +23,7 @@ const _b = RoutingGraphTheme(
   textPrimary: Color(0xFFAFAFAF),
   textSecondary: Color(0xFF9F9F9F),
   textTertiary: Color(0xFF8F8F8F),
+  focus: Color(0xFF8F8F8F),
 );
 
 void main() {

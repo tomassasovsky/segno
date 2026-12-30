@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/focus_ring.dart';
 import 'package:segno/theme/theme.dart';
 
 /// A single stop for keyboard and physical encoder focus. Enter, Space and the
@@ -63,21 +64,7 @@ class LoopFocusable extends StatelessWidget {
         }
         return KeyEventResult.ignored;
       },
-      child: Builder(
-        builder: (context) => DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(
-              color: Focus.of(context).hasFocus
-                  ? context.surface.encoderFocus
-                  : Colors.transparent,
-              width: 3,
-            ),
-          ),
-          child: child,
-        ),
-      ),
+      child: FocusRing(radius: radius, gap: FocusRing.inside, child: child),
     ),
   );
 }
@@ -544,7 +531,6 @@ class _LoopSliderState extends State<LoopSlider> {
         },
         child: Builder(
           builder: (context) {
-            final focused = Focus.of(context).hasFocus;
             return Semantics(
               slider: true,
               label: widget.semanticLabel,
@@ -593,61 +579,63 @@ class _LoopSliderState extends State<LoopSlider> {
                     : null,
                 child: Opacity(
                   opacity: enabled ? 1 : surface.disabledOpacity,
-                  child: Container(
-                    width: width,
-                    height: widget.trackHeight,
-                    decoration: BoxDecoration(
-                      color: board
-                          ? context.stagePalette.tile
-                          : panel
-                          ? surface.panelSliderGround
-                          : surface.surface,
-                      borderRadius: BorderRadius.circular(panel ? 5 : 12),
-                      border: board && !focused
-                          ? null
-                          : Border.all(
-                              color: focused
-                                  ? surface.encoderFocus
+                  child: FocusRing(
+                    radius: panel ? 5 : 12,
+                    gap: FocusRing.inside,
+                    child: Container(
+                      width: width,
+                      height: widget.trackHeight,
+                      decoration: BoxDecoration(
+                        color: board
+                            ? context.stagePalette.tile
+                            : panel
+                            ? surface.panelSliderGround
+                            : surface.surface,
+                        borderRadius: BorderRadius.circular(panel ? 5 : 12),
+                        border: board
+                            ? null
+                            : Border.all(
+                                color: panel
+                                    ? surface.menuArtLine
+                                    : surface.borderHairline,
+                              ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Stack(
+                        children: [
+                          Positioned(
+                            left:
+                                (width - 2) *
+                                math.min(widget.fillFrom, clamped),
+                            top: 0,
+                            bottom: 0,
+                            width:
+                                (width - 2) * (clamped - widget.fillFrom).abs(),
+                            child: ColoredBox(
+                              color: board
+                                  ? context.stagePalette.sliderFill
                                   : panel
-                                  ? surface.menuArtLine
-                                  : surface.borderHairline,
-                              width: focused ? 3 : 1,
+                                  ? surface.panelSliderFill
+                                  : surface.controlStrong,
                             ),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Stack(
-                      children: [
-                        Positioned(
-                          left:
-                              (width - 2) * math.min(widget.fillFrom, clamped),
-                          top: 0,
-                          bottom: 0,
-                          width:
-                              (width - 2) * (clamped - widget.fillFrom).abs(),
-                          child: ColoredBox(
-                            color: board
-                                ? context.stagePalette.sliderFill
-                                : panel
-                                ? surface.panelSliderFill
-                                : surface.controlStrong,
                           ),
-                        ),
-                        Positioned(
-                          left: board
-                              ? width * clamped - 2
-                              : (width - 2) * clamped,
-                          top: 0,
-                          bottom: 0,
-                          width: board ? 4 : 2,
-                          child: ColoredBox(
-                            color: board
-                                ? context.stagePalette.ink
-                                : panel
-                                ? surface.panelSliderEdge
-                                : surface.textSecondary,
+                          Positioned(
+                            left: board
+                                ? width * clamped - 2
+                                : (width - 2) * clamped,
+                            top: 0,
+                            bottom: 0,
+                            width: board ? 4 : 2,
+                            child: ColoredBox(
+                              color: board
+                                  ? context.stagePalette.ink
+                                  : panel
+                                  ? surface.panelSliderEdge
+                                  : surface.textSecondary,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

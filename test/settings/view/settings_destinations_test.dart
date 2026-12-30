@@ -9,6 +9,7 @@ import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/wifi/cubit/wifi_cubit.dart';
 
+import '../../helpers/helpers.dart';
 import 'destination_harness.dart';
 
 void main() {
@@ -55,6 +56,15 @@ void main() {
         unawaited(open());
         await tester.pumpAndSettle();
         expect(find.byType(page), findsOneWidget);
+      });
+
+      testWidgets('the knob reaches and marks everything on $name', (
+        tester,
+      ) async {
+        await pump(tester);
+        unawaited(open());
+        await tester.pumpAndSettle();
+        expectKnobReachesEveryTap(tester);
       });
     }
   });

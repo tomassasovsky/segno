@@ -171,6 +171,7 @@ class LoopTempoBlock extends StatelessWidget {
                     excludeSemantics: true,
                     child: SetupFocusable(
                       key: const Key('loop_tempo_entry'),
+                      ringGap: SetupFocusable.rowGap,
                       onActivate: lock.tempo
                           ? null
                           : () => unawaited(_enterTempo(context, bpm)),

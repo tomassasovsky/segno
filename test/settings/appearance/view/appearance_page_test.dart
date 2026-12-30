@@ -86,6 +86,11 @@ void main() {
     ),
   );
 
+  testWidgets('the knob reaches and marks everything', (tester) async {
+    await pump(tester);
+    expectKnobReachesEveryTap(tester);
+  });
+
   testWidgets('draws the eight settings with the defaults chosen', (
     tester,
   ) async {

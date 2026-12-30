@@ -336,6 +336,11 @@ void main() {
   }
 
   group('the shell', () {
+    testWidgets('the knob reaches and marks everything', (tester) async {
+      await openLibrary(tester);
+      expectKnobReachesEveryTap(tester);
+    });
+
     testWidgets('draws the close cross, the Sessions and Audio titles, the '
         'search and New session', (tester) async {
       await openLibrary(tester);

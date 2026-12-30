@@ -360,7 +360,6 @@ class _AppearanceHeader extends StatelessWidget {
             child: FocusableTapTarget(
               key: const Key('appearance_back'),
               semanticLabel: l10n.appearanceBack,
-              focusColor: context.stagePalette.focus,
               onTap: () => Navigator.maybePop(context),
               child: SizedBox.square(
                 dimension: 64,
@@ -392,7 +391,6 @@ class _AppearanceHeader extends StatelessWidget {
             child: FocusableTapTarget(
               key: const Key('appearance_reset'),
               semanticLabel: l10n.appearanceReset,
-              focusColor: context.stagePalette.focus,
               borderRadius: 12,
               onTap: () {
                 unawaited(context.read<AppearanceCubit>().reset());
@@ -504,9 +502,8 @@ class _WideFirstRow extends StatelessWidget {
 }
 
 /// One Appearance setting: its title, an optional note under it, and its
-/// options side by side. The section with the encoder's focus wears the
-/// sky outline.
-class AppearanceSection extends StatefulWidget {
+/// options side by side.
+class AppearanceSection extends StatelessWidget {
   /// Creates an [AppearanceSection].
   const new({
     required this.title,
@@ -535,93 +532,65 @@ class AppearanceSection extends StatefulWidget {
   final bool fill;
 
   @override
-  State<AppearanceSection> createState() => _AppearanceSectionState();
-}
-
-class _AppearanceSectionState extends State<AppearanceSection> {
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
-    final note = widget.note;
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onFocusChange: (focused) => setState(() => _focused = focused),
-      child: Container(
-        padding: widget.compact
-            ? const EdgeInsets.symmetric(horizontal: 18, vertical: 14)
-            : const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
-        decoration: BoxDecoration(
-          color: context.stagePalette.well,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: _focused
-                ? context.stagePalette.focus
-                : context.stagePalette.sectionEdge,
-            width: _focused ? 3 : 2,
-          ),
-          boxShadow: _focused
-              ? [
-                  BoxShadow(
-                    color: context.stagePalette.focus.withValues(alpha: 0.25),
-                    spreadRadius: 3,
-                  ),
-                ]
-              : null,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: widget.compact ? 10 : 14,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 4,
-              children: [
+    final note = this.note;
+    return Container(
+      padding: compact
+          ? const EdgeInsets.symmetric(horizontal: 18, vertical: 14)
+          : const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
+      decoration: BoxDecoration(
+        color: context.stagePalette.well,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: context.stagePalette.sectionEdge, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: compact ? 10 : 14,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 4,
+            children: [
+              AppText(
+                title,
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: SurfaceTheme.displayFont,
+                  color: context.stagePalette.ink,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  height: 1.2,
+                ),
+              ),
+              if (note != null)
                 AppText(
-                  widget.title,
-                  maxLines: 1,
+                  note,
+                  maxLines: 2,
                   style: TextStyle(
                     fontFamily: SurfaceTheme.displayFont,
-                    color: context.stagePalette.ink,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
+                    color: context.stagePalette.inkDim,
+                    fontSize: 18,
                     height: 1.2,
                   ),
                 ),
-                if (note != null)
-                  AppText(
-                    note,
-                    maxLines: 2,
-                    style: TextStyle(
-                      fontFamily: SurfaceTheme.displayFont,
-                      color: context.stagePalette.inkDim,
-                      fontSize: 18,
-                      height: 1.2,
-                    ),
-                  ),
-              ],
-            ),
-            if (widget.fill)
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 12,
-                  children: [
-                    for (final option in widget.options)
-                      Expanded(child: option),
-                  ],
-                ),
-              )
-            else
-              Row(
+            ],
+          ),
+          if (fill)
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 12,
                 children: [
-                  for (final option in widget.options) Expanded(child: option),
+                  for (final option in options) Expanded(child: option),
                 ],
               ),
-          ],
-        ),
+            )
+          else
+            Row(
+              spacing: 12,
+              children: [for (final option in options) Expanded(child: option)],
+            ),
+        ],
       ),
     );
   }
@@ -672,7 +641,6 @@ class AppearanceOption extends StatelessWidget {
       child: FocusableTapTarget(
         semanticLabel: label,
         selected: chosen,
-        focusColor: context.stagePalette.focus,
         borderRadius: 14,
         onTap: onTap,
         child: AnimatedContainer(
