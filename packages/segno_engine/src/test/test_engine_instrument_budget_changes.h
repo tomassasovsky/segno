@@ -47,7 +47,7 @@ static void test_budget_line_when_the_sound_goes(void) {
       }
       const uint64_t started = b.e->inst_clock;
       bud_run(&b, 1);
-      CHECK(line->count == 0);
+      CHECK(bud_line_empty(&b));
       if (what != ROOM_OFF) CHECK(b.e->inst_clock == started);
       bud_run(&b, 9600 / frames);
       if (what != ROOM_OFF) CHECK(b.e->inst_clock == started);
@@ -61,7 +61,7 @@ static void test_budget_line_when_the_sound_goes(void) {
         left += dv->active(le_instruments_device(b.e, dv->id, 0));
       }
       if (left > 0 || line->count > 0) printf("  case %d, %d frames: %d left\n", what, frames, left);
-      CHECK(left == 0 && line->count == 0);
+      CHECK(left == 0 && bud_line_empty(&b));
       if (what != UNPLUG) CHECK(le_engine_detach_midi_input(b.e, 3) == LE_OK);
       le_engine_destroy(b.e);
     }
