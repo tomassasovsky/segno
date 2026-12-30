@@ -815,12 +815,12 @@ void main() {
       test('that does not fit leaves the slot without effects until it does, '
           'also when it is read again each time', () async {
         // Longer than the player keeps: each file pushes out the other.
-        LiveSample long() => LiveSample(
+        final long = LiveSample(
           channels: 2,
           sampleRate: 44100,
-          int16: Int16List(20 << 20),
+          float32: Float32List(9 << 20),
         );
-        final (player, ticks) = await start((_) async => long());
+        final (player, ticks) = await start((_) async => long);
         engine.refusesResponses = true;
         player.apply(copyOf(reverb(['Samples/L.wav', 'Samples/R.wav'])));
         await settle(ticks);
@@ -831,6 +831,24 @@ void main() {
         engine.refusesResponses = false;
         await settle(ticks);
         expect(handed()!.channels, equals(4));
+      });
+
+      test('that did not fit does not keep other effects from playing while '
+          'their file is read', () async {
+        final gate = Completer<void>();
+        final (player, ticks) = await start((place) async {
+          if (place == 'Samples/R.wav') await gate.future;
+          return stereo;
+        });
+        engine.refusesResponses = true;
+        player.apply(copyOf(reverb(['Samples/L.wav'])));
+        await settle(ticks);
+        expect(engine.simulatedEffects(2), isEmpty);
+        player.apply(copyOf(reverb(['Samples/R.wav'])));
+        await settle(ticks);
+        expect(engine.simulatedEffects(2), hasLength(1));
+        gate.complete();
+        await settle(ticks);
       });
 
       test('read too late, the effects asked for since stand', () async {

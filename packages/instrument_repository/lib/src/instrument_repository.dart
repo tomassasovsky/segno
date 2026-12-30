@@ -180,8 +180,8 @@ class InstrumentRepository {
     const [],
   );
 
-  /// The effects each slot plays none of, since the engine had no memory for
-  /// them; null when it took the last ones.
+  /// The effects the engine last refused each slot for lack of memory, which
+  /// leaves it with none; null when the last hand-over did not end that way.
   final _effectsRefused = List<List<AbletonEffect>?>.filled(
     kMaxInstruments,
     null,
