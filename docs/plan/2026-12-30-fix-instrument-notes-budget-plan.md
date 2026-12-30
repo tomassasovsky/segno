@@ -6,7 +6,7 @@ issue: SEG-341
 status: waiting for the owner's approval
 ---
 
-<!-- cspell:words arpeggiators CPUTIME Daysleeper Kontakt Korg KRONOS -->
+<!-- cspell:words arpeggiators Chromatone CPUTIME Daysleeper Kontakt Korg KRONOS -->
 
 ## The notes of the instruments fit the time the console has
 
