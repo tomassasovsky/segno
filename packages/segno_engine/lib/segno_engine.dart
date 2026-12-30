@@ -129,7 +129,6 @@ export 'src/instruments.dart'
         kMaxMidiPorts,
         kMaxRemapNotes,
         kMaxSources,
-        kMaxVoiceLimit,
         kNoteEffectsMax,
         kPadsMax,
         kRackChainsMax,

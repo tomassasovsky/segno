@@ -717,33 +717,6 @@ static void test_engine_tension_midi(void) {
   le_engine_destroy(e);
 }
 
-/* The review's case: a pad and Tension (Unison 2) over the engine's limit:
- * the oldest Tension note fades, the newer one keeps sounding and its key
- * stays held (the whole device was cut). */
-static void test_engine_tension_budget(void) {
-  printf("test_engine_tension_budget\n");
-  le_engine* e = ins_engine(INS_SR);
-  le_synth* s = (le_synth*)e->synth;
-  CHECK(le_engine_set_voice_limit(e, 6) == LE_OK);
-  CHECK(le_engine_set_instrument(e, 0, syn_patch("pad"), NULL) == LE_OK);
-  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_TENSION, NULL) == LE_OK);
-  CHECK(le_engine_set_instrument_device_param(e, 1, LE_TENSION_UNISON_ON, 1.0f) == LE_OK);
-  drift_run(e, 64, 64, 1, NULL, NULL);
-  CHECK(le_engine_instrument_note_on(e, 1, 10, 48, 100) == LE_OK);
-  drift_run(e, 64, 64, 1, NULL, NULL);
-  CHECK(le_engine_instrument_note_on(e, 1, 11, 55, 100) == LE_OK);
-  drift_run(e, 64, 64, 1, NULL, NULL);
-  CHECK(le_tension_active(eng_tension(e, 1)) == 4);
-  for (int32_t k = 0; k < 3; ++k) {
-    CHECK(le_engine_instrument_note_on(e, 0, 20 + (uint32_t)k, 60 + k, 100) == LE_OK);
-  }
-  drift_run(e, 960, 64, 1, NULL, NULL);
-  CHECK(le_synth_active(s, 0) == 3);
-  CHECK(le_tension_active(eng_tension(e, 1)) == 2 && le_tension_fading(eng_tension(e, 1)) == 0);
-  CHECK(le_tension_held(eng_tension(e, 1), ins_origin(11)));
-  le_engine_destroy(e);
-}
-
 static int32_t gap_tension_on(void* d, uint32_t o, int32_t n, int32_t v, int c) {
   return le_tension_note_on(d, o, n, v, c);
 }
@@ -797,5 +770,4 @@ static void run_tension_tests(void) {
   test_engine_tension_idle_slot_keeps_time();
   test_engine_tension_params_and_switching();
   test_engine_tension_midi();
-  test_engine_tension_budget();
 }

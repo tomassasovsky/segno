@@ -3884,12 +3884,6 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
-  EngineResult setVoiceLimit(int limit) {
-    _checkAlive();
-    return EngineResult.fromCode(le_engine_set_voice_limit(_engine, limit));
-  }
-
-  @override
   EngineResult setNotesRoom(int nsPerFrame) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_set_notes_room(_engine, nsPerFrame));

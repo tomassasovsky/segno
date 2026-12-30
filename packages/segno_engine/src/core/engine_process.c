@@ -8521,7 +8521,6 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
     case LE_CMD_AUDITION_STOP:
       le_audition_apply(e, cmd);
       break;
-    case LE_CMD_SET_VOICE_LIMIT:
     case LE_CMD_INSTRUMENT_RESET:
     case LE_CMD_SET_NOTES_ROOM:
       le_instruments_apply_command(e, cmd);
@@ -14525,7 +14524,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
 
   /* Instruments (#1197): parameter changes and the note rings in posting
    * order before the MIDI drain, so a MIDI note meets a patch posted ahead
-   * of it (review L2); then the voice limit over all of the block's notes
+   * of it (review L2); then the budget over all of the block's notes
    * and this block of every instrument's bus, ahead of the frame loop. */
   le_instruments_apply(e);
   /* Close the count-in cancel-race grace window (code-review fix) right

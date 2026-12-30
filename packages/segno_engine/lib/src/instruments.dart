@@ -18,10 +18,6 @@ const int kInstrumentSourceBase = LE_INSTRUMENT_SOURCE_BASE;
 /// any source; trim and stereo pairs stay on the device channels.
 const int kMaxSources = LE_MAX_SOURCES;
 
-/// The highest voice limit the engine accepts (its pool size), mirroring the
-/// native `LE_INST_MAX_VOICES`.
-const int kMaxVoiceLimit = LE_INST_MAX_VOICES;
-
 /// The samples in one wavetable frame.
 const int kWavetableFrame = LE_WAVETABLE_FRAME;
 
@@ -1002,7 +998,6 @@ class InstrumentsSnapshot {
     required this.voices,
     required this.peaks,
     required this.monitorPeaks,
-    this.voiceLimit = 32,
     this.voicesStolen = 0,
     this.voicesStolenHard = 0,
     this.synthEpoch = 0,
@@ -1027,7 +1022,6 @@ class InstrumentsSnapshot {
       for (var k = 0; k < kMaxInstruments; k++)
         native.monitor_peaks[kInstrumentSourceBase + k],
     ],
-    voiceLimit: native.voice_limit,
     voicesStolen: native.voices_stolen,
     voicesStolenHard: native.voices_stolen_hard,
     synthEpoch: native.synth_epoch,
@@ -1057,9 +1051,6 @@ class InstrumentsSnapshot {
   /// Per slot, its live monitor's peak (source `kInstrumentSourceBase + k`),
   /// zero when the monitor is off or muted.
   final List<double> monitorPeaks;
-
-  /// The sounding-voice limit in force.
-  final int voiceLimit;
 
   /// Voices taken for new notes with a fade.
   final int voicesStolen;
@@ -1098,7 +1089,6 @@ class InstrumentsSnapshot {
       _listEquals(other.voices, voices) &&
       _listEquals(other.peaks, peaks) &&
       _listEquals(other.monitorPeaks, monitorPeaks) &&
-      other.voiceLimit == voiceLimit &&
       other.voicesStolen == voicesStolen &&
       other.voicesStolenHard == voicesStolenHard &&
       other.synthEpoch == synthEpoch &&
@@ -1113,7 +1103,6 @@ class InstrumentsSnapshot {
     Object.hashAll(voices),
     Object.hashAll(peaks),
     Object.hashAll(monitorPeaks),
-    voiceLimit,
     voicesStolen,
     voicesStolenHard,
     synthEpoch,

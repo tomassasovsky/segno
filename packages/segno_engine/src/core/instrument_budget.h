@@ -1,6 +1,6 @@
 /*
  * instrument_budget.h — holds the notes of the instruments to the time the
- * app gives them (SEG-341), in place of a count of voices.
+ * app gives them (SEG-341).
  *
  * The app sets the time all notes together may take, in nanoseconds a frame
  * (le_engine_set_notes_room). The engine measures what each instrument's
@@ -8,7 +8,7 @@
  * predicts what the next block will. A new note goes into a line; one leaves
  * it for each LE_BUDGET_START_FRAMES frames. If the note does not fit, the
  * oldest notes fade, and it starts once their fades are over. Without a room
- * nothing here runs: every note starts at once and the voice limit holds.
+ * nothing here runs: every note starts at once.
  *
  * All of it belongs to the audio thread, and none of it locks, waits or
  * allocates: a note "waits" by staying in the line until a later block.

@@ -644,9 +644,6 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     if (instrument != null) _instruments.retryAudio(instrument.id);
   }
 
-  /// Returns the voice limit to its default.
-  void restoreVoiceLimit() => _instruments.restoreVoiceLimit();
-
   // ---- the touch keyboard ----
 
   /// Starts [note] for [pointer] on the selected instrument, or, on Choose

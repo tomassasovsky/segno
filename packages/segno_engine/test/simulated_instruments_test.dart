@@ -23,7 +23,6 @@ void main() {
   test('refuses instrument calls until the engine is configured', () {
     final fresh = MockAudioEngine();
     expect(fresh.setInstrument(slot: 0, patch: pad), EngineResult.notRunning);
-    expect(fresh.setVoiceLimit(8), EngineResult.notRunning);
     expect(fresh.setNotesRoom(1250), EngineResult.notRunning);
     expect(fresh.setInstrumentRoutes(const []), EngineResult.notRunning);
     // Attaching does not need a configured engine.
@@ -714,22 +713,32 @@ void main() {
     expect(InstrumentDevice.impulse.params, 4 + kPadsMax * kImpulsePadFields);
   });
 
-  test('the voice limit steals the oldest voice, sustained ones first', () {
+  test('a full pool takes the oldest voice, sustained ones first', () {
     engine
       ..setInstrument(slot: 0, patch: pad)
-      ..setVoiceLimit(2)
+      ..instrumentNoteOn(slot: 0, origin: 9, note: 40, velocity: 90)
       ..instrumentSustain(slot: 0, origin: 100, on: true)
       ..instrumentNoteOn(slot: 0, origin: 1, note: 60, velocity: 90)
       ..instrumentNoteOn(slot: 0, origin: 2, note: 62, velocity: 90)
-      ..instrumentRelease(2)
-      ..instrumentNoteOn(slot: 0, origin: 3, note: 64, velocity: 90);
-    expect(engine.simulatedVoices.map((v) => v.note), [60, 64]);
-    expect(engine.snapshot().instruments.voicesStolen, 1);
-    expect(engine.snapshot().instruments.voiceLimit, 2);
-    engine.setVoiceLimit(1);
-    expect(engine.simulatedVoices.map((v) => v.note), [64]);
-    expect(engine.setVoiceLimit(0), EngineResult.invalid);
-    expect(engine.setVoiceLimit(kMaxVoiceLimit + 1), EngineResult.invalid);
+      ..instrumentRelease(2);
+    for (var k = 0; k < 29; k++) {
+      engine.instrumentNoteOn(
+        slot: 0,
+        origin: 20 + k,
+        note: 70 + k,
+        velocity: 90,
+      );
+    }
+    expect(engine.snapshot().instruments.voicesStolen, 0);
+    engine
+      ..instrumentNoteOn(slot: 0, origin: 3, note: 64, velocity: 90)
+      ..instrumentNoteOn(slot: 0, origin: 4, note: 65, velocity: 90);
+    final notes = engine.simulatedVoices.map((v) => v.note);
+    expect(notes, hasLength(32));
+    expect(notes, isNot(contains(62)), reason: 'only sustained: first');
+    expect(notes, isNot(contains(40)), reason: 'then the oldest held');
+    expect(notes, containsAll(<int>[60, 64, 65]));
+    expect(engine.snapshot().instruments.voicesStolen, 2);
   });
 
   test('keeps the time the notes were given until a reconfigure', () {

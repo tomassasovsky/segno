@@ -8149,19 +8149,6 @@
     "@instrumentsRetry": {
         "description": "Sends an instrument whose audio could not start to the engine again."
     },
-    "instrumentsPolyphonyReduced": "Voices limited to {count} to keep audio steady",
-    "@instrumentsPolyphonyReduced": {
-        "description": "The line shown after late audio periods lowered the voice limit.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "instrumentsRestore": "Restore",
-    "@instrumentsRestore": {
-        "description": "Returns the voice limit to its default."
-    },
     "instrumentsPlayedBy": "Played by",
     "@instrumentsPlayedBy": {
         "description": "The panel listing what plays the instrument."

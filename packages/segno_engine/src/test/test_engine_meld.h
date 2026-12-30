@@ -610,9 +610,9 @@ static void test_engine_meld_limit_below_unison(void) {
   for (int p = 0; p < LE_MELD_PARAMS; ++p) values[p] = le_meld_default(p);
   values[LE_MELD_UNISON] = 2.0f; /* three copies */
   le_engine* e = ins_engine(INS_SR);
-  CHECK(le_engine_set_voice_limit(e, 2) == LE_OK);
   CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_MELD, values) == LE_OK);
   drift_run(e, 64, 64, 0, NULL, NULL);
+  le_meld_set_voice_limit(eng_meld(e, 0), 2);
   CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
   drift_run(e, N, 64, 0, l, r);
   CHECK(le_meld_active(eng_meld(e, 0)) == 2 && le_meld_fading(eng_meld(e, 0)) == 0);

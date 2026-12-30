@@ -150,7 +150,7 @@ typedef struct le_synth_instrument {
 typedef struct le_synth {
   int32_t sample_rate;
   int32_t voice_count; /* the pool size, <= LE_SYNTH_MAX_VOICES */
-  int32_t voice_limit; /* sounding voices allowed, <= voice_count (overload) */
+  int32_t voice_limit; /* sounding voices allowed, <= voice_count */
   uint32_t seed;
   uint64_t serial;
   /* the start counter shared with the engine's other instruments
@@ -251,9 +251,9 @@ int32_t le_synth_held(const le_synth* s, int32_t inst, uint32_t origin);
  * to silence over LE_SYNTH_FADE_MS in place. */
 void le_synth_cut(le_synth* s, int32_t inst);
 
-/* Allows at most `limit` (1..pool) sounding voices: the overload policy's
- * control. Lowering it fades the excess in stealing order; later notes steal
- * at the limit. Returns 0, or -1 for a limit out of range. */
+/* Allows at most `limit` (1..pool) sounding voices; the engine sets it once,
+ * to its fixed 32. Lowering it fades the excess in stealing order; later notes
+ * steal at the limit. Returns 0, or -1 for a limit out of range. */
 int32_t le_synth_set_voice_limit(le_synth* s, int32_t limit);
 
 /* Numbers every voice start from `clock` (NULL: the synth's own counter),

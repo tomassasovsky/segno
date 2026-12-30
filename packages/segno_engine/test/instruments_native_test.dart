@@ -99,7 +99,6 @@ void main() {
       engine.setInstrumentParam(slot: 0, param: 2, value: 0),
       EngineResult.ok,
     );
-    expect(engine.setVoiceLimit(16), EngineResult.ok);
     expect(engine.setNotesRoom(-1), EngineResult.invalid);
     expect(engine.setNotesRoom(1250), EngineResult.ok);
     expect(
@@ -110,7 +109,6 @@ void main() {
     var instruments = engine.snapshot().instruments;
     expect(instruments.patches[0], pad);
     expect(instruments.voices[0], 1);
-    expect(instruments.voiceLimit, 16);
     expect(instruments.peaks[0], greaterThan(0));
     expect(engine.instrumentRelease(1), EngineResult.ok);
     // Release 0 is the shortest release (0.08 s): well within 0.5 s.
