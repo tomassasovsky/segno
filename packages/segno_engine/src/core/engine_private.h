@@ -3242,6 +3242,9 @@ struct le_engine {
    * from (le_synth_share_clock, le_drift_share_clock), so the voice budget
    * can find the oldest voice across them */
   uint64_t inst_clock;
+  /* what holds the notes to the time the app gives them (instrument_budget.h),
+   * allocated like `synth` */
+  struct le_budget* inst_budget;
   /* SEG-109: the effects each slot's bus passes (instrument_fx.h) */
   le_fx_slot inst_fx[LE_MAX_INSTRUMENTS];
   /* audio thread: whether this block's buses hold this block's audio (0 for

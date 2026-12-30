@@ -137,6 +137,7 @@ add_library(segno_engine SHARED
   core/instrument_fx_utility.c
   core/instrument_fx_vinyl.c
   core/instrument_fx_vocoder.c
+  core/instrument_budget.c   # the notes fit the time they have (SEG-341)
   core/instrument_devices.c  # the device table (instrument_devices.h)
   core/meld_mix.c            # Meld's output stage (tone, gains)
   core/le_math.c             # the devices' math functions (le_math.h, SEG-109)
