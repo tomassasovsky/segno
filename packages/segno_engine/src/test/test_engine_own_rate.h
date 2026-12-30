@@ -1584,17 +1584,36 @@ static void test_own_rate_heard_attach(void) {
 
 /* ---- what is made of the images off the audio thread ---- */
 
+/* Whether [e] is making a print or another render for track 0. */
+static int own_rendering(le_engine* e) {
+  le_lane_cache_info i;
+  le_engine_get_track_cache(e, 0, &i);
+  if (i.state == LE_CACHE_RENDERING) return 1;
+  le_engine_get_transpose_cache(e, 0, &i);
+  if (i.state == LE_CACHE_RENDERING) return 1;
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    le_engine_get_lane_cache(e, 0, l, &i);
+    if (i.state == LE_CACHE_RENDERING) return 1;
+  }
+  return 0;
+}
+
 /* Plays both until each answers [ready], then past the windows of the switch:
- * the two get there at their own times. */
+ * the two get there at their own times. The audio waits while either renders:
+ * a print may start at one loop top only (#939), and on a busy machine the
+ * worker is too late for it. Only a failure waits the whole minute. */
 static void own_until_at(own_pair* p, int (*ready)(le_engine*), int32_t past,
                          int line) {
-  le_engine* both[2] = {p->own, p->twin};
+  int waited = 0;
   for (int k = 0; k < 4000; ++k) {
-    if (ready(both[0]) && ready(both[1])) {
+    if (ready(p->own) && ready(p->twin)) {
       own_settle(p, past);
       return;
     }
-    test_sleep_ms(1);
+    while ((own_rendering(p->own) | own_rendering(p->twin)) && waited < 60000) {
+      test_sleep_ms(1);
+      ++waited;
+    }
     own_settle(p, 256);
   }
   printf("  FAIL: never ready (line %d)\n", line);
