@@ -3657,6 +3657,24 @@ int32_t le_analog_fading(const le_analog* d) {
   if (d == NULL) return 0;
   return faded(d) + (d->cut_rd < d->cut_n ? d->cut_voices : 0);
 }
+
+int32_t le_analog_voices_added(const le_analog* d, int32_t more, int32_t note, float velocity) {
+  (void)note;
+  (void)velocity;
+  const int32_t each = d->copies > 0 ? d->copies : 1;
+  int32_t notes = d->a_poly < d->voice_limit / each ? d->a_poly : d->voice_limit / each;
+  if (notes < 1) notes = 1;
+  return le_voices_added(le_analog_voices_kept(d) + more, each, notes * each);
+}
+
+int32_t le_analog_voices_kept(const le_analog* d) {
+  int32_t n = d->count - faded(d);
+  for (int32_t i = 0; i < d->input_n; ++i) {
+    if (d->input[i].kind == EV_ON) n += d->copies > 0 ? d->copies : 1;
+  }
+  if (n > LE_ANALOG_VOICES) n = LE_ANALOG_VOICES;
+  return n > 0 || le_analog_fading(d) > 0 ? n : le_analog_active(d);
+}
 int32_t le_analog_buffered(const le_analog* d) { return d == NULL ? 0 : d->avail; }
 
 void le_analog_set_event_offset(le_analog* d, int32_t offset) {

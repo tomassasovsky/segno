@@ -2196,6 +2196,17 @@ int32_t le_operator_fading(const le_operator* d) {
   return n;
 }
 
+int32_t le_operator_voices_added(const le_operator* d, int32_t more, int32_t note, float velocity) {
+  (void)note;
+  (void)velocity;
+  const int32_t sides = spread_pct(d) > 0.0f ? 2 : 1;
+  return le_voices_added(le_operator_active(d) + more, sides, voice_count(d) * sides);
+}
+
+int32_t le_operator_voices_kept(const le_operator* d) {
+  return le_operator_active(d);
+}
+
 void le_operator_set_voice_limit(le_operator* d, int32_t limit) {
   if (d == NULL || limit < 1) return;
   d->voice_limit = limit > LE_OPERATOR_VOICE_SLOTS ? LE_OPERATOR_VOICE_SLOTS : limit;
