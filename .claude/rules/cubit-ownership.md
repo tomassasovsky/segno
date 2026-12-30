@@ -1,4 +1,10 @@
 ---
+paths:
+  - "**/*.dart"
+  - "**/pubspec.yaml"
+---
+
+---
 description: Where a Cubit or Bloc is constructed and who closes it
 alwaysApply: true
 ---
