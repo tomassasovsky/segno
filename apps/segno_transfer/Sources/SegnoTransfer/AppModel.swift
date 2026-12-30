@@ -72,8 +72,10 @@ final class AppModel: ObservableObject {
     }
   }
   var focused: Recording? { recordings.first { $0.id == focusedID } }
+  /// By the file's name, not its path: a tick and a "Save as" name stay when
+  /// the listening copy takes the place of the original.
   func key(_ recording: Recording, _ file: RecordingFile) -> String {
-    recording.id + "\0" + file.path
+    recording.id + "\0" + file.name
   }
   func isSelected(_ recording: Recording, _ file: RecordingFile) -> Bool {
     selected.contains(key(recording, file))

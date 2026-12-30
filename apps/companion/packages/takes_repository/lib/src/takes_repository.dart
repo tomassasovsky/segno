@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/console_link_client.dart';
 import 'package:document_store_client/document_store_client.dart';
 import 'package:share_client/share_client.dart';
@@ -10,6 +9,7 @@ import 'package:takes_repository/src/local_take.dart';
 import 'package:takes_repository/src/take_download.dart';
 import 'package:takes_repository/src/take_downloader.dart';
 import 'package:takes_repository/src/take_listening.dart';
+import 'package:takes_repository/src/take_pictures.dart';
 import 'package:takes_repository/src/take_store.dart';
 
 /// Keeps the takes on this device: gets their files from the console, plays
@@ -31,9 +31,14 @@ class TakesRepository {
   final ShareClient _sharing;
   final TakeListening _listening;
   late final TakeStore _store = TakeStore(_documents);
+  late final TakePictures _pictures = TakePictures(
+    link: _link,
+    documents: _documents,
+  );
   late final TakeDownloader _downloader = TakeDownloader(
     link: _link,
     store: _store,
+    pictures: _pictures,
   );
 
   /// The takes this device knows, and again after each change.
@@ -126,41 +131,10 @@ class TakesRepository {
   Future<void> stopDownload() => _downloader.stop();
 
   /// The picture of a take, each peak 0 to 255, from this device when it was
-  /// here before. Null while the console gives none, or when it is not here and
-  /// there is no [access] to a console.
-  Future<Uint8List?> peaks(
-    String takeId, {
-    required ConsoleAccess? access,
-  }) async {
-    final kept = await _peaksOf(takeId);
-    if (kept != null && kept.existsSync()) {
-      final peaks = await kept.readAsBytes();
-      // One that was cut short is asked for again.
-      if (peaks.length == kPeakCount) return peaks;
-    }
-    if (access == null) return null;
-    final Uint8List peaks;
-    try {
-      peaks = await _link.takePeaks(access, takeId);
-    } on LinkException {
-      return null;
-    }
-    try {
-      await kept?.writeAsBytes(peaks);
-    } on FileSystemException {
-      // The console gives it again.
-    }
-    return peaks;
-  }
-
-  Future<File?> _peaksOf(String takeId) async {
-    try {
-      final folder = await _documents.folder('peaks');
-      return File('$folder/${TakeStore.safe(takeId)}');
-    } on DocumentStoreException {
-      return null;
-    }
-  }
+  /// here before and the mix is still the same. Null while the console gives
+  /// none, or when it is not here and there is no [access] to a console.
+  Future<Uint8List?> peaks(String takeId, {required ConsoleAccess? access}) =>
+      _pictures.of(takeId, access: access);
 
   /// Plays a take that is here, trimmed and balanced, from [from] in its trim.
   /// It is balanced only with every track here.

@@ -209,6 +209,26 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(recording.files.count, 5)
   }
 
+  func testATickAndItsNameStayWhenTheCopyArrives() async throws {
+    let (model, repository) = fixture()
+    let originals = ["master-001.wav", "master-002.wav", "input-0-001.wav"]
+    repository.catalogJSON = catalog(originals)
+    model.connect()
+    try await waitUntilIdle(model)
+    var recording = try XCTUnwrap(model.recordings.first)
+    model.toggle(recording, recording.files[1], selected: false)
+    model.names[model.key(recording, recording.files[0])] = "Opening.wav"
+
+    repository.catalogJSON = catalog(
+      ["listening/master-001.wav", "listening/master-002.wav"] + originals)
+    model.connect()
+    try await waitUntilIdle(model)
+    recording = try XCTUnwrap(model.recordings.first)
+    XCTAssertEqual(model.selection.map(\.1.path), ["listening/master-001.wav"])
+    let file = try XCTUnwrap(model.selection.first?.1)
+    XCTAssertEqual(model.name(recording, file), "Opening.wav")
+  }
+
   func testAPartWithoutACopyKeepsTheOriginal() async throws {
     let (model, repository) = fixture()
     repository.catalogJSON = catalog([

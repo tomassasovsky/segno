@@ -57,6 +57,32 @@ class _FakeServerSocket extends Stream<Socket> implements ServerSocket {
   }
 }
 
+/// Keeps each connection that arrives at the real socket under it in [_seen].
+class _SeenServerSocket extends _FakeServerSocket {
+  new(this._socket, this._seen);
+
+  final ServerSocket _socket;
+  final List<Socket> _seen;
+
+  @override
+  StreamSubscription<Socket> listen(
+    void Function(Socket event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => _socket
+      .map((socket) {
+        _seen.add(socket);
+        return socket;
+      })
+      .listen(
+        onData,
+        onError: onError,
+        onDone: onDone,
+        cancelOnError: cancelOnError,
+      );
+}
+
 /// `SO_LINGER` of 0 s: closing the socket resets the connection.
 final _resetOnClose = RawSocketOption(
   Platform.isMacOS ? 0xffff : 1,
@@ -64,8 +90,19 @@ final _resetOnClose = RawSocketOption(
   Int32List.fromList([1, 0]).buffer.asUint8List(),
 );
 
-/// How many files this process has open.
-int _openFiles() => Directory('/dev/fd').listSync(followLinks: false).length;
+/// Whether the file of [socket] is still open. One that the device reset is,
+/// until it is closed here: the system then knows no address and gives an
+/// [OSError], where a closed one gives a [SocketException].
+bool _isFileOpen(Socket socket) {
+  try {
+    socket.remoteAddress;
+    return true;
+  } on SocketException {
+    return false;
+  } on OSError {
+    return true;
+  }
+}
 
 void main() {
   group(GuardedServerSocket, () {
@@ -150,12 +187,14 @@ void main() {
 
     test('leaves no file open of connections that devices reset', () async {
       final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-      final http = HttpServer.listenOn(GuardedServerSocket(socket));
+      final seen = <Socket>[];
+      final http = HttpServer.listenOn(
+        GuardedServerSocket(_SeenServerSocket(socket, seen)),
+      );
       addTearDown(() async {
         await http.close(force: true);
         await socket.close();
       });
-      final before = _openFiles();
       // They wait in the system until the server listens, so each one is reset
       // before it is accepted.
       for (var i = 0; i < 50; i++) {
@@ -171,12 +210,14 @@ void main() {
       addTearDown(() => client.close(force: true));
       final request = await client.get('127.0.0.1', socket.port, '/');
       expect((await request.close()).statusCode, HttpStatus.ok);
-      for (var tries = 0; _openFiles() > before + 2 && tries < 100; tries++) {
+      for (var tries = 0; tries < 100; tries++) {
+        if (seen.where(_isFileOpen).length <= 1) break;
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
 
-      // The good connection may still have its two ends open.
-      expect(_openFiles(), lessThanOrEqualTo(before + 2));
+      expect(seen, hasLength(51));
+      // The good connection may still be open.
+      expect(seen.where(_isFileOpen).length, lessThanOrEqualTo(1));
     }, testOn: 'mac-os || linux');
 
     test('is the socket under it', () async {
