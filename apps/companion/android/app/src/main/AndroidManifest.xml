@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- For the Wi-Fi lock of MainActivity. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- No backup: a console's token belongs to this device alone.
          From Android 12 on, allowBackup does not stop a copy to a new phone:
          the extraction rules do. -->
