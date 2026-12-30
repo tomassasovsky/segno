@@ -2921,7 +2921,7 @@
     "loopTimingSwitchConfirm": "Detener y cambiar",
     "setupLoopTracksTitle": "Cada pista",
     "setupLoopTracksHelp": "Una pista puede tener su propio largo, inicio, reproducción, tono y cuantización.",
-    "setupLoopTrackDefaults": "Predeterminada",
+    "setupLoopTrackDefaults": "Por defecto",
     "setupLoopTrackOwn": "{count, plural, =1{1 ajuste propio} other{{count} ajustes propios}}",
     "setupLoopCountInSound": "La grabación empieza con el primer sonido. Una cuenta la pasa a Pisar el pedal.",
     "setupLoopCountInOff": "Elegir El primer sonido desactiva la cuenta.",

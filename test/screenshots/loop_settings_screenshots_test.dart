@@ -892,6 +892,22 @@ void main() {
       );
       await scroll();
       await shoot('_locked');
+      // The console's eight tracks, whose buttons are the narrowest.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(
+        tester,
+        page: LoopSettingsTab.recording,
+        locale: locale,
+        state: LooperState(
+          tracks: [
+            ..._rig.tracks,
+            for (var i = 4; i < 8; i++) Track(channel: i),
+          ],
+          transport: _rig.transport,
+        ),
+      );
+      await scroll();
+      await shoot('_eight');
     }, skip: !rendersScreenshots);
 
     for (final (size, large) in const [('', false), ('_large', true)]) {

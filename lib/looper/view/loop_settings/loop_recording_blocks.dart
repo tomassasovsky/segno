@@ -305,7 +305,8 @@ class LoopSecondPressBlock extends StatelessWidget {
 
 /// Auto loop detection (the SetupLoopDetect board): whether a first loop
 /// stopped early or late is trimmed to its beat. A set First loop
-/// length ends the recording by itself, so there is nothing to choose then.
+/// length ends the recording by itself, so there is nothing to choose while
+/// every track has one.
 class LoopDetectionBlock extends StatelessWidget {
   /// Creates a [LoopDetectionBlock].
   const new({super.key});
@@ -315,7 +316,7 @@ class LoopDetectionBlock extends StatelessWidget {
     final l10n = context.l10n;
     final (on, set) = context.select<RecordOptionsCubit, (bool, bool)>((cubit) {
       final options = cubit.state.options;
-      return (options.autoLoopDetection, options.defaultLengthBars > 0);
+      return (options.autoLoopDetection, !options.firstLoopCanBeAuto);
     });
     final locked = watchLoopRecordingLocked(context);
     return SetupBlock(

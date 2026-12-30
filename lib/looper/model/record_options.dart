@@ -32,6 +32,14 @@ class RecordOptions extends Equatable {
   final LooperMode recordLengthMode;
   final bool recordLengthCaptureLocked;
 
+  /// Whether a first loop can end where it is pressed: some track records with
+  /// First loop length on Auto. Outside Multi a track can have a length of its
+  /// own.
+  bool get firstLoopCanBeAuto =>
+      defaultLengthBars == 0 ||
+      (recordLengthMode != LooperMode.multi &&
+          trackLengthPresetOverrides.containsValue(0));
+
   /// Accepted future-recording presets, unavailable until initialized.
   RecordLengthSnapshot? get recordLengthSnapshot => recordLengthReady
       ? RecordLengthSnapshot(

@@ -2814,7 +2814,7 @@ static int32_t le_take_tempo_line(const le_engine* e, le_track* t) {
  * closed far from the pattern's end, closes where the pattern ends nearest
  * the press. Otherwise a take the worker has a clear grid for closes on the
  * nearest whole beat count of at least two. However far the press is off,
- * there is room for the seam after the line. */
+ * the take has the memory to reach the line and the seam after it. */
 static int32_t le_take_snap_len(le_engine* e, le_track* t, int32_t ch) {
   if (load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE) {
     const int32_t line = le_take_tempo_line(e, t);
@@ -2829,7 +2829,7 @@ static int32_t le_take_snap_len(le_engine* e, le_track* t, int32_t ch) {
   int32_t end = 0;
   if (le_analysis_line(e->analysis, &end)) {
     if (fabs((double)end - press) < LE_TAKE_LINE_SLACK_S * rate ||
-        (int64_t)end + seam_xfade_frames(e) > e->max_loop_frames) {
+        end + seam_xfade_frames(e) > le_take_reach(e, t)) {
       return 0;
     }
     return end;
@@ -2840,7 +2840,7 @@ static int32_t le_take_snap_len(le_engine* e, le_track* t, int32_t ch) {
   if (beats < 2) return 0;
   const int64_t line = llround((double)beats * period);
   if (line == press) return 0;
-  if (line + seam_xfade_frames(e) > e->max_loop_frames) return 0;
+  if (line + seam_xfade_frames(e) > le_take_reach(e, t)) return 0;
   return (int32_t)line;
 }
 
@@ -2868,10 +2868,12 @@ static int le_take_snap_press(le_engine* e, le_track* t, int32_t ch,
 
 /* Readies a first take to finalize on this frame, with no more of it to come:
  * another track takes the input over, or the take is frozen or cancelled. A
- * close in its seam keeps the length it was given. Any other lands on the
- * beat as a press does (SEG-321). A line still ahead is reached with silence,
- * and the loop plays on from where the take ended. Bounded: at most half a
- * beat is written. */
+ * close in its seam keeps the length it was given. With a tempo set, any other
+ * lands on the beat as a press does (SEG-321): a line still ahead is reached
+ * with silence, and the loop plays on from where the take ended. Bounded: at
+ * most half a beat is written. With none, a take that was recording on to its
+ * own line (SEG-226), which can be seconds ahead, closes as it was pressed and
+ * plays on from what it recorded since. */
 static void le_take_close_early(le_engine* e, le_track* t) {
   if (t->xfade_capture > 0) {
     t->record_pos = t->xfade_len;
@@ -2880,6 +2882,13 @@ static void le_take_close_early(le_engine* e, le_track* t) {
   }
   const int32_t line = le_take_tempo_line(e, t);
   const int32_t at = t->record_pos;
+  if (line <= 0 && t->snap_end > 0) {
+    t->snap_end = 0;
+    t->snap_cut = t->snap_press; /* no trim: finalize_master files no Undo */
+    t->snap_at = at - t->snap_press;
+    t->record_pos = t->snap_press;
+    return;
+  }
   if (line <= 0 || line == at) return;
   if (t->snap_press <= 0) t->snap_press = at;
   t->snap_cut = line;

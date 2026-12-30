@@ -607,9 +607,70 @@ static void test_take_ends_on_the_beat_at_its_limit(void) {
   }
 }
 
+/* SEG-226: a take closed long before its pattern ends records on to there. When
+ * another track takes the input over first, or a Clear freezes it, it is the
+ * take as pressed and nothing says it was trimmed. With no memory to get there
+ * it closes as pressed at once. */
+static void test_take_waiting_for_its_pattern(void) {
+  printf("test_take_waiting_for_its_pattern\n");
+  enum { REACHED, HANDED_OVER, CLEARED, NO_MEMORY, CASES };
+  const int sr = 48000;
+  const int32_t line = (int32_t)llround(32 * 30.0 * sr / 84.0);
+  const int32_t press = line - 3 * sr / 2;
+  const int32_t since = sr / 2;
+  for (int k = 0; k < CASES; ++k) {
+    le_engine* e = tg_make_engine_cap(sr, sr * 30);
+    le_engine_set_take_snap(e, 1);
+    int len = 0;
+    float* x = ana_syncopated(sr, 84.0, 6, &len);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    ana_feed(e, x, press);
+    ana_sleep_us(50000); /* the worker's last look */
+    if (k == NO_MEMORY) {
+      g_mem_avail = LE_MEM_RESERVE_BYTES; /* nothing is free from here on */
+      le_test_mem_available_hook = mem_avail_fixed;
+      store_i32(&e->a_take_cap[0], press + 100);
+    }
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    ana_feed(e, x + press, since);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[0].state ==
+          (k == NO_MEMORY ? LE_TRACK_PLAYING : LE_TRACK_RECORDING));
+    if (k == HANDED_OVER) CHECK(le_engine_record(e, 1) == LE_OK);
+    if (k == CLEARED) CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+    ana_feed(e, x + press + since, 512);
+    le_engine_drain_events(e);
+    if (k == HANDED_OVER) {
+      /* In time with the press: the command lands at the block's start. */
+      CHECK(load_i32(&e->clock.position) == since + 512);
+    }
+    if (k == CLEARED) {
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      ana_feed(e, x + press + since, 512);
+    }
+    if (k == REACHED) ana_feed(e, x + press + since, 3 * sr / 2);
+    snap_settle(e);
+    le_engine_get_snapshot(e, &s);
+    printf("  case %d: length %d (press %d, line %d)\n", k,
+           s.tracks[0].length_frames, press, line);
+    if (k == REACHED) {
+      CHECK(abs(s.tracks[0].length_frames - line) <= sr / 50);
+    } else {
+      CHECK(s.tracks[0].length_frames == press);
+    }
+    CHECK(s.tracks[0].take_snaps == (k == REACHED ? 1u : 0u));
+    le_test_mem_available_hook = test_mem_unknown;
+    g_mem_avail = -1;
+    free(x);
+    le_engine_destroy(e);
+  }
+}
+
 /* The two long ones, test_take_first_one_meets_the_end and
  * test_take_over_a_loop_meets_the_end, are entries of their own in main. */
 static void run_take_tests(void) {
+  test_take_waiting_for_its_pattern();
   test_take_without_the_first_track();
   test_take_gives_up_old_steps();
   test_take_over_a_long_loop();
