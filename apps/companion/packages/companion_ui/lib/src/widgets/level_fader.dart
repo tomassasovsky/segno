@@ -82,6 +82,7 @@ class LevelFader extends StatelessWidget {
       onEnd: onEnd,
       resetValue: resetValue,
       radius: corner,
+      isFinerBeside: true,
       builder: (context, {required held}) {
         var fill = muted ? colors.muted : color;
         if (held) fill = Color.lerp(Colors.white, fill, .76)!;

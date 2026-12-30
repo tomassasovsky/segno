@@ -81,6 +81,50 @@ void main() {
       expect([level.gestures, knob.gestures], [1, 1]);
       expect([level.calls.last, knob.calls.last], ['end', 'end']);
     });
+
+    testWidgets('turn finer under a finger far beside them', (tester) async {
+      final level = GestureLog(.5);
+      final knob = GestureLog(.5);
+      await tester.pumpLook(
+        ListenableBuilder(
+          listenable: Listenable.merge([level, knob]),
+          builder: (context, _) => Row(
+            children: [
+              SizedBox(
+                width: 100,
+                height: 400,
+                child: LevelFader(
+                  axis: Axis.vertical,
+                  label: 'Bass level',
+                  text: 'here',
+                  value: level.value,
+                  color: context.colors.track(1),
+                  onChanged: level.changed,
+                ),
+              ),
+              CompanionKnob(
+                label: 'Low',
+                text: 'here',
+                value: knob.value,
+                color: context.colors.track(1),
+                onChanged: knob.changed,
+              ),
+            ],
+          ),
+        ),
+      );
+      for (final (type, log) in [(LevelFader, level), (CompanionKnob, knob)]) {
+        final control = find.byType(type);
+        await tester.dragFarBeside(control, Axis.vertical, far: 0);
+        final straight = log.value - .5;
+        log.set(.5);
+        await tester.pump();
+        await tester.dragFarBeside(control, Axis.vertical);
+
+        expect(straight, greaterThan(0));
+        expect(log.value - .5, closeTo(straight / 2, .001));
+      }
+    });
   });
 
   group(LevelFader, () {
@@ -227,6 +271,23 @@ void main() {
       await finger.up();
     });
 
+    testWidgets('turns finer under a finger far beside it', (tester) async {
+      await pumpLog(
+        tester,
+        log,
+        () => LevelSlider(
+          label: 'Volume',
+          text: '0.0 dB',
+          value: log.value,
+          onChanged: log.changed,
+        ),
+      );
+      await tester.dragFarBeside(find.byType(LevelSlider), Axis.horizontal);
+
+      // Half of the 40 of 200 it went.
+      expect(log.value, closeTo(.6, .001));
+    });
+
     testWidgets('says whose it is to a screen reader', (tester) async {
       final semantics = tester.ensureSemantics();
       await pumpLog(
@@ -281,6 +342,13 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
 
       expect(log.value, closeTo(.04, .001));
+    });
+
+    testWidgets('turns finer under a finger far beside it', (tester) async {
+      await pumpLog(tester, log, slider);
+      await tester.dragFarBeside(find.byType(PanSlider), Axis.horizontal);
+
+      expect(log.value, closeTo(.2, .001));
     });
 
     testWidgets('goes to the middle with a double tap', (tester) async {

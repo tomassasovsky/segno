@@ -83,6 +83,7 @@ class PanSlider extends StatelessWidget {
       // The middle holds the finger a little.
       snap: (value) => (value - .5).abs() < .04 ? .5 : value,
       radius: look.corner,
+      isFinerBeside: true,
       builder: (context, {required held}) => SliderLife(
         value: value,
         held: held,

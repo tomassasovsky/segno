@@ -98,6 +98,7 @@ class LevelSlider extends StatelessWidget {
       resetValue: resetValue,
       steps: steps,
       radius: look.corner,
+      isFinerBeside: true,
       builder: (context, {required held}) => SliderLife(
         value: value,
         held: held,
