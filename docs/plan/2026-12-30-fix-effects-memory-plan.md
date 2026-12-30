@@ -246,6 +246,12 @@ minutes, and SEG-328 shortened the memory tests to stay under it.
   sounds. No step can go before the session is open, and the file would be
   refused although it fits.
 - **Taking all effects off** never asks, so it always works.
+- **The converted copies of loops recorded at another rate** (SEG-288) came
+  after this plan. Their loops play on without them, so their memory counts as
+  free. But a sound is written at once, and a copy takes a few blocks to go. So
+  until it is gone, the sound takes that much out of the app's 1 GB, and at
+  least half of that stays. The copies also leave the 1 GB for sounds: one is
+  made only while 2.5 GB would stay free.
 
 ## Limits that remain
 

@@ -156,10 +156,11 @@ converts it whole, with the same filter (`engine_own_copy.c`).
 - Copies follow SEG-300's rule for free memory (`engine_memory.c`). What a copy
   fills counts as free, and an overdub of its loop asks for it like for any other
   memory. So no press is refused, and no Undo step goes, that would not without
-  copies. A copy is made only while 1.5 GB would stay free. Copies are given up
-  when less than 1.25 GB is, before anything else, and their loops play through
+  copies. A copy is made only while 2.5 GB would stay free. Copies are given up
+  when less than 2.25 GB is, before anything else, and their loops play through
   the filter again. The last 1 GB is never used for loops
-  (`LE_MEM_RESERVE_BYTES`).
+  (`LE_MEM_RESERVE_BYTES`), and the 1 GB before it is left for the sounds of the
+  instruments (`LE_MEM_SOUNDS_BYTES`, SEG-330).
 
 ### Everything else that reads a loop
 
