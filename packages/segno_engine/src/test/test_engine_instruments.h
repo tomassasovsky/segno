@@ -1424,6 +1424,40 @@ static void test_midi_routing_resting_keeps_held_notes(void) {
   le_engine_destroy(e);
 }
 
+/* A wheel or pressure let go reaches the resting instrument that holds the
+ * note (SEG-308), so the note does not keep its modulation. */
+static void test_midi_routing_resting_lets_go_of_expression(void) {
+  printf("test_midi_routing_resting_lets_go_of_expression\n");
+  le_engine* e = ins_engine(INS_SR);
+  le_synth* s = (le_synth*)e->synth;
+  ins_capture c;
+  ins_attach(e, &c, 0);
+  CHECK(le_engine_set_instrument(e, 0, syn_patch("pad"), NULL) == LE_OK);
+  CHECK(le_engine_set_instrument(e, 1, syn_patch("keys"), NULL) == LE_OK);
+  le_inst_routes r;
+  memset(&r, 0, sizeof(r));
+  ins_route(&r, 0, 0, 0);
+  ins_route(&r, 1, 0, 0);
+  r.inst[1].resting = 1;
+  CHECK(le_engine_set_instrument_routes(e, &r) == LE_OK);
+  ins_run(e, 64, 64, 0, NULL);
+  ins_send(&c, 0xB0, 1, 127);
+  ins_send(&c, 0xD0, 127, 0);
+  ins_send(&c, 0x90, 60, 100);
+  ins_run(e, 64, 64, 0, NULL);
+  r.inst[0].resting = 1;
+  r.inst[1].resting = 0;
+  CHECK(le_engine_set_instrument_routes(e, &r) == LE_OK);
+  ins_run(e, 64, 64, 0, NULL);
+  CHECK(s->inst[0].mod == 1.0f && s->inst[0].pressure > 0.99f);
+  ins_send(&c, 0xB0, 1, 0);
+  ins_send(&c, 0xD0, 0, 0);
+  ins_run(e, 64, 64, 0, NULL);
+  CHECK(s->inst[0].mod == 0.0f && s->inst[0].pressure == 0.0f);
+  CHECK(ins_held(e, 0) == 1);
+  le_engine_destroy(e);
+}
+
 /* A held remapped controller suppresses its repeat on that instrument only:
  * another instrument's ordinary handling of the same controller goes on
  * (review L1). */
@@ -1601,6 +1635,7 @@ static void run_instrument_tests(void) {
   test_instrument_chord_on();
   test_midi_routing_route_change_clears_expression();
   test_midi_routing_resting_keeps_held_notes();
+  test_midi_routing_resting_lets_go_of_expression();
   test_midi_routing_held_remap_is_per_instrument();
   test_midi_routing_note_meets_patch_posted_before_it();
 }
