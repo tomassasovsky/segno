@@ -63,7 +63,7 @@ a second time, on the new commits. Two rounds is the most; report what remains.
    put it back. A merge once undid three finished changes this way.
 3. Follow "Who merges" in `docs/TRACKING.md`. Merge one PR at a time.
 4. Update the issue: Done, or Needs me with what to try on the console.
-5. Remove the worktree when nothing in it is unsaved.
+5. Leave the worktree in place. Archiving the session cleans it up.
 
 ## 6. Close
 

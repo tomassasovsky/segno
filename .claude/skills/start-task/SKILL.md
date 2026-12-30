@@ -35,7 +35,9 @@ the last presses, or what they expected.
 
 ## 3. Write the task card
 
-Put it in the issue's description:
+Put it at the top of the issue's description. Jira replaces the whole
+description on an edit, so read what is there first and send it back below the
+card:
 
 ```
 **Purpose:** one sentence, in the owner's words.

@@ -1,12 +1,8 @@
 ---
+description: Layer direction for views, cubits, repositories, and data clients
 paths:
   - "**/*.dart"
   - "**/pubspec.yaml"
----
-
----
-description: Layer direction for views, cubits, repositories, and data clients
-alwaysApply: true
 ---
 
 # Layered dependencies
