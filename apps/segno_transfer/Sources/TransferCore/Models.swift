@@ -87,7 +87,7 @@ public struct RecordingFile: Decodable, Identifiable, Hashable {
   private static let listening = "listening/"
 
   /// The path, for a listening copy that of the part it was made from.
-  var name: String { isListeningCopy ? String(path.dropFirst(Self.listening.count)) : path }
+  public var name: String { isListeningCopy ? String(path.dropFirst(Self.listening.count)) : path }
 
   /// The part number of a main-recording part (`master-001.wav` is 1), the
   /// layout appliances write since #1198; nil for any other file.

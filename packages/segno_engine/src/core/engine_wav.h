@@ -89,7 +89,7 @@ typedef struct le_wav_reader {
 } le_wav_reader;
 
 /* Opens `path`; the caller closes r->file. Returns 1 on success, 0 when the
- * file is not a float WAV or is shorter than its header says. */
+ * file is not a float WAV, is shorter than its header says or was never sealed. */
 int le_wav_open_reader(le_wav_reader* r, const char* path);
 
 /* le_wav_patch_sizes, the repair of a part that was never sealed, is
