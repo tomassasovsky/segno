@@ -2924,8 +2924,8 @@ class EngineSnapshot {
   /// Per-track snapshots (length == active track count).
   final List<TrackSnapshot> tracks;
 
-  /// The instrument slots: patches, voices, peaks, the voice limit and the
-  /// synth epoch (#1197).
+  /// The instrument slots: patches, voices, peaks and the synth epoch
+  /// (#1197).
   final InstrumentsSnapshot instruments;
 
   /// The MIDI input ports: attached captures and running totals.

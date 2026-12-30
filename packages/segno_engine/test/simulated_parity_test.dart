@@ -119,6 +119,30 @@ void main() {
         );
       }
     });
+    // A device has voices of its own: its note takes none of the patches'.
+    final drift = native.instrumentDeviceDefaults(InstrumentDevice.drift);
+    both(
+      (e) => e
+        ..setInstrumentDevice(
+          slot: 3,
+          device: InstrumentDevice.drift,
+          values: drift,
+        )
+        ..instrumentNoteOn(slot: 3, origin: 200, note: 60, velocity: 90),
+    );
+    expect(mock.snapshot().instruments.voices.take(4), [1, 31, 0, 1]);
+    // More notes than the device has voices: its own oldest go.
+    both((e) {
+      for (var k = 0; k < 34; k++) {
+        e.instrumentNoteOn(
+          slot: 3,
+          origin: 201 + k,
+          note: 40 + k,
+          velocity: 90,
+        );
+      }
+    });
+    expect(mock.snapshot().instruments.voices.take(4), [1, 31, 0, 32]);
     both(
       (e) => e.instrumentChordOn(
         slot: 1,

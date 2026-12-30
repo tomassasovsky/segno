@@ -3,12 +3,11 @@
 Repository for Segno's instruments. It holds the instrument definitions
 (`InstrumentsWorkingCopy`: each `Instrument` has a stable id, a fixed engine
 slot, a sound, three parameters, MIDI input and computer key settings) and
-keeps the engine's synth slots, voice limit and MIDI routing table matching
-them. It also handles sound auditions, unsaved parameter drafts, notes played
-from Dart (`notes`), and sending everything again after an engine
-reset. It depends on `segno_engine`. The app creates it in
-`lib/app/run_segno.dart` over the looper's engine snapshots, and the
-instruments feature reads it.
+keeps the engine's synth slots and MIDI routing table matching them. It also
+handles sound auditions, unsaved parameter drafts, notes played from Dart
+(`notes`), and sending everything again after an engine reset. It depends on
+`segno_engine`. The app creates it in `lib/app/run_segno.dart` over the
+looper's engine snapshots, and the instruments feature reads it.
 
 ## Usage
 
