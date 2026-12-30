@@ -95,7 +95,7 @@ typedef struct le_budget {
 } le_budget;
 
 /* No callback running: everything as new, no room. */
-void le_budget_init(le_budget* b);
+void le_budget_init(le_engine* e);
 
 /* The rest is the audio thread's. */
 
