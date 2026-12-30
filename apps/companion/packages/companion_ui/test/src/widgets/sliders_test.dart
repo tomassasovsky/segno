@@ -257,6 +257,7 @@ void main() {
       text: 'here',
       textAt: (pan) => pan < 0 ? 'left' : 'right',
       pan: log.value,
+      color: const Color(0xFFFFB93D),
       onStart: log.start,
       onChanged: log.changed,
       onEnd: log.end,
@@ -310,6 +311,7 @@ void main() {
           label: 'Bass pan',
           text: 'Centre',
           pan: log.value,
+          color: const Color(0xFFFFB93D),
           onChanged: log.changed,
         ),
       );

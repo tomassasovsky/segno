@@ -68,6 +68,7 @@ class const MixTrack({required final int track, super.key})
                     text: panText(l10n, pan),
                     textAt: (pan) => panText(l10n, pan),
                     pan: pan,
+                    color: heard ? color : context.colors.muted,
                     onChanged: (pan) =>
                         cubit.turn((edit) => edit.mixTrack(track, pan: pan)),
                     onEnd: cubit.release,

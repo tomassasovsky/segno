@@ -46,6 +46,46 @@ void main() {
         expect(log.gestures, 1);
       });
 
+      testWidgets('turns finer when it is far beside where it began', (
+        tester,
+      ) async {
+        await tester.pumpLook(
+          Center(
+            child: TestDrag(log: log, label: 'Bass'),
+          ),
+        );
+        final finger = await tester.startGesture(tester.getCenter(control));
+        await finger.moveBy(const Offset(0, -5));
+        await finger.moveBy(const Offset(70, 0));
+        await finger.moveBy(const Offset(0, -20));
+        expect(log.value, closeTo(.6, .001));
+
+        // By half at 60 more.
+        await finger.moveBy(const Offset(60, 0));
+        await finger.moveBy(const Offset(0, -20));
+        await finger.up();
+
+        expect(log.value, closeTo(.65, .001));
+      });
+
+      testWidgets('is held from the touch on, and turned only by a drag', (
+        tester,
+      ) async {
+        await tester.pumpLook(
+          Center(
+            child: TestDrag(log: log, label: 'Bass'),
+          ),
+        );
+        final finger = await tester.startGesture(tester.getCenter(control));
+        await tester.pump();
+        expect(find.text('held'), findsOneWidget);
+
+        await finger.up();
+        await tester.pump();
+        expect(find.text('free'), findsOneWidget);
+        expect(log.calls, isEmpty);
+      });
+
       testWidgets('turns to the right when it lies down', (tester) async {
         await tester.pumpLook(
           Center(

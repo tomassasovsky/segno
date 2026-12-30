@@ -68,6 +68,7 @@ class const _TrackColumn({
           PanSlider(
             label: l10n.panOf(track.name),
             text: panText(l10n, track.pan),
+            color: context.colors.track(channel),
             textAt: (pan) => panText(l10n, pan),
             pan: track.pan,
             onStart: () => mix.holdPan(channel),
