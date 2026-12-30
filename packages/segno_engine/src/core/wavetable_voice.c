@@ -1398,6 +1398,17 @@ int32_t le_wavetable_fading(const le_wavetable* d) {
   return n;
 }
 
+int32_t le_wavetable_voices_added(const le_wavetable* d, int32_t more, int32_t note, float velocity) {
+  (void)velocity;
+  /* at its own limit a note plays beside the one it takes over from, which
+   * fades */
+  return vi(d, LE_WT_MONO_POLY) == 0 ? le_voices_added(sounding_count(d) + more, 1, 1) : 1;
+}
+
+int32_t le_wavetable_voices_kept(const le_wavetable* d) {
+  return le_wavetable_active(d);
+}
+
 /* One voice, one sample, into l and r. */
 static void voice_sample(le_wavetable* d, le_wt_voice* v, float bend, float wheel, float pressure,
                          double* out_l, double* out_r) {

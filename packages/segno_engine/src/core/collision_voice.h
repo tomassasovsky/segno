@@ -300,6 +300,9 @@ void le_collision_render(le_collision* d, float* left, float* right, int32_t fra
  * can stop rendering. */
 int32_t le_collision_active(const le_collision* d);
 int32_t le_collision_fading(const le_collision* d);
+/* instrument_devices.h: the voices `note` adds, and those that play on. */
+int32_t le_collision_voices_added(const le_collision* d, int32_t more, int32_t note, float velocity);
+int32_t le_collision_voices_kept(const le_collision* d);
 
 #ifdef __cplusplus
 }

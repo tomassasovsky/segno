@@ -30,7 +30,7 @@ void main() {
         'Paper Lanterns',
       );
       expect(console.clock.loop?.running, isTrue);
-      expect(console.clock.roundTrip, isNotNull);
+      expect(console.clock.delay, isNotNull);
     });
 
     test('takes a drag as one step, and gives the old value back', () async {

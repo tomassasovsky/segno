@@ -253,9 +253,9 @@ None of this has run on a real device or against a real console. The tests use
 a scripted one. These are the checks to do, in this order.
 
 1. **Install and pair.** Follow this page from the top on an Android tablet.
-2. **Delay.** In the development build, tap the connection in the corner: it
-   shows the time there and back. Note the middle and the worst value on 5 GHz,
-   near the console and at stage distance. Under 15 ms is expected. Then play
+2. **Delay.** Tap the connection in the corner: it shows the usual delay there
+   and back and the slowest of the last half minute. Note both on 5 GHz, near
+   the console and at stage distance. Under 15 ms is expected. Then play
    the pads. Do they feel right?
 3. **Sound.** Use eight loops, effects on six chains and a buffer of 32 frames.
    Read the callback counters (`le_cb_timing`) for five minutes in each of
