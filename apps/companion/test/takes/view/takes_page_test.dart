@@ -420,6 +420,25 @@ void main() {
         await close(tester);
       });
 
+      testWidgets('goes as far as a finger that drifts far down', (
+        tester,
+      ) async {
+        await pumpPage(tester);
+        final width = tester.getSize(wave()).width;
+        final finger = await tester.startGesture(tester.getCenter(wave()));
+        await finger.moveBy(const Offset(10, 0));
+        await finger.moveBy(Offset(width / 4, 300));
+        await finger.up();
+        await tester.pump();
+
+        // As far as without the drift.
+        expect(
+          takes.calls.last,
+          isIn(['listen a 32', 'listen a 33', 'listen a 34']),
+        );
+        await close(tester);
+      });
+
       testWidgets('goes on with the keyboard and a screen reader', (
         tester,
       ) async {
@@ -613,7 +632,8 @@ void main() {
           picture.centerLeft - const Offset(20, 0),
         );
         await finger.moveBy(const Offset(5, 0));
-        await finger.moveBy(Offset(picture.width / 2 - 5, 0));
+        // It drifts far down on its way, and the end stays under it.
+        await finger.moveBy(Offset(picture.width / 2 - 5, 300));
         await tester.pump();
         expect(
           find.textContaining('to 2:10', findRichText: true),

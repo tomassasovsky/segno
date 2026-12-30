@@ -81,6 +81,50 @@ void main() {
       expect([level.gestures, knob.gestures], [1, 1]);
       expect([level.calls.last, knob.calls.last], ['end', 'end']);
     });
+
+    testWidgets('turn finer under a finger far beside them', (tester) async {
+      final level = GestureLog(.5);
+      final knob = GestureLog(.5);
+      await tester.pumpLook(
+        ListenableBuilder(
+          listenable: Listenable.merge([level, knob]),
+          builder: (context, _) => Row(
+            children: [
+              SizedBox(
+                width: 100,
+                height: 400,
+                child: LevelFader(
+                  axis: Axis.vertical,
+                  label: 'Bass level',
+                  text: 'here',
+                  value: level.value,
+                  color: context.colors.track(1),
+                  onChanged: level.changed,
+                ),
+              ),
+              CompanionKnob(
+                label: 'Low',
+                text: 'here',
+                value: knob.value,
+                color: context.colors.track(1),
+                onChanged: knob.changed,
+              ),
+            ],
+          ),
+        ),
+      );
+      for (final (type, log) in [(LevelFader, level), (CompanionKnob, knob)]) {
+        final control = find.byType(type);
+        await tester.dragFarBeside(control, Axis.vertical, far: 0);
+        final straight = log.value - .5;
+        log.set(.5);
+        await tester.pump();
+        await tester.dragFarBeside(control, Axis.vertical);
+
+        expect(straight, greaterThan(0));
+        expect(log.value - .5, closeTo(straight / 2, .001));
+      }
+    });
   });
 
   group(LevelFader, () {
@@ -227,6 +271,48 @@ void main() {
       await finger.up();
     });
 
+    testWidgets('turns finer under a finger far beside it', (tester) async {
+      await pumpLog(
+        tester,
+        log,
+        () => LevelSlider(
+          label: 'Volume',
+          text: '0.0 dB',
+          value: log.value,
+          onChanged: log.changed,
+        ),
+      );
+      await tester.dragFarBeside(find.byType(LevelSlider), Axis.horizontal);
+
+      // Half of the 40 of 200 it went.
+      expect(log.value, closeTo(.6, .001));
+    });
+
+    testWidgets('is as high as it says, with large text too', (tester) async {
+      for (final textScale in [1.0, 2.0]) {
+        await tester.pumpLook(
+          textScale: textScale,
+          Center(
+            child: SizedBox(
+              width: 300,
+              child: LevelSlider(
+                label: 'Volume',
+                text: '0.0 dB',
+                value: .5,
+                onChanged: log.changed,
+              ),
+            ),
+          ),
+        );
+        final it = find.byType(LevelSlider);
+
+        expect(
+          tester.getSize(it).height,
+          closeTo(LevelSlider.heightOf(tester.element(it)), .01),
+        );
+      }
+    });
+
     testWidgets('says whose it is to a screen reader', (tester) async {
       final semantics = tester.ensureSemantics();
       await pumpLog(
@@ -257,6 +343,7 @@ void main() {
       text: 'here',
       textAt: (pan) => pan < 0 ? 'left' : 'right',
       pan: log.value,
+      color: const Color(0xFFFFB93D),
       onStart: log.start,
       onChanged: log.changed,
       onEnd: log.end,
@@ -280,6 +367,28 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
 
       expect(log.value, closeTo(.04, .001));
+    });
+
+    testWidgets('turns finer under a finger far beside it', (tester) async {
+      await pumpLog(tester, log, slider);
+      await tester.dragFarBeside(find.byType(PanSlider), Axis.horizontal);
+
+      expect(log.value, closeTo(.2, .001));
+    });
+
+    testWidgets('is as high as it says, with large text too', (tester) async {
+      for (final textScale in [1.0, 2.0]) {
+        await tester.pumpLook(
+          textScale: textScale,
+          Center(child: SizedBox(width: 300, child: slider())),
+        );
+        final it = find.byType(PanSlider);
+
+        expect(
+          tester.getSize(it).height,
+          closeTo(PanSlider.heightOf(tester.element(it)), .01),
+        );
+      }
     });
 
     testWidgets('goes to the middle with a double tap', (tester) async {
@@ -310,6 +419,7 @@ void main() {
           label: 'Bass pan',
           text: 'Centre',
           pan: log.value,
+          color: const Color(0xFFFFB93D),
           onChanged: log.changed,
         ),
       );

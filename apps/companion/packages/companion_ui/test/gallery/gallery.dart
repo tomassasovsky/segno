@@ -366,6 +366,7 @@ class const _DemoTrackView({
                     label: '${track.name} pan',
                     text: track.panText,
                     pan: track.pan,
+                    color: color,
                     onChanged: _ignored,
                   ),
                   name,

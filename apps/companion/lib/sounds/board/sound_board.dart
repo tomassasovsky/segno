@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:companion/l10n/l10n.dart';
@@ -83,11 +82,7 @@ class const _Board({
     final l10n = context.l10n;
     final color = state.colorOf(state.spot, context.colors);
     final pedals = state.pedals;
-    final text = MediaQuery.textScalerOf(context);
-    final sliderHeight = math.max(
-      context.scale(44),
-      text.scale(context.type.value.fontSize!) * 1.35 + context.scale(23),
-    );
+    final sliderHeight = LevelSlider.heightOf(context);
     final speaker = SpeakerSizes.of(
       context,
       boardHeight: size.height,
