@@ -3238,6 +3238,9 @@ struct le_engine {
   /* audio thread: the slots whose inst_device is not LE_INST_DEVICE_NONE, a
    * bit each, so a MIDI release visits only those */
   uint32_t inst_device_slots;
+  /* audio thread: whether the notes have a room, so they may wait in the line
+   * of instrument_budget.h. Here, as every MIDI message asks. */
+  int inst_notes_timed;
   /* audio thread: the start counter every instrument numbers its voices
    * from (le_synth_share_clock, le_drift_share_clock), so the voice budget
    * can find the oldest voice across them */

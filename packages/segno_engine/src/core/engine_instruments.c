@@ -156,7 +156,7 @@ int le_instruments_create(le_engine* e) {
       le_inst_devices[i].share_clock(dev_at(e, i, k), &e->inst_clock);
     }
   }
-  le_budget_init(e->inst_budget);
+  le_budget_init(e);
   memset(e->inst_dev_used, 0, sizeof(e->inst_dev_used));
   e->inst_dev_rate = 48000;
   ring_init(&e->inst_ring, e->inst_ring_storage, LE_INST_EVENT_CAPACITY);
@@ -202,7 +202,7 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
   le_synth* s = (le_synth*)e->synth;
   le_synth_init(s, sample_rate, LE_SYNTH_MAX_VOICES, LE_INST_SYNTH_SEED);
   le_synth_set_voice_limit(s, LE_INST_DEFAULT_VOICE_LIMIT);
-  le_budget_init(e->inst_budget);
+  le_budget_init(e);
   e->inst_clock = 0;
   le_synth_share_clock(s, &e->inst_clock);
   ring_init(&e->inst_ring, e->inst_ring_storage, LE_INST_EVENT_CAPACITY);
@@ -860,14 +860,10 @@ void le_inst_note_on(le_engine* e, int32_t k, uint32_t origin, int32_t note,
   }
 }
 
-/* Whether a note, a pedal or a release may wait in the line of
- * instrument_budget.h: most messages are asked no more than this. */
-static int line_open(const le_engine* e) { return e->inst_budget->room > 0; }
-
 /* A note to slot k: at once, or through the line. */
 static void slot_note_on(le_engine* e, int32_t k, uint32_t origin, int32_t note,
                          int32_t velocity, int chord) {
-  if (!line_open(e) ||
+  if (!e->inst_notes_timed ||
       !le_budget_press(e, chord ? LE_BUDGET_CHORD_NOTE : LE_BUDGET_NOTE, k, origin,
                        note, velocity)) {
     le_inst_note_on(e, k, origin, note, velocity, chord);
@@ -885,7 +881,7 @@ void le_inst_note_off(le_engine* e, uint32_t origin) {
 }
 
 static void all_note_off(le_engine* e, uint32_t origin) {
-  if (!line_open(e) || !le_budget_release(e, LE_BUDGET_NOTE_OFF, -1, origin)) {
+  if (!e->inst_notes_timed || !le_budget_release(e, LE_BUDGET_NOTE_OFF, -1, origin)) {
     le_inst_note_off(e, origin);
   }
 }
@@ -914,7 +910,7 @@ void le_inst_pedal(le_engine* e, int32_t k, uint32_t origin, int on) {
 }
 
 static void slot_sustain(le_engine* e, int32_t k, uint32_t origin, int on) {
-  const int waits = line_open(e) &&
+  const int waits = e->inst_notes_timed &&
                     (on ? le_budget_press(e, LE_BUDGET_PEDAL, k, origin, 0, 0)
                         : le_budget_release(e, LE_BUDGET_PEDAL_OFF, k, origin));
   if (!waits) le_inst_pedal(e, k, origin, on);
@@ -958,7 +954,7 @@ int le_inst_held(le_engine* e, int32_t k, uint32_t origin) {
 
 /* The same, or waits to sound. */
 static int slot_held(le_engine* e, int32_t k, uint32_t origin) {
-  return (line_open(e) && le_budget_held(e, k, origin)) || le_inst_held(e, k, origin);
+  return (e->inst_notes_timed && le_budget_held(e, k, origin)) || le_inst_held(e, k, origin);
 }
 
 /* Every device instance of slot k stops (its voices fade). */
@@ -1146,8 +1142,15 @@ void le_instruments_midi_event(le_engine* e, int32_t port,
     return;
   }
   if (cc && d2 < 64) {
-    all_note_off(e, origin);    /* a remapped switch let go */
-    slot_sustain(e, -1, origin, 0); /* a CC64 let go */
+    /* a remapped switch let go, and a CC64 let go. One question for both: a
+     * burst of these is the most a block carries. */
+    if (e->inst_notes_timed) {
+      all_note_off(e, origin);
+      slot_sustain(e, -1, origin, 0);
+    } else {
+      le_inst_note_off(e, origin);
+      le_inst_pedal(e, -1, origin, 0);
+    }
   }
   if (!note_on && !cc && type != 0xE0 && type != 0xD0) return;
   if (type == 0xE0 && (d1 | (d2 << 7)) == 8192) {
@@ -1497,7 +1500,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
   e->inst_bus_live = s != NULL && frames <= LE_INST_BUS_FRAMES;
   if (s == NULL) return;
   /* after the rings and the MIDI drain, so a MIDI note counts this block */
-  if (e->inst_budget->room > 0) {
+  if (e->inst_notes_timed) {
     le_budget_begin(e, frames);
   } else {
     enforce_voice_budget(e, s);

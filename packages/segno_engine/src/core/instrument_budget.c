@@ -315,7 +315,7 @@ void le_budget_forget(le_engine* e, int32_t slot, uint32_t mask, uint32_t value)
 
 static int32_t added_by(le_engine* e, const le_budget_event* ev, int32_t more) {
   const le_inst_device* dv = le_inst_device_find(e->inst_device[ev->slot]);
-  if (dv == NULL) return 1; /* a patch voice */
+  if (dv == NULL) return le_synth_voices_added(e->synth, ev->slot, ev->note);
   return dv->voices_added(device_at(e, (int32_t)(dv - le_inst_devices), ev->slot), more, ev->note,
                           (float)ev->velocity);
 }
@@ -429,10 +429,14 @@ void le_budget_begin(le_engine* e, uint32_t frames) {
 
 /* ---- the rest ---- */
 
-void le_budget_init(le_budget* b) { memset(b, 0, sizeof(*b)); }
+void le_budget_init(le_engine* e) {
+  memset(e->inst_budget, 0, sizeof(*e->inst_budget));
+  e->inst_notes_timed = 0;
+}
 
 void le_budget_set_room(le_engine* e, int32_t ns_per_frame) {
   e->inst_budget->room = ns_per_frame;
+  e->inst_notes_timed = ns_per_frame > 0;
   while (ns_per_frame == 0 && e->inst_budget->count > 0) take(e);
 }
 
