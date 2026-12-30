@@ -8,7 +8,7 @@
 #include "rt_alloc.h"
 
 /* The most frames an effect is given at once. */
-#define FX_CHUNK 256
+#define FX_CHUNK LE_FX_STRIP_FRAMES
 
 /* ---- the chain's mixer: its volume and pan ---- */
 
@@ -93,6 +93,39 @@ static const le_inst_fx* const kEffects[] = {
     &le_ifx_chorus,
     &le_ifx_phaser,
     &le_ifx_limiter,
+    &le_ifx_eq_eight,
+    &le_ifx_utility,
+    &le_ifx_compressor,
+    &le_ifx_drum_buss,
+    &le_ifx_echo,
+    &le_ifx_redux,
+    &le_ifx_glue,
+    &le_ifx_eq_three,
+    &le_ifx_hybrid,
+    &le_ifx_overdrive,
+    &le_ifx_pedal,
+    &le_ifx_old_chorus,
+    &le_ifx_auto_pan,
+    &le_ifx_shifter,
+    &le_ifx_auto_filter,
+    &le_ifx_old_auto_filter,
+    &le_ifx_multiband,
+    &le_ifx_grain_delay,
+    &le_ifx_erosion,
+    &le_ifx_tube,
+    &le_ifx_vinyl,
+    &le_ifx_gate,
+    &le_ifx_old_flanger,
+    &le_ifx_old_phaser,
+    &le_ifx_old_redux,
+    &le_ifx_filter_delay,
+    &le_ifx_roar,
+    &le_ifx_spectral_time,
+    &le_ifx_vocoder,
+    &le_ifx_resonators,
+    &le_ifx_corpus,
+    &le_ifx_beat_repeat,
+    &le_ifx_spectral_resonator,
 };
 
 const le_inst_fx* le_inst_fx_find(int32_t id) {
@@ -111,9 +144,13 @@ LE_EXPORT int32_t le_inst_fx_defaults(int32_t effect, float* out, int32_t count)
 
 /* ---- the strip ---- */
 
+/* Longer than any effect without a `holds` plays nothing before a repeat. */
+#define KEEPS_SECONDS 10
+
 typedef struct fx_entry {
   const le_inst_fx* fx;
   void* d;
+  void* loaded; /* what it made of its sound, or NULL */
   /* the parameters, set by the control thread and taken by the audio
    * thread when the revision moved */
   _Atomic float bits[LE_INST_FX_MAX_PARAMS];
@@ -130,15 +167,31 @@ struct le_fx_strip {
   le_fx_strip* next; /* on the retired list */
   int32_t count;
   int32_t fade; /* the frames a change fades over (5 ms) */
+  int32_t latency; /* of its effects that were on when it was built */
+  int32_t keeps;   /* le_fx_strip_keeps */
+  int counts;      /* le_fx_strip_counts */
+  double song;     /* audio thread: the beats at the next frame, as it counts them */
   fx_entry e[]; /* `count`, then the instances */
 };
 
 static size_t aligned(size_t n) { return (n + 63u) & ~(size_t)63u; }
 
+void le_fx_strip_free(le_fx_strip* s) {
+  if (s == NULL) return;
+  for (int32_t i = 0; i < s->count; ++i) le_rt_free(s->e[i].loaded);
+  le_rt_free(s);
+}
+
+int32_t le_fx_strip_keeps(const le_fx_strip* s) { return s != NULL ? s->keeps : 0; }
+
+int le_fx_strip_counts(const le_fx_strip* s) { return s != NULL && s->counts; }
+
+int32_t le_fx_strip_latency(const le_fx_strip* s) { return s != NULL ? s->latency : 0; }
+
 static void free_list(le_fx_strip* s) {
   while (s != NULL) {
     le_fx_strip* next = s->next;
-    le_rt_free(s);
+    le_fx_strip_free(s);
     s = next;
   }
 }
@@ -152,8 +205,15 @@ static int take_values(const le_inst_fx* fx, const float* values, float* out) {
   return 1;
 }
 
-int32_t le_fx_slot_set(le_fx_slot* s, int32_t sample_rate, const int32_t* effects, int32_t count,
-                       const float* values) {
+/* Whether `fx` can be handed `s`, which holds nothing or a whole sound. */
+static int sound_ok(const le_inst_fx_sound* s, const le_inst_fx* fx) {
+  return s->frames == 0 ||
+         (s->frames > 0 && s->samples != NULL && s->sample_rate > 0 && fx->load != NULL &&
+          (s->channels == 1 || s->channels == 2 || s->channels == 4));
+}
+
+int32_t le_fx_strip_new(int32_t sample_rate, const int32_t* effects, int32_t count,
+                        const float* values, const le_inst_fx_sound* sounds, le_fx_strip** out) {
   if (count < 0 || count > LE_INST_FX_MAX || (count > 0 && effects == NULL)) {
     return LE_ERR_INVALID;
   }
@@ -164,6 +224,7 @@ int32_t le_fx_slot_set(le_fx_slot* s, int32_t sample_rate, const int32_t* effect
   for (int32_t i = 0; i < count; ++i) {
     const le_inst_fx* fx = le_inst_fx_find(effects[i]);
     if (fx == NULL || !take_values(fx, from, v)) return LE_ERR_INVALID;
+    if (sounds != NULL && !sound_ok(&sounds[i], fx)) return LE_ERR_INVALID;
     if (from != NULL) from += fx->params;
     bytes += aligned(fx->size(sample_rate));
   }
@@ -182,13 +243,35 @@ int32_t le_fx_slot_set(le_fx_slot* s, int32_t sample_rate, const int32_t* effect
       atomic_store_explicit(&e->bits[p], v[p], memory_order_relaxed);
     }
     e->on = e->target = v[0];
+    if (v[0] != 0.0f && e->fx->latency != NULL) strip->latency += e->fx->latency(sample_rate, v);
+    /* those of ten seconds at the most share them */
+    if (e->fx->reset != NULL && strip->keeps == 0) strip->keeps = KEEPS_SECONDS * sample_rate;
+    if (e->fx->holds != NULL) strip->keeps += e->fx->holds(sample_rate, v);
+    strip->counts |= e->fx->counts;
     e->fx->init(e->d, sample_rate, v);
+    if (sounds != NULL && sounds[i].frames > 0) {
+      e->loaded = e->fx->load(sample_rate, v, &sounds[i]);
+      if (e->loaded == NULL) {
+        le_fx_strip_free(strip);
+        return LE_ERR_CAPACITY;
+      }
+      e->fx->give(e->d, e->loaded);
+    }
     if (from != NULL) from += e->fx->params;
     at += aligned(e->fx->size(sample_rate));
   }
+  *out = strip;
+  return LE_OK;
+}
+
+int32_t le_fx_slot_set(le_fx_slot* s, int32_t sample_rate, const int32_t* effects, int32_t count,
+                       const float* values, const le_inst_fx_sound* sounds) {
+  le_fx_strip* strip = NULL;
+  const int32_t result = le_fx_strip_new(sample_rate, effects, count, values, sounds, &strip);
+  if (result != LE_OK) return result;
   s->current = strip;
   /* one the audio thread never took is free at once */
-  le_rt_free(atomic_exchange_explicit(&s->pending, strip, memory_order_acq_rel));
+  le_fx_strip_free(atomic_exchange_explicit(&s->pending, strip, memory_order_acq_rel));
   free_list(atomic_exchange_explicit(&s->retired, NULL, memory_order_acquire));
   return LE_OK;
 }
@@ -266,17 +349,34 @@ static void run_entry(fx_entry* e, float* l, float* r, int32_t n, float step) {
   e->clearing = e->on == 0.0f && e->target == 0.0f && e->fx->reset != NULL;
 }
 
-static void run_strip(le_fx_strip* s, float* l, float* r, int32_t n, float bpm) {
+/* Where the song is for the strip's effects in the `n` frames to come. */
+static le_inst_beat follow_song(le_fx_strip* s, const le_inst_beat* beat, int32_t n) {
+  le_inst_beat now = *beat;
+  now.at = s->song;
+  if (beat->running) {
+    const double laps = beat->lap > 0.0 ? round((s->song - beat->at) / beat->lap) : 0.0;
+    now.at = beat->at + laps * beat->lap;
+    now.jumped = fabs(now.at - s->song) > 2.0 * beat->frame;
+    if (now.jumped) now.at = beat->at;
+  }
+  s->song = now.at + (double)n * beat->frame;
+  return now;
+}
+
+void le_fx_strip_run(le_fx_strip* s, float* l, float* r, int32_t n, const le_inst_beat* beat) {
   const float step = 1.0f / (float)s->fade;
+  const le_inst_beat now = follow_song(s, beat, n);
   for (int32_t i = 0; i < s->count; ++i) {
     fx_entry* e = &s->e[i];
     take_params(e);
-    if (bpm > 0.0f && e->fx->set_tempo != NULL) e->fx->set_tempo(e->d, bpm);
+    if (beat->bpm > 0.0f && e->fx->set_tempo != NULL) e->fx->set_tempo(e->d, beat->bpm);
+    if (beat->frame > 0.0 && e->fx->set_beat != NULL) e->fx->set_beat(e->d, &now);
     run_entry(e, l, r, n, step);
   }
 }
 
-void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames, float bpm) {
+void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames,
+                        const le_inst_beat* beat) {
   /* A new strip waits for the fade of the one before it, so at most two
    * play at once. */
   if (!s->fading && atomic_load_explicit(&s->pending, memory_order_relaxed) != NULL) {
@@ -284,22 +384,25 @@ void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames
     s->fading = 1;
     s->leave_pos = 0;
     s->playing = atomic_exchange_explicit(&s->pending, NULL, memory_order_acq_rel);
+    if (s->playing != NULL && s->leaving != NULL) s->playing->song = s->leaving->song;
   }
   if (s->playing == NULL) return;
   for (int32_t f0 = 0; f0 < frames; f0 += FX_CHUNK) {
     const int32_t n = frames - f0 < FX_CHUNK ? frames - f0 : FX_CHUNK;
     float* l = left + f0;
     float* r = right + f0;
+    le_inst_beat now = *beat;
+    now.at += (double)f0 * beat->frame;
     if (!s->fading) {
-      run_strip(s->playing, l, r, n, bpm);
+      le_fx_strip_run(s->playing, l, r, n, &now);
       continue;
     }
     /* both play, the one before fading into the new one */
     float tl[FX_CHUNK], tr[FX_CHUNK];
     memcpy(tl, l, sizeof(float) * (size_t)n);
     memcpy(tr, r, sizeof(float) * (size_t)n);
-    run_strip(s->playing, l, r, n, bpm);
-    if (s->leaving != NULL) run_strip(s->leaving, tl, tr, n, bpm);
+    le_fx_strip_run(s->playing, l, r, n, &now);
+    if (s->leaving != NULL) le_fx_strip_run(s->leaving, tl, tr, n, &now);
     const int32_t fade = s->playing->fade;
     for (int32_t i = 0; i < n && s->leave_pos < fade; ++i, ++s->leave_pos) {
       const float g = 1.0f - (float)(s->leave_pos + 1) / (float)fade;
@@ -314,7 +417,7 @@ void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames
   }
 }
 
-static void cut_strip(le_fx_strip* s) {
+void le_fx_strip_cut(le_fx_strip* s) {
   for (int32_t i = 0; s != NULL && i < s->count; ++i) {
     fx_entry* e = &s->e[i];
     if (e->fx->reset == NULL || (e->on == 0.0f && e->target == 0.0f)) continue;
@@ -326,14 +429,14 @@ static void cut_strip(le_fx_strip* s) {
 }
 
 void le_fx_slot_cut(le_fx_slot* s) {
-  cut_strip(s->playing);
-  cut_strip(s->leaving);
+  le_fx_strip_cut(s->playing);
+  le_fx_strip_cut(s->leaving);
 }
 
 void le_fx_slot_clear(le_fx_slot* s) {
-  le_rt_free(s->playing);
-  le_rt_free(s->leaving);
-  le_rt_free(atomic_load_explicit(&s->pending, memory_order_relaxed));
+  le_fx_strip_free(s->playing);
+  le_fx_strip_free(s->leaving);
+  le_fx_strip_free(atomic_load_explicit(&s->pending, memory_order_relaxed));
   free_list(atomic_load_explicit(&s->retired, memory_order_relaxed));
   s->current = s->playing = s->leaving = NULL;
   atomic_store_explicit(&s->pending, NULL, memory_order_relaxed);

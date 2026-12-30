@@ -165,17 +165,9 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
   Future<void> saveAsSound() async {
     final sound = state.sound;
     if (sound == null) return;
-    final copy = AbletonSound(
-      device: sound.device,
-      presetName: sound.presetName,
-      values: Map.unmodifiable(state.values),
-      wavetables: sound.wavetables,
-      zones: sound.zones,
-      effects: sound.effects,
-    );
     final saved = await _settings.saveSound(
       name: sound.presetName,
-      sound: copy,
+      sound: sound.withValues(state.values),
     );
     if (isClosed) return;
     emit(

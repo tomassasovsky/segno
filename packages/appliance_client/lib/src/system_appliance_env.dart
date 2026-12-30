@@ -67,7 +67,10 @@ class SystemApplianceEnv implements ApplianceEnv {
   void writeTextSync(String path, String contents) {
     final file = File(path);
     file.parent.createSync(recursive: true);
-    file.writeAsStringSync(contents);
+    // Beside it, then in its place: a full drive leaves the old one whole.
+    File('$path.part')
+      ..writeAsStringSync(contents, flush: true)
+      ..renameSync(path);
   }
 
   @override

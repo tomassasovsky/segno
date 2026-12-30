@@ -13,6 +13,7 @@ import 'package:segno/audio_setup/view/audio_interfaces.dart';
 import 'package:segno/audio_setup/view/console/cable_test_dialog.dart';
 import 'package:segno/common/leave_guard.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/settings/view/setup_kit.dart';
@@ -214,8 +215,9 @@ class _Pair extends StatelessWidget {
 }
 
 /// The interface: its picture, name and channel counts, whether it is there,
-/// and Change interface. A device that could not be opened, or an apply the
-/// interface turned down, is said under the title.
+/// and Change interface. A device that could not be opened, an apply the
+/// interface turned down, or a USB port it should not use, is said under the
+/// title.
 class _InterfaceBlock extends StatelessWidget {
   const new();
 
@@ -225,6 +227,7 @@ class _InterfaceBlock extends StatelessWidget {
     final state = context.watch<AudioSetupCubit>().state;
     final shown = state.shown;
     final devices = audioInterfacesOf(
+      l10n,
       state,
       playbackId: shown.playbackDeviceId,
       captureId: shown.captureDeviceId,
@@ -255,7 +258,14 @@ class _InterfaceBlock extends StatelessWidget {
             : l10n.systemDefault);
     final inputs = current?.inputChannels ?? status.inputChannels;
     final outputs = current?.outputChannels ?? status.outputChannels;
-    final outcome = _outcome(context.setupPalette, l10n, state);
+    final outcome =
+        _outcome(context.setupPalette, l10n, state) ??
+        (drafted || state.sharedPortDevice.isEmpty
+            ? null
+            : (
+                text: l10n.sharedPortTitle(state.sharedPortDevice),
+                color: context.setupPalette.amber,
+              ));
     return SetupBlock(
       title: l10n.setupIoInterface,
       help: outcome?.text,
@@ -774,6 +784,10 @@ class _SignalBlock extends StatelessWidget {
       return outputs > 0 &&
           List.generate(outputs, looper.isOutputEnabled).every((on) => !on);
     });
+    // Sound needs the factory effects; pressing its row reads them again.
+    final effectsFailed = context.select<FxCatalogueCubit, bool>(
+      (cubit) => cubit.state.status == FxCatalogueStatus.failed,
+    );
     return SetupBlock(
       title: l10n.setupIoSignal,
       help: silent ? l10n.audioNoOutputsBanner : null,
@@ -789,7 +803,9 @@ class _SignalBlock extends StatelessWidget {
         SetupLinkRow(
           key: const Key('audio_routing_row'),
           label: l10n.setupIoRouting,
-          sub: l10n.setupIoRoutingSub,
+          sub: effectsFailed
+              ? l10n.fxCatalogueFailedRow
+              : l10n.setupIoRoutingSub,
           onTap: () => unawaited(openSound()),
         ),
         SetupLinkRow(

@@ -215,7 +215,9 @@ void le_synth_sustain_off(le_synth* s, uint32_t origin);
 /* Sets one expression value of `inst`: kind LE_SYNTH_BEND (-1..1, two
  * semitones), LE_SYNTH_MOD or LE_SYNTH_PRESSURE (0..1); clamped. Applies
  * from the next control block. */
-enum { LE_SYNTH_BEND = 0, LE_SYNTH_MOD = 1, LE_SYNTH_PRESSURE = 2 };
+/* LE_SYNTH_SLIDE, 0..1, is a rack chain's own (le_inst_chain.slide), not a
+ * controller's: a synth that has no such source ignores it, as this one does. */
+enum { LE_SYNTH_BEND = 0, LE_SYNTH_MOD = 1, LE_SYNTH_PRESSURE = 2, LE_SYNTH_SLIDE = 3 };
 void le_synth_expression(le_synth* s, int32_t inst, int32_t kind, float value);
 
 /* A device gone, a binding retired or an instrument's MIDI route changed:

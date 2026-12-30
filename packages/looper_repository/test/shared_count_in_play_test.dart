@@ -60,7 +60,7 @@ void main() {
             expect(engine.setTempo(120), le.EngineResult.ok);
             engine.pump(frames: 0);
             expect(engine.record(channel: 6), le.EngineResult.ok);
-            engine.pump(frames: 800, input: .3);
+            engine.pump(frames: 4000, input: .3); // one beat at 120
             expect(engine.stopTrack(channel: 6), le.EngineResult.ok);
             engine.pump(frames: 256);
             expect(engine.snapshot().tracks[6].state, le.TrackState.stopped);

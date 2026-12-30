@@ -485,7 +485,7 @@ static void le_rfft_inv(const le_rfft_plan* p, const float* re,
  * before any of them reads it (engine_fx.c builds its own under pthread_once).
  * Periodic form (divide by n, not n-1) gives correct constant-overlap-add for
  * the STFT. */
-static void le_hann_init(float* table, int n, int* ready) {
+static inline void le_hann_init(float* table, int n, int* ready) {
   if (*ready) {
     return;
   }
