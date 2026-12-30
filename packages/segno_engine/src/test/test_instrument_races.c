@@ -27,7 +27,10 @@
  * one harmonic at a time, so each change builds a wave on that thread,
  * while the audio thread plays a held note on that wave. TSAN checks that
  * no set is written while the callback plays it, and at the end the set
- * played is the wave of the last values. */
+ * played is the wave of the last values.
+ *
+ * The fifth (SEG-341) floods a small notes' room while the control thread
+ * changes the room, the sounds, a rack and the MIDI port. */
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -37,6 +40,7 @@
 
 #include "engine_instruments.h"
 #include "engine_private.h"
+#include "instrument_budget.h"
 #include "operator_voice.h"
 #include "le_midi_port.h"
 #include "segno_engine_api.h"
@@ -406,9 +410,94 @@ static int user_wave_scenario(void) {
   return 0;
 }
 
+/* ---- the notes' room, with notes in the line (SEG-341) ----
+ *
+ * MIDI notes flood a small room, so the line always holds some, while the
+ * control thread changes the room and the sounds, replaces a rack, resets an
+ * instrument and unplugs the port. When the keys are up nothing is left. */
+
+#ifdef RACE_TSAN
+#define ROOM_CHANGES 600
+#else
+#define ROOM_CHANGES 4000
+#endif
+
+static int put_rack(int32_t slot) {
+  const le_inst_range all = {0, 127, 0, 127};
+  const le_inst_chain c = {.rack = -1, .device = LE_INST_DEVICE_DRIFT, .pad_note = -1,
+                           .key = all, .velocity = all, .out = -1};
+  return le_engine_begin_instrument_rack(g_engine, slot) == LE_OK &&
+         le_engine_add_rack_chain(g_engine, slot, &c, NULL) == 0 &&
+         le_engine_commit_instrument_rack(g_engine, slot) == LE_OK &&
+         le_engine_set_instrument_device(g_engine, slot, LE_INST_DEVICE_RACK, NULL) == LE_OK;
+}
+
+static int room_scenario(void) {
+  g_engine = le_engine_create();
+  le_inst_routes r;
+  memset(&r, 0, sizeof(r));
+  for (int k = 0; k < 2; ++k) {
+    r.inst[k].midi_enabled = 1;
+    r.inst[k].port = 2;
+    r.inst[k].high = 127;
+  }
+  memset(&g_capture, 0, sizeof(g_capture));
+  le_midi* m = (le_midi*)(void*)&g_capture;
+  if (g_engine == NULL || le_engine_configure(g_engine, 48000, 2, 2, 48000) != LE_OK ||
+      le_engine_set_instrument_device(g_engine, 0, LE_INST_DEVICE_DRIFT, NULL) != LE_OK ||
+      !put_rack(1) || le_engine_set_instrument_routes(g_engine, &r) != LE_OK ||
+      le_engine_set_notes_room(g_engine, 2000) != LE_OK ||
+      le_engine_attach_midi_input(g_engine, m, 2) != LE_OK) {
+    printf("FAIL: notes room setup\n");
+    return 1;
+  }
+  atomic_store(&g_stop, 0);
+  atomic_store(&g_pairs, 0);
+  atomic_store(&g_engine->a_running, 1);
+  pthread_t audio, midi;
+  pthread_create(&audio, NULL, audio_main, NULL);
+  pthread_create(&midi, NULL, midi_main, NULL);
+  for (int i = 0; i < ROOM_CHANGES; ++i) {
+    switch (i % 6) {
+      case 0: le_engine_set_notes_room(g_engine, i % 4 == 0 ? 0 : 500 + i % 3000); break;
+      case 1: put_rack(1); break;
+      case 2: le_engine_reset_instrument(g_engine, 0); break;
+      case 3: le_engine_set_instrument(g_engine, 0, le_synth_patch_find("pad"), NULL); break;
+      case 4: le_engine_set_instrument_device(g_engine, 0, LE_INST_DEVICE_DRIFT, NULL); break;
+      default:
+        le_engine_detach_midi_input(g_engine, 2);
+        le_engine_attach_midi_input(g_engine, m, 2);
+        break;
+    }
+    spin(2000);
+  }
+  le_engine_detach_midi_input(g_engine, 2);
+  atomic_store(&g_stop, 1);
+  pthread_join(midi, NULL);
+  pthread_join(audio, NULL);
+  atomic_store(&g_engine->a_running, 0);
+  static float in[64], out[64];
+  for (int b = 0; b < 6000; ++b) le_engine_process(g_engine, out, in, 32);
+  int32_t left = le_synth_active(g_engine->synth, -1) + g_engine->inst_budget->count;
+  for (int k = 0; k < 2; ++k) {
+    for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+      left += le_inst_devices[i].active(le_instruments_device(g_engine, le_inst_devices[i].id, k));
+    }
+  }
+  printf("notes room: %llu pairs, %d changes, %d notes left\n",
+         (unsigned long long)atomic_load(&g_pairs), ROOM_CHANGES, left);
+  le_engine_destroy(g_engine);
+  if (atomic_load(&g_pairs) == 0 || left != 0) {
+    printf("FAIL: a note stayed in the line or held\n");
+    return 1;
+  }
+  return 0;
+}
+
 int main(void) {
   if (rings_scenario() != 0 || routing_scenario() != 0 ||
-      stopped_publish_scenario() != 0 || user_wave_scenario() != 0) {
+      stopped_publish_scenario() != 0 || user_wave_scenario() != 0 ||
+      room_scenario() != 0) {
     return 1;
   }
   printf("ALL PASSED\n");
