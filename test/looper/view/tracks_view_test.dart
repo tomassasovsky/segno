@@ -8124,6 +8124,44 @@ void main() {
           )
           .opacity;
 
+      const recording = PerformanceRecorderArmed(
+        elapsed: Duration(minutes: 3, seconds: 42),
+        overrun: false,
+      );
+
+      // The backing pill beside the centre: with the REC timer too, the
+      // instrument's button has no room.
+      void showBacking() {
+        backing = stageBacking(
+          const BackingCubitState(
+            backing: BackingState(
+              loaded: BackingItem(digest: 'a', name: 'Backing'),
+              player: BackingPlayerState(
+                transport: BackingTransport.playing,
+                position: 42 * 48000,
+                frames: 190 * 48000,
+                sampleRate: 48000,
+              ),
+            ),
+          ),
+        );
+      }
+
+      // The words are up and can be seen: text is found at opacity 0 too.
+      Future<void> expectWords(WidgetTester tester) async {
+        // What stood there fades out before they fade in.
+        for (var frame = 0; frame < 10; frame++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        final words = find.text('Next instrument');
+        expect(words, findsOneWidget);
+        final fades = tester.widgetList<FadeTransition>(
+          find.ancestor(of: words, matching: find.byType(FadeTransition)),
+        );
+        expect(fades, isNotEmpty);
+        expect(fades.map((fade) => fade.opacity.value), everyElement(1));
+      }
+
       for (final (command, first, name, place) in [
         (ControlCommand.instrumentNext, 'Bass', 'Lead', '2 of 3 · Next: Pads'),
         (
@@ -8180,7 +8218,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
 
         await press(tester);
-        expect(find.text('Next instrument'), findsOneWidget);
+        await expectWords(tester);
         await tester.pump(const Duration(seconds: 5));
         notices.clear('lost');
         await tester.pump(const Duration(seconds: 1));
@@ -8201,49 +8239,50 @@ void main() {
         expect(shown(tester), 0);
 
         await press(tester);
-        expect(find.text('Next instrument'), findsOneWidget);
+        await expectWords(tester);
         await tester.pump(const Duration(seconds: 5));
       });
 
       testWidgets('gives way to the words where the band has no room for its '
           'name', (tester) async {
-        backing = stageBacking(
-          const BackingCubitState(
-            backing: BackingState(
-              loaded: BackingItem(digest: 'a', name: 'Backing'),
-              player: BackingPlayerState(
-                transport: BackingTransport.playing,
-                position: 42 * 48000,
-                frames: 190 * 48000,
-                sampleRate: 48000,
-              ),
-            ),
-          ),
-        );
+        showBacking();
         whenListen(
           performanceRecorder,
           const Stream<PerformanceRecorderState>.empty(),
-          initialState: const PerformanceRecorderArmed(
-            elapsed: Duration(minutes: 3, seconds: 42),
-            overrun: false,
-          ),
-        );
-        seed(
-          const LooperState(
-            transport: TransportState(
-              tempoBpm: 120,
-              tempoSource: TempoSource.manual,
-              countingIn: true,
-              countInBeatsLeft: 3,
-            ),
-            tracks: [Track()],
-          ),
+          initialState: recording,
         );
         await pumpListening(tester);
         expect(key('stage_keyboard_button'), findsNothing);
 
         await press(tester);
-        expect(find.text('Next instrument'), findsOneWidget);
+        await expectWords(tester);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text('Next instrument'), findsNothing);
+      });
+
+      testWidgets('gives way to the words where the band filled up during an '
+          'earlier message', (tester) async {
+        showBacking();
+        final states = StreamController<PerformanceRecorderState>();
+        addTearDown(states.close);
+        whenListen(
+          performanceRecorder,
+          states.stream,
+          initialState: const PerformanceRecorderIdle(),
+        );
+        await pumpListening(tester);
+        expect(key('stage_keyboard_button'), findsOneWidget);
+        await report(
+          tester,
+          ExternalFeedback(values: {const MasterGainTarget(): 0.5}),
+        );
+        states.add(recording);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        await press(tester);
+        await expectWords(tester);
         await tester.pump(const Duration(seconds: 5));
         await tester.pump(const Duration(seconds: 1));
         expect(find.text('Next instrument'), findsNothing);

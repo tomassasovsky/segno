@@ -92,7 +92,25 @@ class StageTopBar extends StatefulWidget {
 class _StageTopBarState extends State<StageTopBar> {
   final _KeyboardFit _keyboard = _KeyboardFit();
 
-  bool _namesInstrument() => _keyboard.fits;
+  @override
+  void initState() {
+    super.initState();
+    _keyboard.addListener(_decideAgain);
+  }
+
+  @override
+  void dispose() {
+    _keyboard.dispose();
+    super.dispose();
+  }
+
+  bool _namesInstrument() => _keyboard.value;
+
+  /// The layout found that the button's room came or went: what the band says
+  /// of a press depends on it, so it is built again after this frame.
+  void _decideAgain() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted) setState(() {});
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -152,8 +170,8 @@ class _StageTopBarState extends State<StageTopBar> {
 /// Whether the band has room for the keyboard's button, as it was last laid
 /// out with no message up. A message makes the readouts beside it shorter, so
 /// its own time does not count: the answer holds until it has gone.
-class _KeyboardFit {
-  bool fits = false;
+class _KeyboardFit extends ValueNotifier<bool> {
+  new() : super(false);
 }
 
 /// Menu and Lock (`Top band: icon Lock`). Nothing beside them moves
@@ -812,7 +830,7 @@ class _BandRowState extends State<_BandRow>
                 child: AbsorbPointer(
                   absorbing: widget.locked,
                   child: StageNoticeMessage(
-                    namesInstrument: () => widget.keyboard.fits,
+                    namesInstrument: () => widget.keyboard.value,
                     standing: switch (widget.reason) {
                       final reason? => StageModeReason(
                         reason,
@@ -1059,7 +1077,7 @@ class _BandLayout extends MultiChildLayoutDelegate {
       math.min(centre - nameRight - _clear, trailingLeft - _clear - centre),
     );
     final fits = keyboard && 2 * half >= keyboardRoom;
-    if (pillShort.value == 0) keyboardFit.fits = fits;
+    if (pillShort.value == 0) keyboardFit.value = fits;
     final button = layoutChild(
       _Band.keyboard,
       BoxConstraints(maxWidth: fits ? 2 * half : 0, maxHeight: size.height),
