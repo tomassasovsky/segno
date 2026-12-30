@@ -4,7 +4,7 @@
 
 A saved session is a directory (a `.segno` **bundle**) holding a JSON manifest,
 one WAV per audio layer, and a flattened mixdown. This document describes the
-current **v32** schema. Decode accepts the current schema only (see
+current **v33** schema. Decode accepts the current schema only (see
 [Versioning](#versioning)).
 
 Related: the performance-capture path stores retiring layers with its own
@@ -24,6 +24,7 @@ sessions/
       <hex>.wav           # a layer: mono 32-bit-float WAV
       <hex>_stereo.wav    # v19: a layer's heard image, stereo 32-bit float
       ...
+  setlists.json           # the setlists, and the set being played
   <folder>/               # a directory with no manifest: one level of folders
     <id>/                 # a filed bundle, same shape
 ```
@@ -53,6 +54,13 @@ level deep; bundles directly under the root are "Unfiled". Moving a bundle is
 a directory rename. A manifest-less directory that holds `audio/`, layer WAVs
 or a `mixdown.wav` is an interrupted save, not a folder: the catalog lists it
 nowhere and leaves it alone, and a folder holding one cannot be deleted.
+
+**Setlists.** `setlists.json` sits beside the bundles and is not part of any
+of them: `{"version": 1, "setlists": [{"id", "name", "songs": [{"session",
+"savedLoops"}]}], "playing": {"setlist", "song"}}`. `session` is a bundle's
+id. `savedLoops` opens the song with the loops it holds; otherwise it opens
+with every track empty. `playing` is there while a set is played. A song whose
+bundle is gone is left out as the file is read.
 
 **Saving.** A new session is written in its own directory: an empty
 `mixdown.wav` first, then the audio, then the manifest, every file and
@@ -272,7 +280,7 @@ Note what is *not* here: there are no per-flag manifest fields, and no per-flag
 settings keys either. Every enable bit and every slot id lives inside the one
 string per chain.
 
-## Manifest schema (v32)
+## Manifest schema (v33)
 
 ```jsonc
 {
@@ -501,7 +509,7 @@ and no pairs, and applies that.
 
 ## Versioning
 
-Writing is always the current version (v32). `Session.fromJson` accepts the
+Writing is always the current version (v33). `Session.fromJson` accepts the
 current version only: any other `version` fails with
 `SessionUnsupportedVersion`, and a non-integer `version` with a
 `FormatException`. Inside the current schema, fields that `toJson` omits at
@@ -678,3 +686,6 @@ envelope):
   instrument rests (`rests`: `modulation`, `pressure` and `slide`, 0 to 1,
   SEG-109). Each is left out when there is none. An older bundle never held
   them.
+- **v33** — An instrument's `midi` block says whether it is a `layer`: played
+  whichever instrument the keyboard plays (SEG-308). In an older bundle none
+  is, so the keyboard plays its instruments one at a time.

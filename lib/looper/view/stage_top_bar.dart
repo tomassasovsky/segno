@@ -2,16 +2,20 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/model/foot_speed.dart' show speedFactorLabel;
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/view/library_manage.dart';
+import 'package:segno/looper/cubit/keyboard_instrument_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
@@ -23,6 +27,7 @@ import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
+import 'package:segno/looper/view/stage_keyboard_panel.dart';
 import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_menu.dart';
 import 'package:segno/looper/view/stage_mode_reason.dart';
@@ -103,12 +108,18 @@ class StageTopBar extends StatelessWidget {
           child: StageBackingPanelHost(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: bandInset),
-              child: _NarrowScale(
-                child: _BandRow(
-                  locked: locked,
-                  reason: reason,
-                  message: reason != null || StageNoticeMessage.shows(context),
-                  backing: StageBackingPill.roomOf(context),
+              child: BlocProvider(
+                create: (context) => KeyboardInstrumentCubit(
+                  instruments: context.read<InstrumentRepository?>(),
+                ),
+                child: _NarrowScale(
+                  child: _BandRow(
+                    locked: locked,
+                    reason: reason,
+                    message:
+                        reason != null || StageNoticeMessage.shows(context),
+                    backing: StageBackingPill.roomOf(context),
+                  ),
                 ),
               ),
             ),
@@ -285,6 +296,84 @@ class _NarrowScale extends StatelessWidget {
   );
 }
 
+/// The line under the session name: the foot mode's chip, then the set being
+/// played.
+class _UnderName extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final chip = context.select<ControlCubit, bool>(
+      (cubit) => cubit.state.mode != InteractionMode.record,
+    );
+    final setlist = context.select<ControlCubit, bool>(
+      (cubit) => cubit.state.sessionCatalogue.setlist != null,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 14,
+      children: [
+        if (chip) const _FootModeChip(),
+        if (setlist) const Flexible(child: _SetlistLine()),
+      ],
+    );
+  }
+}
+
+/// The set being played (SEG-309): the song's place and the one after it, or
+/// the song that waits for the loops to stop.
+class _SetlistLine extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final catalogue = context.select<ControlCubit, FootSessionCatalogue>(
+      (cubit) => cubit.state.sessionCatalogue,
+    );
+    final setlist = catalogue.setlist;
+    if (setlist == null) return const SizedBox.shrink();
+    final l10n = context.l10n;
+    String nameOf(String id) =>
+        catalogue.sessions.where((s) => s.id == id).firstOrNull?.name ?? '';
+    final waiting = setlist.waiting;
+    final next = setlist.songBy(1);
+    final color = waiting == null
+        ? context.stagePalette.muted
+        : context.stagePalette.sky;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 10,
+      children: [
+        Icon(LucideIcons.listOrdered, size: 24, color: color),
+        Flexible(
+          child: AppText(
+            waiting != null
+                ? l10n.stageSongWaits(nameOf(waiting))
+                : next != null
+                ? l10n.stageSongPlace(
+                    setlist.numberOf(setlist.now),
+                    setlist.songs.length,
+                    nameOf(next),
+                  )
+                : l10n.stageSongLast(
+                    setlist.numberOf(setlist.now),
+                    setlist.songs.length,
+                  ),
+            key: const Key('stage_setlist'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: color,
+              fontSize: 22,
+              fontWeight: waiting == null ? FontWeight.w500 : FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Under the session name in a foot mode: the mode, outlined in its colour,
 /// `CUSTOM MODE`, and in Mute, `MUTE MODE`, whose columns look like Record's. A
 /// tap leaves the mode as the MODE pedal does, for the player's Record or Mute,
@@ -429,6 +518,9 @@ class _BandButton extends StatefulWidget {
     required this.onTap,
     required this.child,
     this.inverted = false,
+    this.height = size,
+    this.wide = false,
+    this.edge,
     super.key,
   });
 
@@ -436,6 +528,13 @@ class _BandButton extends StatefulWidget {
   final VoidCallback onTap;
   final Widget child;
   final bool inverted;
+  final double height;
+
+  /// Whether it is as wide as its contents instead of square.
+  final bool wide;
+
+  /// Its edge at rest, in place of the usual one.
+  final Color? edge;
 
   static const double size = 64;
 
@@ -464,7 +563,7 @@ class _BandButtonState extends State<_BandButton> {
         ? context.stagePalette.ink
         : _pressed
         ? context.stagePalette.edgePressed
-        : context.stagePalette.edge;
+        : widget.edge ?? context.stagePalette.edge;
     return Listener(
       onPointerDown: (_) => _press(true),
       onPointerUp: (_) => _press(false),
@@ -477,9 +576,12 @@ class _BandButtonState extends State<_BandButton> {
           // A press shows at once; turning white eases.
           duration: _pressed ? Duration.zero : _BandButton.morph,
           curve: Curves.easeOut,
-          height: _BandButton.size,
-          width: _BandButton.size,
-          alignment: Alignment.center,
+          height: widget.height,
+          width: widget.wide ? null : _BandButton.size,
+          padding: widget.wide
+              ? const EdgeInsets.symmetric(horizontal: 20)
+              : null,
+          alignment: widget.wide ? null : Alignment.center,
           decoration: BoxDecoration(
             color: fill,
             borderRadius: BorderRadius.circular(12),
@@ -584,6 +686,9 @@ class _BandRowState extends State<_BandRow>
       backing: widget.backing,
       pillShort: _pillShort,
       nameLine: _SessionName.lineOf(context),
+      keyboard: context.select<KeyboardInstrumentCubit, bool>(
+        (cubit) => cubit.state.chosen != null,
+      ),
     ),
     children: [
       LayoutId(
@@ -599,7 +704,7 @@ class _BandRowState extends State<_BandRow>
         id: _Band.footMode,
         child: AbsorbPointer(
           absorbing: widget.locked,
-          child: const _FootModeChip(),
+          child: const _UnderName(),
         ),
       ),
       LayoutId(id: _Band.edited, child: const _EditedWord()),
@@ -645,6 +750,14 @@ class _BandRowState extends State<_BandRow>
         id: _Band.tail,
         child: _BandTail(locked: widget.locked),
       ),
+      // On the centre until a message takes its place.
+      LayoutId(
+        id: _Band.keyboard,
+        child: AbsorbPointer(
+          absorbing: widget.locked,
+          child: _KeyboardButton(fades: _pillShort),
+        ),
+      ),
       // Last, so it is drawn over the readouts when they crowd the centre
       // (a count-in, the REC timer and a backing pill all up).
       LayoutId(
@@ -658,7 +771,11 @@ class _BandRowState extends State<_BandRow>
             builder: (context, box) => OverflowBox(
               maxWidth: math.max(box.maxWidth, _BandLayout.least),
               child: FadeTransition(
-                opacity: widget.backing == null
+                opacity:
+                    widget.backing == null &&
+                        context.select<KeyboardInstrumentCubit, bool>(
+                          (cubit) => cubit.state.chosen == null,
+                        )
                     ? kAlwaysCompleteAnimation
                     : _messageIn,
                 child: AbsorbPointer(
@@ -697,13 +814,28 @@ class _MakesWay extends StatelessWidget {
       alignment: Alignment.centerRight,
       widthFactor: 1 - making.value,
       heightFactor: 1,
-      // Out of the encoder's way as soon as it starts to go.
-      child: IgnorePointer(
-        ignoring: making.value > 0,
-        child: ExcludeFocus(
-          excluding: making.value > 0,
-          child: Opacity(opacity: 1 - making.value, child: child),
-        ),
+      child: _Fades(going: making, child: child!),
+    ),
+    child: child,
+  );
+}
+
+/// [child] as it fades out where it is, out of the encoder's way as soon as
+/// it starts to go.
+class _Fades extends StatelessWidget {
+  const new({required this.going, required this.child});
+
+  final Animation<double> going;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: going,
+    builder: (context, child) => IgnorePointer(
+      ignoring: going.value > 0,
+      child: ExcludeFocus(
+        excluding: going.value > 0,
+        child: Opacity(opacity: 1 - going.value, child: child),
       ),
     ),
     child: child,
@@ -723,15 +855,30 @@ class _MessageClip extends CustomClipper<Rect> {
 }
 
 /// Which of [_BandLayout]'s children.
-enum _Band { name, footMode, edited, message, lead, warnings, backing, tail }
+enum _Band {
+  name,
+  footMode,
+  edited,
+  keyboard,
+  message,
+  lead,
+  warnings,
+  backing,
+  tail,
+}
 
 /// The trailing group at the end, centred on the line, and at the start the
 /// name with the foot mode's chip under it, centred as a pair; the message on
 /// the row's centre, which is the band's, as wide as it can be while it stays
-/// 24 clear of both. `Edited` takes what is free after the name.
+/// 24 clear of both. `Edited` takes what is free after the name. The
+/// keyboard's button has the same centre while there is no message.
 class _BandLayout extends MultiChildLayoutDelegate {
-  new({required this.backing, required this.pillShort, required this.nameLine})
-    : super(relayout: pillShort);
+  new({
+    required this.backing,
+    required this.pillShort,
+    required this.nameLine,
+    required this.keyboard,
+  }) : super(relayout: pillShort);
 
   /// The height of the name's words. Its button is higher and is centred on
   /// them.
@@ -746,6 +893,13 @@ class _BandLayout extends MultiChildLayoutDelegate {
 
   /// How far the pill has made way for a message.
   final Animation<double> pillShort;
+
+  /// Whether there is an instrument for the keyboard's button to name.
+  final bool keyboard;
+
+  /// The least room the keyboard's button shows in: its icon and the start
+  /// of a name.
+  static const double keyboardRoom = 180;
 
   static const double _clear = 24;
 
@@ -846,7 +1000,9 @@ class _BandLayout extends MultiChildLayoutDelegate {
         free - centre - _clear - room / 2,
         timeRoom: free - centre - _clear - tight / 2,
       );
-      pillRoom = alone + (math.min(alone, beside) - alone) * pillShort.value;
+      // The keyboard's button needs the centre as a message does.
+      final short = keyboard ? 1.0 : pillShort.value;
+      pillRoom = alone + (math.min(alone, beside) - alone) * short;
     }
     final pill = layoutChild(
       _Band.backing,
@@ -862,9 +1018,20 @@ class _BandLayout extends MultiChildLayoutDelegate {
     );
     // Centred on the band exactly, never moved: the room is twice the
     // distance from the centre to the nearer neighbour.
-    final half = math.max(
+    final half = math.max<double>(
       0,
       math.min(centre - nameRight - _clear, trailingLeft - _clear - centre),
+    );
+    final button = layoutChild(
+      _Band.keyboard,
+      BoxConstraints(
+        maxWidth: keyboard && 2 * half >= keyboardRoom ? 2 * half : 0,
+        maxHeight: size.height,
+      ),
+    );
+    positionChild(
+      _Band.keyboard,
+      Offset(centre - button.width / 2, middle(button)),
     );
     // Never nothing: a count-in, the REC timer and a backing pill all up
     // can reach past the centre. The message then keeps [crowded] there,
@@ -872,15 +1039,18 @@ class _BandLayout extends MultiChildLayoutDelegate {
     final message = layoutChild(
       _Band.message,
       BoxConstraints(
-        maxWidth: math.max(2 * half.toDouble(), crowded),
+        maxWidth: math.max(2 * half, crowded),
         minHeight: size.height,
         maxHeight: size.height,
       ),
     );
     positionChild(_Band.message, Offset(centre - message.width / 2, 0));
-    // Up to a message's own room, whether one is up or not: the word does
-    // not come and go with messages.
-    final free = math.min(trailingLeft, centre - message.width / 2);
+    // Up to a message's own room and the keyboard's button, whether a message
+    // is up or not: the word does not come and go with messages.
+    final free = math.min(
+      trailingLeft,
+      centre - math.max(message.width, button.width) / 2,
+    );
     final edited = layoutChild(
       _Band.edited,
       BoxConstraints.loose(
@@ -895,7 +1065,9 @@ class _BandLayout extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_BandLayout oldDelegate) =>
-      backing != oldDelegate.backing || nameLine != oldDelegate.nameLine;
+      backing != oldDelegate.backing ||
+      nameLine != oldDelegate.nameLine ||
+      keyboard != oldDelegate.keyboard;
 }
 
 /// Whether the stage marks the open session as edited. One that is not on
@@ -1248,6 +1420,122 @@ class _TempoBlockState extends State<_TempoBlock> {
               style: TextStyle(color: context.stagePalette.muted, fontSize: 20),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The instrument the keyboard plays, on the band's centre (SEG-308): its
+/// name over `1 of 2 · Next: Azizam Lead`, or over `Keyboard` when it is the
+/// only one. A tap opens the panel that chooses it. Nothing without one.
+class _KeyboardButton extends StatefulWidget {
+  const new({required this.fades});
+
+  /// How far the button has faded out for a message. The panel stays.
+  final Animation<double> fades;
+
+  @override
+  State<_KeyboardButton> createState() => _KeyboardButtonState();
+}
+
+class _KeyboardButtonState extends State<_KeyboardButton> {
+  final OverlayPortalController _panel = OverlayPortalController();
+
+  void _toggle() {
+    if (_panel.isShowing) {
+      StageLayers.closeOpen();
+      return;
+    }
+    StageLayers.dismissOpen();
+    setState(_panel.show);
+  }
+
+  void _hide() {
+    if (mounted) setState(_panel.hide);
+  }
+
+  void _openAll() {
+    _hide();
+    unawaited(openInstruments());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final keyboard = context.watch<KeyboardInstrumentCubit>().state;
+    final chosen = keyboard.chosen;
+    if (chosen == null) return const SizedBox.shrink();
+    final next = keyboard.next;
+    final place = next == null
+        ? l10n.stageKeyboard
+        : l10n.stageKeyboardPlace(
+            keyboard.index + 1,
+            keyboard.choices.length,
+            next.name,
+          );
+    return OverlayPortal(
+      controller: _panel,
+      overlayChildBuilder: (_) =>
+          StageKeyboardPanelLayer(onClose: _hide, onAllInstruments: _openAll),
+      // With no room between its neighbours it is not laid out at all.
+      child: _Fades(
+        going: widget.fades,
+        child: LayoutBuilder(
+          builder: (context, box) => box.maxWidth == 0
+              ? const SizedBox.shrink()
+              : _BandButton(
+                  key: const Key('stage_keyboard_button'),
+                  semanticLabel:
+                      '${l10n.stageKeyboardChoose}, ${chosen.name}, $place',
+                  onTap: _toggle,
+                  height: 80,
+                  wide: true,
+                  edge: _panel.isShowing ? context.stagePalette.ink : null,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 16,
+                    children: [
+                      StageGlyphView(
+                        glyph: StageGlyph.instruments,
+                        color: context.stagePalette.ink,
+                        size: 34,
+                      ),
+                      Flexible(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 6,
+                          children: [
+                            AppText(
+                              chosen.name,
+                              key: const Key('stage_keyboard_name'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.stagePalette.ink,
+                                fontSize: 28,
+                                fontWeight: FontWeight.w800,
+                                height: 1,
+                              ),
+                            ),
+                            AppText(
+                              place,
+                              key: const Key('stage_keyboard_place'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.stagePalette.muted,
+                                fontSize: 20,
+                                height: 1,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
         ),
       ),
     );

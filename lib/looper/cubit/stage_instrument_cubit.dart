@@ -11,8 +11,8 @@ final class StageInstrumentNote extends Equatable {
   /// Creates a [StageInstrumentNote].
   const new({this.instrument, this.device});
 
-  /// The first instrument a MIDI device plays, else the first instrument;
-  /// null when there is none.
+  /// The instrument the keyboard plays, else a layer, else the first; null
+  /// when there is none.
   final String? instrument;
 
   /// The name of the MIDI device that plays [instrument], when it has one.
@@ -53,13 +53,12 @@ class StageInstrumentCubit extends Cubit<StageInstrumentNote> {
     final all = [...?_instruments?.workingCopy.instruments]
       ..sort((a, b) => a.slot.compareTo(b.slot));
     if (all.isEmpty) return emit(const StageInstrumentNote());
-    final played = all
-        .where((i) => i.midi.enabled && i.midi.deviceId != null)
-        .firstOrNull;
-    if (played == null) {
-      return emit(StageInstrumentNote(instrument: all.first.name));
+    final runtime = _instruments!.state;
+    final played = runtime.chosen ?? runtime.layers.firstOrNull;
+    final id = played?.midi.deviceId;
+    if (played == null || id == null) {
+      return emit(StageInstrumentNote(instrument: (played ?? all.first).name));
     }
-    final id = played.midi.deviceId!;
     final names = {
       for (final d in _connection.devices) d.id: d.name,
       ..._connection.names,

@@ -110,9 +110,10 @@ class _Sessions extends SessionRepository {
   Future<List<String>> listFolders() async => const [];
 
   @override
-  Future<({SessionBundle bundle, SessionConversion? conversion})> open(
+  Future<OpenedSession> open(
     String directory, {
     FutureOr<SessionSettings> Function()? liveSettings,
+    bool withoutTracks = false,
   }) async => (
     bundle: (
       session: saved[directory]!,
