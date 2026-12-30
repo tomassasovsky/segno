@@ -39,7 +39,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 |-------|--------|-------|----------|--------|
 | SEG-306 | Quantize: a recorded loop's notes move onto the beat, per track, with a foot mode (`docs/plan/2026-12-26-feat-quantize-loops-plan.md`, approved 2026-12-26). p1, the sound: approved by ear and merged 2026-12-28 (#2375). p2, a take is corrected in the engine: merged 2026-12-28 (#2407). p5, the setting in the app and in sessions (schema 31): merged 2026-12-28 (#2410). p7, the setting on the Loop page and a track's page: merged 2026-12-29 (#2411). p6, the foot mode with its note marks, from the approved drawing (#2374): in review. p3, overdub passes, waits for SEG-300 Part 1; p4, saved audio, for p3 | build | needs-plan-approval | `feat/quantize-loops-p6` |
 | SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
-| SEG-288 | Open a session recorded at another sample rate (`docs/plan/2026-12-25-feat-session-sample-rate-conversion-plan.md`). Its loops stay as recorded and are converted while they play, then play from a converted copy where there is room, so an Open needs no more memory, wait or message. The owner approved the plan on 2026-12-26, and the prototype met its cost limit on the console. Next is the engine, in four stacked parts | build | needs-hardware | `feat/session-recorded-rate-p1` |
+| SEG-288 | Open a session recorded at another sample rate (`docs/plan/2026-12-25-feat-session-sample-rate-conversion-plan.md`). Its loops stay as recorded and are converted while they play, then play from a converted copy where there is room, so an Open needs no more memory, wait or message. The owner approved the plan on 2026-12-26, and the prototype met its cost limit on the console. The engine comes in four parts: p1 plays such a loop (merged), p2 overdubs it, p3 adds the copies and waits for SEG-300's Part 1, p4 covers Transpose and tempo. The save that was Part 4 is SEG-300's now | build | needs-hardware | `feat/session-recorded-rate-p2` |
 | SEG-246 | What the redesign left out. Solo on a track's board, a pedal's footswitch in its close-up, and Trails, which is one setting for the whole board and replaces Pre and Post per pedal: drawn and approved 2026-12-25, merged. Also merged: a footswitch for a whole track or input, which on a track also turns the effects its take brought. Left: the captions and shortcuts the owner has yet to decide on | plan | needs-plan-approval | `master` |
 | SEG-248 | The Sound page is a pedalboard (`docs/plan/2026-12-22-feat-sound-pedalboard-plan.md`). Prototype approved 2026-12-22. p1 the chain edits (merged); p2 the board, tracks with several inputs included (merged); p4 the items SEG-246 lists | plan | needs-plan-approval | `master` |
 | SEG-250 | Architecture follow-ups of the redesign. p1 (#2178), p2 (#2179) and the unused code (#2420) merged. Left: the external pedals' detection in cubits, after #2124; the split of the Sound page, after SEG-246; the pedal pages' drafts | plan | needs-plan-approval | `master` |
@@ -50,7 +50,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-270 | Startup lights: a dim white wave on the pedals and a comet on the ring until the app is up (console firmware 2.11, ring 1.3), and the startup picture stays until then. Motion approved. Left: a try on the console | in-review | needs-hardware | `feat/startup-lights` |
 | SEG-273 | The ring flickered: its two data wires, twisted together, disturbed each other. The wires are apart now; the console also speaks only while the ring is quiet, and the ring sends nothing during an update (console firmware 2.12, ring 1.4). Left: both boards updated, and some hours without a flicker | in-review | needs-hardware | `fix/ring-link-crosstalk` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
-| SEG-300 | Loops and Undo steps never fill the RAM (`docs/plan/2026-12-26-fix-loop-memory-limit-plan.md`): today the kernel ends the app when they do. p1 one rule for free memory, which drops the oldest Undo steps; p2 a save and a performance recording that read the loops in blocks (moved from SEG-288); p3 a take ends where the memory ends; p4 keeps 1 GB free instead of 512 MB, from a check on the console. Plan approved 2026-12-26. p1 and p2 merged (#2377, #2385), p3 in review, p4 next | in-review | agent-merges | `fix/loop-memory-limit-p3` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -71,6 +70,25 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 
 ---
+
+## December 2026 Loops and Undo steps never fill the memory (SEG-300)
+
+- On the console 1 GB always stays free (`LE_MEM_RESERVE_BYTES`). Loops and Undo
+  steps get the rest, about 6 GB. Without a limit they filled the RAM, and the
+  kernel ended the app with every unsaved loop.
+- `core/engine_memory.c` is the one rule. Whatever needs memory the size of a
+  loop asks there first. To make room, buffers that nothing uses go first, then
+  the oldest Undo steps of all tracks, then Redo steps. The loops that play are
+  never touched, and the audio thread does not ask, wait or allocate.
+- A take ends where the memory ends and plays on as a loop
+  (`core/engine_take.c`). A Record that finds no room at all says "The memory is
+  full. Clear a track to record more."
+- A save, and the start and end of a performance recording, read the loops in
+  blocks (`core/engine_hold.c`) and no longer copy them into the app.
+- `src/test/bench/bench_memory_full.sh` fills a small virtual machine. The 1 GB
+  comes from the console's own log
+  (`docs/plan/2026-12-26-fix-loop-memory-limit-plan.md`, "The check on the
+  console").
 
 ## December 2026 With a tempo set, a loop ends on the nearest beat (SEG-321)
 
@@ -3202,8 +3220,7 @@ a take's chains, where it used to hold each effect as it stood at arm.
 
 - CI, the app and every package build on Flutter 3.50.0 (Dart 3.14.0):
   `flutter_version: "3.50.x"`, `sdk: ^3.14.0`, `flutter: ^3.50.0`. Locally
-  the 3.50 SDK is `/Users/Tomas/development/flutter-3.50` until the shared
-  `/Users/Tomas/development/flutter` moves to it (How to build / test). The
+  the shared `/Users/Tomas/development/flutter` is on 3.50. The
   appliance's engine moves with them (`flutter-engine-version.inc`, below):
   the bundle's AOT snapshot loads only on its own engine.
 - Material comes from `package:material_ui` (the SDK's
@@ -5499,12 +5516,14 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
 
 ## How to build / test (environment gotchas — read first)
 
-- **Dart/Flutter tests:** the very_good_cli MCP `test` tool is broken in this
-  env (exit 69, machine-output parser vs Flutter 3.44). Use the Flutter 3.50
-  SDK: `/Users/Tomas/development/flutter-3.50/bin/flutter test`
-  (`/Users/Tomas/development/flutter` is still 3.47, which cannot resolve
-  `sdk: ^3.14.0`; once it moves to 3.50 this path goes back). Codex does not
-  install the former Claude hook that blocked bare CLI test commands.
+- **Dart/Flutter tests:** in Claude Code, use the Very Good CLI MCP `test`
+  tool: the package's absolute path in `directory`, the files in `paths`, and
+  `tags` and `update_goldens` for the screenshot suites. The Very Good
+  plugin's hook refuses any shell command that contains `flutter test` or
+  `dart test`, by absolute path too. An agent without that plugin runs
+  `flutter test`. `flutter` on the PATH is `/Users/Tomas/development/flutter`,
+  which is on 3.50. After changing checkout, run `flutter pub get` and
+  `flutter gen-l10n` first, or the app's tests can fail to compile.
 - **Screenshot suites** (`test/screenshots/`, tag `screenshots`): no goldens
   are committed. They render only with `--update-goldens`, into
   `test/screenshots/goldens/` (ignored), using the SDK's Roboto and every font
@@ -5538,7 +5557,7 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
     loader's path, so `segno-kiosk-launch` puts `/opt/segno/lib` on
     `LD_LIBRARY_PATH` (ivi-homescreen's run path does not include it).
 - **Segno.vst3** (#1804), the effects as VST3 plugins for a DAW on the dev
-  Mac: `FLUTTER=/Users/Tomas/development/flutter-3.50/bin/flutter bash
+  Mac: `FLUTTER=/Users/Tomas/development/flutter/bin/flutter bash
   packages/segno_engine/vst3/install.sh` runs `build.sh`, which renders the
   editors' pedal faces (#1815, about a minute) and builds it (Release, into
   `packages/segno_engine/build/vst3`), then installs it in
@@ -5546,8 +5565,8 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
   binding test against the installed bundle (`test/run_bundle_tests.sh`).
   Its `CFBundleVersion` is the commit time of the checkout's HEAD, which
   Segno Transfer compares with the copy it carries (#1829). After a change
-  to the pedal faces, `/Users/Tomas/development/flutter-3.50/bin/flutter test
-  --update-goldens test/vst3_faces/vst3_faces_test.dart` rewrites the layout
+  to the pedal faces, `flutter test --update-goldens
+  test/vst3_faces/vst3_faces_test.dart` rewrites the layout
   the editors read. Live finds it on its next plugin scan (start, or
   Settings > Plug-Ins > Rescan) under Plug-Ins > Segno. Signed ad hoc;
   Segno Transfer's `build-app.sh` builds it the same way and ships it in
@@ -5624,9 +5643,8 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
   listed one that now passes. The settings come from
   `src/test/bench/fx_factory_settings.inc`, generated from the catalogue;
   after a catalogue or module-build change, regenerate it with
-  `/Users/Tomas/development/flutter-3.50/bin/flutter test
-  tool/generate_fx_factory_settings.dart` in `packages/looper_repository`
-  (its test fails until then).
+  `flutter test tool/generate_fx_factory_settings.dart` in
+  `packages/looper_repository` (its test fails until then).
 - **Effects against the reference engine (#1755):**
   `bash packages/segno_engine/src/test/bench/bench_fx_equiv.sh` builds the
   effects island twice, from the commit pinned in the script (`REF`) and

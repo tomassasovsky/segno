@@ -101,7 +101,7 @@ static int32_t take_meets_the_end(const take_case* c, double seconds) {
     CHECK(le_engine_record(e, 0) == LE_OK);
     take_run(e, 1 << 24, base, -1);
     CHECK(le_engine_record(e, 0) == LE_OK);
-    take_run(e, -1, 2 * base, -1);
+    take_run(e, -1, TAKE_RATE, -1);
     CHECK(load_i32(&e->tracks[0].lanes[0].a_len) == base);
     if (c->crown) {
       CHECK(le_engine_record(e, 2) == LE_OK);
@@ -110,19 +110,19 @@ static int32_t take_meets_the_end(const take_case* c, double seconds) {
       }
       take_run(e, 1 << 23, base - 1024, -1);
       CHECK(le_engine_record(e, 2) == LE_OK);
-      take_run(e, -1, 2 * base, -1);
+      take_run(e, -1, base, -1);
       CHECK(load_i32(&e->tracks[2].lanes[0].a_len) == base);
       CHECK(le_engine_clear(e, 0) == LE_OK);
       take_run(e, -1, 512, -1);
     }
     for (int32_t k = 0; k < c->steps; ++k) {
       CHECK(le_engine_record(e, other) == LE_OK);
-      take_run(e, 1 << 25, base / 2, -1);
+      take_run(e, 1 << 25, TAKE_RATE, -1);
       CHECK(le_engine_record(e, other) == LE_OK);
-      take_run(e, -1, 2 * base - base / 2, -1);
+      take_run(e, -1, base, -1); /* its step is filed at the end of the lap */
     }
     const int32_t pos = e->clock.position;
-    take_run(e, -1, (c->at - pos + base) % base + base, -1);
+    take_run(e, -1, (c->at - pos + base) % base, -1);
     CHECK(e->clock.position == c->at);
     clock = c->at;
     CHECK(le_engine_export_track(e, other, before, base) == base);
@@ -162,7 +162,7 @@ static int32_t take_meets_the_end(const take_case* c, double seconds) {
     if (load_i32(&t->a_state) == LE_TRACK_OVERDUBBING) {
       CHECK(le_engine_record(e, ch) == LE_OK);
     }
-    const int rest = 2 * load_i32(&t->lanes[0].a_len) + 2 * TAKE_RATE;
+    const int rest = load_i32(&t->lanes[0].a_len) + TAKE_RATE;
     take_run(e, -1, rest, -1);
     clock += rest;
     for (int i = 0; t->undo_count > 0 && i < 8; ++i) {
@@ -202,15 +202,16 @@ static int32_t take_meets_the_end(const take_case* c, double seconds) {
     /* The next overdub starts, whatever is left, and can be undone. */
     CHECK((c->heard ? mem_record_heard(e, ch) : le_engine_record(e, ch)) ==
           LE_OK);
-    take_run(e, 1 << 26, len, -1);
+    take_run(e, 1 << 26, TAKE_RATE, -1);
     CHECK(load_i32(&t->a_state) == LE_TRACK_OVERDUBBING);
     CHECK(le_engine_record(e, ch) == LE_OK);
-    take_run(e, -1, 2 * len, -1);
-    clock += 3 * (int64_t)len;
-    /* A step is rounded up to LE_LAYER_QUANTUM, which at this rate is more than
-     * the seconds the prefaulter had filled for it. */
+    take_run(e, -1, len, -1);
+    clock += TAKE_RATE + len;
+    /* The take's own buffer and that of the first step after it are rounded up
+     * to LE_LAYER_QUANTUM, which at this rate is more than the seconds the
+     * prefaulter had filled for them. */
     CHECK(mem_held(e) <=
-          g_mem_budget + LE_LAYER_QUANTUM * (c->heard ? 12 : 4));
+          g_mem_budget + 2 * LE_LAYER_QUANTUM * (c->heard ? 12 : 4));
     CHECK(t->undo_count > 0);
     while (t->undo_count > 0) {
       CHECK(le_engine_undo(e, ch) == LE_OK);
@@ -232,22 +233,23 @@ static int32_t take_meets_the_end(const take_case* c, double seconds) {
 
 static void test_take_first_one_meets_the_end(void) {
   printf("test_take_first_one_meets_the_end\n");
-  static const int32_t modes[] = {LE_LOOPER_MODE_MULTI, LE_LOOPER_MODE_SYNC,
-                                  LE_LOOPER_MODE_BAND, LE_LOOPER_MODE_SONG,
-                                  LE_LOOPER_MODE_FREE};
-  for (int m = 0; m < 5; ++m) {
-    for (int dub = 0; dub < (m < 2 ? 2 : 1); ++dub) {
-      take_case c = {.mode = modes[m], .rec_dub = dub};
-      CHECK(take_meets_the_end(&c, 4.0) == 0);
-      const int32_t some = take_meets_the_end(&c, 60.0);
-      const int32_t more = take_meets_the_end(&c, 100.0);
-      CHECK(some >= 20 * TAKE_RATE && more > some && more < TAKE_MOST);
-      CHECK(take_meets_the_end(&c, 400.0) == TAKE_MOST);
-      if (m > 0) continue;
-      c.heard = 1;
-      const int32_t heard = take_meets_the_end(&c, 180.0);
-      CHECK(heard >= 20 * TAKE_RATE && heard < TAKE_MOST);
-    }
+  int32_t some[2];
+  for (int dub = 0; dub < 2; ++dub) {
+    take_case c = {.mode = LE_LOOPER_MODE_MULTI, .rec_dub = dub};
+    CHECK(take_meets_the_end(&c, 4.0) == 0);
+    some[dub] = take_meets_the_end(&c, 60.0);
+    const int32_t more = take_meets_the_end(&c, 100.0);
+    CHECK(some[dub] >= 20 * TAKE_RATE && more > some[dub] && more < TAKE_MOST);
+    CHECK(take_meets_the_end(&c, 400.0) == TAKE_MOST);
+    c.heard = 1;
+    CHECK(take_meets_the_end(&c, 180.0) == some[dub]); /* three buffers */
+  }
+  /* Without another loop every mode is the same. */
+  static const int32_t modes[] = {LE_LOOPER_MODE_SYNC, LE_LOOPER_MODE_BAND,
+                                  LE_LOOPER_MODE_SONG, LE_LOOPER_MODE_FREE};
+  for (int m = 0; m < 4; ++m) {
+    take_case c = {.mode = modes[m], .rec_dub = m & 1};
+    CHECK(take_meets_the_end(&c, 60.0) == some[c.rec_dub]);
   }
 }
 
@@ -257,41 +259,44 @@ static void test_take_over_a_loop_meets_the_end(void) {
                                   LE_LOOPER_MODE_BAND};
   static const int32_t bases[] = {7 * TAKE_RATE, 12 * TAKE_RATE + 1};
   static const double rooms[] = {6, 45, 70, 100, 400};
+  /* How many loops long the take is in each room: one at most in Multi. */
+  static const int32_t loops[2][2][5] = {{{0, 1, 1, 1, 1}, {0, 0, 1, 1, 1}},
+                                         {{0, 0, 2, 4, 4}, {0, 0, 0, 2, 4}}};
+  /* Each mode from the top, from later on, and from there at once because the
+   * input sounds; between them with both loops and with and without Rec/Dub. */
   for (int m = 0; m < 3; ++m) {
-    for (int k = 0; k < 16; ++k) {
-      if (m == 2 && (k & 4)) continue; /* Band is as Sync here */
-      if ((k & 2) && !(k & 8)) continue; /* at the top nothing differs */
-      take_case c = {.mode = modes[m], .base = bases[k & 1],
-                     .sound = k >> 1 & 1, .rec_dub = k >> 2 & 1};
-      c.at = k >> 3 & 1 ? c.base * 2 / 3 : 0;
-      int32_t last = 0;
+    for (int from = 0; from < 3; ++from) {
+      const int longer = (m + from) & 1;
+      take_case c = {.mode = modes[m], .base = bases[longer],
+                     .sound = from == 2, .rec_dub = (m + from) >> 1 & 1};
+      c.at = from > 0 ? c.base * 2 / 3 : 0;
       for (int r = 0; r < 5; ++r) {
-        const int32_t kept = take_meets_the_end(&c, rooms[r]);
-        CHECK(kept >= last); /* more room, never a shorter take */
-        last = kept;
+        CHECK(take_meets_the_end(&c, rooms[r]) ==
+              loops[m > 0][longer][r] * c.base);
       }
-      CHECK(last == (m == 0 ? 1 : 4) * c.base);
     }
   }
+  /* With room for half a loop it starts, and once it is known where in the loop
+   * it began the whole one fits. */
+  take_case half = {.mode = LE_LOOPER_MODE_SYNC, .base = 16 * TAKE_RATE};
+  CHECK(take_meets_the_end(&half, 88) == half.base);
 }
 
 /* Without the first track's loop Sync and Band let a take begin anywhere and
  * keep its place; on the first track itself it is one loop long. */
 static void test_take_without_the_first_track(void) {
   printf("test_take_without_the_first_track\n");
-  static const double rooms[] = {6, 60, 90, 150, 400};
-  for (int k = 0; k < 8; ++k) {
+  static const double rooms[] = {6, 60, 90, 400};
+  static const int32_t loops[2][4] = {{0, 2, 4, 4}, {0, 1, 1, 1}};
+  for (int k = 0; k < 4; ++k) {
+    const int first = k >> 1;
     take_case c = {.mode = k & 1 ? LE_LOOPER_MODE_BAND : LE_LOOPER_MODE_SYNC,
-                   .base = 7 * TAKE_RATE + (k >> 1 & 1),
-                   .crown = 1 + (k >> 2 & 1)};
+                   .base = 7 * TAKE_RATE + ((k ^ first) & 1),
+                   .crown = 1 + first};
     c.at = c.base * 2 / 3;
-    int32_t last = 0;
-    for (int r = 0; r < 5; ++r) {
-      const int32_t kept = take_meets_the_end(&c, rooms[r]);
-      CHECK(kept >= last);
-      last = kept;
+    for (int r = 0; r < 4; ++r) {
+      CHECK(take_meets_the_end(&c, rooms[r]) == loops[first][r] * c.base);
     }
-    CHECK(last >= c.base);
   }
 }
 
@@ -440,9 +445,10 @@ static void test_take_of_a_fixed_length(void) {
  * whole bars, also when that device went a little faster or slower since. */
 static void test_take_is_whole_bars_of_another_clock(void) {
   printf("test_take_is_whole_bars_of_another_clock\n");
+  enum { RATE = 16000, BLOCK = 128 };
   for (int k = 0; k < 6; ++k) {
     le_engine* e = le_engine_create();
-    CHECK(le_engine_configure(e, 48000, 1, 1, 90 * 48000) == LE_OK);
+    CHECK(le_engine_configure(e, RATE, 1, 1, 90 * RATE) == LE_OK);
     le_engine_set_now_fn_for_test(e, ec_now, NULL);
     mi_fake_capture c;
     memset(&c, 0, sizeof(c));
@@ -450,31 +456,31 @@ static void test_take_is_whole_bars_of_another_clock(void) {
     CHECK(le_engine_set_clock_sync(e, 0, 0, 0) == LE_OK);
     drain(e);
     cl_master m = cl_master_at(e, k & 1 ? 130.0 : 120.0, 0.0, 0.0);
-    cl_run(e, &c, &m, 96000, 512, NULL);
+    cl_run(e, &c, &m, 2 * RATE, BLOCK, NULL);
     CHECK(load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_EXTERNAL);
     g_mem_rig = e;
     g_mem_budget = 0;
     le_test_mem_available_hook = take_avail;
-    g_mem_budget = (int64_t)(42 + k) * 48000 * 4 - le_mem_free(e);
+    g_mem_budget = (int64_t)(42 + k) * RATE * 4 - le_mem_free(e);
     CHECK(le_engine_record(e, 0) == LE_OK);
     le_track* t = &e->tracks[0];
     int ran = 0;
     do {
-      cl_run(e, &c, &m, 256, 256, NULL);
+      cl_run(e, &c, &m, BLOCK, BLOCK, NULL);
       le_engine_drain_events(e);
-      ran += 256;
-      if (ran == 2 * 48000 / 256 * 256 && k >= 2) {
+      ran += BLOCK;
+      if (ran == 2 * RATE && k >= 2) {
         cl_retempo(&m, (k & 1 ? 130.0 : 120.0) * (k >= 4 ? 1.002 : .998));
       }
-    } while (load_i32(&t->a_state) == LE_TRACK_RECORDING && ran < 90 * 48000);
+    } while (load_i32(&t->a_state) == LE_TRACK_RECORDING && ran < 90 * RATE);
     const int32_t cap = le_take_cap(e, 0);
-    CHECK(cap < 60 * 48000); /* the memory ended it */
+    CHECK(cap < 60 * RATE); /* the memory ended it */
     CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING);
-    const double bar = 4.0 * 60.0 * 48000.0 /
-                       (double)load_f32(&e->a_tempo_bpm_bits);
+    const double bar =
+        4.0 * 60.0 * RATE / (double)load_f32(&e->a_tempo_bpm_bits);
     const int32_t len = load_i32(&t->lanes[0].a_len);
     const double bars = (double)len / bar;
-    CHECK(len > 30 * 48000 && fabs(bars - round(bars)) * bar <= 2.0);
+    CHECK(len > 30 * RATE && fabs(bars - round(bars)) * bar <= 2.0);
     mem_rig_close(e);
   }
 }
@@ -501,6 +507,62 @@ static void test_take_handed_over(void) {
   CHECK(first >= 8 * TAKE_RATE && first < 8 * TAKE_RATE + 256);
   CHECK(second > 20 * TAKE_RATE && second == le_take_cap(e, 1));
   CHECK(mem_held(e) <= g_mem_budget);
+  mem_rig_close(e);
+}
+
+/* A second track without room for a take of its own refuses Record, and the take
+ * that runs keeps its claim: its limit goes up again once there is memory. */
+static void test_take_not_handed_over(void) {
+  printf("test_take_not_handed_over\n");
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, TAKE_RATE, 1, 2, TAKE_MOST) == LE_OK);
+  drain(e);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  g_mem_rig = e;
+  g_mem_budget = 0;
+  le_test_mem_available_hook = take_avail;
+  g_mem_budget = (int64_t)60 * TAKE_RATE * 4 - le_mem_free(e);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  int at = 0;
+  while (le_take_cap(e, 0) - at > TAKE_RATE) at += take_run(e, at, 256, -1);
+  const int32_t cap = le_take_cap(e, 0);
+  CHECK(le_engine_record(e, 1) == LE_ERR_CAPACITY);
+  g_mem_budget += (int64_t)60 * TAKE_RATE * 4;
+  take_run(e, at, 2 * TAKE_RATE, -1);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_RECORDING);
+  CHECK(le_take_cap(e, 0) > cap);
+  mem_rig_close(e);
+}
+
+/* The only loop is cleared while a take over it waits for the input: that take
+ * is then a first one, and as long as the memory lets it be. */
+static void test_take_waits_while_the_loop_is_cleared(void) {
+  printf("test_take_waits_while_the_loop_is_cleared\n");
+  const int32_t base = 7 * TAKE_RATE;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, TAKE_RATE, 1, 2, TAKE_MOST) == LE_OK);
+  drain(e);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  take_run(e, 0, base, -1);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  take_run(e, -1, base / 2, -1);
+  CHECK(le_engine_set_record_start(e, 0, 1, LE_RECORD_START_SOUND) == LE_OK);
+  drain(e);
+  g_mem_rig = e;
+  g_mem_budget = 0;
+  le_test_mem_available_hook = take_avail;
+  g_mem_budget = (int64_t)80 * TAKE_RATE * 4 - le_mem_free(e);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  take_run(e, -1, 512, -1);
+  CHECK(load_i32(&e->tracks[1].a_pending));
+  CHECK(le_take_cap(e, 1) == base);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  take_run(e, -1, 512, -1);
+  CHECK(load_i32(&e->a_master_len) == 0);
+  take_run(e, 0, TAKE_MOST, 1);
+  CHECK(load_i32(&e->tracks[1].a_state) == LE_TRACK_PLAYING);
+  CHECK(load_i32(&e->tracks[1].lanes[0].a_len) >= 20 * TAKE_RATE);
   mem_rig_close(e);
 }
 
@@ -556,6 +618,8 @@ static void run_take_tests(void) {
   test_take_of_a_fixed_length();
   test_take_is_whole_bars_of_another_clock();
   test_take_handed_over();
+  test_take_not_handed_over();
+  test_take_waits_while_the_loop_is_cleared();
   test_take_ends_on_the_beat_at_its_limit();
   le_test_mem_available_hook = test_mem_unknown;
 }
