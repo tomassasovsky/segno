@@ -1,4 +1,4 @@
-/* SEG-300: the loops and their Undo steps never take the last 512 MB
+/* SEG-300: the loops and their Undo steps never take the last 1 GB
  * (engine_memory.h). Included by test_engine_core.c after
  * test_engine_bounce_group.h (reuses its helpers and those of
  * test_engine_heard.h and test_engine_render.h).

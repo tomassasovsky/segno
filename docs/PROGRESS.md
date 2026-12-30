@@ -50,7 +50,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-270 | Startup lights: a dim white wave on the pedals and a comet on the ring until the app is up (console firmware 2.11, ring 1.3), and the startup picture stays until then. Motion approved. Left: a try on the console | in-review | needs-hardware | `feat/startup-lights` |
 | SEG-273 | The ring flickered: its two data wires, twisted together, disturbed each other. The wires are apart now; the console also speaks only while the ring is quiet, and the ring sends nothing during an update (console firmware 2.12, ring 1.4). Left: both boards updated, and some hours without a flicker | in-review | needs-hardware | `fix/ring-link-crosstalk` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
-| SEG-300 | Loops and Undo steps never fill the RAM (`docs/plan/2026-12-26-fix-loop-memory-limit-plan.md`): today the kernel ends the app when they do. p1 one rule for free memory, which drops the oldest Undo steps; p2 a save and a performance recording that read the loops in blocks (moved from SEG-288); p3 a take ends where the memory ends; p4 keeps 1 GB free instead of 512 MB, from a check on the console. Plan approved 2026-12-26. p1 and p2 merged (#2377, #2385), p3 in review, p4 next | in-review | agent-merges | `fix/loop-memory-limit-p3` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -71,6 +70,25 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 
 ---
+
+## December 2026 Loops and Undo steps never fill the memory (SEG-300)
+
+- On the console 1 GB always stays free (`LE_MEM_RESERVE_BYTES`). Loops and Undo
+  steps get the rest, about 6 GB. Without a limit they filled the RAM, and the
+  kernel ended the app with every unsaved loop.
+- `core/engine_memory.c` is the one rule. Whatever needs memory the size of a
+  loop asks there first. To make room, buffers that nothing uses go first, then
+  the oldest Undo steps of all tracks, then Redo steps. The loops that play are
+  never touched, and the audio thread does not ask, wait or allocate.
+- A take ends where the memory ends and plays on as a loop
+  (`core/engine_take.c`). A Record that finds no room at all says "The memory is
+  full. Clear a track to record more."
+- A save, and the start and end of a performance recording, read the loops in
+  blocks (`core/engine_hold.c`) and no longer copy them into the app.
+- `src/test/bench/bench_memory_full.sh` fills a small virtual machine. The 1 GB
+  comes from the console's own log
+  (`docs/plan/2026-12-26-fix-loop-memory-limit-plan.md`, "The check on the
+  console").
 
 ## December 2026 With a tempo set, a loop ends on the nearest beat (SEG-321)
 
