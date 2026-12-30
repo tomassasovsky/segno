@@ -1,0 +1,32 @@
+name: merge-undo
+
+# Stops a pull request that would take a merged change off master again, as
+# #2349 did to three of them (SEG-337). `edited` reruns it when the
+# description changes, which is where a pull request says it means to.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  merge-undo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The merge commit, with the history of master but not its file contents.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Test the check
+        run: python3 tool/test_check_merge_undo.py
+      - name: Look for merged changes this would undo
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 tool/check_merge_undo.py --base HEAD^1
