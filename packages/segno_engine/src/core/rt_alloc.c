@@ -269,6 +269,20 @@ void le_rt_shrink(void* p, size_t bytes) {
   memcpy(base + lead - LE_RT_HEADER, &h, sizeof(h));
 }
 
+void le_rt_discard(void* p, size_t bytes) {
+  if (p == NULL || bytes == 0) return;
+#if defined(__linux__) && !LE_RT_ALLOC_USES_HEAP
+  const uintptr_t page = (uintptr_t)le_rt_page_size();
+  const uintptr_t lo = ((uintptr_t)p + page - 1) & ~(page - 1);
+  const uintptr_t hi = ((uintptr_t)p + bytes) & ~(page - 1);
+  if (hi <= lo) return;
+  /* A locked page cannot be dropped, so the lock goes and comes back. */
+  (void)munlock((void*)lo, hi - lo);
+  (void)madvise((void*)lo, hi - lo, MADV_DONTNEED);
+  le_rt_advise((void*)lo, hi - lo);
+#endif
+}
+
 void le_rt_free(void* p) {
   if (p == NULL) return;
   size_t lead = 0;

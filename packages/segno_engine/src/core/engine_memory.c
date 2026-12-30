@@ -23,6 +23,7 @@
 
 #include "engine_core.h"
 #include "engine_heard.h"
+#include "engine_own_copy.h"
 #include "engine_own_rate.h"
 #include "engine_prefault.h"
 #include "engine_private.h"
@@ -127,9 +128,12 @@ static void le_mem_answer(le_engine* e) {
   atomic_store(&g_mem_request.answered, id);
 }
 
-/* What is handed out and not filled yet, and what the takes may still write. */
+/* What is handed out and not filled yet, and what the takes may still write,
+ * less what the converted copies give back when it is needed
+ * (engine_own_copy.h). */
 static int64_t le_mem_promised(le_engine* e) {
-  return le_prefault_unfilled_bytes(e) + le_take_claimed(e);
+  return le_prefault_unfilled_bytes(e) + le_take_claimed(e) -
+         le_own_copy_lent(e);
 }
 
 void le_mem_publish(le_engine* e) {
@@ -233,7 +237,8 @@ static int le_mem_named(le_track* t, int32_t slot, int32_t undo, int32_t redo) {
 /* What the buffers of pool slot [slot] of [ch] give back when it is freed. One
  * as long as the longest take is only filled as far as its own take went: [len].
  * One that a loop at a rate of its own was given to be overdubbed (SEG-288) is
- * not filled at all before that. */
+ * not filled at all before that, and what a converted copy fills counts as
+ * free already. */
 static int64_t le_mem_slot_bytes(le_engine* e, int32_t ch, int32_t slot,
                                  int32_t len) {
   const struct le_own_slot* own = le_own_at(e, ch, slot);
@@ -241,7 +246,7 @@ static int64_t le_mem_slot_bytes(le_engine* e, int32_t ch, int32_t slot,
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     float* bufs[1 + LE_HEARD_PLANES];
     const int n = le_lane_slot_buffers(e, ch, l, slot, bufs) -
-                  le_own_unfilled_buffers(own, l);
+                  le_own_owed_buffers(own, l);
     if (n <= 0) continue;
     const int32_t cap = e->tracks[ch].lanes[l].pool_cap[slot];
     frames += (int64_t)n * (cap < e->max_loop_frames || cap < len ? cap : len);

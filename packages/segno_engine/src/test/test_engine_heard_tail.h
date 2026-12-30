@@ -318,6 +318,41 @@ static void test_heard_tail_stop_drops_it(void) {
   le_engine_destroy(e);
 }
 
+/* A Clear drops the tail too, one still rendering with it (SEG-288): the next
+ * loop there can have the same slot and length, as the one an Undo of the Clear
+ * brings back does, or a session that is opened. */
+static void test_heard_tail_clear_drops_it(void) {
+  printf("test_heard_tail_clear_drops_it\n");
+  enum { N = 48000 };
+  static float before_l[N], before_r[N], after_l[N], after_r[N];
+  le_engine* e = heard_take_fixture(N, 46);
+  le_engine_drain_events(e);
+  CHECK(le_engine_set_monitor_input_mute(e, 0, 0) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  heard_feed(e, 0, 9600, 64, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK); /* punch out */
+  CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
+  heard_silence(e, 960, 64, NULL); /* the pass ends */
+  settle_layers(e);
+  const int32_t slot = load_i32(&e->tracks[0].lanes[0].a_live);
+  CHECK(e->heard_tail_ctl[0] != NULL && e->heard_tail[0] == NULL);
+  tail_image(e, 0, N, before_l, before_r);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  heard_silence(e, 4800, 64, NULL);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_EMPTY);
+  le_engine_drain_events(e);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  heard_silence(e, 4800, 64, NULL);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+  CHECK(load_i32(&e->tracks[0].lanes[0].a_live) == slot);
+  tail_settle(e, 0, 4 * N);
+  CHECK(e->heard_tail_ctl[0] == NULL);
+  tail_image(e, 0, N, after_l, after_r);
+  CHECK(memcmp(before_l, after_l, sizeof(before_l)) == 0);
+  CHECK(memcmp(before_r, after_r, sizeof(before_r)) == 0);
+  le_engine_destroy(e);
+}
+
 /* SEG-109 P1: a take of instrument source 32 through a delay, its bus
  * holding [fl] and [fr] (test_engine_instruments.h's stereo feed); the tail
  * the worker added into the image, per side, into [dl] and [dr] (N each).
@@ -387,4 +422,5 @@ static void run_heard_tail_tests(void) {
   test_heard_tail_waits_for_the_layer();
   test_heard_tail_wraps_a_short_loop();
   test_heard_tail_stop_drops_it();
+  test_heard_tail_clear_drops_it();
 }
