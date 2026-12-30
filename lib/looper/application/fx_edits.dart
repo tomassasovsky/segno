@@ -899,33 +899,51 @@ class FxEdits {
         );
       });
 
-  /// Moves the entry [slotId] of [from]'s chain into [to]'s chain at [at],
-  /// with its settings. It gets a new slot id there. `into` is the edit of
-  /// [to]'s chain and `out` the edit of [from]'s, which is null when the entry
-  /// never arrived. For [placement] see [insertChoice].
-  Future<({FxEditResult into, FxEditResult? out})> carryEntry(
+  /// Moves the entry [slotId] of [from]'s chain into [to]'s, another one, at
+  /// [at], with its settings. It leaves the one and stands in the other in the
+  /// same edit, so it never counts twice, and it stays where it is when either
+  /// chain is not let through. It keeps its slot id, so an edit that comes
+  /// right after finds it, unless another entry there has the same. For
+  /// [placement] see [insertChoice].
+  Future<FxBoardResult> carryEntry(
     FxDestination from,
     String slotId,
     FxDestination to, {
     required int at,
     FxPlacement? placement,
   }) async {
-    final source = from.address;
-    final entry = source == null
-        ? null
-        : chainAt(source)?.where((entry) => entry.slotId == slotId).firstOrNull;
-    if (source == null || entry == null) {
-      return (into: const FxEditResult(FxEditStatus.refused), out: null);
+    final (source, target) = (from.address, to.address);
+    if (source == null || target == null || source == target) {
+      return (status: FxEditStatus.refused, changes: const <FxChainChange>[]);
     }
-    final into = await _insert(
-      to,
-      fxSetPlacement([_alone(entry)], placement ?? to.defaultPlacement),
-      at: at,
-    );
-    if (!into.committed || into.status == FxEditStatus.stale) {
-      return (into: into, out: null);
-    }
-    return (into: into, out: await removeEntry(source, slotId));
+    // The edit of the source comes first, and finds it.
+    late final List<TrackEffect> carried;
+    final (:status, groupId: _, :changes) = await _editChains({
+      source: (current) {
+        final index = current.indexWhere((entry) => entry.slotId == slotId);
+        if (index < 0) return null;
+        carried = fxSetPlacement([
+          _alone(current[index]),
+        ], placement ?? to.defaultPlacement);
+        return (
+          entries: fxRemoveRange(current, index, index + 1),
+          groupId: null,
+        );
+      },
+      target: (current) => at < 0 || at > current.length
+          ? null
+          : (
+              entries: fxInsertAt(
+                current,
+                at,
+                current.any((entry) => entry.slotId == slotId)
+                    ? withFreshSlotIds(carried)
+                    : carried,
+              ),
+              groupId: null,
+            ),
+    });
+    return (status: status, changes: changes);
   }
 
   /// Makes [choice] the whole chain of [destination]. A factory rack comes

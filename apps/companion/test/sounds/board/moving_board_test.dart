@@ -50,40 +50,28 @@ void main() {
       Size size = const Size(1194, 700),
     }) => tester.pumpSounds(console, size: size);
 
-    /// The console does what it is told, and says so before it answers. The
-    /// moved pedal has the slot [as] from then.
-    void obeys({String? as}) =>
-        when(() => console.send(any())).thenAnswer((call) async {
-          final move = call.positionalArguments.single as MovePedal;
-          console.sent.add(move);
-          final MovePedal(:slot, :index) = move;
-          final pedals = [
-            ...console
-                .value<BoardInfo>(StateKeys.board('input:0'))!
-                .runs
-                .single
-                .pedals,
-          ];
-          final moved = pedals.firstWhere((pedal) => pedal.slot == slot);
-          pedals
-            ..remove(moved)
-            ..insert(
-              index,
-              PedalInfo(
-                slot: as ?? slot,
-                chain: moved.chain,
-                look: moved.look,
-                name: moved.name,
-                plugin: moved.plugin,
-                controls: moved.controls,
-              ),
-            );
-          console.board('input:0', [
-            BoardRun(input: 0, chains: const ['input:0'], pedals: pedals),
-          ]);
-          await Future<void>.delayed(const Duration(milliseconds: 8));
-          return const CommandAnswer.ok();
-        });
+    /// The console does what it is told, and says so before it answers.
+    void obeys() => when(() => console.send(any())).thenAnswer((call) async {
+      final move = call.positionalArguments.single as MovePedal;
+      console.sent.add(move);
+      final MovePedal(:slot, :index) = move;
+      final pedals = [
+        ...console
+            .value<BoardInfo>(StateKeys.board('input:0'))!
+            .runs
+            .single
+            .pedals,
+      ];
+      final moved = pedals.firstWhere((pedal) => pedal.slot == slot);
+      pedals
+        ..remove(moved)
+        ..insert(index, moved);
+      console.board('input:0', [
+        BoardRun(input: 0, chains: const ['input:0'], pedals: pedals),
+      ]);
+      await Future<void>.delayed(const Duration(milliseconds: 8));
+      return const CommandAnswer.ok();
+    });
 
     Finder at(String slot) => find.byKey(ValueKey(('pedal', slot)));
 
@@ -341,24 +329,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(leftOf(tester, 'r'), closeTo(second, .1));
       expect(leftOf(tester, 'd'), closeTo(first, .1));
-    });
-
-    testWidgets('keeps sliding a pedal that got another slot from the '
-        'console', (tester) async {
-      obeys(as: 'new');
-      await open(tester);
-      final [first, second] = [leftOf(tester, 'r'), leftOf(tester, 'd')];
-      final finger = await lift(tester, 'r');
-      await finger.moveBy(Offset(second - first - 40, 0));
-      await tester.pumpAndSettle();
-      await finger.up();
-      await tester.pump();
-      await tester.pump();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 60));
-      expect(leftOf(tester, 'new'), inExclusiveRange(second - 40, second));
-      await tester.pumpAndSettle();
-      expect(leftOf(tester, 'new'), closeTo(second, .1));
     });
 
     group('with more pedals than fit', () {

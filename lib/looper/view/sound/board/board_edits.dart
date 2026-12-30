@@ -242,35 +242,30 @@ class BoardEdits extends ChangeNotifier {
   );
 
   /// Moves [slotId] from [home] to [slot], in the same chain or another, and
-  /// answers its slot id there, or null when it did not move.
-  Future<String?> move(
-    FxDestination home,
-    String slotId,
-    BoardSlot slot,
-  ) async {
+  /// answers whether it moved.
+  Future<bool> move(FxDestination home, String slotId, BoardSlot slot) async {
     if (slot.destination == home) {
       final result = await _chain(
         home.address!,
         _fx.moveEntry(home.address!, slotId, slot.at),
       );
-      return result.committed ? slotId : null;
+      return result.committed;
     }
     final at = here;
-    final (:into, :out) = await _fx.carryEntry(
+    final (:status, :changes) = await _fx.carryEntry(
       home,
       slotId,
       slot.destination,
       at: slot.at,
       placement: _placementOn(slot.destination),
     );
-    _say(into);
-    if (out != null && !out.committed) _say(out);
-    if (!into.committed || into.before == null) return null;
-    _push(() async {
-      final back = out?.before == null || await _restore(home.address!, out!);
-      return await _restore(slot.destination.address!, into) && back;
-    }, at: at);
-    return into.groupId;
+    _say(FxEditResult(status));
+    if (changes.isEmpty) return false;
+    _push(
+      () async => _say(FxEditResult((await _fx.restoreChains(changes)).status)),
+      at: at,
+    );
+    return true;
   }
 
   /// Makes [choice] all of [home].

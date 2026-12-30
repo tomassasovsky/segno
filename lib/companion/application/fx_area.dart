@@ -78,7 +78,7 @@ class FxArea extends BridgeArea {
   Future<CommandAnswer> setPedalOn(
     SetPedalOn command, {
     required String deviceId,
-  }) => _onChain(
+  }) => _onSettledChain(
     command.chain,
     slot: command.slot,
     (chain, _) async => _switched(
@@ -90,7 +90,7 @@ class FxArea extends BridgeArea {
 
   /// Turns a control of a pedal.
   Future<CommandAnswer> setKnob(SetKnob command) =>
-      _onChain(command.chain, slot: command.slot, (chain, _) async {
+      _onSettledChain(command.chain, slot: command.slot, (chain, _) async {
         final SetKnob(:slot, :index, :setting) = command;
         final entry = chain.entries.firstWhere((each) => each.slotId == slot);
         // Only the names of the controls are in a language.
@@ -190,21 +190,12 @@ class FxArea extends BridgeArea {
           await _fxEdits.moveEntry(chain.address, slot, index),
         );
       }
-      final (:into, :out) = await _fxEdits.carryEntry(
+      return await _fxEdits.carryEntry(
         chain.destination,
         slot,
         target!.destination,
         at: index,
         placement: _placementOn(cables),
-      );
-      final arrived = _ofOne(target.address, into);
-      if (out == null) return arrived;
-      final left = _ofOne(chain.address, out);
-      return (
-        status: left.status == FxEditStatus.applied
-            ? arrived.status
-            : left.status,
-        changes: [...arrived.changes, ...left.changes],
       );
     }, deviceId: deviceId);
   });
@@ -302,6 +293,19 @@ class FxArea extends BridgeArea {
       }
       return await run(chain, cables);
     });
+  }
+
+  /// [_onChain], once the audio plays the chains as they were edited last.
+  /// Until then it takes no change to one pedal, such as a tap on one that was
+  /// just moved.
+  Future<CommandAnswer> _onSettledChain(
+    String text,
+    Future<CommandAnswer> Function(BoardChain chain, List<BoardCable> cables)
+    run, {
+    required String slot,
+  }) async {
+    if (!_looper.fxRecipesSettled) await _looper.settleFxRecipes();
+    return await _onChain(text, run, slot: slot);
   }
 
   /// Runs [run] on the cables of the board of [spot], or says why not.

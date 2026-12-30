@@ -119,7 +119,6 @@ class _MovingBoardState extends State<MovingBoard>
   void didUpdateWidget(MovingBoard oldWidget) {
     super.didUpdateWidget(oldWidget);
     final ids = {for (final pedal in widget.pedals) pedal.id};
-    _rename();
     // Somebody else took it off.
     if (_held case final held? when !ids.contains(held)) _forgetHeld();
     _arrange(
@@ -133,23 +132,6 @@ class _MovingBoardState extends State<MovingBoard>
     _slide.dispose();
     _heldLeft.dispose();
     super.dispose();
-  }
-
-  /// Takes a pedal that has another id than before, but is where it was, for
-  /// the same one. The console gives a pedal another when it goes from what an
-  /// input recorded to what the track adds, and it may slide there still.
-  void _rename() {
-    if (_order.length != widget.pedals.length) return;
-    final now = {
-      for (final (index, id) in _order.indexed)
-        if (widget.pedals[index].id != id) id: widget.pedals[index].id,
-    };
-    if (now.length != 1) return;
-    final MapEntry(key: old, value: id) = now.entries.single;
-    if (old == _held) return;
-    _order[_order.indexOf(old)] = id;
-    if (_from[old] case final place?) _from = {..._from, id: place};
-    if (_top == old) _top = id;
   }
 
   BoardPlan _planned() {

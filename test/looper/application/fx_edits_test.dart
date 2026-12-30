@@ -299,6 +299,105 @@ void main() {
     });
   });
 
+  group('a pedal carried to another chain', () {
+    const there = FxDestination.recordedTrack(1);
+    List<String?> slots(FxAddress at) => [
+      for (final fx in chain(at)) fx.slotId,
+    ];
+
+    setUp(() {
+      put([pedal('a'), pedal('b')]);
+      put([pedal('c')], at: other);
+    });
+
+    test('is never in both, nor in neither while it is on its way', () async {
+      final seen = <int>[];
+      int pedals() => chain().length + chain(other).length;
+      final states = looper.looperState.listen((_) => seen.add(pedals()));
+      engine.hold();
+      final carried = edits.carryEntry(track, 'a', there, at: 1);
+      expect(slots(address), ['b']);
+      expect(chain(other), hasLength(2));
+      await pumpEventQueue();
+      engine.callback();
+
+      final result = await carried;
+      await states.cancel();
+      expect(result.status, applied);
+      expect(slots(other), ['c', 'a']);
+      expect(seen, everyElement(3));
+      expect(engine.pedalsOn(0), 1);
+      expect(engine.pedalsOn(1), 2);
+    });
+
+    test('fits on a rig that has no room for another one', () async {
+      final cost = fxEntryCostNs(pedal('a'));
+      while (looper.fxRoomNs >= cost) {
+        put([for (var i = 0; i <= chain().length; i++) pedal('$i')]);
+      }
+      expect(looper.fxRoomNs, lessThan(cost));
+      expect(
+        (await edits.copyEntry(there, pedal('a'))).status,
+        FxEditStatus.overBudget,
+      );
+      expect(
+        (await edits.carryEntry(track, '0', there, at: 0)).status,
+        applied,
+      );
+    });
+
+    test('can be changed and moved on at once', () async {
+      engine.hold();
+      final carried = edits.carryEntry(track, 'a', there, at: 0);
+      expect(edits.setPedalOn(other, 'a', on: false).status, applied);
+      expect(edits.setParameter(other, 'a', 0, 0.25).status, applied);
+      final back = edits.carryEntry(there, 'a', track, at: 1);
+      await pumpEventQueue();
+      engine.callback();
+
+      expect((await carried).status, applied);
+      expect((await back).status, applied);
+      expect(slots(address), ['b', 'a']);
+      expect(slots(other), ['c']);
+      final moved = chain().last as BuiltInEffect;
+      expect(moved.enabled, isFalse);
+      expect(moved.params.first, 0.25);
+    });
+
+    test('has an id of its own where another has the same', () async {
+      put([pedal('a')], at: other);
+      await edits.carryEntry(track, 'a', there, at: 1);
+      expect(slots(other).first, 'a');
+      expect(slots(other).last, isNot('a'));
+    });
+
+    test('goes back in one step', () async {
+      final result = await edits.carryEntry(track, 'a', there, at: 0);
+      expect((await edits.restoreChains(result.changes)).status, applied);
+      expect(chain(), [pedal('a'), pedal('b')]);
+      expect(chain(other), [pedal('c')]);
+    });
+
+    test('stays when the other chain does not let it in', () async {
+      engine.refusedTrack = 1;
+      final result = await edits.carryEntry(track, 'a', there, at: 0);
+      expect(result.status, refused);
+      expect(result.changes, isEmpty);
+      expect(slots(address), ['a', 'b']);
+      expect(slots(other), ['c']);
+    });
+
+    test('has to go to another chain, to a place that is there', () async {
+      for (final (to, at) in [(track, 0), (there, 2), (there, -1)]) {
+        expect(
+          (await edits.carryEntry(track, 'a', to, at: at)).status,
+          refused,
+        );
+      }
+      expect(slots(address), ['a', 'b']);
+    });
+  });
+
   group('an emptied board', () {
     test('takes every effect off, is saved, and can be put back', () async {
       put([pedal('a'), pedal('b')]);

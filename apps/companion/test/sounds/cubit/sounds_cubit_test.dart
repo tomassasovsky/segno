@@ -299,6 +299,43 @@ void main() {
           const MovePedal(chain: track, slot: 'd', to: loop, index: 0),
           ['d', 'a', 'b', 'c'],
         );
+
+        blocTest<SoundsCubit, SoundsState>(
+          'every change to it goes to its new chain before the console '
+          'answers',
+          setUp: () => console.knobs(track, on: {'a': true}),
+          build: build,
+          act: (cubit) async {
+            await heard();
+            cubit.choose(const BoardPlace.track(0));
+            await heard();
+            cubit.movePedal(a, 3).ignore();
+            const control = PedalControl(
+              index: 0,
+              label: 'Decay',
+              rest: .3,
+              face: true,
+            );
+            final moved = cubit.state.pedals.last;
+            cubit
+              ..switchPedal(moved)
+              ..turnKnob(moved, control, .8)
+              ..releaseKnob(moved, control)
+              ..movePedal(moved, 0).ignore()
+              ..removePedal(cubit.state.pedals.first);
+          },
+          verify: (_) {
+            expect(console.sent, const [
+              MovePedal(chain: loop, slot: 'a', to: track, index: 2),
+              SetPedalOn(chain: track, slot: 'a', on: false),
+              MovePedal(chain: track, slot: 'a', to: loop, index: 0),
+              RemovePedal(chain: loop, slot: 'a'),
+            ]);
+            expect(console.holds.single.turned, const [
+              SetKnob(chain: track, slot: 'a', index: 0, setting: .8),
+            ]);
+          },
+        );
       });
     });
 

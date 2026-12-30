@@ -634,7 +634,7 @@ void main() {
         final echo = await rig.add('Echo', chain: 'loop:0:0');
         final before = rig.lit('track:0');
 
-        final moved = await rig.run(
+        final moving = rig.run(
           MovePedal(
             chain: 'loop:0:0',
             slot: echo.slot,
@@ -642,6 +642,16 @@ void main() {
             index: 1,
           ),
         );
+        // The player already taps it in its new place.
+        for (final on in [false, true]) {
+          expect(
+            await rig.run(
+              SetPedalOn(chain: 'track:0', slot: echo.slot, on: on),
+            ),
+            _isDone,
+          );
+        }
+        final moved = await moving;
         expect(moved, _isDone);
         expect(
           [

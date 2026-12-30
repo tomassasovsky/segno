@@ -280,14 +280,14 @@ class FxCubit({
   /// Moves the entry [slotId] of [from]'s chain into [to]'s chain at [at]
   /// ([FxEdits.carryEntry]).
   // ignore: prefer_void_public_cubit_methods
-  Future<({FxEditResult into, FxEditResult? out})> carryEntry(
+  Future<FxBoardResult> carryEntry(
     FxDestination from,
     String slotId,
     FxDestination to, {
     required int at,
     FxPlacement? placement,
   }) async => isClosed
-      ? (into: const FxEditResult(FxEditStatus.stale), out: null)
+      ? (status: FxEditStatus.stale, changes: const <FxChainChange>[])
       : await _edits.carryEntry(from, slotId, to, at: at, placement: placement);
 
   /// Makes [choice] the whole chain of [destination] ([FxEdits.replaceSound]).
@@ -316,6 +316,14 @@ class FxCubit({
     List<TrackEffect> before, {
     required List<TrackEffect> after,
   }) => _edit(() => _edits.restoreChain(address, before, after: after));
+
+  /// Puts [changes] of several chains back, all of them or none
+  /// ([FxEdits.restoreChains]).
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxBoardResult> restoreChains(List<FxChainChange> changes) async =>
+      isClosed
+      ? (status: FxEditStatus.stale, changes: const <FxChainChange>[])
+      : await _edits.restoreChains(changes);
 
   /// Puts every effect of [address]'s chain at [placement].
   // ignore: prefer_void_public_cubit_methods
