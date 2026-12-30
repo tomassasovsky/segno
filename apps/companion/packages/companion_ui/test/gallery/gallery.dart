@@ -283,15 +283,20 @@ class const _DemoTrackView({
             axis: wide ? Axis.vertical : Axis.horizontal,
             label: '${track.name} level',
             text: track.text,
+            number: track.text.replaceFirst(' dB', ''),
+            resetValue: .8,
             value: track.level,
             color: color,
             muted: track.muted,
-            peaks: demoPeaks[index],
-            playhead: playhead,
+            loop: LoopSound(
+              peaks: demoPeaks[index],
+              position: () => playhead.value ?? 0,
+              isPlaying: playhead.value != null && !track.muted,
+            ),
             onChanged: _ignored,
           )
         : DashedBox(
-            radius: context.spacing.faderCorner,
+            radius: context.sliderLook.corner,
             child: Center(
               child: Text.rich(
                 TextSpan(
@@ -425,7 +430,6 @@ class const DemoKnobs({super.key}) extends StatelessWidget {
                     text: text,
                     value: value,
                     color: _blue,
-                    cap: label == 'High' ? null : _blue,
                     onChanged: _ignored,
                   ),
                 ),

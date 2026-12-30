@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:companion/common/small_pedals.dart';
 import 'package:companion/mix/mix.dart';
@@ -142,7 +143,7 @@ void main() {
 
       expect(find.byType(TrackStrip), findsNWidgets(8));
       expect(inStrip(1, find.text('Bass')), findsOneWidget);
-      expect(inStrip(1, find.text('0.0 dB')), findsOneWidget);
+      expect(inStrip(1, find.text('0.0')), findsOneWidget);
       expect(inStrip(1, find.text('L32')), findsOneWidget);
       expect(inStrip(2, find.text('Off')), findsOneWidget);
       expect(tester.getTopLeft(strip(1)).dy, tester.getTopLeft(strip(0)).dy);
@@ -336,7 +337,7 @@ void main() {
       await tester.tap(level);
       await tester.pump();
 
-      expect(inStrip(0, find.text('0.0 dB')), findsOneWidget);
+      expect(inStrip(0, find.text('0.0')), findsOneWidget);
     });
 
     testWidgets('mutes a track by its name', (tester) async {
@@ -355,13 +356,14 @@ void main() {
           position: .4,
           lapMicros: 1000000,
         );
+        console.clock.pictures[0] = Uint8List(8);
         console
           ..mixTrack(0, muted: true, parked: true)
           ..mixTrack(1, muted: true);
         await pumpPage(tester);
 
         expect(fader(tester, 0).muted, isFalse);
-        expect(fader(tester, 0).playhead?.value, isNull);
+        expect(fader(tester, 0).loop!.isPlaying, isFalse);
         expect(inStrip(0, find.text('On')), findsOneWidget);
         expect(fader(tester, 1).muted, isTrue);
         expect(inStrip(1, find.text('Muted')), findsOneWidget);
@@ -377,27 +379,28 @@ void main() {
       expect(console.sent, isEmpty);
     });
 
-    testWidgets('lights the loop where the music is, from its own anchor', (
+    testWidgets('runs the loop where the music is, from its own anchor', (
       tester,
     ) async {
+      console.clock.pictures[0] = Uint8List(8);
       console.clock.loops[0] = const LoopAnchor(
         at: 0,
         position: .25,
         lapMicros: 1000000,
       );
       await pumpPage(tester);
-      expect(fader(tester, 0).playhead?.value, .25);
+      expect(fader(tester, 0).loop!.position(), .25);
+      expect(tester.hasRunningAnimations, isTrue);
 
       console.clock.now = 500000;
       await tester.pump(const Duration(milliseconds: 16));
-      expect(fader(tester, 0).playhead?.value, .75);
+      expect(fader(tester, 0).loop!.position(), .75);
 
       console.clock
         ..loops.clear()
         ..tell();
-      await tester.pump();
-      await tester.pump();
-      expect(fader(tester, 0).playhead?.value, isNull);
+      await tester.pumpAndSettle();
+      expect(fader(tester, 0).loop, isNull);
     });
 
     testWidgets('moves nothing through the loops with reduced motion', (
@@ -413,9 +416,11 @@ void main() {
         position: .25,
         lapMicros: 1000000,
       );
+      console.clock.pictures[0] = Uint8List(8);
       await pumpPage(tester);
 
-      expect(fader(tester, 0).playhead?.value, isNull);
+      expect(fader(tester, 0).loop!.isPlaying, isTrue);
+      expect(tester.hasRunningAnimations, isFalse);
     });
 
     testWidgets('says what an empty track records', (tester) async {

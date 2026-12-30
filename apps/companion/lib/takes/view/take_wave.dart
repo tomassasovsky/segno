@@ -44,12 +44,6 @@ class _TakeWaveState extends State<TakeWave> {
     super.dispose();
   }
 
-  double _placeOf(Duration position) => _take.length == Duration.zero
-      ? 0
-      : ((_take.trimStart + position).inMicroseconds /
-                _take.length.inMicroseconds)
-            .clamp(0, 1);
-
   Duration _positionAt(double place) {
     final position = _take.length * place - _take.trimStart;
     return position < Duration.zero
@@ -61,7 +55,7 @@ class _TakeWaveState extends State<TakeWave> {
 
   double? _lineOf(ListeningState state) =>
       state.isOn || state.position > Duration.zero
-      ? _placeOf(state.position)
+      ? _take.placeOf(state.position)
       : null;
 
   @override
@@ -98,7 +92,7 @@ class _TakeWaveState extends State<TakeWave> {
                 if (picture == null && !hasTracks) _NoPicture(wait),
                 SeekWave(
                   heard: _heard,
-                  place: _placeOf(Duration(seconds: heard)),
+                  place: _take.placeOf(Duration(seconds: heard)),
                   textAt: (place) => l10n.takesPosition(
                     timeText(_positionAt(place)),
                     timeText(_take.heardLength),

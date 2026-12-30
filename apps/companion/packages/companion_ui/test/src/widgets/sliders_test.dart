@@ -1,4 +1,5 @@
 import 'package:companion_ui/companion_ui.dart';
+import 'package:companion_ui/src/widgets/slider_block.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +42,7 @@ void main() {
                   axis: Axis.vertical,
                   label: 'Bass level',
                   text: 'here',
+                  number: 'here',
                   value: level.value,
                   color: context.colors.track(1),
                   onStart: level.start,
@@ -97,6 +99,7 @@ void main() {
                   axis: Axis.vertical,
                   label: 'Bass level',
                   text: 'here',
+                  number: 'here',
                   value: level.value,
                   color: context.colors.track(1),
                   onChanged: level.changed,
@@ -128,88 +131,62 @@ void main() {
   });
 
   group(LevelFader, () {
-    const color = Color(0xFFFFB93D);
-    final loud = Uint8List.fromList(List.filled(64, 255));
-    late ValueNotifier<double?> playhead;
+    setUp(() => log = GestureLog(.5));
 
-    setUp(() {
-      log = GestureLog(.5);
-      playhead = ValueNotifier(.25);
-      addTearDown(playhead.dispose);
-    });
-
-    LevelFader fader({
-      Axis axis = Axis.vertical,
-      bool muted = false,
-      Uint8List? peaks,
-    }) => LevelFader(
+    LevelFader fader({Axis axis = Axis.vertical}) => LevelFader(
       axis: axis,
       label: 'Bass level',
       text: '−1.4 dB',
+      number: '−1.4',
       value: log.value,
-      color: color,
-      muted: muted,
-      peaks: peaks,
-      playhead: playhead,
+      color: const Color(0xFFFFB93D),
       onStart: log.start,
       onChanged: log.changed,
       onEnd: log.end,
     );
 
-    /// The colours of the bars, from the start of the loop.
-    List<Color> bars(WidgetTester tester, int layer) {
-      final found = <Color>[];
-      tester
-          .widgetList<CustomPaint>(
-            find.descendant(
-              of: find.byType(LevelFader),
-              matching: find.byType(CustomPaint),
+    testWidgets('has room for its block and a finger where it lies, with large '
+        'text too', (tester) async {
+      for (final textScale in [1.0, 2.0]) {
+        Future<double> blockIn(double Function(BuildContext) heightOf) async {
+          await tester.pumpLook(
+            textScale: textScale,
+            Center(
+              child: Builder(
+                builder: (context) => SizedBox(
+                  width: 300,
+                  height: heightOf(context),
+                  child: fader(axis: Axis.horizontal),
+                ),
+              ),
             ),
-          )
-          .where((paint) => paint.painter != null)
-          .elementAt(layer)
-          .painter!
-          .paint(_Bars(found), const Size(100, 216));
-      return found;
-    }
+          );
+          return tester.getSize(find.byType(SliderBlock)).height;
+        }
 
-    testWidgets('draws the loop dark on its level and faint above it', (
-      tester,
-    ) async {
-      await pumpLog(tester, log, () => fader(peaks: loud));
-      final drawn = bars(tester, 0);
-
-      expect(drawn, hasLength(40));
-      expect(drawn.first, isNot(drawn.last));
-      expect(drawn.toSet(), hasLength(2));
-      expect(drawn.last, isSameColorAs(color.withValues(alpha: .28)));
+        final whole = await blockIn(LevelFader.lyingHeightOf);
+        final look = tester.element(find.byType(LevelFader)).sliderLook;
+        expect(whole, closeTo(look.block, .01));
+        final least = await blockIn(LevelFader.leastLyingHeightOf);
+        expect(least, closeTo(look.leastBlock, .01));
+        expect(
+          tester.getSize(find.byType(LevelFader)).height,
+          greaterThanOrEqualTo(44),
+        );
+      }
     });
 
-    testWidgets('lights the bars the music has just passed', (tester) async {
-      await pumpLog(tester, log, () => fader(peaks: loud));
-
-      // Each lit bar is the ground again and then the light.
-      expect(bars(tester, 1), hasLength(greaterThan(2)));
-
-      playhead.value = .9;
-      expect(bars(tester, 1), isEmpty, reason: 'it is over the level');
-
-      playhead.value = null;
-      expect(bars(tester, 1), isEmpty, reason: 'nothing plays');
-    });
-
-    testWidgets('lights nothing on a muted track, and draws no loop there is '
-        'no picture of', (tester) async {
-      await pumpLog(tester, log, () => fader(muted: true));
-
-      expect(bars(tester, 0), isEmpty);
-      expect(
-        find.descendant(
-          of: find.byType(LevelFader),
-          matching: find.byType(RepaintBoundary),
-        ),
-        findsOneWidget,
+    testWidgets('goes as far as the finger along its block', (tester) async {
+      await pumpLog(tester, log, fader);
+      final block = tester.getSize(find.byType(SliderBlock)).height;
+      final finger = await tester.startGesture(
+        tester.getCenter(find.byType(LevelFader)),
       );
+      await finger.moveBy(const Offset(0, -5));
+      await finger.moveBy(Offset(0, -block / 4));
+      await finger.up();
+
+      expect(log.value, closeTo(.75, .001));
     });
 
     testWidgets('keeps its level in sight at both ends', (tester) async {
@@ -218,7 +195,7 @@ void main() {
       for (final value in [0.0, 1.0]) {
         log.set(value);
         await tester.pump();
-        final text = tester.getRect(find.text('−1.4 dB'));
+        final text = tester.getRect(find.text('−1.4'));
 
         expect(box.contains(text.topLeft), isTrue, reason: '$value');
         expect(box.contains(text.bottomRight), isTrue, reason: '$value');
@@ -230,17 +207,14 @@ void main() {
       await pumpLog(
         tester,
         log,
-        () => SizedBox(
-          height: 60,
-          child: fader(axis: Axis.horizontal, peaks: loud),
-        ),
+        () => SizedBox(height: 60, child: fader(axis: Axis.horizontal)),
       );
       await tester.drag(find.byType(LevelFader), const Offset(60, 0));
       await tester.pump();
 
       expect(log.value, greaterThan(.6));
       expect(
-        tester.getCenter(find.text('−1.4 dB')).dx,
+        tester.getCenter(find.text('−1.4')).dx,
         greaterThan(tester.getCenter(find.byType(LevelFader)).dx),
       );
     });
@@ -459,20 +433,4 @@ void main() {
       expect(dial, paints..rotate(angle: 2.356194490192345));
     });
   });
-}
-
-/// Notes the colour of each bar a painter draws, and lets the rest go.
-class _Bars implements Canvas {
-  new(this.found);
-
-  final List<Color> found;
-
-  @override
-  void drawRect(Rect rect, Paint paint) {
-    // The ground is a rectangle as well.
-    if (rect.height < 100) found.add(paint.color);
-  }
-
-  @override
-  void noSuchMethod(Invocation invocation) {}
 }
