@@ -1,4 +1,5 @@
 import 'package:companion_protocol/companion_protocol.dart';
+import 'package:flutter/painting.dart';
 import 'package:pedal_art/pedal_art.dart';
 
 /// The words for the knob that a player reaches for first, the first one that
@@ -14,6 +15,9 @@ const List<Set<String>> _mainWords = [
 
 /// How the app draws a pedal.
 extension PedalLook on PedalInfo {
+  /// The colour of its light, or null when it has no drawing.
+  Color? get light => plugin ? null : kFxStompSpecs[look]?.led;
+
   /// The enclosure it has. One without a drawing is as large as a stomp box.
   FxStompFaceKind get faceKind =>
       kFxStompSpecs[look]?.face ?? FxStompFaceKind.box;

@@ -718,41 +718,60 @@ void main() {
       });
 
       test('an effect leaves the one and stands in the other', () async {
-        final (:into, :out) = await cubit.carryEntry(
+        final (:status, :changes) = await cubit.carryEntry(
           track,
           'first',
           other,
           at: 0,
         );
-        expect(into.status, FxEditStatus.applied);
-        expect(out!.status, FxEditStatus.applied);
+        expect(status, FxEditStatus.applied);
+        expect(changes, hasLength(2));
         expect(slots(), ['second']);
-        expect(there.map((fx) => fx.slotId), [into.groupId, 'there']);
+        expect(there.map((fx) => fx.slotId), ['first', 'there']);
       });
 
-      test('an effect that does not fit there stays', () async {
-        room = 0;
-        final (:into, :out) = await cubit.carryEntry(
+      test(
+        'an effect fits there with no room left, as it adds nothing',
+        () async {
+          room = 0;
+          final (:status, changes: _) = await cubit.carryEntry(
+            track,
+            'first',
+            other,
+            at: 0,
+          );
+          expect(status, FxEditStatus.applied);
+        },
+      );
+
+      test('an effect that is not let in there stays', () async {
+        when(
+          () => repository.setTrackEffects(
+            channel: 1,
+            effects: any(named: 'effects'),
+          ),
+        ).thenReturn(EngineResult.invalid);
+        final (:status, :changes) = await cubit.carryEntry(
           track,
           'first',
           other,
           at: 0,
         );
-        expect(into.status, FxEditStatus.overBudget);
-        expect(out, isNull);
+        expect(status, FxEditStatus.refused);
+        expect(changes, isEmpty);
         expect(slots(), ['first', 'second']);
         expect(there, hasLength(1));
       });
 
       test('an effect that is gone is refused', () async {
-        final (:into, :out) = await cubit.carryEntry(
+        final (:status, :changes) = await cubit.carryEntry(
           track,
           'gone',
           other,
           at: 0,
         );
-        expect(into.status, FxEditStatus.refused);
-        expect(out, isNull);
+        expect(status, FxEditStatus.refused);
+        expect(changes, isEmpty);
       });
     });
 

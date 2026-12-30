@@ -1,10 +1,9 @@
-import 'dart:math' as math;
-
 import 'package:audio_values/audio_values.dart';
 import 'package:companion/common/level_text.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/sounds/board/board_plan.dart';
 import 'package:companion/sounds/board/records_to.dart';
+import 'package:companion/sounds/board/spot_sound.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -25,7 +24,7 @@ class SpeakerSizes {
     final type = context.type;
     double line(TextStyle style) =>
         (text.scale(style.fontSize!) * style.height!).ceilToDouble();
-    final value = line(type.stepped) + 2;
+    final value = line(type.sliderValue) + 2;
     final pan = PanSlider.heightOf(context);
     final records = tracks == 0
         ? 0.0
@@ -127,35 +126,50 @@ class const _Level({
       resetValue: mixerTravelFor(1) / top,
       radius: context.spacing.tileCorner,
       isFinerBeside: true,
-      builder: (context, {required held}) => Column(
-        children: [
-          CustomPaint(
-            size: Size(sizes.cabinet, sizes.cabinetHeight),
-            painter: _CabinetPainter(
-              value: value,
-              color: color,
-              rail: context.colors.rail,
-              dot: context.colors.ink,
-            ),
-          ),
-          Expanded(
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  text,
-                  style: context.type.stepped.copyWith(
-                    color: context.colors.ink,
+      builder: (context, {required held}) => SpotSound(
+        builder: (context, sound) => SliderLife(
+          value: value,
+          held: held,
+          loop: sound,
+          isLevel: true,
+          builder: (context, motion) => Column(
+            children: [
+              SizedBox(
+                width: sizes.cabinet,
+                height: sizes.cabinetHeight,
+                child: CustomPaint(
+                  painter: const _CabinetPainter(),
+                  child: Align(
+                    alignment: const Alignment(0, -3 / 31),
+                    child: SizedBox.square(
+                      dimension: sizes.cabinet * _ring,
+                      child: SliderDial(
+                        motion: motion,
+                        color: color,
+                        thickness: sizes.cabinet * _thickness,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
+              Expanded(
+                child: SliderValue(
+                  motion: motion,
+                  text: text,
+                  style: context.type.sliderValue,
+                  alignment: Alignment.center,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
+
+  /// The ring around the cone, and how thick it is, against the cabinet.
+  static const double _ring = 200 / 280;
+  static const double _thickness = 20 / 280;
 }
 
 class const _Pan({required final Color color}) extends StatelessWidget {
@@ -168,31 +182,24 @@ class const _Pan({required final Color color}) extends StatelessWidget {
     );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: PanSlider(
-        color: color,
-        alignment: Alignment.center,
-        label: l10n.panOf(name ?? ''),
-        text: panText(l10n, pan ?? 0),
-        pan: pan ?? 0,
-        textAt: (pan) => panText(l10n, pan),
-        onChanged: pan == null ? null : cubit.turnPan,
-        onEnd: cubit.releasePan,
+      child: SpotSound(
+        builder: (context, sound) => PanSlider(
+          color: color,
+          loop: sound,
+          alignment: Alignment.center,
+          label: l10n.panOf(name ?? ''),
+          text: panText(l10n, pan ?? 0),
+          pan: pan ?? 0,
+          textAt: (pan) => panText(l10n, pan),
+          onChanged: pan == null ? null : cubit.turnPan,
+          onEnd: cubit.releasePan,
+        ),
       ),
     );
   }
 }
 
-class const _CabinetPainter({
-  required final double value,
-  required final Color color,
-  required final Color rail,
-  required final Color dot,
-}) extends CustomPainter {
-  /// The value runs from half past seven to half past four.
-  static const double _sweep = math.pi * 1.5;
-  static const double _start = math.pi * .75;
-  static const double _radius = 88;
-
+class const _CabinetPainter() extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas
@@ -200,68 +207,23 @@ class const _CabinetPainter({
       ..scale(size.width / 280);
     final box = RRect.fromRectAndRadius(
       const Rect.fromLTWH(20, 8, 240, 246),
-      const Radius.circular(26),
+      const Radius.circular(12),
     );
     canvas
-      ..drawRRect(box, Paint()..color = const Color(0xFF1B1B21))
+      ..drawRRect(box, Paint()..color = const Color(0xFF0D0D10))
       ..drawRRect(
         box,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5
-          ..color = const Color(0x1CFFFFFF),
-      );
-    // The cloth.
-    for (var y = 26.0; y < 254; y += 26) {
-      canvas.drawLine(
-        Offset(36, y),
-        Offset(244, y),
-        Paint()
-          ..strokeWidth = 2
-          ..color = const Color(0x07FFFFFF),
-      );
-    }
-    canvas
+          ..color = const Color(0xFF26262C),
+      )
       ..translate(140, 128)
-      ..drawCircle(Offset.zero, 72, Paint()..color = const Color(0xFF0C0C0F))
-      ..drawCircle(Offset.zero, 60, Paint()..color = const Color(0xFF24242C))
-      ..drawCircle(
-        Offset.zero,
-        60,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..color = const Color(0xFF33333D),
-      )
-      ..drawCircle(Offset.zero, 24, Paint()..color = const Color(0xFF111116));
-    final around = Rect.fromCircle(center: Offset.zero, radius: _radius);
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 10
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(around, _start, _sweep, false, line..color = rail);
-    if (value > 0) {
-      canvas.drawArc(
-        around,
-        _start,
-        _sweep * value,
-        false,
-        line..color = color,
-      );
-    }
-    canvas
-      ..drawCircle(
-        Offset.fromDirection(_start + _sweep * value, _radius),
-        13,
-        Paint()..color = dot,
-      )
+      ..drawCircle(Offset.zero, 60, Paint()..color = const Color(0xFF1A1A20))
+      ..drawCircle(Offset.zero, 24, Paint()..color = const Color(0xFF0B0B0E))
       ..restore();
   }
 
   @override
-  bool shouldRepaint(_CabinetPainter oldDelegate) =>
-      value != oldDelegate.value ||
-      color != oldDelegate.color ||
-      rail != oldDelegate.rail ||
-      dot != oldDelegate.dot;
+  bool shouldRepaint(_CabinetPainter oldDelegate) => false;
 }

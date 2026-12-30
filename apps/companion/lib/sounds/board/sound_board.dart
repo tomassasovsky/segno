@@ -1,11 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:companion/l10n/l10n.dart';
-import 'package:companion/sounds/board/board_cables.dart';
-import 'package:companion/sounds/board/board_plan.dart';
-import 'package:companion/sounds/board/board_source.dart';
 import 'package:companion/sounds/board/board_speaker.dart';
 import 'package:companion/sounds/board/main_knob.dart';
+import 'package:companion/sounds/board/moving_board.dart';
 import 'package:companion/sounds/board/pedal_look.dart';
 import 'package:companion/sounds/board/pedal_picture.dart';
 import 'package:companion/sounds/board/spot_look.dart';
@@ -30,7 +28,7 @@ class const SoundBoard({
   static Object _drawnOf(SoundsState state, CompanionColors colors) {
     final shown = state.inputs[state.shownInput];
     return (
-      state.spot,
+      (state.spot, state.session),
       state.board,
       state.pickedInput,
       state.tracks.length,
@@ -58,8 +56,8 @@ class const SoundBoard({
             ? const SizedBox.expand()
             : _Board(
                 // Another board starts from its left end, and a finger does
-                // not turn the next one's speaker.
-                key: ValueKey(state.spot),
+                // not turn the next one's speaker or carry a pedal into it.
+                key: ValueKey((state.spot, state.session)),
                 size: constraints.biggest,
                 state: state,
                 onAdd: onAdd,
@@ -88,107 +86,74 @@ class const _Board({
       boardHeight: size.height,
       tracks: state.input == null ? 0 : state.tracks.length,
     );
-    final plan = BoardPlan.of(
-      size,
-      kinds: [for (final pedal in pedals) pedal.faceKind],
-      speakerHeight: speaker.height,
-      cabinet: speaker.cabinet,
+    final shown = state.inputs[state.shownInput];
+    return MovingBoard(
+      size: size,
+      pedals: [
+        for (final pedal in pedals) (id: pedal.slot, kind: pedal.faceKind),
+      ],
+      sourceIcon: shown?.source.icon ?? CompanionIcons.loop,
+      sourceName: shown?.name ?? l10n.soundsLoop,
+      speaker: BoardSpeaker(sizes: speaker, color: color),
+      speakerSizes: speaker,
       // The slider, and the button under it.
       under: sliderHeight + context.scale(42),
-      hasAdd: onAdd != null,
-    );
-    final shown = state.inputs[state.shownInput];
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: SizedBox(
-        width: plan.width,
-        height: size.height,
-        child: Stack(
-          children: [
-            Positioned(
-              left: plan.source.left,
-              top: plan.source.top,
-              width: plan.source.width,
-              child: BoardSource(
-                icon: shown?.source.icon ?? CompanionIcons.loop,
-                name: shown?.name ?? l10n.soundsLoop,
-                color: color,
-                size: plan.source.width,
-              ),
-            ),
-            for (final (index, pedal) in pedals.indexed)
-              Positioned.fromRect(
-                key: ValueKey(('pedal', pedal.slot)),
-                rect: plan.pedals[index],
-                child: _Pedal(pedal: pedal),
-              ),
-            Positioned.fill(
-              child: BoardCables(
-                plan: plan,
-                color: color,
-                isRunning: state.isPlaying,
-              ),
-            ),
-            for (final (index, pedal) in pedals.indexed)
-              Positioned(
-                key: ValueKey(('knob', pedal.slot)),
-                left: plan.pedals[index].left - plan.beside[index],
-                top: plan.sliders,
-                width: plan.pedals[index].width + plan.beside[index] * 2,
-                child: Column(
-                  children: [
-                    if (pedal.mainControl case final control?)
-                      SizedBox(
-                        height: sliderHeight,
-                        child: MainKnob(
-                          pedal: pedal,
-                          control: control,
-                          color: color,
-                        ),
-                      ),
-                    if (onAllKnobs case final onAllKnobs?)
-                      CompanionTap(
-                        onTap: () => onAllKnobs(pedal),
-                        label: l10n.soundsEveryKnob(pedal.name),
-                        radius: context.spacing.pill,
-                        child: Center(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              l10n.soundsAllKnobs,
-                              style: context.type.small.copyWith(
-                                color: context.colors.dim,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            if (onAdd case final onAdd?)
-              Positioned.fromRect(
-                rect: plan.add,
-                child: _AddPedal(
-                  isAlone: pedals.isEmpty,
-                  color: color,
-                  onTap: onAdd,
-                ),
-              ),
-            Positioned(
-              left: plan.speaker.dx,
-              top: plan.speaker.dy,
-              width: BoardPlan.speakerWidth,
-              child: BoardSpeaker(sizes: speaker, color: color),
-            ),
-          ],
-        ),
+      color: color,
+      isRunning: state.isPlaying,
+      add: onAdd == null
+          ? null
+          : _AddPedal(isAlone: pedals.isEmpty, color: color, onTap: onAdd!),
+      onMove: (from, to) =>
+          context.read<SoundsCubit>().movePedal(pedals[from], to),
+      pedalBuilder: (context, index, {required isLifted}) =>
+          _Pedal(pedal: pedals[index], isLifted: isLifted),
+      knobBuilder: (context, index) => _UnderPedal(
+        pedal: pedals[index],
+        sliderHeight: sliderHeight,
+        onAllKnobs: onAllKnobs,
       ),
     );
   }
 }
 
-class const _Pedal({required final PedalInfo pedal}) extends StatelessWidget {
+/// What a pedal has under it: the control a player reaches for first, and the
+/// button that shows them all.
+class const _UnderPedal({
+  required final PedalInfo pedal,
+  required final double sliderHeight,
+  required final ValueChanged<PedalInfo>? onAllKnobs,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      if (pedal.mainControl case final control?)
+        SizedBox(
+          height: sliderHeight,
+          child: MainKnob(pedal: pedal, control: control),
+        ),
+      if (onAllKnobs case final onAllKnobs?)
+        CompanionTap(
+          onTap: () => onAllKnobs(pedal),
+          label: context.l10n.soundsEveryKnob(pedal.name),
+          radius: context.spacing.pill,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                context.l10n.soundsAllKnobs,
+                style: context.type.small.copyWith(color: context.colors.dim),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+class const _Pedal({
+  required final PedalInfo pedal,
+  required final bool isLifted,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.select<SoundsCubit, PedalSettings?>(
@@ -198,6 +163,7 @@ class const _Pedal({required final PedalInfo pedal}) extends StatelessWidget {
       name: pedal.name,
       face: pedal.face(settings),
       isOn: settings?.on ?? false,
+      isLifted: isLifted,
       onTap: () => context.read<SoundsCubit>().switchPedal(pedal),
     );
   }

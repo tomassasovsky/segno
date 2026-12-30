@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:bloc/bloc.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -26,6 +27,12 @@ class SoundsCubit extends Cubit<SoundsState> {
       _console.watchValue<ShelfInfo>(StateKeys.shelf),
       (shelf) => _shelf = shelf,
     );
+    // Read as a whole when it shows, but for the session of the moves.
+    _hear(
+      _hearing,
+      _console.clock.changes,
+      (_) => _session = _console.clock.epoch,
+    );
     _show();
   }
 
@@ -41,12 +48,16 @@ class SoundsCubit extends Cubit<SoundsState> {
   /// What there is, in order. One is null until the console says it.
   Map<int, InputInfo?> _inputs = {};
   Map<int, TrackInfo?> _tracks = {};
+  late ({String boot, int revision})? _session = _console.clock.epoch;
   BoardPlace? _spot;
 
   /// Whether the player chose [_spot]. Until then it is the first there is,
   /// and the console says the inputs after the tracks.
   bool _isPicked = false;
   BoardInfo? _board;
+
+  /// The moves that the console did not answer yet, in order.
+  final List<MovePedal> _moves = [];
   KnobsInfo? _knobs;
   int? _pickedInput;
   bool _isPlaying = false;
@@ -122,17 +133,57 @@ class SoundsCubit extends Cubit<SoundsState> {
       };
       if (first != _spot) _open(first);
     }
+    final channel = switch (_spot) {
+      BoardPlace(stage: BoardStage.track, :final index) => index,
+      _ => null,
+    };
+    final clock = _console.clock;
     emit(
       SoundsState(
         inputs: inputs,
         tracks: tracks,
+        session: _session,
         spot: _spot,
-        board: _board,
+        board: _moves.fold(_board, _moved),
         knobs: _knobs,
         pickedInput: _pickedInput,
         isPlaying: _isPlaying,
+        loop: channel == null ? null : clock.track(channel),
+        picture: channel == null ? null : clock.picture(channel),
         shelf: _shelf,
       ),
+    );
+  }
+
+  /// [board] as it is once [move] is done, or as it is when it cannot be.
+  static BoardInfo? _moved(BoardInfo? board, MovePedal move) {
+    final MovePedal(:chain, :slot, :to, :index) = move;
+    final pedal = board?.runs
+        .expand((run) => run.pedals)
+        .where((pedal) => pedal.slot == slot && pedal.chain == chain)
+        .firstOrNull;
+    if (board == null ||
+        pedal == null ||
+        !board.runs.any((run) => run.chains.contains(to))) {
+      return board;
+    }
+    return BoardInfo(
+      sound: board.sound,
+      runs: [
+        for (final BoardRun(:input, :chains, :pedals) in board.runs)
+          BoardRun(
+            input: input,
+            chains: chains,
+            pedals: [
+              // Its pedals are in the order of its chains.
+              for (final each in chains)
+                ...[
+                  for (final other in pedals)
+                    if (other.chain == each && other != pedal) other,
+                ].withAt(each == to ? index : null, pedal.on(to)),
+            ],
+          ),
+      ],
     );
   }
 
@@ -278,6 +329,19 @@ class SoundsCubit extends Cubit<SoundsState> {
     _console.send(RemovePedal(chain: pedal.chain, slot: pedal.slot)),
   );
 
+  /// Moves [pedal] along the cable that shows, so that [to] of its other pedals
+  /// stand before it. It is there at once, until the console answers.
+  Future<void> movePedal(PedalInfo pedal, int to) async {
+    final move = state.moveOf(pedal, to);
+    if (move == null) return;
+    _moves.add(move);
+    _show();
+    await _console.send(move);
+    // What the console made of it came before its answer.
+    _moves.remove(move);
+    _show();
+  }
+
   /// Puts the pedals of the ready sound with the id [sound] in place of all on
   /// the board, or none when it is null.
   void loadSound(String? sound) {
@@ -330,4 +394,22 @@ class SoundsCubit extends Cubit<SoundsState> {
     [_hearing, _hearingTracks, _hearingInputs, _hearingBoard].forEach(_stop);
     await super.close();
   }
+}
+
+extension on List<PedalInfo> {
+  /// These with [pedal] at [index], or as they are when that is null.
+  List<PedalInfo> withAt(int? index, PedalInfo pedal) =>
+      index == null ? this : [...take(index), pedal, ...skip(index)];
+}
+
+extension on PedalInfo {
+  /// This pedal in [chain].
+  PedalInfo on(String chain) => PedalInfo(
+    slot: slot,
+    chain: chain,
+    look: look,
+    name: name,
+    plugin: plugin,
+    controls: controls,
+  );
 }

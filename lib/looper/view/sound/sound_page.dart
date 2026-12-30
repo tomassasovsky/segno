@@ -190,8 +190,6 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   /// Where a pedal in the hand would stand: its section and its place there.
   ({int run, int at})? _preview;
 
-  /// The pedal just let go, until its move has landed.
-  String? _landing;
   ChainSpot? _overTile;
 
   /// Where new pedals come from and where those that leave go, once.
@@ -374,18 +372,12 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
     for (final (i, place) in fresh.indexed) {
       final to = pose(place);
-      // A pedal carried to another chain is a new one there. It goes on from
-      // where the player let it go.
-      final landed = _landing == null ? null : _motion.motes.remove(_landing);
-      if (landed != null) _landing = null;
       final from = _enter?.call(i) ?? const Offset(60, 0);
       _motion.motes[place.id] = BoardMote(
         id: place.id,
         kind: place.kind,
         pose: _reduced
             ? to
-            : landed != null
-            ? (x: landed.x, y: landed.y, scale: landed.scale, opacity: 1)
             : (
                 x: to.x + from.dx,
                 y: to.y + from.dy,
@@ -1025,15 +1017,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
   Future<void> _moveTo(BoardPedal pedal, BoardSlot slot, {int? open}) async {
     _touched(slot.destination);
-    if (slot.destination != pedal.home) _landing = pedal.id;
-    final id = await _edits.move(pedal.home, pedal.id, slot);
+    final moved = await _edits.move(pedal.home, pedal.id, slot);
     if (!mounted) return;
-    setState(() {
-      _preview = null;
-      // The pedal is still where it was: nothing took its place.
-      if (id == null) _landing = null;
-    });
-    if (id != null && open != null) _openInput(open);
+    setState(() => _preview = null);
+    if (moved && open != null) _openInput(open);
   }
 
   // ---------- what it looks like ----------
@@ -1067,7 +1054,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   };
 
   List<List<BoardPedal>> _previewed() {
-    final held = _find(_press?.pedal.id ?? _landing) ?? _find(_landing);
+    final held = _find(_press?.pedal.id);
     final preview = _preview;
     final moving = held ?? _previewPedal;
     if (preview == null || moving == null || preview.run >= _pedals.length) {

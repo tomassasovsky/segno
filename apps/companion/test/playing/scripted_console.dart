@@ -186,7 +186,7 @@ class ScriptedClock implements ConsoleClock {
   LoopAnchor? loop;
 
   @override
-  ({String boot, int revision})? get epoch => null;
+  ({String boot, int revision})? epoch;
 
   @override
   LinkDelay? get delay => null;
@@ -199,6 +199,12 @@ class ScriptedClock implements ConsoleClock {
 
   @override
   Uint8List? picture(int channel) => null;
+
+  /// The console loads its session number [revision] since it started.
+  void session(int revision) {
+    epoch = (boot: 'boot', revision: revision);
+    _changes.add(null);
+  }
 
   void anchor(LoopAnchor? anchor) {
     loop = anchor;

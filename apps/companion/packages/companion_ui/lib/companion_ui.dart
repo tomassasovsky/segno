@@ -29,6 +29,7 @@ export 'src/widgets/level_slider.dart';
 export 'src/widgets/loop_sound.dart';
 export 'src/widgets/pan_slider.dart';
 export 'src/widgets/playhead.dart';
+export 'src/widgets/slider_dial.dart';
 export 'src/widgets/slider_motion.dart';
 export 'src/widgets/slider_value.dart';
 export 'src/widgets/wave_bars.dart';

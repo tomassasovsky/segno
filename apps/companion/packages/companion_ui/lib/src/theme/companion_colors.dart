@@ -41,14 +41,14 @@ class CompanionColors extends ThemeExtension<CompanionColors> {
   /// The ground of a text field and of the tabs of a phone.
   final Color well = const Color(0xFF0E0E12);
 
-  /// A fader's ground over its level, and a bar that is not filled yet.
+  /// A bar that is not filled yet.
   final Color faderWell = const Color(0xFF24242C);
 
-  /// The line a slider's dot runs on.
+  /// A thin line around or beside something.
   final Color rail = const Color(0xFF34343E);
 
-  /// The ring a knob's value runs on.
-  final Color ring = const Color(0xFF2A2A32);
+  /// The ground of a row that a finger lifted.
+  final Color lifted = const Color(0xFF2A2A32);
 
   /// The level of a fader whose track is muted.
   final Color muted = const Color(0xFF4A4A55);
