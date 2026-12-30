@@ -55,7 +55,7 @@ jobs:
               - 'packages/segno_engine/vst3/**'
               # The null test compares this table with the plugins.
               - 'packages/daw_export/lib/src/segno_vst3_plugins.dart'
-            # The console link contract test in native-tests
+            # The console link contract test in native-benches
             # (firmware/test/run_tests.sh): the firmware, the Dart codec's
             # golden frames, and the ring updater it builds.
             pedal_link:
@@ -501,17 +501,12 @@ jobs:
   # The native C engine + MIDI unit tests (the deterministic golden gate). They
   # need no audio device, so they run on Linux with just a C toolchain + ALSA
   # headers (the MIDI test links libasound). run_native_tests.sh builds and runs
-  # both suites; a failed CHECK returns non-zero and fails the job. A second
-  # step runs the pedal-link contract test via
-  # firmware/test/run_tests.sh — the single definition of that gate (also
-  # the local verify loop): the console board firmware's pedal_link.c
-  # decodes and re-encodes the golden frames packages/pedal_repository
-  # generates from the Dart codec, so drift between the two fails the job.
+  # both suites; a failed CHECK returns non-zero and fails the job.
   # This is the strongest correctness gate in the repo — keep it on every PR
   # that touches native code (the `changes` job above says which do).
   native-tests:
     needs: changes
-    if: needs.changes.outputs.native == 'true' || needs.changes.outputs.pedal_link == 'true'
+    if: needs.changes.outputs.native == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -541,6 +536,33 @@ jobs:
           max-size: 100M
       - name: Build + run native engine/MIDI tests
         run: bash packages/segno_engine/src/test/run_native_tests.sh
+
+  # What native-tests does not need to wait for, beside it: a slow runner
+  # takes 24 minutes for the engine suites alone, and one job with both
+  # reached the 30-minute limit with every test passed (SEG-342). The benches'
+  # smoke runs, Segno.vst3, and the pedal-link contract test, via
+  # firmware/test/run_tests.sh — the single definition of that gate (also
+  # the local verify loop): the console board firmware's pedal_link.c
+  # decodes and re-encodes the golden frames packages/pedal_repository
+  # generates from the Dart codec, so drift between the two fails the job.
+  native-benches:
+    needs: changes
+    if: needs.changes.outputs.native == 'true' || needs.changes.outputs.pedal_link == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the ALSA headers
+        # The apt cache action restores nothing usable on the ubuntu-26.04 image (SEG-127).
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev
+      # As in native-tests: the benches build the same engine files.
+      - name: Install ccache
+        uses: hendrikmuhs/ccache-action@v1.2.28
+        with:
+          install: binary
+          restore: false
+          save: false
+          max-size: 100M
       # The #1179 pitch/time bench (src/test/bench/bench_pitch_time.{c,sh}) is
       # outside the test gate, so this one-second smoke run is what keeps it
       # compiling and running; the arm64 proxy thresholds are asserted by
@@ -868,6 +890,10 @@ jobs:
         run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reboot_tests.sh
       - name: Run log-persistence tests
         run: bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_log_persist_tests.sh
+      - name: Run EEPROM check tests (bash)
+        run: TEST_SHELL=bash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_eeprom_check_tests.sh
+      - name: Run EEPROM check tests (dash)
+        run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_eeprom_check_tests.sh
       - name: Run kernel cmdline tests
         run: bash deploy/yocto/test/run_kernel_cmdline_tests.sh
       - name: Run boot partition wiring tests

@@ -655,6 +655,8 @@ static void le_forget_derived_tempo(le_engine* e) {
     if (e->tracks[t].pending_record) return;
   }
   e->cleared_bpm = load_f32(&e->a_tempo_bpm_bits);
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  e->cleared_free = mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG;
   store_f32(&e->a_tempo_bpm_bits, 0.0f);
   store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_NONE);
   le_time_all(e);
@@ -960,10 +962,12 @@ static int le_tempo_locked(le_engine* e) {
 
 /* The audio [t] plays was recorded (or is being overdubbed) with a tempo
  * set: it holds that tempo from now on (SEG-278). A new take answers afresh
- * for its slot; a pass over a loop only ever adds to the answer. */
+ * for its slot; a pass over a loop only ever adds to the answer. One made
+ * without a tempo ends the way back of one a clear took. */
 static void le_track_time_take(le_engine* e, le_track* t) {
-  store_i32(&t->a_slot_timed[load_i32(&t->lanes[0].a_live)],
-            load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE);
+  const int32_t timed = load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE;
+  store_i32(&t->a_slot_timed[load_i32(&t->lanes[0].a_live)], timed);
+  if (!timed) e->cleared_bpm = 0.0f;
 }
 
 static void le_track_time_pass(le_engine* e, le_track* t) {
@@ -1271,19 +1275,28 @@ static void sync_grid_to_loop(le_engine* e, int32_t len) {
   le_set_loop_grid(e, bars * num);
 }
 
+/* The tempo that makes [len] frames [bars] whole bars, or 0 outside the grid's
+ * range. */
+static float le_grid_bars_bpm(le_engine* e, int32_t len, int32_t bars) {
+  if (len <= 0 || bars < 1) return 0.0f;
+  int32_t num = load_i32(&e->a_ts_num);
+  if (num <= 0) num = 4;
+  const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
+  const double bpm = 60.0 * sr * (double)bars * num / (double)len;
+  return bpm >= LE_GRID_TEMPO_MIN && bpm <= LE_GRID_TEMPO_MAX ? (float)bpm
+                                                              : 0.0f;
+}
+
 /* Reads the master loop as [bars] whole bars (#1936): the same audio and
  * length, at the tempo that makes them [bars]. The tempo stays derived and
  * is latched as the recorded one, so nothing retimes. Returns 0, changing
  * nothing, when that tempo leaves the grid's range. */
 static int le_grid_reinterpret_bars(le_engine* e, int32_t bars) {
-  const int32_t len = e->clock.length;
-  if (len <= 0 || bars < 1) return 0;
+  const float bpm = le_grid_bars_bpm(e, e->clock.length, bars);
+  if (bpm <= 0.0f) return 0;
   int32_t num = load_i32(&e->a_ts_num);
   if (num <= 0) num = 4;
-  const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
-  const double bpm = 60.0 * sr * (double)bars * num / (double)len;
-  if (!(bpm >= LE_GRID_TEMPO_MIN) || bpm > LE_GRID_TEMPO_MAX) return 0;
-  store_f32(&e->a_tempo_bpm_bits, (float)bpm);
+  store_f32(&e->a_tempo_bpm_bits, bpm);
   store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_DERIVED);
   const int shown = e->grid_prev_beat >= 0;
   e->grid_prev_beat = -1; /* re-arm beat publication at the next frame */
@@ -3035,6 +3048,18 @@ static void le_restore_multiple_or_divisor(le_track* t, int32_t base,
   store_i32(&t->a_multiple, 1); /* inert alongside a nonzero divisor */
 }
 
+/* The derived tempo a clear took away comes back with its takes (SEG-117),
+ * unless a tempo has been set since. */
+static void le_cleared_tempo_return(le_engine* e) {
+  if (e->cleared_bpm > 0.0f &&
+      load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE) {
+    store_f32(&e->a_tempo_bpm_bits, e->cleared_bpm);
+    store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_DERIVED);
+    le_time_all(e);
+  }
+  e->cleared_bpm = 0.0f;
+}
+
 /* A take comes back to a rig without a shared loop and sets it again: one lap
  * of its own (`span`), at the tempo the rig had when it went dormant. `a_lap`
  * is the kept lap of that take (a_back_lap or a_bounce_lap). */
@@ -3050,15 +3075,7 @@ static void le_shared_clock_return(le_engine* e, _Atomic int32_t* a_lap,
   le_loop_clock_set_length(&e->clock, base);
   e->loop_iteration = 0;
   store_i32(&e->a_master_len, base);
-  /* The derived tempo the clear took away comes back with its takes
-   * (SEG-117), unless a tempo has been set since. */
-  if (e->cleared_bpm > 0.0f &&
-      load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE) {
-    store_f32(&e->a_tempo_bpm_bits, e->cleared_bpm);
-    store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_DERIVED);
-    le_time_all(e);
-  }
-  e->cleared_bpm = 0.0f;
+  le_cleared_tempo_return(e);
   sync_grid_to_loop(e, base);
   if (span != base) {
     /* The retimed clock is back with a take from another tempo (4a H1): the
@@ -3084,6 +3101,9 @@ static void le_restore_track_clock(le_engine* e, le_track* t, int32_t len,
     t->free_iteration = 0;
     store_i32(&t->a_multiple, 1);
     store_i32(&t->a_sync_divisor, 0);
+    /* An import's bars set a tempo here (SEG-225). One that went with a shared
+     * loop stays gone: that loop does not come back. */
+    if (e->cleared_free) le_cleared_tempo_return(e);
     return;
   }
   /* A surviving sibling keeps the grid. Otherwise the take sets it. */
@@ -6561,6 +6581,79 @@ static int le_bounce_refused(le_engine* e, const le_bounce_bundle* b) {
   return 0;
 }
 
+/* ---- an import's part of the install (SEG-225) ---- */
+
+/* Whether every track but [ch] is empty and none is about to record. */
+static int le_rig_idle_beside(le_engine* e, int32_t ch) {
+  if (e->count_in_total > 0) return 0;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    const le_track* t = &e->tracks[c];
+    if (c != ch && (load_i32(&t->a_state) != LE_TRACK_EMPTY ||
+                    t->pending_record || e->launch_action[c] != 0)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* Whether the callback must refuse the import [b]: its track or the loop is not
+ * as admission found it. */
+static int le_import_refused(le_engine* e, const le_bounce_bundle* b) {
+  if (load_i32(&e->tracks[b->channel].a_state) != LE_TRACK_EMPTY) return 1;
+  if (b->plan.defines || b->plan.bars > 0) {
+    return !le_rig_idle_beside(e, b->channel);
+  }
+  return e->clock.length != b->plan.loop;
+}
+
+/* An import that defines the loop retires one that an Undo to empty kept, with
+ * its derived tempo, as the Clear before a fresh first recording does. */
+static void le_import_retire_loop(le_engine* e) {
+  if (e->clock.length <= 0) return;
+  le_shared_clock_reset(e);
+  e->loop_iteration = 0;
+  store_i32(&e->a_master_len, 0);
+  store_i32(&e->a_master_pos, 0);
+  le_set_loop_grid(e, 0);
+  store_i32(&e->a_current_beat, 0);
+  e->grid_prev_beat = -1;
+  le_forget_derived_tempo(e);
+}
+
+/* The tempo that makes the import of [len] frames [bars] bars, derived like a
+ * first recording's, so a Clear of the rig forgets it. */
+static void le_import_set_tempo(le_engine* e, int32_t len, int32_t bars) {
+  if (e->clock.length > 0) {
+    if (le_grid_reinterpret_bars(e, bars)) le_analysis_settle(e);
+    return;
+  }
+  const float bpm = le_grid_bars_bpm(e, len, bars); /* Free, Song: no grid */
+  if (bpm <= 0.0f) return;
+  store_f32(&e->a_tempo_bpm_bits, bpm);
+  store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_DERIVED);
+}
+
+/* The import [g] left the rig empty and took its tempo along: the one the
+ * player had set is in force again. */
+static void le_import_give_tempo(le_engine* e, const le_hist_entry* g) {
+  if (g->set_bpm <= 0.0f ||
+      load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE) {
+    return;
+  }
+  store_f32(&e->a_tempo_bpm_bits, g->set_bpm);
+  store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_MANUAL);
+}
+
+/* The import [g] comes back to an empty rig: its own tempo replaces the one
+ * le_import_give_tempo gave back, unless the player has set another since. */
+static void le_import_take_tempo(le_engine* e, const le_hist_entry* g) {
+  if (e->cleared_bpm > 0.0f && g->set_bpm > 0.0f &&
+      load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_MANUAL &&
+      load_f32(&e->a_tempo_bpm_bits) == g->set_bpm) {
+    store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_NONE);
+  }
+}
+
 static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
                                  uint64_t frame) {
   const int32_t ch = b->channel;
@@ -6568,9 +6661,13 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
   le_track* t = &e->tracks[ch];
   const int32_t st = load_i32(&t->a_state);
   if (le_bounce_refused(e, b)) return LE_ERR_NOT_READY;
+  const int import = (b->target.bounce_flags & LE_BOUNCE_IMPORT) != 0;
+  if (import && b->op == LE_BOUNCE_APPLY && le_import_refused(e, b)) {
+    return LE_ERR_NOT_READY;
+  }
   /* Where the target sits in the song, measured against the takes as they
    * are before anything moves. */
-  const int32_t lap = le_bounce_target_lap(e, b);
+  const int32_t lap = b->plan.defines ? 0 : le_bounce_target_lap(e, b);
   const int32_t reclock = le_bounce_master(e, b);
   if (reclock > e->max_loop_frames ||
       le_bounce_return_loop(e, b) > e->max_loop_frames) {
@@ -6595,12 +6692,21 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
   prev.lap = le_track_lap(e, t);
   prev.rec_len = e->rec_master_len;
   prev.rec_bpm = e->rec_bpm;
+  prev.set_bpm = b->target.set_bpm;
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     if (load_i32(&t->lanes[l].a_muted)) prev.muted_mask |= 1u << l;
   }
   if (b->has_mix && !le_apply_mix(e, &b->mix, frame)) return LE_ERR_NOT_READY;
   le_fx_recipe_apply(e, b->lane_fx, frame);
   le_fx_recipe_apply(e, b->track_fx, frame);
+  if (import && b->op == LE_BOUNCE_APPLY) {
+    if (b->plan.defines) le_import_retire_loop(e);
+    const int32_t source = load_i32(&e->a_tempo_source);
+    if (b->plan.bars > 0 && (source == LE_TEMPO_SOURCE_MANUAL ||
+                               source == LE_TEMPO_SOURCE_TAPPED)) {
+      prev.set_bpm = load_f32(&e->a_tempo_bpm_bits);
+    }
+  }
   b->prev = prev;
 
   const le_hist_entry* g = &b->target;
@@ -6656,6 +6762,7 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
     }
     const int32_t loop = e->clock.length;
     handle_clear(e, ch, 0, frame);
+    le_import_give_tempo(e, g);
     store_i32(&t->a_back_lap, gives ? le_lap_move(back, loop_was, loop) : back);
     store_i32(&e->a_bounce_lap[ch],
               gives ? le_lap_move(now, loop_was, loop) : now);
@@ -6676,11 +6783,18 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
   le_track_publish_live(t, g->slot, 1);
   le_track_set_len(t, g->len);
   const int32_t mode = load_i32(&e->a_looper_mode);
+  if (import && b->op == LE_BOUNCE_REDO && e->clock.length == 0 &&
+      le_rig_idle_beside(e, ch)) {
+    le_import_take_tempo(e, g);
+  }
   if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) {
     le_loop_clock_set_length(&t->free_clock, g->len);
     t->free_iteration = 0;
     store_i32(&t->a_multiple, 1);
     store_i32(&t->a_sync_divisor, 0);
+    if (import && b->op == LE_BOUNCE_REDO && le_rig_idle_beside(e, ch)) {
+      le_cleared_tempo_return(e);
+    }
   } else {
     const int32_t back = le_bounce_return_loop(e, b);
     const int32_t master = back > 0      ? back
@@ -6701,6 +6815,7 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
      * Stop-all since it was filed restarted the lap count below it. */
     if (master == 0) le_track_anchor_rebase(t);
   }
+  if (b->plan.bars > 0) le_import_set_tempo(e, g->len, b->plan.bars);
   le_bounce_set_transforms(e, t, g, frame);
   /* From the top, like every take a held rig brings back. */
   if (held && b->op != LE_BOUNCE_APPLY) {
@@ -6716,15 +6831,20 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
   le_bounce_set_mutes(e, t, g->muted_mask, frame);
   if (b->op != LE_BOUNCE_UNDO) {
     /* The destination reset: the result already carries its sources'
-     * levels and pans, so nothing applies them twice. */
-    store_f32(&t->a_gain_bits, 1.0f);
-    le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_VOLUME,
-                                       .arg_i = ch, .arg_f = 1.0f});
+     * levels and pans, so nothing applies them twice. An import has none, and
+     * plays at the track's own. */
+    if (!import) {
+      store_f32(&t->a_gain_bits, 1.0f);
+      le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_VOLUME,
+                                         .arg_i = ch, .arg_f = 1.0f});
+    }
     const int32_t lanes = le_lanes_active(t);
     for (int32_t l = 0; l < lanes; ++l) {
       le_lane* ln = &t->lanes[l];
-      ln->live_level = 1.0f;
-      ln->live_pan = 0.0f;
+      if (!import) {
+        ln->live_level = 1.0f;
+        ln->live_pan = 0.0f;
+      }
       ln->image_gain = 1.0f;
       if (l < 2) ln->image_pan = l == 0 ? -1.0f : 1.0f;
       le_publish_lane_mix(e, ch, l, frame, 1, 1);
