@@ -9,15 +9,43 @@ import 'helpers/fake_audio_engine.dart';
 const _input = FxAddress(stage: FxStage.input);
 
 /// Effects that ring no tail, so one that is off costs nothing at once.
-List<TrackEffect> _cabs(int count, {bool enabled = true, FxRack? rack}) => [
+List<TrackEffect> _cabs(
+  int count, {
+  bool enabled = true,
+  FxRack? rack,
+  FxPlacement placement = FxPlacement.post,
+}) => [
   for (var i = 0; i < count; i++)
-    BuiltInEffect(type: TrackEffectType.ampCab, enabled: enabled, rack: rack),
+    BuiltInEffect(
+      type: TrackEffectType.ampCab,
+      enabled: enabled,
+      rack: rack,
+      placement: placement,
+    ),
 ];
 
 /// Notes when the time for notes is sent among the other calls.
 class _Engine extends FakeAudioEngine {
   le.EngineResult roomResult = le.EngineResult.ok;
   final List<int> rooms = [];
+
+  /// How often the engine's state was read.
+  int snapshots = 0;
+
+  @override
+  le.EngineSnapshot snapshot() {
+    snapshots++;
+    return super.snapshot();
+  }
+
+  @override
+  le.EngineResult setTrackMonitorThrough({
+    required int channel,
+    required le.MonitorThrough mode,
+  }) {
+    calls.add('setTrackMonitorThrough');
+    return super.setTrackMonitorThrough(channel: channel, mode: mode);
+  }
 
   @override
   le.EngineResult setNotesRoom(int nsPerFrame) {
@@ -45,21 +73,45 @@ void main() {
       return count;
     }
 
-    void run(int rate, int period) => engine.nextSnapshot = le.EngineSnapshot(
-      isRunning: true,
-      sampleRate: rate,
-      bufferFrames: period,
-      inputChannels: 4,
-      outputChannels: 4,
-      framesProcessed: 0,
-      xrunCount: 0,
-      inputRms: 0,
-      inputPeak: 0,
-      outputRms: 0,
-      latencyState: le.LatencyState.idle,
-      measuredLatencyMs: -1,
-      tracks: const [le.TrackSnapshot.empty(), le.TrackSnapshot.empty()],
-    );
+    void run(int rate, int period, {bool counting = false}) =>
+        engine.nextSnapshot = le.EngineSnapshot(
+          isRunning: true,
+          sampleRate: rate,
+          bufferFrames: period,
+          inputChannels: 4,
+          outputChannels: 4,
+          framesProcessed: 0,
+          xrunCount: 0,
+          inputRms: 0,
+          inputPeak: 0,
+          outputRms: 0,
+          latencyState: le.LatencyState.idle,
+          measuredLatencyMs: -1,
+          tracks: [
+            for (var i = 0; i < 8; i++)
+              le.TrackSnapshot(
+                state: le.TrackState.empty,
+                volume: 1,
+                muted: false,
+                lengthFrames: 0,
+                undoDepth: 0,
+                rms: 0,
+                peak: 0,
+                pending: counting && i == 0,
+                lanes: const [
+                  le.LaneSnapshot(
+                    inputChannel: 0,
+                    outputMask: 3,
+                    volume: 1,
+                    muted: false,
+                    lengthFrames: 0,
+                    rms: 0,
+                    peak: 0,
+                  ),
+                ],
+              ),
+          ],
+        );
 
     int roomNow() => notesRoomNs(repo.fxCostNs, sampleRate: 48000, period: 32);
 
@@ -215,12 +267,321 @@ void main() {
       start();
       repo.setMonitorEffects(input: 0, effects: _cabs(cabsThatFit()));
       expect(repo.state.fxHeld, isEmpty);
-      expect(engine.rooms.last, greaterThanOrEqualTo(1250));
+      expect(engine.rooms.last, roomNow());
       expect(engine.rooms.last, lessThan(1400));
-      // One more is held off, and the notes keep their time.
-      repo.setTrackEffects(channel: 0, effects: _cabs(20));
+    });
+
+    test('is not touched by a chain that is held off', () {
+      start();
+      repo.setMonitorEffects(input: 0, effects: _cabs(3));
+      ticks.add(null);
+      final room = engine.rooms.last;
+      expect(room, greaterThan(2000));
+      engine.rooms.clear();
+
+      repo.setTrackEffects(channel: 0, effects: _cabs(cabsThatFit() + 4));
       expect(repo.state.fxHeld, isNotEmpty);
-      expect(engine.rooms.last, greaterThanOrEqualTo(1250));
+      ticks.add(null);
+      expect(engine.rooms, isEmpty);
+
+      // The holds are worked out again from nothing.
+      repo.setFxReach([
+        FxControlReach(whenOn: {const FxSwitchKey.chain(_input)}),
+      ]);
+      expect(repo.state.fxHeld, isNotEmpty);
+      ticks.add(null);
+      expect(engine.rooms, isEmpty);
+      expect(roomNow(), room);
+    });
+
+    test('gets smaller before a setting makes an effect dearer', () {
+      final octaver = [BuiltInEffect(type: TrackEffectType.octaver)];
+      const mode = 3;
+      final sets =
+          <
+            String,
+            ({
+              void Function(List<TrackEffect>) put,
+              void Function(double value) turn,
+            })
+          >{
+            'setMonitorInputFxParam': (
+              put: (fx) => repo.setMonitorEffects(input: 0, effects: fx),
+              turn: (value) => repo.setMonitorEffectParam(
+                input: 0,
+                index: 0,
+                param: mode,
+                value: value,
+              ),
+            ),
+            'setLaneFxParam': (
+              put: (fx) =>
+                  repo.setLaneEffects(channel: 0, lane: 0, effects: fx),
+              turn: (value) => repo.setLaneEffectParam(
+                channel: 0,
+                lane: 0,
+                index: 0,
+                param: mode,
+                value: value,
+              ),
+            ),
+            'setTrackFxParam': (
+              put: (fx) => repo.setTrackEffects(channel: 0, effects: fx),
+              turn: (value) => repo.setTrackEffectParam(
+                channel: 0,
+                index: 0,
+                param: mode,
+                value: value,
+              ),
+            ),
+            'setAllTracksFxParam': (
+              put: (fx) => repo.setAllTracksEffects(effects: fx),
+              turn: (value) => repo.setAllTracksEffectParam(
+                index: 0,
+                param: mode,
+                value: value,
+              ),
+            ),
+            'setOutputFxParam': (
+              put: (fx) => repo.setOutputEffects(bus: 0, effects: fx),
+              turn: (value) => repo.setOutputEffectParam(
+                bus: 0,
+                index: 0,
+                param: mode,
+                value: value,
+              ),
+            ),
+          };
+      start();
+      for (final MapEntry(key: write, value: (:put, :turn)) in sets.entries) {
+        put(octaver);
+        ticks.add(null);
+        final before = engine.rooms.last;
+        engine.calls.clear();
+        turn(1);
+        expect(engine.rooms.last, lessThan(before), reason: write);
+        expect(engine.rooms.last, roomNow(), reason: write);
+        expect(engine.calls, contains(write));
+        expect(
+          engine.calls.indexOf('setNotesRoom'),
+          lessThan(engine.calls.indexOf(write)),
+          reason: write,
+        );
+        // Cheaper again, it gives the time back at the next look.
+        turn(0);
+        ticks.add(null);
+        expect(engine.rooms.last, before, reason: write);
+        put(const []);
+      }
+    });
+
+    test('gets smaller before a setting makes a take run its effects '
+        'live', () async {
+      start();
+      repo.setMonitorEffects(
+        input: 0,
+        effects: _cabs(3, placement: FxPlacement.pre),
+      );
+      await repo.settleFxRecipes();
+      await repo.settleMixSettings();
+      ticks.add(null);
+      expect(repo.record(), EngineResult.ok);
+      ticks.add(null);
+      repo.setMonitorEffects(input: 0, effects: const []);
+      ticks.add(null);
+      final before = engine.rooms.last;
+      expect(before, notesRoomNs(0, sampleRate: 48000, period: 32));
+      engine.calls.clear();
+      repo.setLaneEffectParam(
+        channel: 0,
+        lane: 0,
+        index: 0,
+        param: 0,
+        value: 0.9,
+      );
+      expect(engine.rooms.last, lessThan(before));
+      expect(engine.rooms.last, roomNow());
+      expect(
+        engine.calls.indexOf('setNotesRoom'),
+        lessThan(engine.calls.indexOf('setLaneFxParam')),
+      );
+    });
+
+    test("gets smaller before a track's effects are heard on its input", () {
+      start();
+      repo
+        ..setMonitorEffects(input: 0, effects: _cabs(2))
+        ..setTrackEffects(channel: 0, effects: _cabs(2));
+      ticks.add(null);
+      final before = engine.rooms.last;
+      engine.calls.clear();
+      repo.setMonitorThrough(channel: 0, mode: MonitorThrough.recording);
+      expect(repo.monitorThroughHeld(0), isFalse);
+      expect(engine.rooms.last, lessThan(before));
+      expect(engine.rooms.last, roomNow());
+      expect(
+        engine.calls.indexOf('setNotesRoom'),
+        lessThan(engine.calls.indexOf('setTrackMonitorThrough')),
+      );
+    });
+
+    test('follows every change at the next look', () {
+      start();
+      final octaver = BuiltInEffect(
+        type: TrackEffectType.octaver,
+        params: const [0.5, 0.5, 0.5, 1],
+      );
+      repo
+        ..setMonitorEffects(input: 0, effects: [octaver])
+        ..setAllTracksEffects(effects: [octaver])
+        ..setOutputEffects(bus: 0, effects: _cabs(1))
+        ..setOutputEffects(
+          bus: 1,
+          effects: [BuiltInEffect(type: TrackEffectType.eq, slotId: 'eq')],
+        )
+        ..setTrackEffects(channel: 0, effects: _cabs(2))
+        ..setTrackEffects(
+          channel: 1,
+          effects: _cabs(
+            2,
+            rack: const FxRack(id: 'r', name: 'R'),
+          ),
+        );
+      ticks.add(null);
+      final changes = <String, void Function()>{
+        "an input's setting": () =>
+            repo.setMonitorEffectParam(input: 0, index: 0, param: 3, value: 0),
+        "All tracks' setting": () =>
+            repo.setAllTracksEffectParam(index: 0, param: 3, value: 0),
+        'an effect switched off': () =>
+            repo.setTrackEffectEnabled(channel: 0, index: 0, enabled: false),
+        'a rack switched off': () => repo.setRackEnabled(
+          address: const FxAddress(stage: FxStage.track, index: 1),
+          rackId: 'r',
+          enabled: false,
+        ),
+        'a chain switched off': () =>
+            repo.setOutputChainEnabled(bus: 0, enabled: false),
+        'a control that moves the gain of an EQ band': () => repo.setFxReach([
+          FxControlReach(
+            moves: {
+              const FxParamKey(
+                FxAddress(stage: FxStage.output, index: 1),
+                'eq',
+                4,
+              ),
+            },
+          ),
+        ]),
+        'a control that can switch it on': () => repo.setFxReach([
+          FxControlReach(
+            whenOn: {const FxSwitchKey.chain(FxAddress(stage: FxStage.output))},
+          ),
+        ]),
+        'no control': () => repo.setFxReach(const []),
+        'a chain removed': () =>
+            repo.setTrackEffects(channel: 0, effects: const []),
+        'a linked pair': () => repo.setInputPair(input: 0, paired: true),
+      };
+      for (final MapEntry(key: what, value: change) in changes.entries) {
+        final before = engine.rooms.last;
+        change();
+        for (var i = 0; i < 3; i++) {
+          ticks.add(null);
+        }
+        expect(engine.rooms.last, isNot(before), reason: what);
+        expect(engine.rooms.last, roomNow(), reason: what);
+      }
+    });
+
+    test('is worked out from one reading of the engine a look', () {
+      start();
+      repo.setMonitorEffects(input: 0, effects: _cabs(3));
+      ticks
+        ..add(null)
+        ..add(null);
+      final before = engine.snapshots;
+      ticks.add(null);
+      expect(engine.snapshots - before, 1);
+    });
+
+    test('counts an effect edited while its track counted in, once the take '
+        'has landed', () async {
+      start();
+      repo.setMonitorEffects(input: 0, effects: _cabs(1));
+      await repo.settleFxRecipes();
+      engine.publishRecordImages = false;
+      await repo.settleMixSettings();
+      ticks.add(null);
+      expect(repo.record(), EngineResult.ok);
+      run(48000, 32, counting: true);
+      repo.setLaneEffects(channel: 0, lane: 0, effects: _cabs(2));
+      ticks.add(null);
+      engine.publishImage(0);
+      ticks.add(null);
+      expect(repo.fxRecipesSettled, isTrue);
+      repo.setMonitorEffects(input: 0, effects: const []);
+      ticks.add(null);
+      // Only the take's own effect is left.
+      expect(repo.laneEffects(0, 0), hasLength(1));
+      expect(engine.rooms.last, roomNow());
+    });
+
+    test('is smaller from before a Bounce Undo brings effects back, until '
+        'the engine answers', () async {
+      start();
+      final cabs = _cabs(3);
+      repo.setLaneEffects(channel: 0, lane: 0, effects: cabs);
+      await repo.settleMixSettings();
+      await repo.settleFxRecipes();
+      final outcome = await repo
+          .bounce(
+            const SelectedRender(sources: {1}, tails: RenderTailRule.cut),
+            destination: 0,
+            keepSources: true,
+          )
+          .run!
+          .outcome;
+      expect(outcome.result, EngineResult.ok);
+      ticks.add(null);
+      final all = notesRoomNs(0, sampleRate: 48000, period: 32);
+      expect(engine.rooms.last, all);
+
+      engine.bounceGroups[(0, redo: false)] = const le.BounceGroup(
+        destination: 0,
+        sources: {},
+        whole: true,
+      );
+      engine
+        ..withholdReceipts = true
+        ..calls.clear();
+      final undo = repo.undoBounce(channel: 0);
+      while (engine.bounceRecoveries.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      final small = notesRoomNs(
+        fxLoadNs(
+          serial: 0,
+          jobs: [fxChainCostNs(cabs, period: 32, sampleRate: 48000)],
+          period: 32,
+          trackJobs: 1,
+        ),
+        sampleRate: 48000,
+        period: 32,
+      );
+      expect(engine.rooms.last, small);
+      expect(
+        engine.calls.indexOf('setNotesRoom'),
+        lessThan(engine.calls.indexOf('undoBounce')),
+      );
+      ticks.add(null);
+      expect(engine.rooms.last, small, reason: 'not answered yet');
+      engine.answerWithheld();
+      ticks.add(null);
+      await undo;
+      ticks.add(null);
+      expect(repo.laneEffects(0, 0), hasLength(3));
+      expect(engine.rooms.last, small);
     });
   });
 }
