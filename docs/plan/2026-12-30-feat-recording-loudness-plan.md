@@ -6,7 +6,7 @@ issue: SEG-350
 status: approved by the owner 2026-12-30
 ---
 
-<!-- cspell:words LUFS dBFS dBTP ebur alimiter dual Portacapture Sheeran H6essential H6studio -->
+<!-- cspell:words LUFS dBFS dBTP ebur alimiter dual Portacapture Sheeran Tascam H6essential H6studio -->
 
 ## A recording is as loud as other songs
 
@@ -45,7 +45,7 @@ gated), and no true peak over -1 dBTP.
 | Tascam Portacapture X8 | **Normalize** raises the loudest peak of the mix to the maximum. It overwrites the file and leaves the separate tracks alone | Tascam's reference manual, "Normalizing recordings" |
 | Ableton Live | **Normalize** at export: the highest peak goes to the maximum. Dither for files under 32 bits | Live's manual, "Rendering options" |
 | Logic Pro | **Normalize** at bounce and as an audio file command: by the highest peak | Apple's Logic Pro guide |
-| Sheeran Looper X | Nothing on loudness or normalising in its guide | User guide 1.0.0 |
+| Sheeran Looper X | Nothing on loudness or normalizing in its guide | User guide 1.0.0 |
 | Boss RC-600 | Roland's support page speaks of WAV export and says nothing on level. Its parameter guide could not be opened from here, so this is not settled | Roland support |
 
 They agree on two things: the recording stays or is at least a file of its own,
