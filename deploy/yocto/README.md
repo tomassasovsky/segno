@@ -200,9 +200,10 @@ The list is `/data/ssh/authorized_keys`, one public key per line. It is on
 
   A computer without that file makes a key with `ssh-keygen -t ed25519` first.
   The file takes one key per line and may hold several. Use only the `.pub`
-  file. The console shows nothing; `ssh root@segno.local` works a few seconds
-  later, and `journalctl -t segno-usb-ctl` names what was approved. Delete the
-  file from the drive afterwards.
+  file. The console shows nothing. A few seconds later
+  `ssh root@segno.local` works, and the file on the drive is called
+  `segno-approved-computers-done.txt`, so the drive approves nobody again.
+  `journalctl -t segno-usb-ctl` names what was approved.
 - **From a computer that is already approved:**
 
   ```bash
@@ -210,7 +211,9 @@ The list is `/data/ssh/authorized_keys`, one public key per line. It is on
   ```
 
 **Remove a computer** by deleting its line from `/data/ssh/authorized_keys`
-from an approved one. A USB drive only adds.
+from an approved one. A USB drive only adds, so delete
+`segno-approved-computers.txt` from any drive that still has it (a
+write-protected one keeps it).
 
 What to expect:
 
@@ -220,6 +223,7 @@ What to expect:
 | An update, with approved computers | They keep getting in |
 | An update from a build that took the empty password, with nobody approved | SSH refuses everybody. The app and updates from Settings work as before. A USB drive approves a computer |
 | Every approved computer is lost | A USB drive approves a new one. Then remove the lost ones |
+| `/data` does not mount | Nobody gets in, not even with a USB drive: the keys are on `/data`, as the SSH host key already was, and the login prompts are closed. Take the NVMe drive out and repair `/data` (`e2fsck` on the partition labelled `data`) on another computer |
 | A fallback to a build from before this change | That build takes the empty password again, until an update replaces it |
 
 Whoever can plug a drive into the console can approve a computer, and the

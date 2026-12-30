@@ -10,7 +10,9 @@
 #
 # The file is segno-approved-computers.txt at the top of the drive: one public
 # key per line, as in ~/.ssh/id_ed25519.pub. Keys are added, never removed, so
-# an old drive cannot lock anybody out. The drive is untrusted: only plain key
+# an old drive cannot lock anybody out. The file is then renamed, which shows
+# that it worked and stops the drive from approving a computer again after the
+# owner removed it. The drive is untrusted: only plain key
 # lines are taken (no authorized_keys options), and nothing else in the file is
 # copied or logged, in case somebody put a private key there by mistake.
 #
@@ -18,12 +20,14 @@
 set -eu
 
 FILE_NAME="segno-approved-computers.txt"
+DONE_NAME="segno-approved-computers-done.txt"
 APPROVED_DIR="${SEGNO_SSH_APPROVED_DIR:-/data/ssh}"
 MOUNTS_FILE="${SEGNO_MOUNTS_FILE:-/proc/mounts}"
 
 log() { echo "segno-ssh-approve: $*" >&2; }
 
-file="${1:?usage: segno-ssh-approve <mounted drive>}/$FILE_NAME"
+drive="${1:?usage: segno-ssh-approve <mounted drive>}"
+file="$drive/$FILE_NAME"
 [ -f "$file" ] && [ ! -L "$file" ] || exit 0
 
 # Without the data partition the keys would land on the root filesystem, which
@@ -50,7 +54,8 @@ new="$APPROVED_DIR/.authorized_keys.new"
 # awk, not cat: it ends the last line when the file does not.
 if [ -f "$approved" ]; then awk 1 "$approved" > "$new"; else : > "$new"; fi
 printf '%s\n' "$keys" | while read -r type key comment; do
-    if grep -qF -- "$key" "$new"; then
+    # Only a plain line approves: not a commented one, nor one with options.
+    if awk -v k="$key" '$2 == k && $1 !~ /^#/ { found = 1 } END { exit !found }' "$new"; then
         log "already approved: $type $comment"
     else
         printf '%s\n' "$type $key $comment" >> "$new"
@@ -61,3 +66,9 @@ done
 sync -f "$new"
 mv -f "$new" "$approved"
 sync -f "$approved"
+
+if mv -f "$file" "$drive/$DONE_NAME" 2>/dev/null; then
+    sync -f "$drive"
+else
+    log "could not rename $FILE_NAME on the drive; delete it by hand"
+fi

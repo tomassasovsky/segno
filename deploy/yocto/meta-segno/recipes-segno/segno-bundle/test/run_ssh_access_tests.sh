@@ -76,8 +76,10 @@ drive_file="segno-approved-computers.txt"
 
 echo "the image: no password opens anything"
 setup
-features=$(grep -E '^IMAGE_FEATURES' "$IMAGE" "$META"/../kas-*.yml "$META"/conf/*.conf 2>/dev/null)
-features="$features $(grep -hE '^ *EXTRA_IMAGE_FEATURES' "$META"/../kas-*.yml "$META"/conf/*.conf 2>/dev/null)"
+# Indented too: in the kas files every setting is inside a header block.
+features=$(grep -hE '^[[:space:]]*(EXTRA_)?IMAGE_FEATURES' "$IMAGE" "$META"/../kas-*.yml "$META"/conf/*.conf)
+check "the image's features are where the test looks" yes \
+    "$(printf '%s\n' "$features" | grep -q ssh-server-dropbear && echo yes || echo no)"
 check "no feature that empties or allows a password" "" \
     "$(printf '%s\n' "$features" | grep -oE 'allow-empty-password|empty-root-password|serial-autologin-root|debug-tweaks|allow-root-login')"
 check "dropbear runs with -s and nothing else" 'DROPBEAR_EXTRA_ARGS="-s"' \
@@ -122,6 +124,14 @@ echo old > "$work/home/.ssh/known_hosts"
 persist
 check "is replaced by the link, not linked inside" "$work/data/ssh" "$(readlink "$work/home/.ssh")"
 check "and kept" old "$(cat "$work/home/.ssh.replaced/known_hosts")"
+rm "$work/home/.ssh"
+mkdir "$work/home/.ssh"
+echo newer > "$work/home/.ssh/known_hosts"
+persist
+check "a second time as well" "$work/data/ssh newer" \
+    "$(readlink "$work/home/.ssh") $(cat "$work/home/.ssh.replaced/known_hosts")"
+check "the links are written after root is writable" yes \
+    "$(grep -q '^After=.*systemd-remount-fs.service' "$PERSIST.service" && echo yes || echo no)"
 teardown
 
 echo "boot: the host key cannot be made"
@@ -142,8 +152,32 @@ check "with modes dropbear accepts" "700 600" \
 check "the log names the computer" yes \
     "$(grep -qF 'approved: ssh-ed25519 owner@mac' "$work/stderr" && echo yes || echo no)"
 check "and nothing else is left in the directory" authorized_keys "$(ls -A "$work/data/ssh")"
+check "the file on the drive is renamed" segno-approved-computers-done.txt "$(ls -A "$work/drive")"
+: > "$work/data/ssh/authorized_keys"
 approve
-check "the same drive again adds nothing" "$ED owner@mac" "$(keys)"
+check "so the drive does not bring back a computer that was removed" "" "$(keys)"
+printf '%s\n' "$ED owner@mac" "$ED owner@mac" > "$work/drive/$drive_file"
+approve
+check "a key named twice is added once" "$ED owner@mac" "$(keys)"
+teardown
+
+echo "drive: write-protected"
+setup
+echo "$ED owner@mac" > "$work/drive/$drive_file"
+printf '#!/bin/sh\ncase "$*" in *done.txt) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$work/bin/mv"
+chmod +x "$work/bin/mv"
+approve; rc=$?
+check "approves, and says the file is still there" "0 $ED owner@mac yes" \
+    "$rc $(keys) $(grep -q 'delete it by hand' "$work/stderr" && echo yes || echo no)"
+teardown
+
+echo "drive: a key that is in the list but does not let anybody in"
+setup
+mkdir -p "$work/data/ssh"
+printf '%s\n' "#$ED off" "# $ED off" "from=\"10.0.0.1\" $ED limited" "${ED}x longer" > "$work/data/ssh/authorized_keys"
+echo "$ED owner@mac" > "$work/drive/$drive_file"
+approve
+check "is approved" "$ED owner@mac" "$(keys | tail -1)"
 teardown
 
 echo "drive: adds to the list and never removes from it"

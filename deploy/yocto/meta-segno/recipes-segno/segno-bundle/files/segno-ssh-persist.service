@@ -2,7 +2,8 @@
 Description=Segno: SSH host keys and approved computers on /data (survive OTA)
 DefaultDependencies=no
 Requires=data.mount
-After=data.mount
+# The root filesystem starts read-only, and the links are written to it.
+After=data.mount systemd-remount-fs.service
 Before=dropbearkey.service dropbear.socket
 
 [Service]
