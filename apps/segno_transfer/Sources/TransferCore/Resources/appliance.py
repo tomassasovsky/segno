@@ -73,8 +73,11 @@ def wav_complete(path):
 
 
 # The main recording: one master.wav on appliances before #1198, ordered
-# master-001.wav, master-002.wav, ... parts after it.
-MAIN = re.compile(r"master(?:-\d{3})?\.wav")
+# master-001.wav, master-002.wav, ... parts after it. The console keeps a copy
+# of each to listen to, under the same name in listening/ (SEG-350).
+MAIN = re.compile(r"(?:listening/)?master(?:-\d{3})?\.wav")
+# The folder it writes those copies in until all of them are complete.
+UNFINISHED = "listening.part"
 
 
 def is_main(path):
@@ -109,7 +112,7 @@ def version(path):
 def audio_files(directory):
     files = []
     for base, dirs, names in os.walk(directory, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if not (Path(base) / d).is_symlink())
+        dirs[:] = sorted(d for d in dirs if d != UNFINISHED and not (Path(base) / d).is_symlink())
         for name in sorted(names):
             path = Path(base) / name
             if path.suffix.lower() != ".wav" or path.is_symlink():

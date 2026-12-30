@@ -1,8 +1,18 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:companion_ui/src/widgets/level_fader.dart' show peakAt;
 import 'package:flutter/widgets.dart';
+
+/// The loudest of the [peaks] around a place, both 0 to 1.
+double peakAt(Uint8List peaks, double at) {
+  final last = peaks.length - 1;
+  final from = (at * last).floor().clamp(0, last);
+  var loudest = 0;
+  for (var i = from; i <= math.min(last, from + 2); i++) {
+    loudest = math.max(loudest, peaks[i]);
+  }
+  return loudest / 255;
+}
 
 /// A loop as bars around a middle line, as it lies in a square of a grid.
 class WaveBars extends StatelessWidget {

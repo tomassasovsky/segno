@@ -3714,6 +3714,9 @@ struct le_engine {
    * `perf` (#1747). Opaque here (perf_render.c owns the definition). NULL
    * when no render is active; le_engine_destroy cancels it. */
   struct le_perf_render* perf_render;
+  /* The worker that writes a recording's listening copy (perf_loudness.h),
+   * apart from the live engine in the same way. NULL until the first. */
+  struct le_perf_loudness* perf_loudness;
 
   /* Tracks. */
   le_track tracks[LE_MAX_TRACKS];

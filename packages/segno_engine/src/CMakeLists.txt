@@ -46,7 +46,7 @@ add_library(segno_engine SHARED
   core/engine_mix_own_jobs.c # the jobs one, reading them too (SEG-288)
   core/engine_render.c       # shared render recipe: Bounce + Save selected audio
   core/engine_quantize.c     # Quantize: hits, moves and their render (SEG-306)
-  core/engine_wav.c          # the one native streaming float WAV writer
+  core/engine_wav.c          # the one native streaming WAV writer
   core/engine_backing.c      # backing player buffers + control API (#1200)
   core/engine_workers.c      # effects on more than one core (#1515)
   core/engine_decode.c       # the audio-file decoder + offline resampler (#1200)
@@ -155,6 +155,7 @@ add_library(segno_engine SHARED
   core/perf_checkpoint.c     # durable two-slot take checkpoints (#1198 D4)
   core/json_read.c           # minimal read-only JSON parser (performance.json)
   core/loudness.c            # one loudness for every recording: meter + limiter (SEG-350)
+  core/perf_loudness.c       # writes a recording's listening copy (SEG-350)
   core/perf_render.c         # offline renderer: replay capture dir -> dry stems
   # Control-thread plugin-slot lifecycle (load/clear + quiescent handshake).
   # Always compiled; calls le_plugin_slot_create which is the real host on a

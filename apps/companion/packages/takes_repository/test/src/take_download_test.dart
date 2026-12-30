@@ -352,6 +352,46 @@ void main() {
         expect((await folder())!.files, TakeFiles.mix);
       });
 
+      test('brings every part in one version when the console changes them '
+          'meanwhile', () async {
+        final original = File('${console.folder.path}/master-001.wav')
+            .lengthSync();
+        console.onAsked = (name) {
+          if (name != 'master-002.wav') return;
+          console.onAsked = null;
+          for (final part in ['master-001.wav', 'master-002.wav']) {
+            console.tags[part] = 'copy';
+            final file = File('${console.folder.path}/$part');
+            file.writeAsBytesSync(file.readAsBytesSync().sublist(8));
+          }
+        };
+
+        await get(TakeFiles.mix);
+
+        expect(console.names.where((name) => name.startsWith('master')), [
+          'master-001.wav',
+          'master-002.wav',
+          'master-001.wav',
+          'master-002.wav',
+        ]);
+        final path = (await folder())!.path;
+        expect(File('$path/master-001.wav').lengthSync(), original - 8);
+        expect(await takes.isWhole('take-1'), isTrue);
+        console.asked.clear();
+        await get(TakeFiles.mix);
+        expect(console.asked, isEmpty);
+      });
+
+      test('waits when the files change each time it lists them', () async {
+        var version = 0;
+        console.onAsked = (name) => console.tags[name] = 'v${version++}';
+
+        await get(TakeFiles.mix);
+
+        expect(await halt(), DownloadHalt.console);
+        expect(console.names, hasLength(3));
+      });
+
       test('says why nothing comes any more', () async {
         for (final (refusal, why) in [
           (const NoSpace(), DownloadHalt.space),

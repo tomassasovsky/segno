@@ -2,6 +2,7 @@ import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/library/application/audio_export.dart';
@@ -18,6 +19,7 @@ part 'library_backing_state.dart';
 /// again shows it.
 class LibraryBackingCubit({
   required final BackingPlayer _player,
+  required final PerformanceRepository _performance,
   required final SessionRepository _sessions,
   required final GuardRegistry _guards,
 }) extends Cubit<LibraryBackingState> {
@@ -51,11 +53,13 @@ class LibraryBackingCubit({
     LibraryBackingState end;
     OperationGuard? guard;
     try {
-      // What is held, and the file in it; a saved file is both.
+      // What is held, and the file in it; a saved file is both. A recording
+      // plays as it is listened to: the backing level is one for every file,
+      // and most of them are songs.
       final (held, path) = switch (item) {
         LibraryRecording(:final capture) => (
           capture.path,
-          '${capture.path}/${capture.masterParts.single.file}',
+          '${capture.path}/${_performance.listeningParts(capture).single.file}',
         ),
         LibraryMixdown(:final session) => await _mixdownOf(session.id),
         LibrarySavedAudio(:final file) => (file.path, file.path),

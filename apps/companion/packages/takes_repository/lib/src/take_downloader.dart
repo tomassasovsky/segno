@@ -7,6 +7,7 @@ import 'package:document_store_client/document_store_client.dart';
 import 'package:takes_repository/src/local_take.dart';
 import 'package:takes_repository/src/take_download.dart';
 import 'package:takes_repository/src/take_file_names.dart';
+import 'package:takes_repository/src/take_pictures.dart';
 import 'package:takes_repository/src/take_record.dart';
 import 'package:takes_repository/src/take_store.dart';
 
@@ -95,13 +96,19 @@ class TakeOrder {
 /// Gets the files of one take at a time.
 class TakeDownloader {
   /// Creates a [TakeDownloader].
-  new({required this._link, required this._store});
+  new({required this._link, required this._store, required this._pictures});
 
   /// How long it waits for a console that records before it asks again.
   static const _again = Duration(seconds: 5);
 
+  /// How often it lists the files of a take that changes while it comes, before
+  /// it waits. The console makes one listening copy of a take, so twice should
+  /// do.
+  static const _lists = 3;
+
   final ConsoleLinkClient _link;
   final TakeStore _store;
+  final TakePictures _pictures;
   final StreamController<TakeDownload?> _changes = StreamController.broadcast(
     sync: true,
   );
@@ -176,7 +183,12 @@ class TakeDownloader {
     while (run == _run) {
       final halt = await _fetch(order, access, run);
       if (run != _run) return;
-      if (halt == null) return await _forget();
+      if (halt == null) {
+        await _forget();
+        // The one that was here went with the mix it was of.
+        await _pictures.of(order.takeId, access: access);
+        return;
+      }
       _show(bytes: _download!.bytes, total: _download!.total, halt: halt);
       if (halt != DownloadHalt.recording) return;
       await _pause();
@@ -190,33 +202,14 @@ class TakeDownloader {
     int run,
   ) async {
     try {
-      final reply = await _link.takeFiles(access, order.takeId);
-      final record = await _store.record(order.takeId);
-      final files = order.of(reply.files, dry: record.content?.dry ?? const {});
-      final folder = await _store.folderOf(order.takeId);
-      final total = _bytesOf(files);
-      var bytes = 0;
-      for (final file in files) {
-        final isHere = await _store.has(order.takeId, file);
-        final to = '$folder/${file.name}';
-        if (!isHere) await File(to).parent.create(recursive: true);
-        if (run != _run) return null;
-        if (!isHere) {
-          await _receive(
-            _link.download(access, takeId: order.takeId, file: file, to: to),
-            (here) => _show(bytes: bytes + here, total: total),
-          );
-          if (run != _run) return null;
-          await _store.change(order.takeId, (record) => record.withFile(file));
+      for (var lists = 1; ; lists++) {
+        try {
+          await _bring(order, access, run);
+          return null;
+        } on FileChanged {
+          if (lists == _lists) rethrow;
         }
-        bytes += file.bytes;
       }
-      if (run != _run) return null;
-      await _store.change(
-        order.takeId,
-        (record) => _finished(record, order, reply, files),
-      );
-      return null;
     } on LinkException catch (e) {
       return switch (e) {
         TakeRunning() => DownloadHalt.recording,
@@ -229,6 +222,42 @@ class TakeDownloader {
     } on FileSystemException {
       return DownloadHalt.space;
     }
+  }
+
+  /// Lists the files, and gets those that are not here as they are listed.
+  ///
+  /// Throws: a [FileChanged] when one is not any more. A new list then has
+  /// every file of the mix in the same version.
+  Future<void> _bring(TakeOrder order, ConsoleAccess access, int run) async {
+    final reply = await _link.takeFiles(access, order.takeId);
+    final record = await _store.record(order.takeId);
+    final files = order.of(reply.files, dry: record.content?.dry ?? const {});
+    final folder = await _store.folderOf(order.takeId);
+    final total = _bytesOf(files);
+    var bytes = 0;
+    for (final file in files) {
+      final isHere = await _store.has(order.takeId, file);
+      final to = '$folder/${file.name}';
+      if (!isHere) await File(to).parent.create(recursive: true);
+      if (run != _run) return;
+      if (!isHere) {
+        await _receive(
+          _link.download(access, takeId: order.takeId, file: file, to: to),
+          (here) => _show(bytes: bytes + here, total: total),
+        );
+        if (run != _run) return;
+        if (TakeFileNames.isMixAudio(file.name)) {
+          await _pictures.drop(order.takeId);
+        }
+        await _store.change(order.takeId, (record) => record.withFile(file));
+      }
+      bytes += file.bytes;
+    }
+    if (run != _run) return;
+    await _store.change(
+      order.takeId,
+      (record) => _finished(record, order, reply, files),
+    );
   }
 
   TakeRecord _finished(

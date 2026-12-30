@@ -837,6 +837,7 @@ class _AppState extends State<App> {
           BlocProvider(
             create: (context) => LibraryBackingCubit(
               player: _runtime.backingPlayer,
+              performance: context.read<PerformanceRepository>(),
               sessions: context.read<SessionRepository>(),
               guards: context.read<GuardRegistry>(),
             ),

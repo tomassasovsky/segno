@@ -160,7 +160,7 @@ void main() {
           await tester.pumpAndSettle();
         }
         await act?.call(tester, console, edits);
-        await tester.pumpAndSettle();
+        await tester.settle();
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/takes-$name-${at(size)}.png'),
@@ -287,6 +287,18 @@ void main() {
   }
 
   shows('edited', hasTracks, act: edits, sizes: _sizes);
+  shows(
+    'edited-playing',
+    hasTracks,
+    act: (tester, console, it) async {
+      await edits(tester, console, it);
+      await tester.tap(find.widgetWithText(CompanionPlayButton, 'Listen'));
+      await tester.pump();
+      it.heardAt(3.4);
+      await tester.pump();
+    },
+    sizes: _sizes,
+  );
   shows(
     'edited-spanish',
     hasTracks,

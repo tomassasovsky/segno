@@ -55,7 +55,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await act?.call(edits, lookupAppLocalizations(locale));
-    await tester.pumpAndSettle();
+    await tester.settle();
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile(
@@ -190,13 +190,13 @@ void main() {
         size: size,
         act: (edits, l10n) async {
           await tester.tap(find.text(l10n.play));
-          await tester.pumpAndSettle();
+          await tester.settle();
           edits.heardAt(5);
-          await tester.pumpAndSettle();
+          await tester.settle();
           await tester.tap(
             find.bySemanticsLabel(l10n.editCell('Keys', 'Verse 2', 1)),
           );
-          await tester.pumpAndSettle();
+          await tester.settle();
           edits.heardAt(5.4);
         },
       );
@@ -253,9 +253,9 @@ void main() {
             .mixTrack(drums, muted: true),
         act: (edits, l10n) async {
           await tester.tap(find.text(l10n.play));
-          await tester.pumpAndSettle();
+          await tester.settle();
           await tester.tap(find.text(l10n.editMix));
-          await tester.pumpAndSettle();
+          await tester.settle();
           edits.heardAt(3.4);
         },
       );

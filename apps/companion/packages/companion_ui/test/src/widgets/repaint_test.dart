@@ -11,17 +11,18 @@ void main() {
   group('A picture is drawn again when it changes, and only then:', () {
     final peaks = Uint8List.fromList([10, 200, 30]);
     final playhead = ValueNotifier<double?>(null);
+    final loop = LoopSound(peaks: peaks, position: () => 0, isPlaying: false);
     const red = Color(0xFFFF6B4A);
     const blue = Color(0xFF45AEFF);
 
-    LevelFader fader(double value) => LevelFader(
+    LevelFader fader(Color color) => LevelFader(
       axis: Axis.vertical,
       label: 'Bass level',
       text: '0.0 dB',
-      value: value,
-      color: red,
-      peaks: peaks,
-      playhead: playhead,
+      number: '0.0',
+      value: .5,
+      color: color,
+      loop: loop,
       onChanged: (_) {},
     );
     CompanionKnob knob(double value) => CompanionKnob(
@@ -42,7 +43,7 @@ void main() {
         // It never changes.
         const CompanionGround(child: SizedBox()),
       ),
-      'a fader': (() => fader(.5), fader(.6)),
+      'a fader': (() => fader(red), fader(blue)),
       'a knob': (() => knob(.5), knob(.6)),
       'a slider': (
         () => LevelSlider(
