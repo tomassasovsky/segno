@@ -68,6 +68,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-126 | Our own footswitch folded from 1.5 mm steel in the WTB-006 envelope (segno-hardware#24) | in-review | needs-hardware | `feat/folded-footswitch` (segno-hardware) |
 | SEG-319 | A faceplate with both screens and the LED ring screwed to it, so the screen towers leave the base (segno-hardware, stacked on its PR 30). Designed and checked in CAD; waits for the owner's approval, then a countersink test on an offcut and a test print of the ring parts | plan | needs-plan-approval | `feat/faceplate-screw-mounts` (segno-hardware) |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
+| SEG-330 | The effects and racks of an instrument ask the rule for free memory, as loops and samples do (`docs/plan/2026-12-30-fix-effects-memory-plan.md`). Every allocation is measured: a normal setup does not use up the 1 GB kept free, the heaviest presets can. The design was tried on a copy of the engine. Waits for the owner's approval | plan | needs-plan-approval | `docs/effects-memory-plan` |
 
 ---
 
@@ -874,8 +875,8 @@ rules follow the Looper X.
   sound, so a preset saved frozen holds the first note, not the silence before.
 - A rack's chain stays awake for as long as its effects can still repeat
   something, 32 seconds with the longest of these delays, not ten.
-- One takes 32 MB, whatever its settings. On the Mac it takes
-  under 0.5% of a core.
+- One takes 34 MB at 48 kHz and 69 MB at 96 kHz, whatever its settings. On the
+  Mac it takes under 0.5% of a core.
 
 ## December 2026 Roar after an instrument (SEG-109)
 
