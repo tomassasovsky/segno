@@ -2,14 +2,27 @@
 
 <!-- cspell:ignore Signalsmith retimed retimes reclock reclocks -->
 
-Date: 2026-12-20, updated 2026-12-22 for the redesign (SEG-227). Tracking:
-SEG-225 (`needs-plan-approval`). Base: `master` at `17a119556`. Engine
-`file:line` references are from `01fd3bdd5` and may have moved a few lines;
-the functions are the same. App references are on `17a119556`.
+Date: 2026-12-20, updated 2026-12-22 for the redesign (SEG-227) and 2026-12-30
+for what master gained since. Tracking: SEG-225 (`needs-merge`).
 
-Status: written for the owner's approval. Nothing is built. Section 3 lists
-the decisions the owner approves; the parts in section 5 follow only after
-that approval.
+Status: **approved by the owner on 2026-12-30** ("build it the way it is
+drawn"), with the recommendations of section 3 and the choices of section 6.
+Part 1 is #2433. References to `file:line` in section 2 are from December 20 to
+22 and have moved; the functions are the same.
+
+What changed on master since the plan was written:
+
+- **Bounce is wired in Dart** (SEG-64): `NativeAudioEngine.bounce` and
+  `recoverBounce`, and `LooperRepository.undo` and `redo` already send a Bounce
+  entry to it. Part 2 no longer builds that.
+- **Loop memory has a rule** (SEG-300): a take asks for its room before it
+  lands, 1 GB stays free for the rest of the app, and old Undo steps give way
+  first. An import asks the same way.
+- **Loops can play at the rate they were recorded at** (SEG-288). An import does
+  not use this: its file is decoded at the engine's rate.
+- **The MIDI clock landed** (SEG-66), so Part 6 waits for nothing.
+- **Penpot is retired** (SEG-282). The boards on the redesign canvas are the
+  drawing; there is no design pull request.
 
 ## 1. What the player gets
 
@@ -57,9 +70,8 @@ sets it in an empty rig.
   `le_engine_bounce` (`segno_engine_api.h:5236-5268`) puts an image on lanes 0
   and 1 with lane pans -1 and +1, sets its length and clock, parks it
   STOPPED, and files one `LE_HIST_BOUNCE` entry. It refuses a length that
-  does not fit the loop mode (`LE_ERR_MODE_MISMATCH`). It needs a finished
-  memory render as its source and an existing loop. No Dart code calls it
-  yet.
+  does not fit the loop mode (`LE_ERR_MODE_MISMATCH`). Before Part 1 it needed
+  a finished memory render as its source and an existing loop.
 - **Undo and Clear.** A first take is a base image with undo depth 0; Undo
   past it is undo-to-empty, and Redo brings it back with its clock
   (`engine_process.c:5966`, `:5977`). `le_engine_clear_undoable`
@@ -82,7 +94,7 @@ sets it in an empty rig.
   (`segno_engine_api.h:3414`, `:3425`; `engine_decode.c`) read WAV (16, 24,
   32-bit PCM and 32-bit float, plain or EXTENSIBLE, mono or stereo) and MP3,
   refuse everything else before a decoder sees it, refuse files over 15
-  minutes and decodes that would leave less than 512 MiB free, and return
+  minutes and decodes that would leave less than 1 GiB free, and return
   interleaved stereo at the engine rate in a `le_backing_buffer`. The
   decoder was fuzzed (SEG-60 plan D2a). `NativeAudioDecoder` runs it in
   `Isolate.run`.
@@ -137,35 +149,22 @@ sets it in an empty rig.
   band message that outlives the Library, and the Library's own band leaves
   it out so it is not said twice.
 - **MIDI clock.** The engine has `le_clock_state` (INTERNAL, WAITING,
-  SYNCED, LOST; `segno_engine_api.h:203-214`). Dart sees only
-  `TempoSource.external`, which already locks the tempo controls
-  (`lib/looper/model/tempo_lock.dart:10`), and not the clock's state.
-  SEG-66 is in build.
+  SYNCED, LOST), and `LooperRepository` gives it to the app as `ClockStatus`
+  (SEG-66). `TempoSource.external` locks the tempo controls
+  (`lib/looper/model/tempo_lock.dart`).
 - **Sessions** save each lane image as `track{i}_lane{l}_L{ordinal}.wav`
   (`session_repository.dart:2438-2442`), schema 23 (`session.dart:1137`).
 
 ### Design
 
-**The redesign canvas draws the import since 2026-12-22.** The boards
-were added for this plan, on the owner's yes, to the Library and Stage
-notices pages of the canvas ("Segno redesign designs"). Section 6 lists them.
-Before that no redesign board had it, and SEG-246 does not mention it.
+The redesign canvas ("Segno redesign designs") draws the import since
+2026-12-22, on its Library and Stage notices pages. Section 6 lists the boards.
+The study `docs/design/audio-library-study.js` in segno-design still settles
+what the flow asks.
 
-The live Penpot file has no redesign pages yet. Its page `01 CURRENT UX
-/ 18 Audio library, backing & import` still has the four older import
-boards: `12 / Track import / Choose destination`, `13 / Ready to load`,
-`14 / No empty tracks` and `15 / USB source`. They are full pages in the
-old look (the Sessions, Audio and Stage tabs, the Internal / USB drive
-segment), which the app no longer has.
+## 3. Decisions
 
-The four old boards and the study `docs/design/audio-library-study.js`
-(`importPlan` `:105-121`, `timingBody` `:128-131`, `trackImportBody`
-`:132-135`, the commit `:192-209`) still settle **what** the flow asks and
-its wording. The new boards settle how it looks.
-
-## 3. Decisions for the owner
-
-Each has a recommendation. The parts in section 5 assume it.
+The owner approved the recommendations on 2026-12-30.
 
 ### Q1 Formats: WAV and MP3, the backing player's set
 
@@ -196,14 +195,14 @@ at once.
   `LE_HIST_BOUNCE` entry whose earlier state is the empty track. Undo right
   after an import empties the track and puts back the lane count and pans it
   had; Redo puts the take back. The player sees the same thing as Undo of a
-  first recorded take. Plain `le_engine_undo` refuses a Bounce entry on top,
-  so `LooperRepository.undo` and `redo` send a Bounce entry on top to
-  `le_engine_bounce_recover`. No Dart code does that yet; SEG-64 needs the
-  same routing when it wires Bounce, and Part 2 builds it once for both.
+  first recorded take. `LooperRepository.undo` and `redo` already send a
+  Bounce entry on top to `le_engine_bounce_recover`. An import ends the track's
+  mute, as a recording does.
 - **Overdubs** on an imported take are ordinary layers.
 - **Clear** is the undoable Clear, as for any take. When an import set the
   loop's tempo (Q3), Clear All forgets that tempo the way it forgets a
-  tempo a first take derived (SEG-117).
+  tempo a first take derived (SEG-117). Undo of such an import gives back a
+  tempo the player had set before it.
 - **After Save and reopen,** the take is plain recorded audio.
 
 ### Q3 Empty rig: the import sets the loop, in every mode
@@ -268,7 +267,7 @@ task, so the recommendation is:
 | Loaded or failed after the player left the Library | The track's column, or the band after the track's name | Stage notices: a track's message |
 
 There is no "Audio loaded" page and no pop-up for the outcome. The boards
-are drawn (section 6). Nothing is built before the owner agrees them. The
+are drawn (section 6). The
 sheet fits in one step at one size: 1560 wide, the tracks on the left, the
 timing on the right, and the bar count below both.
 
@@ -358,32 +357,27 @@ segno_engine (data client)        le_engine_bounce with a buffer source, AudioDe
 
 ### Native contract
 
-The install reuses the Bounce path: `le_bounce_install`
-(`engine_process.c:5330`) already parks a track STOPPED with its lap,
-reclocks the master through `reclock_to` when asked, takes the empty track
-as its earlier state, and files the history entry. Part 1 gives
-`le_bounce_request` a second source, a decoded buffer, next to the render
-job:
+The install reuses the Bounce path. `le_bounce_request` takes a decoded buffer
+in place of a render job, with these fields at its end:
 
 ```c
-typedef struct le_bounce_request {
-  uint32_t job;                /* a DONE memory render, or 0 with `buffer` */
-  le_backing_buffer* buffer;   /* an import: stereo at the engine rate; ownership passes on LE_OK */
-  int32_t destination;
-  int32_t loop_frames;         /* an import on an empty rig: the loop's length; else 0 */
-  /* ... the existing fields: keep_sources, topology, lane_fx, track_fx ... */
-} le_bounce_request;
+  const le_backing_buffer* buffer; /* stereo at the engine rate; copied, the caller keeps it */
+  int32_t length_frames;           /* the take's length; silence follows a shorter file; 0 = the file's */
+  int32_t bars;                    /* > 0: the take is this many bars, which sets the tempo */
 ```
 
-For an import, Dart has already computed and checked the span, the bars and
-the tempo, so the native side only checks what it owns: the destination is
-EMPTY and not busy (`le_bounce_blocked`), the length fits `max_loop_frames`
-and `le_mode_span_fits` (`LE_ERR_MODE_MISMATCH`), and `loop_frames` is 0
-unless every track is empty. With `loop_frames` it sets the master length
-and the grid and latches the tempo Dart set as derived, so
-`le_forget_derived_tempo` drops it on Clear All. An import keeps the
-destination's chains, volume and mutes, where a Bounce resets them. The
-transforms reset as `le_engine_import_track_lane` resets them.
+- **The place.** The destination is empty. The length fits the loop mode and the
+  memory. A file longer than `length_frames` is refused.
+- **The loop.** Where a first recording would define the loop, the import does:
+  the file is the loop. It is refused while another track records the take that
+  defines it, or waits to.
+- **The tempo.** `bars` sets it as a derived tempo, in every mode. It is refused
+  beside another take, under an external clock, and outside 30 to 300 BPM.
+  Without `bars` the rule is a first take's.
+- **What stays.** The track's level, pans and chains stay as the request gives
+  them, where a Bounce resets them.
+- **Undo** empties the track and gives back a tempo the player had set. Redo
+  brings both back.
 
 ```c
 LE_EXPORT int32_t le_backing_buffer_adapt(const le_backing_buffer* in,
@@ -392,7 +386,7 @@ LE_EXPORT int32_t le_backing_buffer_adapt(const le_backing_buffer* in,
 ```
 
 A non-cyclic `le_stretch_render_offline` at unchanged pitch to exactly
-`out_frames`, with the same 512 MiB floor check the decoder makes. Dart
+`out_frames`, with the same free-memory check the decoder makes. Dart
 reaches it as `AudioDecoder.adapt(DecodedAudio, ratio, outFrames)`, so it
 runs in `NativeAudioDecoder`'s `Isolate.run`, never on the UI isolate, with
 the existing `DecodedAudioOwnership` rules for both buffers.
@@ -402,54 +396,37 @@ the existing `DecodedAudioOwnership` rules for both buffers.
 Stacked PRs in dependency order. Each part ships something that works and
 is tested, and stays under the 700-production-line review ceiling. Every
 part's PR title ends `(SEG-225)` and says `Refs SEG-225`; the last says
-`Closes SEG-225`. Branches: `feat/audio-import-into-track-p<K>`. A part
-that changes the UI follows its design step: the boards drawn on the redesign
-canvas and agreed by the owner, then carried into Penpot with a segno-design
-snapshot PR, linked both ways. New animations go to the owner for approval.
+`Closes SEG-225`. Branches: `feat/audio-import-into-track-p<K>`. A part that
+changes the UI matches its boards and carries screenshots of the app. New
+animations go to the owner for approval.
 
 ```
-Part 1 native ── Part 2 repository ── D1 design ── Part 3 sheet ── Part 4 Adapt
-                                                       └─ D2 design ── Part 5 USB
-                                                       └─ Part 6 clock (after SEG-66)
+Part 1 native ── Part 2 repository ── Part 3 sheet ── Part 4 Adapt
+                                          ├─ Part 5 USB
+                                          └─ Part 6 clock
 ```
 
-### Part 1. Native: the Bounce install takes a decoded buffer (about 450 lines)
+### Part 1. Native: the Bounce install takes a decoded buffer (#2433)
 
-`le_bounce_request.buffer` and `loop_frames`, the admission checks, the
-chains kept for an import, the mono-to-both-lanes copy. Files:
-`segno_engine_api.h`, `engine_commands.c` (`le_bounce_prepare`,
-`le_bounce_post`), `engine_process.c` (`le_bounce_install`),
-`engine_private.h`. Native tests in a new `test_engine_import_take.h`:
-installs while another track plays without moving its position; refuses a
-busy track, a too-long take and a misfit span; `le_engine_bounce_recover`
-empties the track and restores its lane count and pans, and redoes it;
-Clear All after a defined loop forgets the tempo; a reopen keeps the take.
-Plain, ASan and telemetry-off runs.
+The contract in section 4, in `segno_engine_api.h`, `engine_commands.c`,
+`engine_process.c` and `engine_private.h`. Tests in
+`test_engine_import_take.h`. It came to about 300 lines, so it is one part.
 
-If the diff passes the ceiling, it splits here, decided in advance: **1a**
-installs on a rig with a loop and in Free/Song; **1b** adds `loop_frames`,
-the empty-rig loop and its tempo.
+### Part 2. Dart seam and `LooperRepository` import (about 400 lines)
 
-### Part 2. Dart seam, `LooperRepository` import, and Undo of a Bounce entry (about 500 lines)
-
-`segno_engine`: the binding, `AudioEngine.bounce` with a buffer source,
-`bounceRecover`, the fakes in `mock_audio_engine.dart`, and
-`packages/segno_engine/tool/check_ffi_symbols.sh`'s list. `looper_repository`:
+`segno_engine`: an import through `AudioEngine`, and its fake in
+`mock_audio_engine.dart`. `looper_repository`:
 the constructor's `AudioDecoder`, `probeImport`, `checkImport`,
-`importIntoTrack` for Leave unchanged and Use file tempo, the models in
-section 4, and `undo`/`redo` routing a Bounce entry on top to
-`bounceRecover`. `lib/app/run_segno.dart`: one decoder for both
+`importIntoTrack` for Leave unchanged and Use file tempo, and the models in
+section 4. The track keeps its level, pans and effects; its lanes start with
+empty chains, because a lane's chain is a copy of its input's, made when a take
+is recorded. `lib/app/run_segno.dart`: one decoder for both
 repositories. Tests: unit tests of `checkImport` for every cell of the Q3
 table; against the native library, an Internal WAV lands stopped in each
 mode; Use file tempo on an empty rig sets the tempo; a refused import
 changes nothing; Undo and Redo after an import; a session saved after an
 import reopens with the take. The method has no caller outside tests until
 Part 3, and the PR says so.
-
-### D1. Design: the import sheet and the foot (before Part 3)
-
-Drawn: section 6, items 1-7, Adapt included, so Part 4 needs no design step of
-its own. Left: the owner agrees them, then they go into Penpot.
 
 ### Part 3. The import sheet for Internal files (about 650 lines)
 
@@ -472,8 +449,8 @@ Load, a session Open during an import, the Library closed during a load);
 widget tests for the sheet's constant size, the foot's states and a
 footswitch press with the sheet open; a test that the outcome shows on the
 track's column and not twice; a new
-`test/screenshots/library_track_import_screenshots_test.dart` against the D1
-boards; ARB strings in every locale.
+`test/screenshots/library_track_import_screenshots_test.dart` against
+the boards; ARB strings in every locale.
 
 If it passes the ceiling, Bars in the file and Use file tempo move to a 3b,
 and 3a ships Leave unchanged only.
@@ -485,10 +462,6 @@ and 3a ships Leave unchanged only.
 the sheet. Native test: a 2-bar file at 84 BPM adapted to 120 BPM has exactly
 the frames of 2 bars at 120, pitch unchanged by a spectral check (the SEG-56
 Part 5 criterion).
-
-### D2. Design: the drive's list and Imported (before Part 5)
-
-Drawn: section 6, items 8-10. Left: as D1.
 
 ### Part 5. USB sources and Imported (about 600 lines)
 
@@ -517,9 +490,8 @@ and goes with the drive.
 
 If it passes the ceiling, Imported moves to a 5b.
 
-### Part 6. Under an external MIDI clock (about 250 lines, after SEG-66)
+### Part 6. Under an external MIDI clock (about 250 lines)
 
-Waits for SEG-66 to expose the clock state (WAITING, SYNCED, LOST) in Dart.
 Only Adapt is offered, with the line "MIDI clock owns the loop tempo.", and
 Load waits for SYNCED. This replaces Part 3's blanket refusal. Its
 boards are drawn (section 6, item 11). Closes SEG-225.
@@ -537,11 +509,9 @@ of this plan.
 Drawn on 2026-12-22 on the redesign canvas ("Segno redesign designs"), in the
 look of `LibAudio`, `LibAudioCopy`, `NoticePassing` and `NoticeTrim`. The
 generator is `gen_import.py`, beside the canvas's other generators. The owner
-has not agreed them yet. After that they go into Penpot as `Redesign /
-Library`, each with a `c/` note, and Penpot boards 12-15 on page 18 move to a
-superseded page.
+saw `LibImportAdapt` and approved building it as drawn on 2026-12-30.
 
-**D1, before Part 3**
+**Part 3 and Part 4**
 
 | # | What | Boards |
 |---|---|---|
@@ -556,7 +526,7 @@ superseded page.
 "The other tracks keep their timing" is on `LibImport`, and "Set a tempo
 first" is on `LibImportBars`.
 
-**D2, before Part 5**
+**Part 5**
 
 | # | What | Boards |
 |---|---|---|
@@ -564,14 +534,14 @@ first" is on `LibImportBars`.
 | 9 | Imported, and a drive with no audio | `LibImported`, `LibUsbEmpty` |
 | 10 | The sheet for a USB file, the copy, then the load | `LibImportUsb`, `LibUsbCopying`, `LibUsbLoading` |
 
-**Before Part 6**
+**Part 6**
 
 | # | What | Boards |
 |---|---|---|
 | 11 | Under a MIDI clock: Adapt only, and waiting for the clock | `LibImportClock`, `LibImportClockWait` |
 
-Choices the boards make that no earlier board settled, for the owner to
-agree with them:
+Choices the boards make that no earlier board settled. The owner sees them in
+the first screenshots:
 
 - A performance's foot has two rows, because its buttons and **Use in loop**
   do not fit in one. Copy to USB stays the main button. For a USB or
@@ -591,8 +561,7 @@ redesign's existing animations.
 
 - **Setting the loop from an import is new engine code.** It touches the
   master clock outside `finalize_master` and the recall commit, through the
-  Bounce install's `reclock_to`. Part 1's tests pin it, and its 1a/1b split
-  is decided in advance.
+  Bounce install. Part 1's tests pin it.
 - **Memory.** A take is decoded whole: 60 s of stereo at 48 kHz is 23 MB, the
   600 s ceiling 230 MB, plus the same again for an Adapt output. The
   decoder's floor check covers both. Hardware check: a 10-minute import at
@@ -603,9 +572,6 @@ redesign's existing animations.
   room for two lines in its row, and Part 3's size test runs in Spanish too.
 - **SEG-60 Part 9 touches the same files** (`library_audio_tab.dart`,
   `storage_repository.dart`). It builds on Part 5's read hold.
-- **SEG-64 wires Bounce in Dart.** Part 2's Undo routing for a Bounce entry
-  is shared; whichever lands second reuses it.
-- **SEG-66 must bind the clock state in Dart** before Part 6.
 
 ## 8. Success criteria
 
@@ -621,7 +587,7 @@ SUCCESS CRITERIA:
 - A USB import copies the file into Internal under a read hold: eject is refused during the copy, a pulled drive leaves nothing behind. | verify: (cd packages/storage_repository && /Users/Tomas/development/flutter-3.50/bin/flutter test)
 - A load that ends after the player left the Library says so on the track's column, once. | verify: /Users/Tomas/development/flutter-3.50/bin/flutter test test/app test/library
 - The new FFI symbols are in the shipped library. | verify: manual 1. Run the appliance-profile workflow on the part's branch. 2. Its check_ffi_symbols.sh step passes.
-- The import sheet, the foot and the lists match the agreed redesign boards. | verify: manual 1. Delete test/screenshots/goldens/. 2. Run /Users/Tomas/development/flutter-3.50/bin/flutter test --tags screenshots --update-goldens test/screenshots. 3. Compare the library_track_import_* PNGs with the D1 and D2 boards.
+- The import sheet, the foot and the lists match the redesign boards. | verify: manual 1. Delete test/screenshots/goldens/. 2. Run /Users/Tomas/development/flutter-3.50/bin/flutter test --tags screenshots --update-goldens test/screenshots. 3. Compare the library_track_import_* PNGs with the boards.
 - On the console, a 10-minute import at 96 kHz while eight tracks play logs no xrun. | verify: manual 1. Load eight tracks. 2. Import a 10-minute 96 kHz WAV from USB with Adapt. 3. Read the xrun count on the stage.
 - Static gates clean, as CI runs them (run `bloc lint .` from a copy outside `.claude/worktrees/`, where it finds no files). | verify: /Users/Tomas/development/flutter-3.50/bin/flutter analyze lib test packages/*/lib packages/*/test packages/*/hook && bloc lint . && /Users/Tomas/development/flutter-3.50/bin/dart run tool/check_no_widget_methods.dart
 
@@ -677,6 +643,11 @@ Part 5 no longer waits for SEG-171. The native parts, the timing rules and
 the other decisions are unchanged. The same day the boards were drawn on the
 redesign canvas (section 6), and Q6 stopped asking for a drawing.
 
+**Update before the build (2026-12-30).** Section 4's native contract is the one
+Part 1 built: the engine checks the bars and the tempo itself, `loop_frames` is
+gone because the file is the loop, and the caller keeps the buffer. Where the
+two notes above differ from sections 2 to 6, the sections are right.
+
 Not applied: decoding a USB file straight from the drive instead of copying
 it. That changes accepted behaviour §6.5, so it is left to the owner as Q7.
 
@@ -693,5 +664,4 @@ it. That changes accepted behaviour §6.5, so it is left to the owner as Q7.
 - `docs/plan/2026-12-20-feat-redesign-plan.md`; the redesign canvas boards
   `LibAudio`, `LibAudioCopy`, `LibAudioCopying`, `LibAudioCopied`,
   `LibNewSong` and `NoticeRules`.
-- segno-design `docs/design/audio-library-study.js` and the live Penpot page
-  `18 Audio library, backing & import`, boards 12 to 15 (old look).
+- segno-design `docs/design/audio-library-study.js`.
