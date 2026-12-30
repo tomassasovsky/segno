@@ -565,6 +565,51 @@ static void test_synth_voice_limit(void) {
   CHECK(le_synth_active(&g_syn_a, -1) == 9);
 }
 
+/* The share of x's energy above `hz` (a one-pole high-pass, run twice). */
+static double syn_share_above(const float* x, int32_t n, float hz) {
+  const float k = expf(-2.0f * 3.14159265f * hz / (float)SYN_SR);
+  float lo1 = 0.0f, lo2 = 0.0f;
+  double high = 0.0, all = 0.0;
+  for (int32_t i = 0; i < n; ++i) {
+    lo1 = x[i] + k * (lo1 - x[i]);
+    const float h = x[i] - lo1;
+    lo2 = h + k * (lo2 - h);
+    high += (double)(h - lo2) * (h - lo2);
+    all += (double)x[i] * x[i];
+  }
+  return high / all;
+}
+
+/* The clap is not the snare again (SEG-358): it is struck four times, 11 ms
+ * apart, where the snare only falls, and it lacks the snare's top. */
+static void test_synth_drum_clap_is_no_snare(void) {
+  printf("test_synth_drum_clap_is_no_snare\n");
+  enum { N = SYN_SR / 2, GAP = SYN_SR * 11 / 1000, PART = GAP / 4 };
+  static const char* kits[] = {"drums", "electronic-drums"};
+  float* clap = (float*)calloc(N, sizeof(float));
+  float* snare = (float*)calloc(N, sizeof(float));
+  for (int32_t kit = 0; kit < 2; ++kit) {
+    float* piece[2] = {clap, snare};
+    for (int32_t i = 0; i < 2; ++i) {
+      le_synth_init(&g_syn_a, SYN_SR, 32, 1);
+      le_synth_set_instrument(&g_syn_a, 0, syn_patch(kits[kit]));
+      CHECK(le_synth_note_on(&g_syn_a, 0, 1, i ? 38 : 39, 127) == 0);
+      syn_render(&g_syn_a, &piece[i], 1, N, 64);
+      CHECK(le_synth_active(&g_syn_a, -1) == 0); /* it ends by itself */
+    }
+    for (int32_t strike = 1; strike < 4; ++strike) {
+      const int32_t at = strike * GAP;
+      /* the start of a strike against the end of the one before */
+      CHECK(syn_rms(clap + at, PART) > 2.0 * syn_rms(clap + at - PART, PART));
+      CHECK(syn_rms(snare + at, PART) < 1.5 * syn_rms(snare + at - PART, PART));
+    }
+    CHECK(syn_share_above(clap, N, 4000.0f) <
+          0.25 * syn_share_above(snare, N, 4000.0f));
+  }
+  free(clap);
+  free(snare);
+}
+
 /* A drum pad struck, released and struck again: both hits ring (the first is
  * not choked), and the first is exactly its solo render. A strike while the
  * pad is still down replaces the hit, as for any held voice. */
@@ -807,6 +852,7 @@ static void run_synth_tests(void) {
   test_synth_pitch_and_exact_release();
   test_synth_velocity_scales();
   test_synth_drum_kick_and_note_off();
+  test_synth_drum_clap_is_no_snare();
   test_synth_steal_prefers_same_instrument();
   test_synth_steal_fades_to_exact_zero();
   test_synth_cutoff_parameter();
