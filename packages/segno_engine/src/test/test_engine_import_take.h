@@ -81,7 +81,8 @@ static void test_import_beside_a_playing_loop(void) {
   rr_pump(e, NULL, 1000, 100);
   const int32_t at = it_rig(e).master_position_frames;
   CHECK(at == 1000);
-  /* The track's own level and mute stay: only the pair's pans are set. */
+  /* The track's own level stays, and only the pair's pans are set. A mute ends,
+   * on both sides, as for a recording. */
   le_mix_settings gain;
   memset(&gain, 0, sizeof(gain));
   gain.revision = 1;
@@ -95,7 +96,8 @@ static void test_import_beside_a_playing_loop(void) {
   CHECK(s.state == LE_TRACK_STOPPED && s.length_frames == 4800);
   CHECK(s.multiple == 1 && s.lane_count == 2);
   CHECK(s.undo_depth == 1 && s.redo_depth == 0);
-  CHECK(s.muted == 1 && load_f32(&e->tracks[2].a_gain_bits) == 0.5f);
+  CHECK(s.muted == 0 && load_i32(&e->tracks[2].lanes[1].a_muted) == 0);
+  CHECK(load_f32(&e->tracks[2].a_gain_bits) == 0.5f);
   CHECK(load_f32(&e->tracks[2].lanes[0].a_pan_bits) == -1.0f);
   CHECK(load_f32(&e->tracks[2].lanes[1].a_pan_bits) == 1.0f);
   const float* l = bb_live(e, 2, 0);
@@ -111,7 +113,6 @@ static void test_import_beside_a_playing_loop(void) {
   CHECK(it_rig(e).master_length_frames == 4800);
   /* It plays in the loop's place, not from its own top. */
   CHECK(le_engine_set_lane_mute(e, 0, 0, 1) == LE_OK);
-  CHECK(le_engine_set_lane_mute(e, 2, 0, 0) == LE_OK);
   CHECK(le_engine_play(e, 2) == LE_OK);
   rr_pump(e, NULL, 1000, 100); /* past the fades */
   float out[2];
@@ -235,6 +236,21 @@ static void test_import_defines_the_loop(void) {
     CHECK(it_rig(e).master_length_frames == 0);
     le_engine_destroy(e);
   }
+  /* An undone import took its loop along: another track defines one. */
+  for (int bars = 0; bars <= 2; bars += 2) {
+    le_engine* u = rr_engine();
+    CHECK(it_import(u, 1, IT_LEN, 0, bars) == LE_OK);
+    CHECK(bb_recover(u, 1, 0, NULL, 0, NULL) == LE_OK);
+    CHECK(it_import(u, 2, IT_LEN / 2, 0, bars / 2) == LE_OK);
+    CHECK(it_rig(u).master_length_frames == IT_LEN / 2);
+    /* Its Redo waits for that loop to go: Multi has takes of one length. */
+    CHECK(it_track(u, 1).redo_depth == 1);
+    CHECK(bb_recover(u, 1, 1, NULL, 0, NULL) == LE_ERR_MODE_MISMATCH);
+    CHECK(bb_recover(u, 2, 0, NULL, 0, NULL) == LE_OK);
+    CHECK(bb_recover(u, 1, 1, NULL, 0, NULL) == LE_OK);
+    CHECK(it_rig(u).master_length_frames == IT_LEN);
+    le_engine_destroy(u);
+  }
   /* 2.4 s cannot be nine bars: 900 BPM. */
   le_engine* e = rr_engine();
   CHECK(it_import(e, 1, IT_LEN, 0, 9) == LE_ERR_INVALID);
@@ -272,6 +288,28 @@ static void test_import_over_a_set_tempo(void) {
     drain(e);
     CHECK(bb_recover(e, 0, 1, NULL, 0, NULL) == LE_OK);
     CHECK(it_rig(e).tempo_bpm == 80.0f);
+    le_engine_destroy(e);
+  }
+}
+
+/* Free has no loop to keep the tempo with: a Clear's Undo still brings the
+ * bars' tempo back, unless a take was made without one since. */
+static void test_import_cleared_in_free(void) {
+  printf("test_import_cleared_in_free\n");
+  for (int newer = 0; newer < 2; ++newer) {
+    le_engine* e = rr_engine();
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+    drain(e);
+    CHECK(it_import(e, 0, IT_LEN, 0, 2) == LE_OK);
+    CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+    drain(e);
+    le_engine_drain_events(e);
+    CHECK(it_rig(e).tempo_source == LE_TEMPO_SOURCE_NONE);
+    if (newer) CHECK(it_import(e, 1, 4800, 0, 0) == LE_OK);
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    drain(e);
+    CHECK(it_track(e, 0).length_frames == IT_LEN);
+    CHECK(it_rig(e).tempo_bpm == (newer ? 0.0f : 200.0f));
     le_engine_destroy(e);
   }
 }
@@ -321,6 +359,33 @@ static void test_import_retires_other_cleared_takes(void) {
   CHECK(it_import(e, 1, IT_LEN, 0, 0) == LE_OK);
   CHECK(it_track(e, 0).clear_restore == 0);
   CHECK(le_engine_undo(e, 0) != LE_OK);
+  le_engine_destroy(e);
+
+  /* The one under the import goes too: Undo leaves the track empty. */
+  e = rr_engine();
+  it_record(e, 0, 96000);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  rr_pump(e, NULL, 256, 256);
+  le_engine_drain_events(e);
+  CHECK(it_import(e, 0, IT_LEN, 0, 0) == LE_OK);
+  CHECK(it_track(e, 0).undo_depth == 1);
+  CHECK(bb_recover(e, 0, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(it_track(e, 0).clear_restore == 0);
+  CHECK(le_engine_undo(e, 0) != LE_OK);
+  CHECK(bb_recover(e, 0, 1, NULL, 0, NULL) == LE_OK);
+  CHECK(bb_live(e, 0, 1)[7] == -8.0f);
+  le_engine_destroy(e);
+
+  /* An import the device never applied takes nothing away. */
+  e = rr_engine();
+  it_record(e, 0, 96000);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  rr_pump(e, NULL, 256, 256);
+  le_engine_drain_events(e);
+  uint64_t receipt = 0;
+  CHECK(it_post(e, 1, IT_LEN, 0, 0, &receipt) == LE_OK);
+  le_bounce_abandon_all(e);
+  CHECK(it_track(e, 0).clear_restore == 1);
   le_engine_destroy(e);
 
   e = it_rig_with(LE_LOOPER_MODE_MULTI, 4800);
@@ -425,6 +490,7 @@ static void run_import_take_tests(void) {
   test_import_refusals();
   test_import_defines_the_loop();
   test_import_over_a_set_tempo();
+  test_import_cleared_in_free();
   test_import_after_an_undone_take();
   test_import_retires_other_cleared_takes();
   test_import_yields_to_a_first_recording();

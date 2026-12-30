@@ -960,10 +960,12 @@ static int le_tempo_locked(le_engine* e) {
 
 /* The audio [t] plays was recorded (or is being overdubbed) with a tempo
  * set: it holds that tempo from now on (SEG-278). A new take answers afresh
- * for its slot; a pass over a loop only ever adds to the answer. */
+ * for its slot; a pass over a loop only ever adds to the answer. One made
+ * without a tempo ends the way back of one a clear took. */
 static void le_track_time_take(le_engine* e, le_track* t) {
-  store_i32(&t->a_slot_timed[load_i32(&t->lanes[0].a_live)],
-            load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE);
+  const int32_t timed = load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE;
+  store_i32(&t->a_slot_timed[load_i32(&t->lanes[0].a_live)], timed);
+  if (!timed) e->cleared_bpm = 0.0f;
 }
 
 static void le_track_time_pass(le_engine* e, le_track* t) {
@@ -3082,6 +3084,7 @@ static void le_restore_track_clock(le_engine* e, le_track* t, int32_t len,
     t->free_iteration = 0;
     store_i32(&t->a_multiple, 1);
     store_i32(&t->a_sync_divisor, 0);
+    le_cleared_tempo_return(e); /* an import's bars set one here (SEG-225) */
     return;
   }
   /* A surviving sibling keeps the grid. Otherwise the take sets it. */
@@ -6684,7 +6687,6 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
                                source == LE_TEMPO_SOURCE_TAPPED)) {
       prev.set_bpm = load_f32(&e->a_tempo_bpm_bits);
     }
-    b->target.muted_mask = prev.muted_mask; /* it keeps the track's mutes */
   }
   b->prev = prev;
 

@@ -8007,6 +8007,12 @@ void le_bounce_collect(le_engine* engine) {
       prev.kind = LE_HIST_BOUNCE;
       prev.group_id = b->target.group_id;
       le_slot_released(engine, ch, prev.slot); /* SEG-300 */
+      /* A take cleared under another loop would come back at the wrong tempo
+       * on the one an import set: its way back goes, as when a recording
+       * defines the loop. */
+      for (int32_t c = 0; b->plan.defines && c < engine->track_count; ++c) {
+        le_drop_clear_history(&engine->tracks[c]);
+      }
       le_bounce_file(&engine->tracks[ch], b->op, prev,
                      b->target.state == LE_TRACK_EMPTY);
       for (int32_t c = 0; c < engine->track_count; ++c) {
@@ -8192,7 +8198,13 @@ static int32_t le_import_admit(le_engine* engine, int32_t ch, int32_t len,
                                memory_order_acquire)) {
     return LE_ERR_NOT_READY;
   }
-  const int alone = !le_grid_still_needed(engine, ch);
+  const int32_t loop = le_rig_effective_master_len(engine);
+  /* An undone import or Bounce took the loop along: its Redo needs none. */
+  int empty = loop <= 0;
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    empty &= le_effective_state(&engine->tracks[c]) == LE_TRACK_EMPTY;
+  }
+  const int alone = empty || !le_grid_still_needed(engine, ch);
   if (bars > 0) {
     if (le_clock_external_requested(engine)) return LE_ERR_EXTERNAL_CLOCK;
     if (!alone) return LE_ERR_TRACKS_CHANGED;
@@ -8219,9 +8231,9 @@ static int32_t le_import_admit(le_engine* engine, int32_t ch, int32_t len,
       }
     }
   } else if (shared) {
-    plan->loop = le_rig_effective_master_len(engine);
     /* The take that defines the loop is still recording. */
-    if (plan->loop <= 0) return LE_ERR_NOT_READY;
+    if (loop <= 0) return LE_ERR_NOT_READY;
+    plan->loop = loop;
   }
   return LE_OK;
 }
@@ -8411,14 +8423,7 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
    * first frame it mixes it. */
   (void)le_stage_source_image(engine, ch, slot, len);
   const int32_t posted = le_bounce_post(engine, b, LE_CMD_BOUNCE, receipt);
-  if (posted == LE_OK && import.defines) {
-    /* A take cleared under another loop would come back at the wrong speed on
-     * this one: its way back goes, as when a recording defines the loop. */
-    t->pending_master_len = len;
-    for (int32_t c = 0; c < engine->track_count; ++c) {
-      if (c != ch) le_drop_clear_history(&engine->tracks[c]);
-    }
-  }
+  if (posted == LE_OK && import.defines) t->pending_master_len = len;
   return posted;
 }
 

@@ -6268,7 +6268,8 @@ final class le_bounce_recover_request extends ffi.Struct {
 ///
 /// An import (SEG-225) puts the audio of a decoded file on an EMPTY track the
 /// same way, from `buffer` in place of a render. Its topology's levels, pans and
-/// chains stay as given: only the stereo pair's image pans are set. Where the
+/// chains stay as given: only the stereo pair's image pans are set. A mute ends,
+/// as for a recording. Where the
 /// shared loop is free to be defined, as for a first recording, the import
 /// defines it. Undoing it empties the track, through the same call as a Bounce.
 final class le_bounce_request extends ffi.Struct {
