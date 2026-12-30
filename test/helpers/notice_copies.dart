@@ -502,6 +502,11 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.recordRefusedBody,
   ),
   _copy(
+    'record with the memory full',
+    (l) => l.recordRefusedTitle,
+    body: (l) => l.recordMemoryFullBody,
+  ),
+  _copy(
     'damaged signal on two outputs',
     (l) => l.outputFaultTitle(l.outputTwoPairsLabel(1, 2, 3, 4)),
     action: (l) => l.stageMenuSound,

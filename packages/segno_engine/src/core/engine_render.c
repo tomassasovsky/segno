@@ -52,6 +52,7 @@
 #include "engine_fx.h"       /* fx_apply_chain(_with_gain), state teardown */
 #include "engine_heard.h"    /* the heard image (#1713) */
 #include "engine_own_rate.h" /* le_slot_read */
+#include "engine_take.h"     /* le_take_room (SEG-300) */
 #include "engine_wav.h"      /* the one native WAV writer */
 #include "../stretch/le_stretch.h" /* Pitch Unchanged over another span */
 #include "segno_engine_api.h"
@@ -594,6 +595,11 @@ int32_t le_engine_render_begin(le_engine* engine,
   if (bytes > LE_RENDER_BUDGET_BYTES) {
     le_render_free_job(j);
     return LE_ERR_CAPACITY;
+  }
+  const int32_t room = le_take_room(engine, bytes);
+  if (room != LE_OK) {
+    le_render_free_job(j);
+    return room;
   }
   j->bytes = bytes;
   j->engine = engine;
