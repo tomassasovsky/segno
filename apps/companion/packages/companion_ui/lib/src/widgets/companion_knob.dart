@@ -74,6 +74,7 @@ class CompanionKnob extends StatelessWidget {
       onEnd: onEnd,
       resetValue: resetValue,
       radius: look.corner,
+      isFinerBeside: true,
       builder: (context, {required held}) => SliderLife(
         value: value,
         held: held,

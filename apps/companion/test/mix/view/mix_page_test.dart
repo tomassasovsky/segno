@@ -301,6 +301,18 @@ void main() {
       await shared.close(tester);
     });
 
+    testWidgets('takes the colour of a muted track away', (tester) async {
+      console.mixTrack(1, muted: true);
+      await pumpPage(tester);
+
+      Color colorOf(int channel) => tester
+          .widget<PanSlider>(inStrip(channel, find.byType(PanSlider)))
+          .color;
+      final colors = tester.element(inStrip(1, find.byType(PanSlider))).colors;
+      expect(colorOf(0), colors.track(0));
+      expect(colorOf(1), colors.muted);
+    });
+
     testWidgets('sets a pan, and the middle on a double tap', (tester) async {
       console.mixTrack(0, pan: .5);
       await pumpPage(tester);

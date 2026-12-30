@@ -1,4 +1,5 @@
 import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Owns a value the way a page does, and writes down each call.
@@ -52,6 +53,7 @@ class const TestDrag({
   final Axis axis = Axis.vertical,
   final double? resetValue,
   final int? steps,
+  final bool isFinerBeside = false,
   final String Function(double value)? textAt,
   super.key,
 }) extends StatelessWidget {
@@ -69,6 +71,7 @@ class const TestDrag({
       onEnd: log.end,
       resetValue: resetValue,
       steps: steps,
+      isFinerBeside: isFinerBeside,
       builder: (context, {required held}) => SizedBox(
         width: 100,
         height: 200,
@@ -76,4 +79,24 @@ class const TestDrag({
       ),
     ),
   );
+}
+
+extension DragFarBeside on WidgetTester {
+  /// Drags 40 along [axis], up or to the right, while the finger is [far]
+  /// beside where it began. At 130 a control turns half as much.
+  Future<void> dragFarBeside(
+    Finder control,
+    Axis axis, {
+    double far = 130,
+  }) async {
+    final finger = await startGesture(getCenter(control));
+    final (start, beside, way) = axis == Axis.vertical
+        ? (const Offset(0, -5), Offset(far, 0), const Offset(0, -40))
+        : (const Offset(5, 0), Offset(0, far), const Offset(40, 0));
+    await finger.moveBy(start);
+    await finger.moveBy(beside);
+    await finger.moveBy(way);
+    await finger.up();
+    await pump();
+  }
 }

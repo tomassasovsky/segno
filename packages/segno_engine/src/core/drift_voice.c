@@ -2417,6 +2417,21 @@ int32_t le_drift_fading(const le_drift* d) {
   return d == NULL ? 0 : count_lanes(d, 1);
 }
 
+int32_t le_drift_voices_added(const le_drift* d, int32_t more, int32_t note, float velocity) {
+  (void)note;
+  (void)velocity;
+  if (d->mode == MODE_MONO) {
+    return le_voices_added(count_lanes(d, 0) + more, LE_DRIFT_LANES,
+                           LE_DRIFT_LANES < d->voice_limit ? LE_DRIFT_LANES : d->voice_limit);
+  }
+  const int32_t lanes = slot_lanes(d->mode) < d->voice_limit ? slot_lanes(d->mode) : d->voice_limit;
+  return le_voices_added(count_lanes(d, 0) + more, lanes, slot_count(d) * lanes);
+}
+
+int32_t le_drift_voices_kept(const le_drift* d) {
+  return le_drift_active(d);
+}
+
 void le_drift_share_clock(le_drift* d, uint64_t* clock) {
   if (d != NULL) d->start_clock = clock;
 }

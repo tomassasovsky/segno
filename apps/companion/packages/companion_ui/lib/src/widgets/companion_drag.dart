@@ -31,6 +31,7 @@ class CompanionDrag extends StatefulWidget {
     this.snap,
     this.radius = 8,
     this.lead = 0,
+    this.isFinerBeside = false,
     super.key,
   });
 
@@ -78,6 +79,10 @@ class CompanionDrag extends StatefulWidget {
   /// text over a fader.
   final double lead;
 
+  /// Whether a finger far beside where it began turns it finer. Not for what
+  /// has to stay under the finger, such as a line on a picture.
+  final bool isFinerBeside;
+
   /// Draws it. `held` is true while a finger is on it or a key turns it.
   final Widget Function(BuildContext context, {required bool held}) builder;
 
@@ -121,6 +126,10 @@ class _CompanionDragState extends State<CompanionDrag> {
   Offset _from = Offset.zero;
 
   int _fingers = 0;
+
+  /// The first of the fingers that are down, and where it came down.
+  int? _pointer;
+  Offset _pressedAt = Offset.zero;
   Duration? _lastPress;
 
   /// Whether the fingers that are down made a double tap, and turn nothing.
@@ -193,6 +202,8 @@ class _CompanionDragState extends State<CompanionDrag> {
 
   void _pressed(PointerDownEvent event) {
     if (_fingers++ > 0) return;
+    _pointer = event.pointer;
+    _pressedAt = event.position;
     final last = _lastPress;
     final second = last != null && event.timeStamp - last < _doubleTap;
     _lastPress = second ? null : event.timeStamp;
@@ -200,6 +211,20 @@ class _CompanionDragState extends State<CompanionDrag> {
     if (!second || reset == null) return;
     _set(reset);
     setState(() => _reset = true);
+  }
+
+  /// What moves is no tap, also when a page takes it to scroll.
+  void _moved(PointerMoveEvent event) {
+    if (event.pointer != _pointer) return;
+    // From where a page would take it, which each device says for itself.
+    final slop =
+        MediaQuery.maybeGestureSettingsOf(context)?.touchSlop ?? kTouchSlop;
+    if ((event.position - _pressedAt).distance > slop) _lastPress = null;
+  }
+
+  void _cancelled(PointerCancelEvent event) {
+    _lastPress = null;
+    _lifted(event);
   }
 
   void _lifted(PointerEvent event) {
@@ -228,7 +253,9 @@ class _CompanionDragState extends State<CompanionDrag> {
     final (part, beside) = widget.axis == Axis.vertical
         ? (-details.primaryDelta! / (size.height - widget.lead), way.dx.abs())
         : (details.primaryDelta! / (size.width - widget.lead), way.dy.abs());
-    final finer = 1 + math.max(0, beside - _finerFrom) / _finerBy;
+    final finer = widget.isFinerBeside
+        ? 1 + math.max(0, beside - _finerFrom) / _finerBy
+        : 1;
     _turn(_Hand.finger, _at + part / finer);
   }
 
@@ -283,8 +310,9 @@ class _CompanionDragState extends State<CompanionDrag> {
         },
         child: Listener(
           onPointerDown: _pressed,
+          onPointerMove: _moved,
           onPointerUp: _lifted,
-          onPointerCancel: _lifted,
+          onPointerCancel: _cancelled,
           child: RawGestureDetector(
             behavior: HitTestBehavior.opaque,
             excludeFromSemantics: true,

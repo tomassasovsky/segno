@@ -2398,3 +2398,17 @@ int32_t le_collision_fading(const le_collision* d) {
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) n += d->voices[i].active && d->voices[i].fade_left > 0;
   return n;
 }
+
+int32_t le_collision_voices_added(const le_collision* d, int32_t more, int32_t note, float velocity) {
+  (void)note;
+  (void)velocity;
+  return le_voices_added(le_collision_voices_kept(d) + more, 1, voice_count(d));
+}
+
+int32_t le_collision_voices_kept(const le_collision* d) {
+  int32_t n = 0;
+  for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) n += d->voices[i].active && d->voices[i].fade_left == 0;
+  for (int32_t i = 0; i < d->queue_n; ++i) n += d->queue[i].kind == 1;
+  if (n > LE_COLLISION_VOICE_SLOTS) n = LE_COLLISION_VOICE_SLOTS;
+  return n > 0 || le_collision_fading(d) > 0 ? n : le_collision_active(d);
+}

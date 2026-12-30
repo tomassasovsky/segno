@@ -27,6 +27,7 @@ void main() {
     bool hasLoop = true,
     bool isStill = false,
     double value = .5,
+    Uint8List? picture,
   }) => tester.pumpLook(
     stillPictures: isStill,
     Center(
@@ -40,7 +41,7 @@ void main() {
           isLevel: isLevel,
           loop: hasLoop
               ? LoopSound(
-                  peaks: peaks,
+                  peaks: picture ?? peaks,
                   position: () => position,
                   isPlaying: isPlaying,
                 )
@@ -151,6 +152,18 @@ void main() {
       expect(drawn(tester).loudestAt, there);
       expect(drawn(tester).spill, 0);
     });
+  });
+
+  testWidgets('A new picture stays at its place with animations off', (
+    tester,
+  ) async {
+    await pumpSlider(tester, isStill: true);
+    final there = drawn(tester).loudestAt;
+    position = .25;
+    // As the console sends it anew after something was played over it.
+    await pumpSlider(tester, isStill: true, picture: Uint8List.fromList(peaks));
+
+    expect(drawn(tester).loudestAt, there);
   });
 
   group('Under a finger', () {

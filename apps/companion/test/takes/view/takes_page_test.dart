@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/connect/connect.dart';
@@ -420,6 +421,25 @@ void main() {
         await close(tester);
       });
 
+      testWidgets('goes as far as a finger that drifts far down', (
+        tester,
+      ) async {
+        await pumpPage(tester);
+        final width = tester.getSize(wave()).width;
+        final finger = await tester.startGesture(tester.getCenter(wave()));
+        await finger.moveBy(const Offset(10, 0));
+        await finger.moveBy(Offset(width / 4, 300));
+        await finger.up();
+        await tester.pump();
+
+        // As far as without the drift.
+        expect(
+          takes.calls.last,
+          isIn(['listen a 32', 'listen a 33', 'listen a 34']),
+        );
+        await close(tester);
+      });
+
       testWidgets('goes on with the keyboard and a screen reader', (
         tester,
       ) async {
@@ -613,7 +633,8 @@ void main() {
           picture.centerLeft - const Offset(20, 0),
         );
         await finger.moveBy(const Offset(5, 0));
-        await finger.moveBy(Offset(picture.width / 2 - 5, 0));
+        // It drifts far down on its way, and the end stays under it.
+        await finger.moveBy(Offset(picture.width / 2 - 5, 300));
         await tester.pump();
         expect(
           find.textContaining('to 2:10', findRichText: true),
@@ -942,6 +963,51 @@ void main() {
         await tester.pump();
         expect(takes.calls.last, 'pause');
         expect(find.text('0:45 of 2:00'), findsOneWidget);
+        await close(tester);
+      });
+
+      testWidgets('moves the faders with the edit while it plays', (
+        tester,
+      ) async {
+        await open(tester);
+        LoopSound? sound() => drums(tester).loop;
+        expect(sound(), isNull);
+
+        await tester.tap(button('Listen'));
+        await tester.pump();
+        edits.heardAt(4.5);
+        await tester.pump();
+        await tester.pump();
+        final playing = sound()!;
+        expect(playing.isPlaying, isTrue);
+        expect(playing.repeats, isFalse);
+        // 45 s of the 120 s that are left.
+        expect(playing.position(), closeTo(.375, .001));
+        // The loops of the edit: the drums begin with it, as the ten seconds
+        // before them are cut, and rest in the ninth.
+        int loudestIn(int loop) {
+          final length = playing.peaks.length / 12;
+          return playing.peaks
+              .sublist(
+                (loop * length).ceil() + 1,
+                ((loop + 1) * length).floor() - 1,
+              )
+              .reduce(math.max);
+        }
+
+        expect(loudestIn(0), greaterThan(0));
+        expect(loudestIn(8), 0);
+        expect(loudestIn(9), greaterThan(0));
+
+        // A finger on a fader changes nothing about where the bars are.
+        await tester.drag(find.byType(LevelFader).first, const Offset(0, 60));
+        await tester.pump();
+        expect(sound()!.peaks, same(playing.peaks));
+
+        await tester.tap(button('Stop'));
+        await tester.pump();
+        await tester.pump();
+        expect(sound(), isNull);
         await close(tester);
       });
 

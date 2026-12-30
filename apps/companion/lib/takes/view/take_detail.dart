@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:companion/edit/edit_places.dart';
 import 'package:companion/edit/edit_text.dart' show framesText;
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/takes/balance/balance_section.dart';
@@ -9,6 +11,7 @@ import 'package:companion/takes/cubit/edited_cubit.dart';
 import 'package:companion/takes/cubit/listening_cubit.dart';
 import 'package:companion/takes/cubit/takes_cubit.dart';
 import 'package:companion/takes/cubit/trim_cubit.dart';
+import 'package:companion/takes/edited_loudness.dart';
 import 'package:companion/takes/send/send_dialog.dart';
 import 'package:companion/takes/view/edited_wave.dart';
 import 'package:companion/takes/view/take_notes.dart';
@@ -509,10 +512,39 @@ class const _EditedNote() extends StatelessWidget {
 }
 
 /// How loud each track of the edit is.
-class const _EditedBalance(final TakeEdit edit) extends StatelessWidget {
+class const _EditedBalance(final TakeEdit edit) extends StatefulWidget {
+  @override
+  State<_EditedBalance> createState() => _EditedBalanceState();
+}
+
+class _EditedBalanceState extends State<_EditedBalance> {
+  EditedLoudness? _loudness;
+  List<Uint8List> _peaks = const [];
+
+  /// The same ones as before while a finger turns a level: the faders begin
+  /// anew with others.
+  List<Uint8List> _peaksOf(EditedLoudness loudness) {
+    if (loudness != _loudness) {
+      _loudness = loudness;
+      _peaks = [
+        for (var track = 0; track < widget.edit.tracks.length; track++)
+          loudness.peaksOf(track),
+      ];
+    }
+    return _peaks;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final edit = widget.edit;
     final cubit = context.read<EditedCubit>();
+    final (isPlaying, dry) = context
+        .select<EditedCubit, (bool, Map<int, EditPicture>)>(
+          (cubit) => (cubit.state.isPlaying, cubit.state.dry),
+        );
+    final pictures = context.select<BalanceCubit, List<Uint8List>?>(
+      (cubit) => cubit.state.pictures,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: context.scale(8),
@@ -520,6 +552,21 @@ class const _EditedBalance(final TakeEdit edit) extends StatelessWidget {
         const BalanceTitle(),
         TrackFaders(
           edit: edit,
+          sounds: [
+            // An edit that does not play has no place to show.
+            if (isPlaying &&
+                pictures != null &&
+                pictures.length == edit.tracks.length)
+              for (final (track, peaks) in _peaksOf(
+                EditedLoudness(edit: edit, pictures: pictures, dry: dry),
+              ).indexed)
+                LoopSound(
+                  peaks: peaks,
+                  position: () => edit.placeOf(cubit.state.position),
+                  isPlaying: isHeard(edit, track),
+                  repeats: false,
+                ),
+          ],
           gains: [for (final track in edit.tracks) track.level],
           onChanged: cubit.turn,
           onEnd: () => unawaited(cubit.release()),

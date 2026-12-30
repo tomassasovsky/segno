@@ -146,7 +146,9 @@ class const _Volume({
         text: levelText(l10n, cell.gain),
         textAt: (value) => levelText(l10n, mixerGainAt(value)),
         value: mixerTravelFor(cell.gain),
-        color: trackColor(context, edit, track),
+        color: isHeard(edit, track)
+            ? trackColor(context, edit, track)
+            : context.colors.muted,
         loop: sound,
         isLevel: true,
         resetValue: mixerTravelFor(1),

@@ -335,6 +335,24 @@ void main() {
         expect((console.holds.single.turned.last as SetKnob).setting, 1);
       });
 
+      testWidgets('turns the speaker finer far beside it', (tester) async {
+        await open(tester);
+        double gain() => (console.holds.last.turned.last as SetInputLevel).gain;
+        final finger = await tester.startGesture(
+          tester.getCenter(control('Vocal mic level')),
+        );
+        await finger.moveBy(const Offset(0, 5));
+        await finger.moveBy(const Offset(0, 10));
+        final before = gain();
+        await finger.moveBy(const Offset(0, 10));
+        await finger.moveBy(const Offset(-200, 0));
+        await finger.moveBy(const Offset(0, -10));
+        await finger.up();
+
+        // The way back up is not as far as the way down was.
+        expect(gain(), lessThan(before - .001));
+      });
+
       testWidgets('turns the speaker up to 0 dB for an input and past it for '
           'a track', (tester) async {
         await open(tester);
