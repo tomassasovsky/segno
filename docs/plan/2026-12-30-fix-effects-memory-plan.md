@@ -128,10 +128,10 @@ steps may lie in that 1 GB, because they can go when a sound needs it.
 ### When no step can go at that moment
 
 While an Undo, a Clear or an Open is under way, steps cannot be dropped for a
-moment. A sample that is loaded right then is refused today, and its slot stays
-silent. With this plan a sound takes what is missing out of the 1 GB that stays
-free for the app, but never more than half of it. The next sound or the next
-recording drops the steps that give it back.
+moment. With the memory full, a sample that is loaded right then is refused
+today, and its slot stays silent. With this plan a sound takes what is missing
+out of the 1 GB that stays free for the app, but never more than half of it. The
+next sound or the next recording drops the steps that give it back.
 
 ### What was replaced is freed
 
@@ -156,8 +156,8 @@ A trial on a copy of the engine, about 150 changed lines:
   and the loops were the same, bit for bit.
 - With the memory full of loops alone, a new Record was refused, and the sounds
   still fitted into the room the loops had left.
-- The size asked for was the size taken in 1131 cases: every effect at three
-  rates, and impulse responses of 1 to 4 channels, of every length and shape.
+- The size asked for was the size taken in 1131 cases: all 41 effects at three
+  rates, and 1008 impulse responses of different lengths, channels and shapes.
 - The existing tests of the memory, takes, instruments and racks pass unchanged.
 
 Nothing was run on the console.
@@ -214,18 +214,18 @@ Tests (native, with the free memory set by the test):
   ends before that room, and a new one is refused.
 - A sound that is loaded during a Clear and during an Open, and the limit of half
   of the app's 1 GB.
-- The size asked for is the size taken, for every effect at every rate and for
-  impulse responses of every shape.
+- The size asked for is the size taken, for every effect at three rates and for
+  impulse responses of different lengths, channels and shapes.
 - A replaced strip is gone at the next poll.
 - The callback allocates nothing while a sound is loaded and steps go.
 
-They share one set of loops and steps, because CI's sanitizer jobs are close to
-their time limit.
+They share one set of loops and steps. CI's sanitizer jobs have a limit of 30
+minutes, and SEG-328 shortened the memory tests to stay under it.
 
 ## Limits that remain
 
-- More than 1 GB of new sounds with the memory full of loops alone is refused, and
-  the slot stays silent as today.
+- With the memory full of loops alone, more than 1 GB of new sounds is refused.
+  The slot then stays silent, as it does for a refused sample today.
 - **Samples take far more than they should.** Every zone of a sampled preset holds
   a copy of its whole file. Eight of the presets need 1 to 3.9 GB for files of 24
   to 62 MB. They ask for it, so the app is safe, but they cost most of the Undo
