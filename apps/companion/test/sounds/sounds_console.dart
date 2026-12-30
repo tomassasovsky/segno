@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:companion_protocol/companion_protocol.dart';
 
+import '../mix/mix_console.dart' show MixClock;
 import '../playing/scripted_console.dart';
 
 /// A [ScriptedConsole] with two inputs, eight tracks and their boards.
@@ -20,6 +21,11 @@ class SoundsConsole extends ScriptedConsole {
     ]);
     knobs('input:0', on: {'r': true, 'd': false});
   }
+
+  final MixClock _loops = MixClock();
+
+  @override
+  MixClock get clock => _loops;
 
   /// Its main control is the second one.
   static const PedalInfo reverb = PedalInfo(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:bloc/bloc.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -26,10 +27,11 @@ class SoundsCubit extends Cubit<SoundsState> {
       _console.watchValue<ShelfInfo>(StateKeys.shelf),
       (shelf) => _shelf = shelf,
     );
+    // Read as a whole when it shows, but for the session of the moves.
     _hear(
       _hearing,
-      _console.clock.changes.map((_) => _console.clock.epoch).distinct(),
-      (session) => _session = session,
+      _console.clock.changes,
+      (_) => _session = _console.clock.epoch,
     );
     _show();
   }
@@ -131,6 +133,11 @@ class SoundsCubit extends Cubit<SoundsState> {
       };
       if (first != _spot) _open(first);
     }
+    final channel = switch (_spot) {
+      BoardPlace(stage: BoardStage.track, :final index) => index,
+      _ => null,
+    };
+    final clock = _console.clock;
     emit(
       SoundsState(
         inputs: inputs,
@@ -141,6 +148,8 @@ class SoundsCubit extends Cubit<SoundsState> {
         knobs: _knobs,
         pickedInput: _pickedInput,
         isPlaying: _isPlaying,
+        loop: channel == null ? null : clock.track(channel),
+        picture: channel == null ? null : clock.picture(channel),
         shelf: _shelf,
       ),
     );

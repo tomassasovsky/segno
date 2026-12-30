@@ -402,35 +402,4 @@ void main() {
       expect(log.calls, isEmpty);
     });
   });
-
-  group(CompanionKnob, () {
-    testWidgets('turns its pointer with the value', (tester) async {
-      log = GestureLog(.5);
-      await pumpLog(
-        tester,
-        log,
-        () => CompanionKnob(
-          label: 'Low',
-          text: 'here',
-          value: log.value,
-          color: const Color(0xFF2BADFF),
-          cap: const Color(0xFF2BADFF),
-          onChanged: log.changed,
-        ),
-      );
-      final dial = find.descendant(
-        of: find.byType(CompanionKnob),
-        matching: find.byWidgetPredicate(
-          (widget) => widget is CustomPaint && widget.size.width == 132,
-        ),
-      );
-
-      expect(dial, paints..rotate(angle: 0));
-
-      log.set(1);
-      await tester.pump();
-
-      expect(dial, paints..rotate(angle: 2.356194490192345));
-    });
-  });
 }

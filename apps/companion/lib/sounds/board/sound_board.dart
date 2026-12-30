@@ -109,7 +109,6 @@ class const _Board({
           _Pedal(pedal: pedals[index], isLifted: isLifted),
       knobBuilder: (context, index) => _UnderPedal(
         pedal: pedals[index],
-        color: color,
         sliderHeight: sliderHeight,
         onAllKnobs: onAllKnobs,
       ),
@@ -121,7 +120,6 @@ class const _Board({
 /// button that shows them all.
 class const _UnderPedal({
   required final PedalInfo pedal,
-  required final Color color,
   required final double sliderHeight,
   required final ValueChanged<PedalInfo>? onAllKnobs,
 }) extends StatelessWidget {
@@ -131,7 +129,7 @@ class const _UnderPedal({
       if (pedal.mainControl case final control?)
         SizedBox(
           height: sliderHeight,
-          child: MainKnob(pedal: pedal, control: control, color: color),
+          child: MainKnob(pedal: pedal, control: control),
         ),
       if (onAllKnobs case final onAllKnobs?)
         CompanionTap(
