@@ -14,6 +14,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "pad_samples.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -26,7 +28,7 @@ typedef struct le_inst_device {
   float (*clamp)(int32_t param, float value);
   int32_t (*init)(void* d, int32_t sample_rate);
   void (*set_values)(void* d, const float* values);
-  int32_t (*note_on)(void* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
+  int32_t (*note_on)(void* d, uint32_t origin, int32_t note, float velocity, int chord);
   void (*note_off)(void* d, uint32_t origin);
   int32_t (*sustain)(void* d, uint32_t origin, int on);
   void (*expression)(void* d, int32_t kind, float value);
@@ -57,11 +59,15 @@ typedef struct le_inst_device {
 } le_inst_device;
 
 /* The devices; entry i is LE_INST_DEVICE_DRIFT + i. */
-#define LE_INST_DEVICE_COUNT 11
+#define LE_INST_DEVICE_COUNT 12
 extern const le_inst_device le_inst_devices[LE_INST_DEVICE_COUNT];
 
 /* The entry for `id`, or NULL when it names no device. */
 const le_inst_device* le_inst_device_find(int32_t id);
+
+/* The pad samples of `d`, an instance of device `id`; NULL when that device
+ * plays none, or `d` is NULL. */
+le_pad_samples* le_inst_device_pads(int32_t id, void* d);
 
 /* The bytes at the start of each instance of `dv` the engine prefaults:
  * the whole instance, but for buffers the device fills only on first use. */

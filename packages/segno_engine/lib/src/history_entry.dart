@@ -122,8 +122,9 @@ class TrackHistory {
   /// - a Clear point is anywhere but the deepest Redo entry (Clear drops the
   ///   Redo branch, and on the Undo side it would leave the track empty);
   /// - an Undo-side Peel skipped more Peel entries than sit directly beneath
-  ///   it, unless that run reaches the bottom (pool eviction removes the
-  ///   oldest entries, and Undo clamps its re-insertion there);
+  ///   it, unless that run reaches the bottom (a Session from before SEG-300
+  ///   can still count the ones pool eviction removed, and the engine puts the
+  ///   count right);
   /// - a Redo-side Peel marker would find no layer to peel when Redo reaches
   ///   it;
   /// - a playhead map is set on a kind other than a length edit (#1168);

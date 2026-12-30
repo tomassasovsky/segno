@@ -82,7 +82,8 @@ external int le_backing_buffer_rate(ffi.Pointer<le_backing_buffer> buffer);
 ///
 /// Refuses with LE_ERR_CAPACITY when the decode's peak (the source, the
 /// planes a halving works on, and the output) would leave less than
-/// LE_MEM_RESERVE_BYTES available, or an allocation fails. LE_ERR_UNSUPPORTED
+/// LE_MEM_RESERVE_BYTES available with every Undo step but the last given up, or
+/// an allocation fails. LE_ERR_UNSUPPORTED
 /// and LE_ERR_INVALID as above; LE_ERR_INVALID also for bad arguments and a
 /// missing or unreadable file. [info] (may be NULL) is filled as far as the
 /// file was read.
@@ -192,35 +193,6 @@ external int le_digest_update(
     ffi.Pointer<le_engine>,
     ffi.Int32,
     ffi.Int32,
-    ffi.Pointer<ffi.Double>,
-    ffi.Pointer<ffi.Int16>,
-    ffi.Pointer<ffi.Float>,
-    ffi.Int32,
-    ffi.Int32,
-    ffi.Int32,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Int32,
-  )
->()
-external int le_engine_add_impulse_sample(
-  ffi.Pointer<le_engine> engine,
-  int slot,
-  int chain,
-  ffi.Pointer<ffi.Double> zone,
-  ffi.Pointer<ffi.Int16> int16,
-  ffi.Pointer<ffi.Float> float32,
-  int frames,
-  int channels,
-  int sample_rate,
-  ffi.Pointer<ffi.Int32> markers,
-  int marker_count,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<le_engine>,
-    ffi.Int32,
-    ffi.Int32,
     ffi.Pointer<ffi.Float>,
     ffi.Pointer<ffi.Int16>,
     ffi.Pointer<ffi.Float>,
@@ -229,6 +201,7 @@ external int le_engine_add_impulse_sample(
     ffi.Double,
     ffi.Pointer<ffi.Int32>,
     ffi.Int32,
+    ffi.Pointer<le_sampler_warp>,
   )
 >()
 external int le_engine_add_instrument_sample(
@@ -241,6 +214,38 @@ external int le_engine_add_instrument_sample(
   int frames,
   int channels,
   double sample_rate,
+  ffi.Pointer<ffi.Int32> markers,
+  int marker_count,
+  ffi.Pointer<le_sampler_warp> warp,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Int16>,
+    ffi.Pointer<ffi.Float>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_add_pad_sample(
+  ffi.Pointer<le_engine> engine,
+  int device,
+  int slot,
+  int chain,
+  ffi.Pointer<ffi.Double> zone,
+  ffi.Pointer<ffi.Int16> int16,
+  ffi.Pointer<ffi.Float> float32,
+  int frames,
+  int channels,
+  int sample_rate,
   ffi.Pointer<ffi.Int32> markers,
   int marker_count,
 );
@@ -420,24 +425,6 @@ external int le_engine_backing_state(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_backing_transport(ffi.Pointer<le_engine> engine, int op);
 
-/// The drum sampler's samples for slot `slot` or a chain of its rack, handed
-/// over as the sample player's are (le_engine_begin_instrument_samples): begin, one add for
-/// each pad that has a sample, commit. A pad given no sample is silent.
-/// `zone` holds the LE_IMPULSE_ZONE_SETTINGS settings in
-/// le_impulse_zone_setting order; a pad given two samples plays the last.
-/// `markers` are `marker_count` frames (at most LE_SAMPLER_MARKERS_MAX, in
-/// order, none negative) where the sample's slices start, the last one its
-/// end, as Mode A plays them; none (0, and NULL) plays slices of 22.5 ms.
-/// Each returns LE_OK, LE_ERR_INVALID (a bad slot or argument, a NaN
-/// setting, no set begun) or LE_ERR_CAPACITY (out of memory: the sample is
-/// not added).
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
-external int le_engine_begin_impulse_samples(
-  ffi.Pointer<le_engine> engine,
-  int slot,
-  int chain,
-);
-
 /// Starts a rack for `slot`, dropping one begun and not committed.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_begin_instrument_rack(
@@ -465,13 +452,38 @@ external int le_engine_begin_instrument_rack(
 /// `markers` holds the sample's `marker_count` transient markers (frames,
 /// ascending, each within 0..frames; at most LE_SAMPLER_MARKERS_MAX, NULL when
 /// there are none): Snap moves the start, the end and the loop's start to
-/// them.
+/// them. `warp` stretches the sample to the song's tempo, unless the device
+/// plays it backward; NULL plays it as it is.
 /// Each returns LE_OK, or LE_ERR_INVALID (a bad slot or argument, a NaN
 /// setting, no set begun, or a set that already holds LE_SAMPLER_ZONES_MAX
 /// zones) or LE_ERR_CAPACITY (out of memory: the zone is not added).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
 external int le_engine_begin_instrument_samples(
   ffi.Pointer<le_engine> engine,
+  int slot,
+  int chain,
+);
+
+/// The samples `device` (LE_INST_DEVICE_IMPULSE or _DRUM_SAMPLER) plays on
+/// slot `slot` or a chain of its rack, handed over as the sample player's are
+/// (le_engine_begin_instrument_samples): begin, one add for each pad that has
+/// a sample, commit. A pad given no sample is silent.
+/// `zone` holds the LE_PAD_SAMPLE_SETTINGS settings in le_pad_sample_setting
+/// order; a pad given two samples plays the last. The Drum Sampler plays pad
+/// 0 alone.
+/// `markers` are `marker_count` frames (at most LE_SAMPLER_MARKERS_MAX, in
+/// order, none negative) where the sample's slices start, the last one its
+/// end, as Impulse's Mode A plays them; none (0, and NULL) plays slices of
+/// 22.5 ms.
+/// Each returns LE_OK, LE_ERR_INVALID (a bad device, slot or argument, a NaN
+/// setting, no set begun) or LE_ERR_CAPACITY (out of memory: the sample is
+/// not added).
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32, ffi.Int32)
+>()
+external int le_engine_begin_pad_samples(
+  ffi.Pointer<le_engine> engine,
+  int device,
   int slot,
   int chain,
 );
@@ -487,6 +499,13 @@ external int le_engine_begin_instrument_samples(
 /// so does a device lost before the callback applied it. The history entries
 /// are filed when the outcome is collected (the next le_engine_drain_events
 /// after the callback applied).
+///
+/// An import also returns LE_ERR_NOT_READY (its track is not empty, or another
+/// one is recording or waiting to record the take that defines the loop),
+/// LE_ERR_TOO_LONG (the file is longer than length_frames: it is never cut),
+/// LE_ERR_TRACKS_CHANGED (`bars` beside another take), LE_ERR_EXTERNAL_CLOCK
+/// (`bars` under an external clock) and LE_ERR_INVALID (another sample rate, or
+/// bars at a tempo outside 30..300 BPM).
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
@@ -638,18 +657,13 @@ external int le_engine_clear_undoable(
 /// Read-only control-thread query: 1 when every successfully queued command
 /// has been consumed (including rejected/no-op outcomes) and the callback has
 /// published its resulting snapshot values; 0 while pending, unconfigured or
-/// null. Acquire this before taking the snapshot for a running-session save.
-/// Does not wait or drain. Direct atomic setters need no command settlement;
-/// active capture and pending overdub layers still require their own checks.
+/// null. 0 too while le_engine_undo holds the undo of a clear, which a later
+/// le_engine_get_snapshot posts. Acquire this before taking the snapshot for a
+/// running-session save. Does not wait or drain. Direct atomic setters need no
+/// command settlement; active capture and pending overdub layers still require
+/// their own checks.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_engine_commands_settled(ffi.Pointer<le_engine> engine);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
-external int le_engine_commit_impulse_samples(
-  ffi.Pointer<le_engine> engine,
-  int slot,
-  int chain,
-);
 
 /// Hands the rack over: the audio thread takes it at the slot's next block, in
 /// place of the one before, which fades out. A rack without chains plays
@@ -667,6 +681,16 @@ external int le_engine_commit_instrument_rack(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
 external int le_engine_commit_instrument_samples(
   ffi.Pointer<le_engine> engine,
+  int slot,
+  int chain,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32, ffi.Int32)
+>()
+external int le_engine_commit_pad_samples(
+  ffi.Pointer<le_engine> engine,
+  int device,
   int slot,
   int chain,
 );
@@ -1313,6 +1337,58 @@ external int le_engine_history_mode_gate(
   int channels,
   int redo,
 );
+
+/// Keeps track `channel`'s image at `ordinal` (le_engine_export_layer) readable
+/// while the player plays on, and returns the hold's id, or a negative error.
+/// The image stays the one held whatever Undo, Clear, an overdub or a new take
+/// do to the track. An Undo or Redo step can still be given up when memory runs
+/// short; the image that was the loop when it was held never is. It is gone only
+/// when a Clear ends an overdub over it before the overdub's layer was whole:
+/// then nobody has it any more. An image held twice has one id, released twice.
+/// Release every hold with le_engine_hold_release. For a settled track:
+/// LE_ERR_NOT_READY when an overdub starts just now. Control thread.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
+external int le_engine_hold_image(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int ordinal,
+);
+
+/// Copies up to `frames` frames of lane `lane` of a held image, from frame
+/// `offset`, into `out`: mono, or with `heard` the heard image as L, R pairs.
+/// Returns the frames written; 0 past the end or when the lane has none. With
+/// `frames` 0 nothing is copied and the image's length is returned.
+/// `stamp` names the content read: a take's own ending (its seam fold, its
+/// effects' tail) can still be added to a loop that has just closed, and then
+/// the stamp changes and what was read before is to be read again.
+/// LE_ERR_NOT_READY while an overdub moves the image: ask again later.
+/// LE_ERR_NOT_FOUND once the image is gone. Control thread.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Pointer<ffi.Uint32>,
+  )
+>()
+external int le_engine_hold_read(
+  ffi.Pointer<le_engine> engine,
+  int hold,
+  int lane,
+  int heard,
+  int offset,
+  int frames,
+  ffi.Pointer<ffi.Float> out,
+  ffi.Pointer<ffi.Uint32> stamp,
+);
+
+/// Lets go of a hold. LE_ERR_INVALID for an id that is not held.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_hold_release(ffi.Pointer<le_engine> engine, int hold);
 
 /// Sets the lap an imported take was played on (#854), as a Session saved it
 /// from le_track_snapshot.anchor_lap. Track `channel` must be EMPTY with lane
@@ -2380,12 +2456,12 @@ external int le_engine_set_instrument(
 );
 
 /// Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
-/// _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE, _SAMPLER, _IMPULSE or
-/// _RACK) with `values`
+/// _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE, _SAMPLER, _IMPULSE,
+/// _RACK or _DRUM_SAMPLER) with `values`
 /// (the device's parameter count of them, in its le_<device>_param order:
 /// LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
 /// LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS, LE_WT_PARAMS or
-/// LE_SAMPLER_PARAMS or LE_IMPULSE_PARAMS, none for a rack; NULL: the
+/// LE_SAMPLER_PARAMS, LE_IMPULSE_PARAMS or LE_DRUM_SAMPLER_PARAMS, none for a rack; NULL: the
 /// device's defaults; each clamped to its range). Ends a patch or device the slot
 /// played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
 /// device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
@@ -3365,6 +3441,29 @@ external int le_engine_set_rack_chain_effects(
   ffi.Pointer<le_inst_fx_sound> sounds,
 );
 
+/// The note effects chain `chain`, no return, plays its notes through before
+/// its instrument (LE_NOTE_FX_*, at most LE_NOTE_FX_MAX, in series; 0: none),
+/// and every one's parameters, one effect after another, each clamped to its
+/// range.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+  )
+>()
+external int le_engine_set_rack_chain_note_effects(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  int chain,
+  ffi.Pointer<ffi.Int32> effects,
+  int count,
+  ffi.Pointer<ffi.Float> values,
+);
+
 /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
 /// with a record press continues into overdub instead of playback, except on a
 /// take whose length is already set (a later take in Multi, a primary recorded
@@ -3479,7 +3578,9 @@ external int le_engine_set_sync_tempo(ffi.Pointer<le_engine> engine, int on);
 /// count of at least two, a late press closes the loop on that beat line and
 /// plays on from the frames it passed it by; an early press keeps recording
 /// up to the line and closes there. Any other press closes where it landed.
-/// A track's snapshot counts each snapped close (take_snaps).
+/// A track's snapshot counts each snapped close (take_snaps). With a tempo set
+/// this has no say: a take that sets a loop's length then always closes on the
+/// nearest beat of that tempo, uncounted, in every looper mode (SEG-321).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_set_take_snap(
   ffi.Pointer<le_engine> engine,
@@ -3893,6 +3994,10 @@ external int le_engine_stop_track(ffi.Pointer<le_engine> engine, int channel);
 /// call included, but for those a le_engine_play or le_engine_record called off
 /// meanwhile. A call on the primary calls all of it off. A track
 /// stopped alone stays stopped when a later start brings a stopped rig back.
+///
+/// LE_ERR_NOT_READY while le_engine_undo holds the undo of a clear on any
+/// track: a stop of the whole rig would miss the take that is about to
+/// return.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
@@ -4036,6 +4141,18 @@ external int le_engine_transpose_step(
 /// or preceding clock changes are pending. Neither refusal changes history,
 /// audio, mutes, or transport; retry after an explicit compatible mode choice
 /// or after pending work settles.
+/// The exception is the track's own le_engine_clear_undoable, unless it froze a
+/// capture: an undo right behind it is held until the callback has applied the
+/// clear, and returns LE_OK. Until then what would lose the take or act before
+/// it is back returns LE_ERR_NOT_READY. On the track: an undoable clear, a redo,
+/// a stop, a mute. On any track: a play, a record that starts a capture,
+/// le_engine_stop_track_when, a tempo or a tap, a time signature,
+/// le_engine_set_sync_tempo, le_engine_scale_loop_bars, a length edit that
+/// re-clocks the loop. le_engine_crown_primary refuses the track as it does any
+/// still busy, and after le_engine_cut_sound the take comes back stopped. A held
+/// undo the mode or a sibling's defining take refuses by then is dropped, and
+/// the next undo still restores the take. le_engine_commands_settled is 0 while
+/// an undo is held.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_undo(ffi.Pointer<le_engine> engine, int channel);
 
@@ -4437,6 +4554,18 @@ external int le_perf_arm(
 /// le_engine_destroy).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_perf_disarm(ffi.Pointer<le_engine> engine);
+
+/// Says that the bundle has track `channel`'s loop as it was at content revision
+/// `rev` (le_engine_track_audio_rev, read before the loop was). Said right before
+/// le_perf_arm or le_perf_disarm for each loop written with its snapshot: any
+/// other loop, and one that changed since, has its image staged by the capture
+/// itself. LE_ERR_INVALID for an out-of-range channel. Control thread.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Uint32)>()
+external int le_perf_note_loop(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int rev,
+);
 
 /// Starts an offline render of the finalized capture at `capture_dir`: spawns
 /// a worker thread that writes `stems/dry/track<channel>-lane<lane>.wav` +
@@ -5061,6 +5190,18 @@ const int LE_COUNT_IN_MAX_BARS = 4;
 
 const int LE_DIGEST_STATE_BYTES = 128;
 
+const int LE_DRS_TARGET_ATTACK = 1;
+
+const int LE_DRS_TARGET_DECAY = 3;
+
+const int LE_DRS_TARGET_FILTER = 0;
+
+const int LE_DRS_TARGET_FX1 = 4;
+
+const int LE_DRS_TARGET_FX2 = 5;
+
+const int LE_DRS_TARGET_HOLD = 2;
+
 const double LE_FX_LEVEL_MAX = 4.0;
 
 const int LE_FX_MAX = 64;
@@ -5141,6 +5282,8 @@ const int LE_INST_DEVICE_COLLISION = 7;
 
 const int LE_INST_DEVICE_DRIFT = 1;
 
+const int LE_INST_DEVICE_DRUM_SAMPLER = 12;
+
 const int LE_INST_DEVICE_ELECTRIC = 5;
 
 const int LE_INST_DEVICE_IMPULSE = 10;
@@ -5167,11 +5310,15 @@ const int LE_INST_FX_AUTO_FILTER = 23;
 
 const int LE_INST_FX_AUTO_PAN = 21;
 
+const int LE_INST_FX_BEAT_REPEAT = 40;
+
 const int LE_INST_FX_CHANNEL_EQ = 5;
 
 const int LE_INST_FX_CHORUS = 6;
 
 const int LE_INST_FX_COMPRESSOR = 11;
+
+const int LE_INST_FX_CORPUS = 39;
 
 const int LE_INST_FX_DELAY = 3;
 
@@ -5183,6 +5330,12 @@ const int LE_INST_FX_EQ_EIGHT = 9;
 
 const int LE_INST_FX_EQ_THREE = 16;
 
+const int LE_INST_FX_EROSION = 27;
+
+const int LE_INST_FX_FILTER_DELAY = 34;
+
+const int LE_INST_FX_GATE = 30;
+
 const int LE_INST_FX_GLUE = 15;
 
 const int LE_INST_FX_GRAIN_DELAY = 26;
@@ -5193,7 +5346,7 @@ const int LE_INST_FX_LIMITER = 8;
 
 const int LE_INST_FX_MAX = 24;
 
-const int LE_INST_FX_MAX_PARAMS = 96;
+const int LE_INST_FX_MAX_PARAMS = 240;
 
 const int LE_INST_FX_MIXER = 1;
 
@@ -5203,6 +5356,12 @@ const int LE_INST_FX_OLD_AUTO_FILTER = 24;
 
 const int LE_INST_FX_OLD_CHORUS = 20;
 
+const int LE_INST_FX_OLD_FLANGER = 31;
+
+const int LE_INST_FX_OLD_PHASER = 32;
+
+const int LE_INST_FX_OLD_REDUX = 33;
+
 const int LE_INST_FX_OVERDRIVE = 18;
 
 const int LE_INST_FX_PEDAL = 19;
@@ -5211,13 +5370,27 @@ const int LE_INST_FX_PHASER = 7;
 
 const int LE_INST_FX_REDUX = 14;
 
+const int LE_INST_FX_RESONATORS = 38;
+
 const int LE_INST_FX_REVERB = 4;
+
+const int LE_INST_FX_ROAR = 35;
 
 const int LE_INST_FX_SATURATOR = 2;
 
 const int LE_INST_FX_SHIFTER = 22;
 
+const int LE_INST_FX_SPECTRAL_RESONATOR = 41;
+
+const int LE_INST_FX_SPECTRAL_TIME = 36;
+
+const int LE_INST_FX_TUBE = 28;
+
 const int LE_INST_FX_UTILITY = 10;
+
+const int LE_INST_FX_VINYL = 29;
+
+const int LE_INST_FX_VOCODER = 37;
 
 const int LE_INST_MAX_REMAPS = 32;
 
@@ -5395,13 +5568,31 @@ const int LE_MELD_MOD_SOURCES = 19;
 
 const int LE_MELD_MOD_TARGETS = 25;
 
-const int LE_MEM_RESERVE_BYTES = 536870912;
+const int LE_MEM_RESERVE_BYTES = 1073741824;
 
 const int LE_MONITOR_THROUGH_ARMED = 1;
 
 const int LE_MONITOR_THROUGH_OFF = 0;
 
 const int LE_MONITOR_THROUGH_RECORDING = 2;
+
+const int LE_NOTE_FX_ARPEGGIATOR = 6;
+
+const int LE_NOTE_FX_CHORD = 2;
+
+const int LE_NOTE_FX_LENGTH = 7;
+
+const int LE_NOTE_FX_MAX = 8;
+
+const int LE_NOTE_FX_MAX_PARAMS = 19;
+
+const int LE_NOTE_FX_PITCH = 3;
+
+const int LE_NOTE_FX_RANDOM = 5;
+
+const int LE_NOTE_FX_SCALE = 4;
+
+const int LE_NOTE_FX_VELOCITY = 1;
 
 const int LE_OPERATOR_DESTS = 24;
 
@@ -5502,6 +5693,8 @@ const int LE_PERF_RING_SECONDS_MAX = 8;
 const int LE_SAMPLER_FRAMES_MAX = 134217728;
 
 const int LE_SAMPLER_MARKERS_MAX = 1048576;
+
+const int LE_SAMPLER_WARP_POINTS_MAX = 4096;
 
 const int LE_SAMPLER_ZONES_MAX = 128;
 
@@ -6072,8 +6265,15 @@ final class le_bounce_recover_request extends ffi.Struct {
 /// on: le_engine_bounce_recover brings them all back, or takes them all away
 /// again, in one drain. Nothing is erased: every cleared source keeps its take
 /// and its layers behind a Clear restore point.
+///
+/// An import (SEG-225) puts the audio of a decoded file on an EMPTY track the
+/// same way, from `buffer` in place of a render. Its topology's levels, pans and
+/// chains stay as given: only the stereo pair's image pans are set. A mute ends,
+/// as for a recording. Where the
+/// shared loop is free to be defined, as for a first recording, the import
+/// defines it. Undoing it empties the track, through the same call as a Bounce.
 final class le_bounce_request extends ffi.Struct {
-  /// a DONE memory render
+  /// a DONE memory render; 0 for an import
   @ffi.Uint32()
   external int job;
 
@@ -6097,6 +6297,21 @@ final class le_bounce_request extends ffi.Struct {
   /// NULL: an empty track chain
   external ffi.Pointer<le_fx_recipe> track_fx;
 
+  /// stereo at the engine rate; copied before
+  /// the call returns, so the caller keeps it
+  external ffi.Pointer<le_backing_buffer> buffer;
+
+  /// the take's length: silence follows a shorter file.
+  /// 0: the file's own
+  @ffi.Int32()
+  external int length_frames;
+
+  /// > 0: the take is this many bars, which sets the tempo; only
+  /// where no other track holds or needs the loop. 0 leaves the
+  /// tempo to the rule a first recording follows
+  @ffi.Int32()
+  external int bars;
+
   static ffi.Pointer<le_bounce_request> $allocate(
     ffi.Allocator $allocator, {
     required int job,
@@ -6106,6 +6321,9 @@ final class le_bounce_request extends ffi.Struct {
     required ffi.Pointer<le_fx_recipe> lane_fx,
     required int lane_fx_count,
     required ffi.Pointer<le_fx_recipe> track_fx,
+    required ffi.Pointer<le_backing_buffer> buffer,
+    required int length_frames,
+    required int bars,
   }) => $allocator<le_bounce_request>()
     ..ref.job = job
     ..ref.destination = destination
@@ -6113,7 +6331,10 @@ final class le_bounce_request extends ffi.Struct {
     ..ref.topology = topology
     ..ref.lane_fx = lane_fx
     ..ref.lane_fx_count = lane_fx_count
-    ..ref.track_fx = track_fx;
+    ..ref.track_fx = track_fx
+    ..ref.buffer = buffer
+    ..ref.length_frames = length_frames
+    ..ref.bars = bars;
 }
 
 /// Why a lane's cache gave up (le_lane_cache_info.reason; NONE otherwise).
@@ -7438,6 +7659,181 @@ enum le_drift_param {
   };
 }
 
+/// Live's Drum Sampler (SEG-109): one sample, played by one voice through one
+/// of nine effects, a filter and an envelope. Its sample is pad 0's
+/// (le_engine_begin_pad_samples). Values are in the units Live's presets
+/// store.
+enum le_drum_sampler_param {
+  /// linear, 0..16
+  LE_DRS_GAIN(0),
+
+  /// semitones, -48..48
+  LE_DRS_TRANSPOSE(1),
+
+  /// semitones, -0.5..0.5
+  LE_DRS_DETUNE(2),
+
+  /// 0..1
+  LE_DRS_VOLUME_VEL(3),
+
+  /// 0 velocity, 1 slide (at rest: Segno sends none)
+  LE_DRS_MOD_SOURCE(4),
+
+  /// LE_DRS_TARGET_*
+  LE_DRS_MOD_TARGET(5),
+
+  /// -1..1
+  LE_DRS_MOD_AMOUNT(6),
+
+  /// 0/1
+  LE_DRS_FILTER_ON(7),
+
+  /// Hz, 30..22000
+  LE_DRS_FILTER_FREQ(8),
+
+  /// 0..0.9
+  LE_DRS_FILTER_RES(9),
+
+  /// 0 low-pass 12 dB, 1 low-pass 24 dB, 2 high-pass 24 dB, 3 peak
+  LE_DRS_FILTER_TYPE(10),
+
+  /// the peak's linear gain, 0.251..3.981
+  LE_DRS_FILTER_PEAK(11),
+
+  /// s, 0.0001..20
+  LE_DRS_ATTACK(12),
+
+  /// s, 0.001..60; 60 holds without an end
+  LE_DRS_HOLD(13),
+
+  /// s, 0.001..60
+  LE_DRS_DECAY(14),
+
+  /// 0 trigger, 1 gate
+  LE_DRS_ENV_MODE(15),
+
+  /// 0..1 of the sample
+  LE_DRS_START(16),
+
+  /// 0..1 of the sample
+  LE_DRS_LENGTH(17),
+
+  /// dB, -36..36
+  LE_DRS_VOLUME(18),
+
+  /// -1..1
+  LE_DRS_PAN(19),
+
+  /// 0/1
+  LE_DRS_FX_ON(20),
+
+  /// 0..8: the pairs below, in their order
+  LE_DRS_FX_TYPE(21),
+
+  /// 1..20
+  LE_DRS_STRETCH_FACTOR(22),
+
+  /// s, 0.005..0.3
+  LE_DRS_STRETCH_GRAIN(23),
+
+  /// 0..1 of the part it plays
+  LE_DRS_LOOP_OFFSET(24),
+
+  /// s, 0.01..0.5
+  LE_DRS_LOOP_LENGTH(25),
+
+  /// -1..1: 4 octaves either way
+  LE_DRS_PITCH_AMOUNT(26),
+
+  /// s, 0.005..2
+  LE_DRS_PITCH_DECAY(27),
+
+  /// 0..1
+  LE_DRS_PUNCH_AMOUNT(28),
+
+  /// s, 0.06..1
+  LE_DRS_PUNCH_TIME(29),
+
+  /// Hz, 1000..30000
+  LE_DRS_8BIT_RATE(30),
+
+  /// s, 0.01..5
+  LE_DRS_8BIT_DECAY(31),
+
+  /// 0..1
+  LE_DRS_FM_AMOUNT(32),
+
+  /// Hz, 10..4500
+  LE_DRS_FM_FREQ(33),
+
+  /// 0..1
+  LE_DRS_RING_AMOUNT(34),
+
+  /// Hz, 1..5000
+  LE_DRS_RING_FREQ(35),
+
+  /// 0..1
+  LE_DRS_SUB_AMOUNT(36),
+
+  /// Hz, 30..120
+  LE_DRS_SUB_FREQ(37),
+
+  /// 0..1
+  LE_DRS_NOISE_AMOUNT(38),
+
+  /// Hz, 180..15000
+  LE_DRS_NOISE_FREQ(39),
+  LE_DRUM_SAMPLER_PARAMS(40);
+
+  final int value;
+  const le_drum_sampler_param(this.value);
+
+  static le_drum_sampler_param fromValue(int value) => switch (value) {
+    0 => LE_DRS_GAIN,
+    1 => LE_DRS_TRANSPOSE,
+    2 => LE_DRS_DETUNE,
+    3 => LE_DRS_VOLUME_VEL,
+    4 => LE_DRS_MOD_SOURCE,
+    5 => LE_DRS_MOD_TARGET,
+    6 => LE_DRS_MOD_AMOUNT,
+    7 => LE_DRS_FILTER_ON,
+    8 => LE_DRS_FILTER_FREQ,
+    9 => LE_DRS_FILTER_RES,
+    10 => LE_DRS_FILTER_TYPE,
+    11 => LE_DRS_FILTER_PEAK,
+    12 => LE_DRS_ATTACK,
+    13 => LE_DRS_HOLD,
+    14 => LE_DRS_DECAY,
+    15 => LE_DRS_ENV_MODE,
+    16 => LE_DRS_START,
+    17 => LE_DRS_LENGTH,
+    18 => LE_DRS_VOLUME,
+    19 => LE_DRS_PAN,
+    20 => LE_DRS_FX_ON,
+    21 => LE_DRS_FX_TYPE,
+    22 => LE_DRS_STRETCH_FACTOR,
+    23 => LE_DRS_STRETCH_GRAIN,
+    24 => LE_DRS_LOOP_OFFSET,
+    25 => LE_DRS_LOOP_LENGTH,
+    26 => LE_DRS_PITCH_AMOUNT,
+    27 => LE_DRS_PITCH_DECAY,
+    28 => LE_DRS_PUNCH_AMOUNT,
+    29 => LE_DRS_PUNCH_TIME,
+    30 => LE_DRS_8BIT_RATE,
+    31 => LE_DRS_8BIT_DECAY,
+    32 => LE_DRS_FM_AMOUNT,
+    33 => LE_DRS_FM_FREQ,
+    34 => LE_DRS_RING_AMOUNT,
+    35 => LE_DRS_RING_FREQ,
+    36 => LE_DRS_SUB_AMOUNT,
+    37 => LE_DRS_SUB_FREQ,
+    38 => LE_DRS_NOISE_AMOUNT,
+    39 => LE_DRS_NOISE_FREQ,
+    40 => LE_DRUM_SAMPLER_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_drum_sampler_param: $value'),
+  };
+}
+
 /// Electric (docs/brainstorm/2026-11-24-ableton-devices-brainstorm-doc.md,
 /// "Electric: behavior"): a mallet strikes a fork of four resonators (the
 /// tone bar, two tine partials and a fixed-pitch "mallet noise"), a damper
@@ -8044,6 +8440,91 @@ enum le_ifx_auto_pan_param {
   };
 }
 
+/// LE_INST_FX_BEAT_REPEAT's parameters: each one's range, then its default.
+enum le_ifx_beat_repeat_param {
+  LE_IFX_BRP_ON(0),
+
+  /// that it repeats, 0..1, 1
+  LE_IFX_BRP_CHANCE(1),
+
+  /// how often it may: 1/32 to 4 bars, doubling, 0..7; 5
+  LE_IFX_BRP_INTERVAL(2),
+
+  /// and how much later, in sixteenths, 0..15; 0
+  LE_IFX_BRP_OFFSET(3),
+
+  /// for how long: 1 to 16 sixteenths, then 2, 3 or 4 bars, 0..18; 6
+  LE_IFX_BRP_GATE(4),
+
+  /// of each repeat: 1/256 to a bar, 0..15; 7
+  LE_IFX_BRP_GRID(5),
+
+  /// 0
+  LE_IFX_BRP_NO_TRIPLETS(6),
+
+  /// how far the grid strays, 0..10; 0
+  LE_IFX_BRP_VARIATION(7),
+
+  /// each time it starts, every 1/4, 1/8 or 1/16, or with each repeat, 0..4; 0
+  LE_IFX_BRP_VARIES(8),
+
+  /// 0..1, 0
+  LE_IFX_BRP_DECAY(9),
+
+  /// 0..1, 0
+  LE_IFX_BRP_PITCH_DECAY(10),
+
+  /// semitones down, 0..12, 0
+  LE_IFX_BRP_PITCH(11),
+
+  /// with the sound itself, in its place, or alone, 0..2; 0
+  LE_IFX_BRP_MIX(12),
+
+  /// of the repeats, a gain, 0.0003..2, 1
+  LE_IFX_BRP_VOLUME(13),
+
+  /// of the repeats, 0
+  LE_IFX_BRP_FILTER_ON(14),
+
+  /// 50..18000 Hz, 1000
+  LE_IFX_BRP_FILTER_FREQUENCY(15),
+
+  /// 0.5..9 octaves, 4
+  LE_IFX_BRP_FILTER_WIDTH(16),
+
+  /// at once, and until it is off again, 0
+  LE_IFX_BRP_REPEAT(17),
+  LE_IFX_BRP_PARAMS(18);
+
+  final int value;
+  const le_ifx_beat_repeat_param(this.value);
+
+  static le_ifx_beat_repeat_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_BRP_ON,
+    1 => LE_IFX_BRP_CHANCE,
+    2 => LE_IFX_BRP_INTERVAL,
+    3 => LE_IFX_BRP_OFFSET,
+    4 => LE_IFX_BRP_GATE,
+    5 => LE_IFX_BRP_GRID,
+    6 => LE_IFX_BRP_NO_TRIPLETS,
+    7 => LE_IFX_BRP_VARIATION,
+    8 => LE_IFX_BRP_VARIES,
+    9 => LE_IFX_BRP_DECAY,
+    10 => LE_IFX_BRP_PITCH_DECAY,
+    11 => LE_IFX_BRP_PITCH,
+    12 => LE_IFX_BRP_MIX,
+    13 => LE_IFX_BRP_VOLUME,
+    14 => LE_IFX_BRP_FILTER_ON,
+    15 => LE_IFX_BRP_FILTER_FREQUENCY,
+    16 => LE_IFX_BRP_FILTER_WIDTH,
+    17 => LE_IFX_BRP_REPEAT,
+    18 => LE_IFX_BRP_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_beat_repeat_param: $value',
+    ),
+  };
+}
+
 /// LE_INST_FX_CHANNEL_EQ's parameters: each one's range, then its default.
 /// The gains are linear.
 enum le_ifx_channel_eq_param {
@@ -8269,6 +8750,165 @@ enum le_ifx_compressor_param {
     _ => throw ArgumentError(
       'Unknown value for le_ifx_compressor_param: $value',
     ),
+  };
+}
+
+/// LE_INST_FX_CORPUS's parameters: each one's range, then its default.
+enum le_ifx_corpus_param {
+  LE_IFX_CRP_ON(0),
+
+  /// beam, marimba, string, membrane, plate, pipe, tube, 0..6; 0
+  LE_IFX_CRP_TYPE(1),
+
+  /// 4, 16, 30 or 70 modes, 0..3; 2
+  LE_IFX_CRP_QUALITY(2),
+
+  /// 0..1, 0.5
+  LE_IFX_CRP_DECAY(3),
+
+  /// while GATE waits for a note, 0..1, 0
+  LE_IFX_CRP_OFF_DECAY(4),
+
+  /// -1..1, 0
+  LE_IFX_CRP_MATERIAL(5),
+
+  /// -1..1, 0
+  LE_IFX_CRP_BRIGHTNESS(6),
+
+  /// -1..1, 0
+  LE_IFX_CRP_INHARMONICS(7),
+
+  /// of a membrane's or plate's sides, 0..1, 0.5
+  LE_IFX_CRP_RATIO(8),
+
+  /// a pipe's or tube's, 0..1, 0.5
+  LE_IFX_CRP_RADIUS(9),
+
+  /// a pipe's, 0..1, 1
+  LE_IFX_CRP_OPENING(10),
+
+  /// 0..1, 0.5
+  LE_IFX_CRP_TUNE(11),
+
+  /// tuned by notes, of which none come: the lowest; 0
+  LE_IFX_CRP_NOTES(12),
+
+  /// with NOTES, -48..48, 0
+  LE_IFX_CRP_TRANSPOSE(13),
+
+  /// with NOTES, -50..50 cents, 0
+  LE_IFX_CRP_FINE(14),
+
+  /// one side up and the other down, -1..1, 0
+  LE_IFX_CRP_SPREAD(15),
+
+  /// rings only while a note is held, 0
+  LE_IFX_CRP_GATE(16),
+
+  /// -1..1, 0.5
+  LE_IFX_CRP_HIT(17),
+
+  /// -1..1, 0.1
+  LE_IFX_CRP_LISTEN_L(18),
+
+  /// -1..1, 0.9
+  LE_IFX_CRP_LISTEN_R(19),
+
+  /// of the sound itself, 0..1, 0
+  LE_IFX_CRP_BLEED(20),
+
+  /// it moves the pitch, 0
+  LE_IFX_CRP_LFO_ON(21),
+
+  /// sine, square, triangle, saw up or down, random held or gliding, 0..6; 0
+  LE_IFX_CRP_LFO_WAVE(22),
+
+  /// 0
+  LE_IFX_CRP_LFO_SYNC(23),
+
+  /// 0..1, 0.5
+  LE_IFX_CRP_LFO_RATE(24),
+
+  /// 8 bars to 1/64, 0..21, 4
+  LE_IFX_CRP_LFO_NOTE(25),
+
+  /// the sides at two rates, 0
+  LE_IFX_CRP_LFO_SPIN_ON(26),
+
+  /// between the sides, 0..360, 180
+  LE_IFX_CRP_LFO_PHASE(27),
+
+  /// 0..0.5, 0
+  LE_IFX_CRP_LFO_SPIN(28),
+
+  /// 0..360, 0
+  LE_IFX_CRP_LFO_OFFSET(29),
+
+  /// 0..1, 0
+  LE_IFX_CRP_LFO_AMOUNT(30),
+
+  /// what it hears, 0
+  LE_IFX_CRP_FILTER_ON(31),
+
+  /// 50..18000 Hz, 1000
+  LE_IFX_CRP_FILTER_FREQUENCY(32),
+
+  /// 0.5..9 octaves, 4
+  LE_IFX_CRP_FILTER_WIDTH(33),
+
+  /// 0..1, 0.5
+  LE_IFX_CRP_DRIVE(34),
+
+  /// 0..1, 1
+  LE_IFX_CRP_WIDTH(35),
+
+  /// 0..1, 0.5
+  LE_IFX_CRP_DRY_WET(36),
+  LE_IFX_CRP_PARAMS(37);
+
+  final int value;
+  const le_ifx_corpus_param(this.value);
+
+  static le_ifx_corpus_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_CRP_ON,
+    1 => LE_IFX_CRP_TYPE,
+    2 => LE_IFX_CRP_QUALITY,
+    3 => LE_IFX_CRP_DECAY,
+    4 => LE_IFX_CRP_OFF_DECAY,
+    5 => LE_IFX_CRP_MATERIAL,
+    6 => LE_IFX_CRP_BRIGHTNESS,
+    7 => LE_IFX_CRP_INHARMONICS,
+    8 => LE_IFX_CRP_RATIO,
+    9 => LE_IFX_CRP_RADIUS,
+    10 => LE_IFX_CRP_OPENING,
+    11 => LE_IFX_CRP_TUNE,
+    12 => LE_IFX_CRP_NOTES,
+    13 => LE_IFX_CRP_TRANSPOSE,
+    14 => LE_IFX_CRP_FINE,
+    15 => LE_IFX_CRP_SPREAD,
+    16 => LE_IFX_CRP_GATE,
+    17 => LE_IFX_CRP_HIT,
+    18 => LE_IFX_CRP_LISTEN_L,
+    19 => LE_IFX_CRP_LISTEN_R,
+    20 => LE_IFX_CRP_BLEED,
+    21 => LE_IFX_CRP_LFO_ON,
+    22 => LE_IFX_CRP_LFO_WAVE,
+    23 => LE_IFX_CRP_LFO_SYNC,
+    24 => LE_IFX_CRP_LFO_RATE,
+    25 => LE_IFX_CRP_LFO_NOTE,
+    26 => LE_IFX_CRP_LFO_SPIN_ON,
+    27 => LE_IFX_CRP_LFO_PHASE,
+    28 => LE_IFX_CRP_LFO_SPIN,
+    29 => LE_IFX_CRP_LFO_OFFSET,
+    30 => LE_IFX_CRP_LFO_AMOUNT,
+    31 => LE_IFX_CRP_FILTER_ON,
+    32 => LE_IFX_CRP_FILTER_FREQUENCY,
+    33 => LE_IFX_CRP_FILTER_WIDTH,
+    34 => LE_IFX_CRP_DRIVE,
+    35 => LE_IFX_CRP_WIDTH,
+    36 => LE_IFX_CRP_DRY_WET,
+    37 => LE_IFX_CRP_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_corpus_param: $value'),
   };
 }
 
@@ -8784,6 +9424,265 @@ enum le_ifx_eq_three_param {
     9 => LE_IFX_EQ3_SLOPE,
     10 => LE_IFX_EQ3_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_eq_three_param: $value'),
+  };
+}
+
+/// LE_INST_FX_EROSION's parameters: each one's range, then its default.
+enum le_ifx_erosion_param {
+  LE_IFX_ERO_ON(0),
+
+  /// 0 noise, 1 one for each side, 2 a sine; 1
+  LE_IFX_ERO_MODE(1),
+
+  /// 300..18000 Hz, 5450
+  LE_IFX_ERO_FREQUENCY(2),
+
+  /// 0..200, 0
+  LE_IFX_ERO_AMOUNT(3),
+
+  /// of the noise's band, 0.1..2.5 octaves, 0.3
+  LE_IFX_ERO_WIDTH(4),
+  LE_IFX_ERO_PARAMS(5);
+
+  final int value;
+  const le_ifx_erosion_param(this.value);
+
+  static le_ifx_erosion_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_ERO_ON,
+    1 => LE_IFX_ERO_MODE,
+    2 => LE_IFX_ERO_FREQUENCY,
+    3 => LE_IFX_ERO_AMOUNT,
+    4 => LE_IFX_ERO_WIDTH,
+    5 => LE_IFX_ERO_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_erosion_param: $value'),
+  };
+}
+
+/// LE_INST_FX_FILTER_DELAY's parameters: each one's range, then its default.
+enum le_ifx_filter_delay_param {
+  LE_IFX_FDL_ON(0),
+
+  /// the tap hears its side
+  LE_IFX_FDL_IN_1(1),
+
+  /// 1
+  LE_IFX_FDL_FILTER_1(2),
+
+  /// 50..18000 Hz
+  LE_IFX_FDL_FREQUENCY_1(3),
+
+  /// 0.5..9 octaves, 4
+  LE_IFX_FDL_WIDTH_1(4),
+
+  /// at the tempo, 1
+  LE_IFX_FDL_SYNC_1(5),
+
+  /// 1 to 6, 8 or 16 sixteenths, 0..7
+  LE_IFX_FDL_BEATS_1(6),
+
+  /// a part of that time, -0.333..0.333, 0
+  LE_IFX_FDL_SWING_1(7),
+
+  /// 1..999 ms, 10
+  LE_IFX_FDL_TIME_1(8),
+
+  /// 0..1
+  LE_IFX_FDL_FEEDBACK_1(9),
+
+  /// -1..1
+  LE_IFX_FDL_PAN_1(10),
+
+  /// an amplitude, 0..1.995, 1.585
+  LE_IFX_FDL_VOLUME_1(11),
+
+  /// as the first, of both sides
+  LE_IFX_FDL_IN_2(12),
+
+  /// 1
+  LE_IFX_FDL_FILTER_2(13),
+
+  /// 50..18000 Hz
+  LE_IFX_FDL_FREQUENCY_2(14),
+
+  /// 0.5..9 octaves, 4
+  LE_IFX_FDL_WIDTH_2(15),
+
+  /// at the tempo, 1
+  LE_IFX_FDL_SYNC_2(16),
+
+  /// 1 to 6, 8 or 16 sixteenths, 0..7
+  LE_IFX_FDL_BEATS_2(17),
+
+  /// a part of that time, -0.333..0.333, 0
+  LE_IFX_FDL_SWING_2(18),
+
+  /// 1..999 ms, 10
+  LE_IFX_FDL_TIME_2(19),
+
+  /// 0..1
+  LE_IFX_FDL_FEEDBACK_2(20),
+
+  /// -1..1
+  LE_IFX_FDL_PAN_2(21),
+
+  /// an amplitude, 0..1.995, 1.585
+  LE_IFX_FDL_VOLUME_2(22),
+
+  /// and of the right
+  LE_IFX_FDL_IN_3(23),
+
+  /// 1
+  LE_IFX_FDL_FILTER_3(24),
+
+  /// 50..18000 Hz
+  LE_IFX_FDL_FREQUENCY_3(25),
+
+  /// 0.5..9 octaves, 4
+  LE_IFX_FDL_WIDTH_3(26),
+
+  /// at the tempo, 1
+  LE_IFX_FDL_SYNC_3(27),
+
+  /// 1 to 6, 8 or 16 sixteenths, 0..7
+  LE_IFX_FDL_BEATS_3(28),
+
+  /// a part of that time, -0.333..0.333, 0
+  LE_IFX_FDL_SWING_3(29),
+
+  /// 1..999 ms, 10
+  LE_IFX_FDL_TIME_3(30),
+
+  /// 0..1
+  LE_IFX_FDL_FEEDBACK_3(31),
+
+  /// -1..1
+  LE_IFX_FDL_PAN_3(32),
+
+  /// an amplitude, 0..1.995, 1.585
+  LE_IFX_FDL_VOLUME_3(33),
+
+  /// an amplitude, 0..1.995, 1.585
+  LE_IFX_FDL_DRY(34),
+
+  /// how a new time is reached: a tape, a fade or a jump, 0..2; 1
+  LE_IFX_FDL_MODE(35),
+  LE_IFX_FDL_PARAMS(36);
+
+  final int value;
+  const le_ifx_filter_delay_param(this.value);
+
+  static le_ifx_filter_delay_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_FDL_ON,
+    1 => LE_IFX_FDL_IN_1,
+    2 => LE_IFX_FDL_FILTER_1,
+    3 => LE_IFX_FDL_FREQUENCY_1,
+    4 => LE_IFX_FDL_WIDTH_1,
+    5 => LE_IFX_FDL_SYNC_1,
+    6 => LE_IFX_FDL_BEATS_1,
+    7 => LE_IFX_FDL_SWING_1,
+    8 => LE_IFX_FDL_TIME_1,
+    9 => LE_IFX_FDL_FEEDBACK_1,
+    10 => LE_IFX_FDL_PAN_1,
+    11 => LE_IFX_FDL_VOLUME_1,
+    12 => LE_IFX_FDL_IN_2,
+    13 => LE_IFX_FDL_FILTER_2,
+    14 => LE_IFX_FDL_FREQUENCY_2,
+    15 => LE_IFX_FDL_WIDTH_2,
+    16 => LE_IFX_FDL_SYNC_2,
+    17 => LE_IFX_FDL_BEATS_2,
+    18 => LE_IFX_FDL_SWING_2,
+    19 => LE_IFX_FDL_TIME_2,
+    20 => LE_IFX_FDL_FEEDBACK_2,
+    21 => LE_IFX_FDL_PAN_2,
+    22 => LE_IFX_FDL_VOLUME_2,
+    23 => LE_IFX_FDL_IN_3,
+    24 => LE_IFX_FDL_FILTER_3,
+    25 => LE_IFX_FDL_FREQUENCY_3,
+    26 => LE_IFX_FDL_WIDTH_3,
+    27 => LE_IFX_FDL_SYNC_3,
+    28 => LE_IFX_FDL_BEATS_3,
+    29 => LE_IFX_FDL_SWING_3,
+    30 => LE_IFX_FDL_TIME_3,
+    31 => LE_IFX_FDL_FEEDBACK_3,
+    32 => LE_IFX_FDL_PAN_3,
+    33 => LE_IFX_FDL_VOLUME_3,
+    34 => LE_IFX_FDL_DRY,
+    35 => LE_IFX_FDL_MODE,
+    36 => LE_IFX_FDL_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_filter_delay_param: $value',
+    ),
+  };
+}
+
+/// LE_INST_FX_GATE's parameters: each one's range, then its default.
+enum le_ifx_gate_param {
+  LE_IFX_GAT_ON(0),
+
+  /// an amplitude, 0..1.995, 0.251
+  LE_IFX_GAT_THRESHOLD(1),
+
+  /// dB under it at which it closes, 0..24, 3
+  LE_IFX_GAT_RETURN(2),
+
+  /// 0.02..150 ms, 3.5
+  LE_IFX_GAT_ATTACK(3),
+
+  /// 1..1500 ms, 10
+  LE_IFX_GAT_HOLD(4),
+
+  /// 0.1..3000 ms, 15
+  LE_IFX_GAT_RELEASE(5),
+
+  /// while closed, -75..0 dB, -40; -75 is silence
+  LE_IFX_GAT_FLOOR(6),
+
+  /// turns the sound down while it is over; 0
+  LE_IFX_GAT_FLIP(7),
+
+  /// 0, 1.5 or 10 ms, 0..2; 1
+  LE_IFX_GAT_LOOKAHEAD(8),
+
+  /// the detector's sound in its place, 0
+  LE_IFX_GAT_LISTEN(9),
+
+  /// the detector hears through a filter, 0
+  LE_IFX_GAT_EQ_ON(10),
+
+  /// low shelf, bell, high shelf, low, band or high-pass, 0..5; 5
+  LE_IFX_GAT_EQ_MODE(11),
+
+  /// 30..15000 Hz, 80
+  LE_IFX_GAT_EQ_FREQ(12),
+
+  /// 0.1..12, 0.707
+  LE_IFX_GAT_EQ_Q(13),
+
+  /// -15..15 dB, 0
+  LE_IFX_GAT_EQ_GAIN(14),
+  LE_IFX_GAT_PARAMS(15);
+
+  final int value;
+  const le_ifx_gate_param(this.value);
+
+  static le_ifx_gate_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_GAT_ON,
+    1 => LE_IFX_GAT_THRESHOLD,
+    2 => LE_IFX_GAT_RETURN,
+    3 => LE_IFX_GAT_ATTACK,
+    4 => LE_IFX_GAT_HOLD,
+    5 => LE_IFX_GAT_RELEASE,
+    6 => LE_IFX_GAT_FLOOR,
+    7 => LE_IFX_GAT_FLIP,
+    8 => LE_IFX_GAT_LOOKAHEAD,
+    9 => LE_IFX_GAT_LISTEN,
+    10 => LE_IFX_GAT_EQ_ON,
+    11 => LE_IFX_GAT_EQ_MODE,
+    12 => LE_IFX_GAT_EQ_FREQ,
+    13 => LE_IFX_GAT_EQ_Q,
+    14 => LE_IFX_GAT_EQ_GAIN,
+    15 => LE_IFX_GAT_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_gate_param: $value'),
   };
 }
 
@@ -9488,6 +10387,237 @@ enum le_ifx_old_chorus_param {
   };
 }
 
+/// LE_INST_FX_OLD_FLANGER's parameters: each one's range, then its default.
+enum le_ifx_old_flanger_param {
+  LE_IFX_OFL_ON(0),
+
+  /// 0.1..7 ms, 2.5
+  LE_IFX_OFL_TIME(1),
+
+  /// 0..0.99, 0.9
+  LE_IFX_OFL_FEEDBACK(2),
+
+  /// the feedback, 1
+  LE_IFX_OFL_POSITIVE(3),
+
+  /// 0..1, 1
+  LE_IFX_OFL_DRY_WET(4),
+
+  /// 20..5000 Hz, 100
+  LE_IFX_OFL_HIGH_PASS(5),
+
+  /// the delay is never under 8 frames, 0
+  LE_IFX_OFL_HIGH_QUALITY(6),
+
+  /// how far the level moves it, -1..1, 0
+  LE_IFX_OFL_ENV_AMOUNT(7),
+
+  /// 0.1..30 ms, 6
+  LE_IFX_OFL_ATTACK(8),
+
+  /// 0.1..400 ms, 200
+  LE_IFX_OFL_RELEASE(9),
+
+  /// 0..1, 1
+  LE_IFX_OFL_LFO_AMOUNT(10),
+
+  /// sine, square, triangle, saw up or down, random, sine, 0..6; 0
+  LE_IFX_OFL_LFO_WAVE(11),
+
+  /// 0.01..90 Hz, 1
+  LE_IFX_OFL_LFO_RATE(12),
+
+  /// at the tempo, 0
+  LE_IFX_OFL_LFO_SYNC(13),
+
+  /// a cycle, 1/64 to 8 bars, 0..21; 4
+  LE_IFX_OFL_LFO_BEATS(14),
+
+  /// the right side at another rate, not another phase; 0
+  LE_IFX_OFL_LFO_SPIN_ON(15),
+
+  /// how much faster, 0..0.5, 0
+  LE_IFX_OFL_LFO_SPIN(16),
+
+  /// of the right side, 0..360 degrees, 180
+  LE_IFX_OFL_LFO_PHASE(17),
+
+  /// of a cycle at the tempo, 0..360 degrees, 0
+  LE_IFX_OFL_LFO_OFFSET(18),
+
+  /// 1
+  LE_IFX_OFL_LFO_ON(19),
+
+  /// of the random wave, 0..1, 0.5
+  LE_IFX_OFL_LFO_WIDTH(20),
+  LE_IFX_OFL_PARAMS(21);
+
+  final int value;
+  const le_ifx_old_flanger_param(this.value);
+
+  static le_ifx_old_flanger_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_OFL_ON,
+    1 => LE_IFX_OFL_TIME,
+    2 => LE_IFX_OFL_FEEDBACK,
+    3 => LE_IFX_OFL_POSITIVE,
+    4 => LE_IFX_OFL_DRY_WET,
+    5 => LE_IFX_OFL_HIGH_PASS,
+    6 => LE_IFX_OFL_HIGH_QUALITY,
+    7 => LE_IFX_OFL_ENV_AMOUNT,
+    8 => LE_IFX_OFL_ATTACK,
+    9 => LE_IFX_OFL_RELEASE,
+    10 => LE_IFX_OFL_LFO_AMOUNT,
+    11 => LE_IFX_OFL_LFO_WAVE,
+    12 => LE_IFX_OFL_LFO_RATE,
+    13 => LE_IFX_OFL_LFO_SYNC,
+    14 => LE_IFX_OFL_LFO_BEATS,
+    15 => LE_IFX_OFL_LFO_SPIN_ON,
+    16 => LE_IFX_OFL_LFO_SPIN,
+    17 => LE_IFX_OFL_LFO_PHASE,
+    18 => LE_IFX_OFL_LFO_OFFSET,
+    19 => LE_IFX_OFL_LFO_ON,
+    20 => LE_IFX_OFL_LFO_WIDTH,
+    21 => LE_IFX_OFL_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_old_flanger_param: $value',
+    ),
+  };
+}
+
+/// LE_INST_FX_OLD_PHASER's parameters: each one's range, then its default.
+enum le_ifx_old_phaser_param {
+  LE_IFX_OPH_ON(0),
+
+  /// 1..8, 4
+  LE_IFX_OPH_POLES(1),
+
+  /// all-passes of two poles, not one; 1
+  LE_IFX_OPH_SPACE(2),
+
+  /// 70..18500 Hz, 1000
+  LE_IFX_OPH_FREQUENCY(3),
+
+  /// 0..1, 0.5
+  LE_IFX_OPH_COLOR(4),
+
+  /// 0..0.99, 0
+  LE_IFX_OPH_FEEDBACK(5),
+
+  /// 0..1, 1
+  LE_IFX_OPH_DRY_WET(6),
+
+  /// how far the level moves it, -1..1, 0
+  LE_IFX_OPH_ENV_AMOUNT(7),
+
+  /// 0.1..30 ms, 6
+  LE_IFX_OPH_ATTACK(8),
+
+  /// 0.1..400 ms, 200
+  LE_IFX_OPH_RELEASE(9),
+
+  /// 0..1, 0
+  LE_IFX_OPH_LFO_AMOUNT(10),
+
+  /// sine, square, triangle, saw up or down, random, sine, 0..6; 0
+  LE_IFX_OPH_LFO_WAVE(11),
+
+  /// 0.01..90 Hz, 1
+  LE_IFX_OPH_LFO_RATE(12),
+
+  /// at the tempo, 0
+  LE_IFX_OPH_LFO_SYNC(13),
+
+  /// a cycle, 1/64 to 8 bars, 0..21; 4
+  LE_IFX_OPH_LFO_BEATS(14),
+
+  /// the right side at another rate, not another phase; 0
+  LE_IFX_OPH_LFO_SPIN_ON(15),
+
+  /// how much faster, 0..0.5, 0
+  LE_IFX_OPH_LFO_SPIN(16),
+
+  /// of the right side, 0..360 degrees, 180
+  LE_IFX_OPH_LFO_PHASE(17),
+
+  /// of a cycle at the tempo, 0..360 degrees, 0
+  LE_IFX_OPH_LFO_OFFSET(18),
+
+  /// 1
+  LE_IFX_OPH_LFO_ON(19),
+
+  /// of the random wave, 0..1, 0.5
+  LE_IFX_OPH_LFO_WIDTH(20),
+  LE_IFX_OPH_PARAMS(21);
+
+  final int value;
+  const le_ifx_old_phaser_param(this.value);
+
+  static le_ifx_old_phaser_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_OPH_ON,
+    1 => LE_IFX_OPH_POLES,
+    2 => LE_IFX_OPH_SPACE,
+    3 => LE_IFX_OPH_FREQUENCY,
+    4 => LE_IFX_OPH_COLOR,
+    5 => LE_IFX_OPH_FEEDBACK,
+    6 => LE_IFX_OPH_DRY_WET,
+    7 => LE_IFX_OPH_ENV_AMOUNT,
+    8 => LE_IFX_OPH_ATTACK,
+    9 => LE_IFX_OPH_RELEASE,
+    10 => LE_IFX_OPH_LFO_AMOUNT,
+    11 => LE_IFX_OPH_LFO_WAVE,
+    12 => LE_IFX_OPH_LFO_RATE,
+    13 => LE_IFX_OPH_LFO_SYNC,
+    14 => LE_IFX_OPH_LFO_BEATS,
+    15 => LE_IFX_OPH_LFO_SPIN_ON,
+    16 => LE_IFX_OPH_LFO_SPIN,
+    17 => LE_IFX_OPH_LFO_PHASE,
+    18 => LE_IFX_OPH_LFO_OFFSET,
+    19 => LE_IFX_OPH_LFO_ON,
+    20 => LE_IFX_OPH_LFO_WIDTH,
+    21 => LE_IFX_OPH_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_old_phaser_param: $value',
+    ),
+  };
+}
+
+/// LE_INST_FX_OLD_REDUX's parameters: each one's range, then its default.
+enum le_ifx_old_redux_param {
+  LE_IFX_ORX_ON(0),
+
+  /// 0
+  LE_IFX_ORX_BITS_ON(1),
+
+  /// 1..16, 16
+  LE_IFX_ORX_BITS(2),
+
+  /// holds whole frames, 1
+  LE_IFX_ORX_HARD_ON(3),
+
+  /// frames, 1..200, 1
+  LE_IFX_ORX_HARD(4),
+
+  /// frames and parts of one, 1..20, 1
+  LE_IFX_ORX_SOFT(5),
+  LE_IFX_ORX_PARAMS(6);
+
+  final int value;
+  const le_ifx_old_redux_param(this.value);
+
+  static le_ifx_old_redux_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_ORX_ON,
+    1 => LE_IFX_ORX_BITS_ON,
+    2 => LE_IFX_ORX_BITS,
+    3 => LE_IFX_ORX_HARD_ON,
+    4 => LE_IFX_ORX_HARD,
+    5 => LE_IFX_ORX_SOFT,
+    6 => LE_IFX_ORX_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_old_redux_param: $value',
+    ),
+  };
+}
+
 /// LE_INST_FX_OVERDRIVE's parameters: each one's range, then its default.
 enum le_ifx_overdrive_param {
   LE_IFX_OVD_ON(0),
@@ -9779,6 +10909,95 @@ enum le_ifx_redux_param {
   };
 }
 
+/// LE_INST_FX_RESONATORS's parameters: each one's range, then its default.
+enum le_ifx_resonators_param {
+  LE_IFX_RSN_ON(0),
+
+  /// 1
+  LE_IFX_RSN_FILTER_ON(1),
+
+  /// 50..8000 Hz, 500
+  LE_IFX_RSN_FILTER_FREQUENCY(2),
+
+  /// low, high or band-pass, or a notch, 0..3; 2
+  LE_IFX_RSN_FILTER_MODE(3),
+
+  /// all harmonics, or an octave lower and only the odd ones; 1
+  LE_IFX_RSN_POSITIVE(4),
+
+  /// 0..100, 50
+  LE_IFX_RSN_DECAY(5),
+
+  /// high notes ring as long as low ones, 1
+  LE_IFX_RSN_EVEN(6),
+
+  /// 0..100, 90
+  LE_IFX_RSN_COLOR(7),
+
+  /// of the second to the fifth, 0..1, 1
+  LE_IFX_RSN_WIDTH(8),
+
+  /// 0..1, 0.5
+  LE_IFX_RSN_DRY_WET(9),
+
+  /// of the wet sound, -15..15 dB, 0
+  LE_IFX_RSN_GAIN(10),
+
+  /// the first resonator, 1
+  LE_IFX_RSN_ON_1(11),
+
+  /// its MIDI note, 12..84, 48
+  LE_IFX_RSN_NOTE(12),
+
+  /// of all of them, -50..50 cents, 0
+  LE_IFX_RSN_TUNE_1(13),
+
+  /// a gain, 0.0003..2, 1
+  LE_IFX_RSN_GAIN_1(14),
+
+  /// the next four, 0
+  LE_IFX_RSN_ON_2(15),
+
+  /// from the first, -24..24 semitones, 0
+  LE_IFX_RSN_PITCH_2(16),
+  LE_IFX_RSN_TUNE_2(17),
+  LE_IFX_RSN_GAIN_2(18),
+
+  /// the others in the same order
+  LE_IFX_RSN_GAIN_5(30),
+  LE_IFX_RSN_PARAMS(31);
+
+  final int value;
+  const le_ifx_resonators_param(this.value);
+
+  static le_ifx_resonators_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_RSN_ON,
+    1 => LE_IFX_RSN_FILTER_ON,
+    2 => LE_IFX_RSN_FILTER_FREQUENCY,
+    3 => LE_IFX_RSN_FILTER_MODE,
+    4 => LE_IFX_RSN_POSITIVE,
+    5 => LE_IFX_RSN_DECAY,
+    6 => LE_IFX_RSN_EVEN,
+    7 => LE_IFX_RSN_COLOR,
+    8 => LE_IFX_RSN_WIDTH,
+    9 => LE_IFX_RSN_DRY_WET,
+    10 => LE_IFX_RSN_GAIN,
+    11 => LE_IFX_RSN_ON_1,
+    12 => LE_IFX_RSN_NOTE,
+    13 => LE_IFX_RSN_TUNE_1,
+    14 => LE_IFX_RSN_GAIN_1,
+    15 => LE_IFX_RSN_ON_2,
+    16 => LE_IFX_RSN_PITCH_2,
+    17 => LE_IFX_RSN_TUNE_2,
+    18 => LE_IFX_RSN_GAIN_2,
+    30 => LE_IFX_RSN_GAIN_5,
+    31 => LE_IFX_RSN_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_resonators_param: $value',
+    ),
+  };
+}
+
 /// LE_INST_FX_REVERB's parameters: each one's range, then its default.
 enum le_ifx_reverb_param {
   LE_IFX_REVERB_ON(0),
@@ -9919,6 +11138,390 @@ enum le_ifx_reverb_param {
     32 => LE_IFX_REVERB_DRY_WET,
     33 => LE_IFX_REVERB_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_reverb_param: $value'),
+  };
+}
+
+/// LE_INST_FX_ROAR's parameters: each one's range, then its default.
+enum le_ifx_roar_param {
+  LE_IFX_ROA_ON(0),
+
+  /// a gain, 0.06..15.8, 1
+  LE_IFX_ROA_INPUT(1),
+
+  /// less below and more above, -1..1, 0
+  LE_IFX_ROA_TONE(2),
+
+  /// 80..2000 Hz, 180
+  LE_IFX_ROA_TONE_HZ(3),
+
+  /// the tone is undone after the stages, 0
+  LE_IFX_ROA_COLOR(4),
+
+  /// single, serial, parallel, multi band, mid side, feedback, 0..5; 3
+  LE_IFX_ROA_ROUTING(5),
+
+  /// of the first two stages, 0..1, 0.5
+  LE_IFX_ROA_BLEND(6),
+
+  /// 20..5000 Hz, 200
+  LE_IFX_ROA_LOW_HZ(7),
+
+  /// 200..18000 Hz, 2000
+  LE_IFX_ROA_HIGH_HZ(8),
+
+  /// a stage that is off is silent, 1
+  LE_IFX_ROA_ON_1(9),
+
+  /// 1
+  LE_IFX_ROA_SHAPER_ON_1(10),
+
+  /// the curve, 0..11, 0
+  LE_IFX_ROA_SHAPER_1(11),
+
+  /// 0..1, 0
+  LE_IFX_ROA_AMOUNT_1(12),
+
+  /// -1..1, 0
+  LE_IFX_ROA_BIAS_1(13),
+
+  /// a gain, 0.06..15.8, 1
+  LE_IFX_ROA_TRIM_1(14),
+
+  /// 1
+  LE_IFX_ROA_FILTER_ON_1(15),
+
+  /// low, band and high pass, notch, peak, morph, comb, resampling, dispersion, 0..8; 0
+  LE_IFX_ROA_FILTER_1(16),
+
+  /// 20..20000 Hz, 16000
+  LE_IFX_ROA_FREQUENCY_1(17),
+
+  /// 0..1, 0.1
+  LE_IFX_ROA_RESONANCE_1(18),
+
+  /// 0..1, 0
+  LE_IFX_ROA_MORPH_1(19),
+
+  /// a gain, 0.25..4, 1
+  LE_IFX_ROA_PEAK_1(20),
+
+  /// before the curve, 0
+  LE_IFX_ROA_FILTER_FIRST_1(21),
+
+  /// as of the first
+  LE_IFX_ROA_ON_2(22),
+
+  /// as of the first
+  LE_IFX_ROA_SHAPER_ON_2(23),
+
+  /// as of the first
+  LE_IFX_ROA_SHAPER_2(24),
+
+  /// as of the first
+  LE_IFX_ROA_AMOUNT_2(25),
+
+  /// as of the first
+  LE_IFX_ROA_BIAS_2(26),
+
+  /// as of the first
+  LE_IFX_ROA_TRIM_2(27),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_ON_2(28),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_2(29),
+
+  /// as of the first
+  LE_IFX_ROA_FREQUENCY_2(30),
+
+  /// as of the first
+  LE_IFX_ROA_RESONANCE_2(31),
+
+  /// as of the first
+  LE_IFX_ROA_MORPH_2(32),
+
+  /// as of the first
+  LE_IFX_ROA_PEAK_2(33),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_FIRST_2(34),
+
+  /// as of the first
+  LE_IFX_ROA_ON_3(35),
+
+  /// as of the first
+  LE_IFX_ROA_SHAPER_ON_3(36),
+
+  /// as of the first
+  LE_IFX_ROA_SHAPER_3(37),
+
+  /// as of the first
+  LE_IFX_ROA_AMOUNT_3(38),
+
+  /// as of the first
+  LE_IFX_ROA_BIAS_3(39),
+
+  /// as of the first
+  LE_IFX_ROA_TRIM_3(40),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_ON_3(41),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_3(42),
+
+  /// as of the first
+  LE_IFX_ROA_FREQUENCY_3(43),
+
+  /// as of the first
+  LE_IFX_ROA_RESONANCE_3(44),
+
+  /// as of the first
+  LE_IFX_ROA_MORPH_3(45),
+
+  /// as of the first
+  LE_IFX_ROA_PEAK_3(46),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_FIRST_3(47),
+
+  /// 0..1, 0
+  LE_IFX_ROA_FEEDBACK(48),
+
+  /// a time, a note value, a triplet, a dotted one, a pitch, 0..4; 0
+  LE_IFX_ROA_FEEDBACK_MODE(49),
+
+  /// 0.001..0.5 s, 0.018
+  LE_IFX_ROA_FEEDBACK_TIME(50),
+
+  /// 1/128 to a whole note, -7..0, -4
+  LE_IFX_ROA_FEEDBACK_SYNC(51),
+
+  /// a key, 12..84, 33
+  LE_IFX_ROA_FEEDBACK_NOTE(52),
+
+  /// 50..18000 Hz, 1000
+  LE_IFX_ROA_FEEDBACK_HZ(53),
+
+  /// 0.5..9 octaves, 8
+  LE_IFX_ROA_FEEDBACK_WIDTH(54),
+
+  /// 0
+  LE_IFX_ROA_FEEDBACK_INVERT(55),
+
+  /// it dies once the sound has stopped, 1
+  LE_IFX_ROA_FEEDBACK_GATE(56),
+
+  /// Hz, a note value, a triplet, a dotted one, sixteenths, 0..4; 1
+  LE_IFX_ROA_LFO1_TIME(57),
+
+  /// 0.01..10, 1
+  LE_IFX_ROA_LFO1_HZ(58),
+
+  /// 1/64 to 8 bars, -6..3, 0
+  LE_IFX_ROA_LFO1_SYNC(59),
+
+  /// 1..64, 8
+  LE_IFX_ROA_LFO1_SIXTEENTHS(60),
+
+  /// sine, triangle, square, ramp up or down, 0..4; 1
+  LE_IFX_ROA_LFO1_WAVE(61),
+
+  /// -1..1, 0
+  LE_IFX_ROA_LFO1_MORPH(62),
+
+  /// 0..1, 0.05
+  LE_IFX_ROA_LFO1_SMOOTH(63),
+
+  /// Hz, a note value, a triplet, a dotted one, sixteenths, 0..4; 1
+  LE_IFX_ROA_LFO2_TIME(64),
+
+  /// 0.01..10, 1
+  LE_IFX_ROA_LFO2_HZ(65),
+
+  /// 1/64 to 8 bars, -6..3, 0
+  LE_IFX_ROA_LFO2_SYNC(66),
+
+  /// 1..64, 8
+  LE_IFX_ROA_LFO2_SIXTEENTHS(67),
+
+  /// sine, triangle, square, ramp up or down, 0..4; 1
+  LE_IFX_ROA_LFO2_WAVE(68),
+
+  /// -1..1, 0
+  LE_IFX_ROA_LFO2_MORPH(69),
+
+  /// 0..1, 0.05
+  LE_IFX_ROA_LFO2_SMOOTH(70),
+
+  /// Hz, a note value, a triplet, a dotted one, sixteenths, 0..4; 1
+  LE_IFX_ROA_NOISE_TIME(71),
+
+  /// 0.01..10, 1
+  LE_IFX_ROA_NOISE_HZ(72),
+
+  /// 1/64 to 8 bars, -6..3, -2
+  LE_IFX_ROA_NOISE_SYNC(73),
+
+  /// 1..64, 4
+  LE_IFX_ROA_NOISE_SIXTEENTHS(74),
+
+  /// smooth, wandering, held, brown, 0..3; 0
+  LE_IFX_ROA_NOISE_TYPE(75),
+
+  /// 0..1, 0.05
+  LE_IFX_ROA_NOISE_SMOOTH(76),
+
+  /// a gain, 1..63, 1
+  LE_IFX_ROA_ENV_AMOUNT(77),
+
+  /// 0..0.1 s, 0.001
+  LE_IFX_ROA_ENV_ATTACK(78),
+
+  /// 1
+  LE_IFX_ROA_ENV_HOLD(79),
+
+  /// 0.01..3 s, 0.1
+  LE_IFX_ROA_ENV_RELEASE(80),
+
+  /// 0..1, 0
+  LE_IFX_ROA_ENV_THRESHOLD(81),
+
+  /// 50..18000 Hz, 1000
+  LE_IFX_ROA_ENV_HZ(82),
+
+  /// 0.5..9 octaves, 8
+  LE_IFX_ROA_ENV_WIDTH(83),
+
+  /// of all four, 0..2, 1
+  LE_IFX_ROA_MODULATION(84),
+
+  /// note values and pitches move in whole steps, 1
+  LE_IFX_ROA_STEPPED(85),
+
+  /// 0..1, 0.25
+  LE_IFX_ROA_COMPRESSION(86),
+
+  /// it does not hear the bass, 1
+  LE_IFX_ROA_COMPRESSOR_PASS(87),
+
+  /// a gain, 0.004..4, 1
+  LE_IFX_ROA_OUTPUT(88),
+
+  /// 0..1, 1
+  LE_IFX_ROA_DRY_WET(89),
+
+  /// the curves run at a higher rate, 0
+  LE_IFX_ROA_HIGH_QUALITY(90),
+
+  /// from here on how much LFO 1, LFO 2, the envelope and the noise each move
+  /// INPUT, TONE, TONE_HZ and BLEND, AMOUNT, BIAS, TRIM, FREQUENCY, RESONANCE,
+  /// MORPH and PEAK of each stage, FEEDBACK, its time, HZ and WIDTH, OUTPUT,
+  /// DRY_WET, the rate and MORPH of each LFO, and the noise's rate: -1..1, 0
+  LE_IFX_ROA_MATRIX(91),
+  LE_IFX_ROA_MATRIX_LAST(234),
+  LE_IFX_ROA_PARAMS(235);
+
+  final int value;
+  const le_ifx_roar_param(this.value);
+
+  static le_ifx_roar_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_ROA_ON,
+    1 => LE_IFX_ROA_INPUT,
+    2 => LE_IFX_ROA_TONE,
+    3 => LE_IFX_ROA_TONE_HZ,
+    4 => LE_IFX_ROA_COLOR,
+    5 => LE_IFX_ROA_ROUTING,
+    6 => LE_IFX_ROA_BLEND,
+    7 => LE_IFX_ROA_LOW_HZ,
+    8 => LE_IFX_ROA_HIGH_HZ,
+    9 => LE_IFX_ROA_ON_1,
+    10 => LE_IFX_ROA_SHAPER_ON_1,
+    11 => LE_IFX_ROA_SHAPER_1,
+    12 => LE_IFX_ROA_AMOUNT_1,
+    13 => LE_IFX_ROA_BIAS_1,
+    14 => LE_IFX_ROA_TRIM_1,
+    15 => LE_IFX_ROA_FILTER_ON_1,
+    16 => LE_IFX_ROA_FILTER_1,
+    17 => LE_IFX_ROA_FREQUENCY_1,
+    18 => LE_IFX_ROA_RESONANCE_1,
+    19 => LE_IFX_ROA_MORPH_1,
+    20 => LE_IFX_ROA_PEAK_1,
+    21 => LE_IFX_ROA_FILTER_FIRST_1,
+    22 => LE_IFX_ROA_ON_2,
+    23 => LE_IFX_ROA_SHAPER_ON_2,
+    24 => LE_IFX_ROA_SHAPER_2,
+    25 => LE_IFX_ROA_AMOUNT_2,
+    26 => LE_IFX_ROA_BIAS_2,
+    27 => LE_IFX_ROA_TRIM_2,
+    28 => LE_IFX_ROA_FILTER_ON_2,
+    29 => LE_IFX_ROA_FILTER_2,
+    30 => LE_IFX_ROA_FREQUENCY_2,
+    31 => LE_IFX_ROA_RESONANCE_2,
+    32 => LE_IFX_ROA_MORPH_2,
+    33 => LE_IFX_ROA_PEAK_2,
+    34 => LE_IFX_ROA_FILTER_FIRST_2,
+    35 => LE_IFX_ROA_ON_3,
+    36 => LE_IFX_ROA_SHAPER_ON_3,
+    37 => LE_IFX_ROA_SHAPER_3,
+    38 => LE_IFX_ROA_AMOUNT_3,
+    39 => LE_IFX_ROA_BIAS_3,
+    40 => LE_IFX_ROA_TRIM_3,
+    41 => LE_IFX_ROA_FILTER_ON_3,
+    42 => LE_IFX_ROA_FILTER_3,
+    43 => LE_IFX_ROA_FREQUENCY_3,
+    44 => LE_IFX_ROA_RESONANCE_3,
+    45 => LE_IFX_ROA_MORPH_3,
+    46 => LE_IFX_ROA_PEAK_3,
+    47 => LE_IFX_ROA_FILTER_FIRST_3,
+    48 => LE_IFX_ROA_FEEDBACK,
+    49 => LE_IFX_ROA_FEEDBACK_MODE,
+    50 => LE_IFX_ROA_FEEDBACK_TIME,
+    51 => LE_IFX_ROA_FEEDBACK_SYNC,
+    52 => LE_IFX_ROA_FEEDBACK_NOTE,
+    53 => LE_IFX_ROA_FEEDBACK_HZ,
+    54 => LE_IFX_ROA_FEEDBACK_WIDTH,
+    55 => LE_IFX_ROA_FEEDBACK_INVERT,
+    56 => LE_IFX_ROA_FEEDBACK_GATE,
+    57 => LE_IFX_ROA_LFO1_TIME,
+    58 => LE_IFX_ROA_LFO1_HZ,
+    59 => LE_IFX_ROA_LFO1_SYNC,
+    60 => LE_IFX_ROA_LFO1_SIXTEENTHS,
+    61 => LE_IFX_ROA_LFO1_WAVE,
+    62 => LE_IFX_ROA_LFO1_MORPH,
+    63 => LE_IFX_ROA_LFO1_SMOOTH,
+    64 => LE_IFX_ROA_LFO2_TIME,
+    65 => LE_IFX_ROA_LFO2_HZ,
+    66 => LE_IFX_ROA_LFO2_SYNC,
+    67 => LE_IFX_ROA_LFO2_SIXTEENTHS,
+    68 => LE_IFX_ROA_LFO2_WAVE,
+    69 => LE_IFX_ROA_LFO2_MORPH,
+    70 => LE_IFX_ROA_LFO2_SMOOTH,
+    71 => LE_IFX_ROA_NOISE_TIME,
+    72 => LE_IFX_ROA_NOISE_HZ,
+    73 => LE_IFX_ROA_NOISE_SYNC,
+    74 => LE_IFX_ROA_NOISE_SIXTEENTHS,
+    75 => LE_IFX_ROA_NOISE_TYPE,
+    76 => LE_IFX_ROA_NOISE_SMOOTH,
+    77 => LE_IFX_ROA_ENV_AMOUNT,
+    78 => LE_IFX_ROA_ENV_ATTACK,
+    79 => LE_IFX_ROA_ENV_HOLD,
+    80 => LE_IFX_ROA_ENV_RELEASE,
+    81 => LE_IFX_ROA_ENV_THRESHOLD,
+    82 => LE_IFX_ROA_ENV_HZ,
+    83 => LE_IFX_ROA_ENV_WIDTH,
+    84 => LE_IFX_ROA_MODULATION,
+    85 => LE_IFX_ROA_STEPPED,
+    86 => LE_IFX_ROA_COMPRESSION,
+    87 => LE_IFX_ROA_COMPRESSOR_PASS,
+    88 => LE_IFX_ROA_OUTPUT,
+    89 => LE_IFX_ROA_DRY_WET,
+    90 => LE_IFX_ROA_HIGH_QUALITY,
+    91 => LE_IFX_ROA_MATRIX,
+    234 => LE_IFX_ROA_MATRIX_LAST,
+    235 => LE_IFX_ROA_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_roar_param: $value'),
   };
 }
 
@@ -10170,6 +11773,298 @@ enum le_ifx_shifter_param {
   };
 }
 
+/// LE_INST_FX_SPECTRAL_RESONATOR's parameters: each one's range, then its
+/// default.
+enum le_ifx_spectral_resonator_param {
+  LE_IFX_SRS_ON(0),
+
+  /// tuned by notes, of which none come, 0
+  LE_IFX_SRS_NOTES(1),
+
+  /// with NOTES, heard only while one is held, 0
+  LE_IFX_SRS_POLY(2),
+
+  /// the same without POLY, 0
+  LE_IFX_SRS_GATE(3),
+
+  /// 2, 4, 8 or 16, 1..4; 3
+  LE_IFX_SRS_VOICES(4),
+
+  /// tuned by NOTE, 0
+  LE_IFX_SRS_BY_NOTE(5),
+
+  /// 8.2..2000 Hz, 110
+  LE_IFX_SRS_FREQUENCY(6),
+
+  /// 0..96, 45
+  LE_IFX_SRS_NOTE(7),
+
+  /// of the sound against the sines, -48..48 semitones, 0
+  LE_IFX_SRS_SHIFT(8),
+
+  /// between the harmonics, -1..1, 0
+  LE_IFX_SRS_STRETCH(9),
+
+  /// 0.001..20 s, 0.222
+  LE_IFX_SRS_DECAY(10),
+
+  /// 0..1, 0
+  LE_IFX_SRS_HIGH_DAMP(11),
+
+  /// 0..1, 0
+  LE_IFX_SRS_LOW_DAMP(12),
+
+  /// none, chorus, wander or granular, 0..3; 0
+  LE_IFX_SRS_MODE(13),
+
+  /// 0..1, 0.1
+  LE_IFX_SRS_RATE(14),
+
+  /// how far MODE moves it, 0..4 semitones, 0
+  LE_IFX_SRS_PITCH(15),
+
+  /// 1..256, 256
+  LE_IFX_SRS_HARMONICS(16),
+
+  /// 1, 2, 4 or 8 sines a harmonic, 0..3; 0
+  LE_IFX_SRS_UNISON(17),
+
+  /// between them, 0..1 semitones, 0.1
+  LE_IFX_SRS_UNISON_AMOUNT(18),
+
+  /// -24..24 dB, 0
+  LE_IFX_SRS_INPUT(19),
+
+  /// 0..1, 1
+  LE_IFX_SRS_DRY_WET(20),
+  LE_IFX_SRS_PARAMS(21);
+
+  final int value;
+  const le_ifx_spectral_resonator_param(this.value);
+
+  static le_ifx_spectral_resonator_param fromValue(int value) =>
+      switch (value) {
+        0 => LE_IFX_SRS_ON,
+        1 => LE_IFX_SRS_NOTES,
+        2 => LE_IFX_SRS_POLY,
+        3 => LE_IFX_SRS_GATE,
+        4 => LE_IFX_SRS_VOICES,
+        5 => LE_IFX_SRS_BY_NOTE,
+        6 => LE_IFX_SRS_FREQUENCY,
+        7 => LE_IFX_SRS_NOTE,
+        8 => LE_IFX_SRS_SHIFT,
+        9 => LE_IFX_SRS_STRETCH,
+        10 => LE_IFX_SRS_DECAY,
+        11 => LE_IFX_SRS_HIGH_DAMP,
+        12 => LE_IFX_SRS_LOW_DAMP,
+        13 => LE_IFX_SRS_MODE,
+        14 => LE_IFX_SRS_RATE,
+        15 => LE_IFX_SRS_PITCH,
+        16 => LE_IFX_SRS_HARMONICS,
+        17 => LE_IFX_SRS_UNISON,
+        18 => LE_IFX_SRS_UNISON_AMOUNT,
+        19 => LE_IFX_SRS_INPUT,
+        20 => LE_IFX_SRS_DRY_WET,
+        21 => LE_IFX_SRS_PARAMS,
+        _ => throw ArgumentError(
+          'Unknown value for le_ifx_spectral_resonator_param: $value',
+        ),
+      };
+}
+
+/// LE_INST_FX_SPECTRAL_TIME's parameters: each one's range, then its
+/// default.
+enum le_ifx_spectral_time_param {
+  LE_IFX_SPT_ON(0),
+
+  /// it can freeze the sound, 0
+  LE_IFX_SPT_FREEZER(1),
+
+  /// it is frozen, 0
+  LE_IFX_SPT_FREEZE(2),
+
+  /// it waits for a strike to be over, 0
+  LE_IFX_SPT_AVOID_ONSETS(3),
+
+  /// frozen anew again and again, 0
+  LE_IFX_SPT_RETRIGGER(4),
+
+  /// at each strike or at intervals, 0, 1; 0
+  LE_IFX_SPT_RETRIGGER_SYNC(5),
+
+  /// seconds or a note value, 0, 1; 0
+  LE_IFX_SPT_INTERVAL_SYNC(6),
+
+  /// 0.02..10 s, 0.5
+  LE_IFX_SPT_INTERVAL(7),
+
+  /// 1/64 to 8 bars, 0..21, 6
+  LE_IFX_SPT_INTERVAL_NOTE(8),
+
+  /// into the next, or in and out, 0, 1; 0
+  LE_IFX_SPT_FADE(9),
+
+  /// 0.002..10 s, 0.002
+  LE_IFX_SPT_FADE_IN(10),
+
+  /// of the interval, 0..1, 0
+  LE_IFX_SPT_CROSSFADE(11),
+
+  /// 0.02..10 s, 0.04
+  LE_IFX_SPT_FADE_OUT(12),
+
+  /// to strikes, 0..1, 0.5
+  LE_IFX_SPT_SENSITIVITY(13),
+
+  /// 1
+  LE_IFX_SPT_DELAY(14),
+
+  /// seconds, a note value, sixteenths, triplet or dotted ones, 0..4; 0
+  LE_IFX_SPT_TIME_UNIT(15),
+
+  /// 0.01..3 s, 0.25
+  LE_IFX_SPT_TIME(16),
+
+  /// 1/64 to 8 bars, 0..21, 15
+  LE_IFX_SPT_TIME_NOTE(17),
+
+  /// 1..16, 3
+  LE_IFX_SPT_SIXTEENTHS(18),
+
+  /// 0..1, 0
+  LE_IFX_SPT_FEEDBACK(19),
+
+  /// high or low sound comes later, -2..2 s, 0
+  LE_IFX_SPT_TILT(20),
+
+  /// 0..0.4 s, 0
+  LE_IFX_SPT_SPRAY(21),
+
+  /// keeps both from low or high sound, -1..1, 0
+  LE_IFX_SPT_MASK(22),
+
+  /// 0..1, 0
+  LE_IFX_SPT_SPREAD(23),
+
+  /// -400..400 Hz, 0
+  LE_IFX_SPT_SHIFT(24),
+
+  /// 0..1, 0.5
+  LE_IFX_SPT_DELAY_DRY_WET(25),
+
+  /// what goes in, 0..1, 1
+  LE_IFX_SPT_INPUT(26),
+
+  /// 0..3, 1
+  LE_IFX_SPT_RESOLUTION(27),
+
+  /// 0..1, 0.5
+  LE_IFX_SPT_DRY_WET(28),
+
+  /// the dry sound does not wait for the other, 0
+  LE_IFX_SPT_DRY_AT_ONCE(29),
+
+  /// 0
+  LE_IFX_SPT_DELAY_FIRST(30),
+  LE_IFX_SPT_PARAMS(31);
+
+  final int value;
+  const le_ifx_spectral_time_param(this.value);
+
+  static le_ifx_spectral_time_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_SPT_ON,
+    1 => LE_IFX_SPT_FREEZER,
+    2 => LE_IFX_SPT_FREEZE,
+    3 => LE_IFX_SPT_AVOID_ONSETS,
+    4 => LE_IFX_SPT_RETRIGGER,
+    5 => LE_IFX_SPT_RETRIGGER_SYNC,
+    6 => LE_IFX_SPT_INTERVAL_SYNC,
+    7 => LE_IFX_SPT_INTERVAL,
+    8 => LE_IFX_SPT_INTERVAL_NOTE,
+    9 => LE_IFX_SPT_FADE,
+    10 => LE_IFX_SPT_FADE_IN,
+    11 => LE_IFX_SPT_CROSSFADE,
+    12 => LE_IFX_SPT_FADE_OUT,
+    13 => LE_IFX_SPT_SENSITIVITY,
+    14 => LE_IFX_SPT_DELAY,
+    15 => LE_IFX_SPT_TIME_UNIT,
+    16 => LE_IFX_SPT_TIME,
+    17 => LE_IFX_SPT_TIME_NOTE,
+    18 => LE_IFX_SPT_SIXTEENTHS,
+    19 => LE_IFX_SPT_FEEDBACK,
+    20 => LE_IFX_SPT_TILT,
+    21 => LE_IFX_SPT_SPRAY,
+    22 => LE_IFX_SPT_MASK,
+    23 => LE_IFX_SPT_SPREAD,
+    24 => LE_IFX_SPT_SHIFT,
+    25 => LE_IFX_SPT_DELAY_DRY_WET,
+    26 => LE_IFX_SPT_INPUT,
+    27 => LE_IFX_SPT_RESOLUTION,
+    28 => LE_IFX_SPT_DRY_WET,
+    29 => LE_IFX_SPT_DRY_AT_ONCE,
+    30 => LE_IFX_SPT_DELAY_FIRST,
+    31 => LE_IFX_SPT_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_spectral_time_param: $value',
+    ),
+  };
+}
+
+/// LE_INST_FX_TUBE's parameters: each one's range, then its default.
+enum le_ifx_tube_param {
+  LE_IFX_TUB_ON(0),
+
+  /// 0..1, 1
+  LE_IFX_TUB_DRY_WET(1),
+
+  /// -15..15 dB, 0
+  LE_IFX_TUB_DRIVE(2),
+
+  /// -15..15 dB, 0
+  LE_IFX_TUB_OUTPUT(3),
+
+  /// 0..1, 0
+  LE_IFX_TUB_BIAS(4),
+
+  /// how far the level moves the bias, -3..3, 0
+  LE_IFX_TUB_ENVELOPE(5),
+
+  /// 1..400 ms, 5
+  LE_IFX_TUB_ATTACK(6),
+
+  /// 1..1500 ms, 35
+  LE_IFX_TUB_RELEASE(7),
+
+  /// -1..1, 0
+  LE_IFX_TUB_TONE(8),
+
+  /// three shapes, 0..2; 0
+  LE_IFX_TUB_TYPE(9),
+
+  /// four times, 0
+  LE_IFX_TUB_OVERSAMPLE(10),
+  LE_IFX_TUB_PARAMS(11);
+
+  final int value;
+  const le_ifx_tube_param(this.value);
+
+  static le_ifx_tube_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_TUB_ON,
+    1 => LE_IFX_TUB_DRY_WET,
+    2 => LE_IFX_TUB_DRIVE,
+    3 => LE_IFX_TUB_OUTPUT,
+    4 => LE_IFX_TUB_BIAS,
+    5 => LE_IFX_TUB_ENVELOPE,
+    6 => LE_IFX_TUB_ATTACK,
+    7 => LE_IFX_TUB_RELEASE,
+    8 => LE_IFX_TUB_TONE,
+    9 => LE_IFX_TUB_TYPE,
+    10 => LE_IFX_TUB_OVERSAMPLE,
+    11 => LE_IFX_TUB_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_tube_param: $value'),
+  };
+}
+
 /// LE_INST_FX_UTILITY's parameters: each one's range, then its default.
 enum le_ifx_utility_param {
   LE_IFX_UTL_ON(0),
@@ -10249,10 +12144,178 @@ enum le_ifx_utility_param {
   };
 }
 
+/// LE_INST_FX_VINYL's parameters: each one's range, then its default.
+enum le_ifx_vinyl_param {
+  LE_IFX_VNL_ON(0),
+
+  /// 1
+  LE_IFX_VNL_PINCH_ON(1),
+
+  /// 50..18000 Hz, 7500
+  LE_IFX_VNL_PINCH_FREQUENCY(2),
+
+  /// 0.1..3, 3
+  LE_IFX_VNL_PINCH_WIDTH(3),
+
+  /// 0..1, 0
+  LE_IFX_VNL_PINCH(4),
+
+  /// the pinch squared, not rectified; 0
+  LE_IFX_VNL_HARD(5),
+
+  /// the pinch on the middle, not the sides; 0
+  LE_IFX_VNL_MONO(6),
+
+  /// 1
+  LE_IFX_VNL_TRACE_ON(7),
+
+  /// 50..18000 Hz, 684
+  LE_IFX_VNL_TRACE_FREQUENCY(8),
+
+  /// 0.1..3, 0.32
+  LE_IFX_VNL_TRACE_WIDTH(9),
+
+  /// 0..1, 0
+  LE_IFX_VNL_TRACE(10),
+
+  /// of both, 0..1, 1
+  LE_IFX_VNL_DRIVE(11),
+
+  /// 0..50, 10
+  LE_IFX_VNL_DENSITY(12),
+
+  /// 0..1, 0
+  LE_IFX_VNL_CRACKLE(13),
+  LE_IFX_VNL_PARAMS(14);
+
+  final int value;
+  const le_ifx_vinyl_param(this.value);
+
+  static le_ifx_vinyl_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_VNL_ON,
+    1 => LE_IFX_VNL_PINCH_ON,
+    2 => LE_IFX_VNL_PINCH_FREQUENCY,
+    3 => LE_IFX_VNL_PINCH_WIDTH,
+    4 => LE_IFX_VNL_PINCH,
+    5 => LE_IFX_VNL_HARD,
+    6 => LE_IFX_VNL_MONO,
+    7 => LE_IFX_VNL_TRACE_ON,
+    8 => LE_IFX_VNL_TRACE_FREQUENCY,
+    9 => LE_IFX_VNL_TRACE_WIDTH,
+    10 => LE_IFX_VNL_TRACE,
+    11 => LE_IFX_VNL_DRIVE,
+    12 => LE_IFX_VNL_DENSITY,
+    13 => LE_IFX_VNL_CRACKLE,
+    14 => LE_IFX_VNL_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_vinyl_param: $value'),
+  };
+}
+
+/// LE_INST_FX_VOCODER's parameters: each one's range, then its default.
+enum le_ifx_vocoder_param {
+  LE_IFX_VOC_ON(0),
+
+  /// 4 to 40 in fours, 0..9, 4
+  LE_IFX_VOC_BANDS(1),
+
+  /// of the lowest band, 20..2000 Hz, 80
+  LE_IFX_VOC_LOW(2),
+
+  /// of the highest, 200..18000 Hz, 12000
+  LE_IFX_VOC_HIGH(3),
+
+  /// moves the carrier's bands, -36..36 semitones, 0
+  LE_IFX_VOC_FORMANT(4),
+
+  /// of each band, 0.1..2, 1
+  LE_IFX_VOC_WIDTH(5),
+
+  /// the lower a band the wider, 0
+  LE_IFX_VOC_RETRO(6),
+
+  /// a band below it is silent, -60..12 dB, -60
+  LE_IFX_VOC_GATE(7),
+
+  /// -24..24 dB, 0
+  LE_IFX_VOC_OUTPUT(8),
+
+  /// 1..1000 ms, 1
+  LE_IFX_VOC_ATTACK(9),
+
+  /// 10..30000 ms, 150
+  LE_IFX_VOC_RELEASE(10),
+
+  /// 0..1, 0.5
+  LE_IFX_VOC_UNVOICED_SENSITIVITY(11),
+
+  /// 0
+  LE_IFX_VOC_UNVOICED_SLOW(12),
+
+  /// noise for hisses, 0.000316..1; the least is none, which is the default
+  LE_IFX_VOC_UNVOICED(13),
+
+  /// 0 noise, 2 the sound itself; 0
+  LE_IFX_VOC_CARRIER(14),
+
+  /// 100..20000 Hz, 20000
+  LE_IFX_VOC_NOISE_RATE(15),
+
+  /// 0..1, 1
+  LE_IFX_VOC_NOISE_DENSITY(16),
+
+  /// every band of the carrier as loud, 0
+  LE_IFX_VOC_ENHANCE(17),
+
+  /// of the envelopes, 0..2, 1
+  LE_IFX_VOC_DEPTH(18),
+
+  /// mono, a stereo carrier, or each side by itself, 0..2; 1
+  LE_IFX_VOC_STEREO(19),
+
+  /// 0..1, 1
+  LE_IFX_VOC_DRY_WET(20),
+
+  /// of each of the 40 bands, 0..1, 1
+  LE_IFX_VOC_LEVEL(21),
+  LE_IFX_VOC_LEVEL_LAST(60),
+  LE_IFX_VOC_PARAMS(61);
+
+  final int value;
+  const le_ifx_vocoder_param(this.value);
+
+  static le_ifx_vocoder_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_VOC_ON,
+    1 => LE_IFX_VOC_BANDS,
+    2 => LE_IFX_VOC_LOW,
+    3 => LE_IFX_VOC_HIGH,
+    4 => LE_IFX_VOC_FORMANT,
+    5 => LE_IFX_VOC_WIDTH,
+    6 => LE_IFX_VOC_RETRO,
+    7 => LE_IFX_VOC_GATE,
+    8 => LE_IFX_VOC_OUTPUT,
+    9 => LE_IFX_VOC_ATTACK,
+    10 => LE_IFX_VOC_RELEASE,
+    11 => LE_IFX_VOC_UNVOICED_SENSITIVITY,
+    12 => LE_IFX_VOC_UNVOICED_SLOW,
+    13 => LE_IFX_VOC_UNVOICED,
+    14 => LE_IFX_VOC_CARRIER,
+    15 => LE_IFX_VOC_NOISE_RATE,
+    16 => LE_IFX_VOC_NOISE_DENSITY,
+    17 => LE_IFX_VOC_ENHANCE,
+    18 => LE_IFX_VOC_DEPTH,
+    19 => LE_IFX_VOC_STEREO,
+    20 => LE_IFX_VOC_DRY_WET,
+    21 => LE_IFX_VOC_LEVEL,
+    60 => LE_IFX_VOC_LEVEL_LAST,
+    61 => LE_IFX_VOC_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_vocoder_param: $value'),
+  };
+}
+
 /// The drum sampler (SEG-109): Impulse's eight sample pads. The device's
 /// four settings come first, then each pad's LE_IMP_PAD_FIELDS settings, pad
 /// after pad (LE_IMP_PAD_INDEX). Its samples are set apart
-/// (le_engine_begin_impulse_samples). Values are in the units Live's presets
+/// (le_engine_begin_pad_samples). Values are in the units Live's presets
 /// store: dB, semitones, ms, Hz, -1..1 and 0..1 amounts, switches 0/1.
 enum le_impulse_param {
   /// dB, -36..36
@@ -10280,28 +12343,6 @@ enum le_impulse_param {
     4 => LE_IMP_PADS_BASE,
     204 => LE_IMPULSE_PARAMS,
     _ => throw ArgumentError('Unknown value for le_impulse_param: $value'),
-  };
-}
-
-/// A pad sample's settings (le_engine_add_impulse_sample), in this order:
-/// the pad (0..7), and the frames it plays from and to.
-enum le_impulse_zone_setting {
-  LE_IMP_ZONE_PAD(0),
-  LE_IMP_ZONE_START(1),
-  LE_IMP_ZONE_END(2),
-  LE_IMPULSE_ZONE_SETTINGS(3);
-
-  final int value;
-  const le_impulse_zone_setting(this.value);
-
-  static le_impulse_zone_setting fromValue(int value) => switch (value) {
-    0 => LE_IMP_ZONE_PAD,
-    1 => LE_IMP_ZONE_START,
-    2 => LE_IMP_ZONE_END,
-    3 => LE_IMPULSE_ZONE_SETTINGS,
-    _ => throw ArgumentError(
-      'Unknown value for le_impulse_zone_setting: $value',
-    ),
   };
 }
 
@@ -10347,6 +12388,18 @@ final class le_inst_chain extends ffi.Struct {
   /// they are added: 0..4
   @ffi.Array.multi([6])
   external ffi.Array<ffi.Float> send;
+
+  /// What its instrument's modulation wheel, pressure and slide rest at,
+  /// 0..1; below 0, as those of the rack it is in, which rest at 0. A wheel or
+  /// pressure above it takes its place.
+  @ffi.Float()
+  external double modulation;
+
+  @ffi.Float()
+  external double pressure;
+
+  @ffi.Float()
+  external double slide;
 }
 
 /// A sound an effect plays, an impulse response: `frames` frames of each of
@@ -10434,6 +12487,10 @@ final class le_inst_route extends ffi.Struct {
   /// 0/1: ordinary notes and controllers
   @ffi.Int32()
   external int midi_enabled;
+
+  /// 0/1: starts nothing; what it holds goes on
+  @ffi.Int32()
+  external int resting;
 
   /// 0..LE_MAX_MIDI_PORTS-1
   @ffi.Int32()
@@ -11020,6 +13077,313 @@ final class le_mix_settings extends ffi.Struct {
   external ffi.Array<ffi.Int32> lane_count;
 }
 
+/// Plays the keys held one after another, in time with the song.
+enum le_nfx_arp_param {
+  /// the order: 0 up, 1 down, 2 up and down, 3 down and up, 4
+  /// and 5 those with the ends twice, 6 converge, 7 diverge,
+  /// 8 both, 9 the highest between, 10 and back, 11 the
+  /// lowest between, 12 and back, 13 as struck, 14 all at
+  /// once, 15 random, 16 every key once at random, 17 one
+  /// random order
+  LE_NFX_ARP_MODE(0),
+
+  /// the step it starts at, -8..8
+  LE_NFX_ARP_OFFSET(1),
+
+  /// how often it plays, 0..16; 0: on and on
+  LE_NFX_ARP_REPEATS(2),
+
+  /// 0/1: RATE, not TIME, says how long a step is
+  LE_NFX_ARP_SYNC(3),
+
+  /// 1/32 to 4 quarter notes, 0..13
+  LE_NFX_ARP_RATE(4),
+
+  /// 10..1000 ms
+  LE_NFX_ARP_TIME(5),
+
+  /// how much of a step a key lasts, 1..200 %
+  LE_NFX_ARP_GATE(6),
+
+  /// the pattern starts again: 0 never, 1 with each new key,
+  /// 2 every RESTART_BEATS
+  LE_NFX_ARP_RESTART(7),
+
+  /// a quarter note to 4 bars, 0..14
+  LE_NFX_ARP_RESTART_BEATS(8),
+
+  /// 0/1: it goes on once the keys are let go
+  LE_NFX_ARP_HOLD(9),
+
+  /// DISTANCE is in 0 semitones, 1 steps of the major scale of
+  /// KEY, 2 of the minor
+  LE_NFX_ARP_SCALE(10),
+
+  /// 0..11
+  LE_NFX_ARP_KEY(11),
+
+  /// how often it moves by DISTANCE, 0..8
+  LE_NFX_ARP_OCTAVES(12),
+
+  /// -24..24
+  LE_NFX_ARP_DISTANCE(13),
+
+  /// 0/1: velocities go to TARGET over DECAY
+  LE_NFX_ARP_VELOCITY(14),
+
+  /// 0/1: and again each time the pattern starts again
+  LE_NFX_ARP_VELOCITY_RESTART(15),
+
+  /// 10..60000 ms
+  LE_NFX_ARP_DECAY(16),
+
+  /// 0..127
+  LE_NFX_ARP_TARGET(17),
+
+  /// 0/1: random never moves a key the last of OCTAVES
+  LE_NFX_ARP_FEWER_OCTAVES(18),
+  LE_NFX_ARP_PARAMS(19);
+
+  final int value;
+  const le_nfx_arp_param(this.value);
+
+  static le_nfx_arp_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_ARP_MODE,
+    1 => LE_NFX_ARP_OFFSET,
+    2 => LE_NFX_ARP_REPEATS,
+    3 => LE_NFX_ARP_SYNC,
+    4 => LE_NFX_ARP_RATE,
+    5 => LE_NFX_ARP_TIME,
+    6 => LE_NFX_ARP_GATE,
+    7 => LE_NFX_ARP_RESTART,
+    8 => LE_NFX_ARP_RESTART_BEATS,
+    9 => LE_NFX_ARP_HOLD,
+    10 => LE_NFX_ARP_SCALE,
+    11 => LE_NFX_ARP_KEY,
+    12 => LE_NFX_ARP_OCTAVES,
+    13 => LE_NFX_ARP_DISTANCE,
+    14 => LE_NFX_ARP_VELOCITY,
+    15 => LE_NFX_ARP_VELOCITY_RESTART,
+    16 => LE_NFX_ARP_DECAY,
+    17 => LE_NFX_ARP_TARGET,
+    18 => LE_NFX_ARP_FEWER_OCTAVES,
+    19 => LE_NFX_ARP_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_arp_param: $value'),
+  };
+}
+
+/// Up to six notes with each note.
+enum le_nfx_chord_param {
+  /// semitones, -36..36; 0, or one before it: no note
+  LE_NFX_CHORD_SHIFT_1(0),
+
+  /// of the note's velocity, 0.01..2
+  LE_NFX_CHORD_VELOCITY_1(6),
+
+  /// 0..1
+  LE_NFX_CHORD_CHANCE_1(12),
+  LE_NFX_CHORD_PARAMS(18);
+
+  final int value;
+  const le_nfx_chord_param(this.value);
+
+  static le_nfx_chord_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_CHORD_SHIFT_1,
+    6 => LE_NFX_CHORD_VELOCITY_1,
+    12 => LE_NFX_CHORD_CHANCE_1,
+    18 => LE_NFX_CHORD_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_chord_param: $value'),
+  };
+}
+
+/// Gives every key the same length.
+enum le_nfx_length_param {
+  /// it plays when a key is 0 struck, 1 let go
+  LE_NFX_LENGTH_TRIGGER(0),
+
+  /// 0/1: until the first key after all were let go
+  LE_NFX_LENGTH_LATCH(1),
+
+  /// 0/1: BEATS, not TIME, says how long
+  LE_NFX_LENGTH_SYNC(2),
+
+  /// 1/16 to 1 quarter notes, 1..9; 0: no notes
+  LE_NFX_LENGTH_BEATS(3),
+
+  /// 10..60000 ms
+  LE_NFX_LENGTH_TIME(4),
+
+  /// how much of it, 1..200 %
+  LE_NFX_LENGTH_GATE(5),
+
+  /// of a key let go: its velocity then, not when it was
+  /// struck, 0..100 %
+  LE_NFX_LENGTH_BALANCE(6),
+
+  /// softer the longer it was held, 10..60000 ms; the
+  /// most: no softer
+  LE_NFX_LENGTH_DECAY(7),
+
+  /// and high keys later, -1..1
+  LE_NFX_LENGTH_KEY_SCALE(8),
+  LE_NFX_LENGTH_PARAMS(9);
+
+  final int value;
+  const le_nfx_length_param(this.value);
+
+  static le_nfx_length_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_LENGTH_TRIGGER,
+    1 => LE_NFX_LENGTH_LATCH,
+    2 => LE_NFX_LENGTH_SYNC,
+    3 => LE_NFX_LENGTH_BEATS,
+    4 => LE_NFX_LENGTH_TIME,
+    5 => LE_NFX_LENGTH_GATE,
+    6 => LE_NFX_LENGTH_BALANCE,
+    7 => LE_NFX_LENGTH_DECAY,
+    8 => LE_NFX_LENGTH_KEY_SCALE,
+    9 => LE_NFX_LENGTH_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_length_param: $value'),
+  };
+}
+
+/// Moves notes by PITCH.
+enum le_nfx_pitch_param {
+  /// semitones, -128..128
+  LE_NFX_PITCH_PITCH(0),
+
+  /// 0..127
+  LE_NFX_PITCH_LOWEST(1),
+
+  /// 0..127, from the lowest
+  LE_NFX_PITCH_RANGE(2),
+
+  /// 0 plays the notes in the range only, 1 wraps what comes
+  /// out into it, 2 holds it to its ends
+  LE_NFX_PITCH_MODE(3),
+  LE_NFX_PITCH_PARAMS(4);
+
+  final int value;
+  const le_nfx_pitch_param(this.value);
+
+  static le_nfx_pitch_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_PITCH_PITCH,
+    1 => LE_NFX_PITCH_LOWEST,
+    2 => LE_NFX_PITCH_RANGE,
+    3 => LE_NFX_PITCH_MODE,
+    4 => LE_NFX_PITCH_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_pitch_param: $value'),
+  };
+}
+
+/// Moves notes by chance: by SCALE semitones times 1 to CHOICES.
+enum le_nfx_random_param {
+  /// 0..1
+  LE_NFX_RANDOM_CHANCE(0),
+
+  /// 1..24
+  LE_NFX_RANDOM_CHOICES(1),
+
+  /// 1..24
+  LE_NFX_RANDOM_SCALE(2),
+
+  /// 0 up, 1 down, 2 both
+  LE_NFX_RANDOM_SIGN(3),
+
+  /// 0/1: one after another, not by chance
+  LE_NFX_RANDOM_ALTERNATE(4),
+  LE_NFX_RANDOM_PARAMS(5);
+
+  final int value;
+  const le_nfx_random_param(this.value);
+
+  static le_nfx_random_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_RANDOM_CHANCE,
+    1 => LE_NFX_RANDOM_CHOICES,
+    2 => LE_NFX_RANDOM_SCALE,
+    3 => LE_NFX_RANDOM_SIGN,
+    4 => LE_NFX_RANDOM_ALTERNATE,
+    5 => LE_NFX_RANDOM_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_random_param: $value'),
+  };
+}
+
+/// Gives each of an octave's notes another.
+enum le_nfx_scale_param {
+  /// the key the octave starts at, 0..11
+  LE_NFX_SCALE_BASE(0),
+
+  /// semitones, -36..36
+  LE_NFX_SCALE_TRANSPOSE(1),
+
+  /// 0/1: none moves by more than 6 semitones
+  LE_NFX_SCALE_FOLD(2),
+
+  /// 0..127: the notes from here on
+  LE_NFX_SCALE_LOWEST(3),
+
+  /// 0..128: up to this many above are given another
+  LE_NFX_SCALE_RANGE(4),
+
+  /// and the notes, in semitones from the octave's start,
+  /// 0..12; -1: none
+  LE_NFX_SCALE_NOTE_0(5),
+  LE_NFX_SCALE_PARAMS(17);
+
+  final int value;
+  const le_nfx_scale_param(this.value);
+
+  static le_nfx_scale_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_SCALE_BASE,
+    1 => LE_NFX_SCALE_TRANSPOSE,
+    2 => LE_NFX_SCALE_FOLD,
+    3 => LE_NFX_SCALE_LOWEST,
+    4 => LE_NFX_SCALE_RANGE,
+    5 => LE_NFX_SCALE_NOTE_0,
+    17 => LE_NFX_SCALE_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_scale_param: $value'),
+  };
+}
+
+/// Velocities from LOWEST to LOWEST + RANGE, curved, come out from MIN_OUT to
+/// MAX_OUT.
+enum le_nfx_velocity_param {
+  /// -1..1: louder or softer throughout
+  LE_NFX_VEL_DRIVE(0),
+
+  /// -1..1: away from the middle, or towards it
+  LE_NFX_VEL_COMPAND(1),
+
+  /// 0..127: the most a velocity is off by
+  LE_NFX_VEL_RANDOM(2),
+
+  /// outside the range: 0 the nearest end, 1 no note; 2 every
+  /// note at MAX_OUT
+  LE_NFX_VEL_MODE(3),
+
+  /// 0..127, as those below
+  LE_NFX_VEL_MAX_OUT(4),
+  LE_NFX_VEL_MIN_OUT(5),
+  LE_NFX_VEL_RANGE(6),
+  LE_NFX_VEL_LOWEST(7),
+  LE_NFX_VEL_PARAMS(8);
+
+  final int value;
+  const le_nfx_velocity_param(this.value);
+
+  static le_nfx_velocity_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_VEL_DRIVE,
+    1 => LE_NFX_VEL_COMPAND,
+    2 => LE_NFX_VEL_RANDOM,
+    3 => LE_NFX_VEL_MODE,
+    4 => LE_NFX_VEL_MAX_OUT,
+    5 => LE_NFX_VEL_MIN_OUT,
+    6 => LE_NFX_VEL_RANGE,
+    7 => LE_NFX_VEL_LOWEST,
+    8 => LE_NFX_VEL_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_velocity_param: $value'),
+  };
+}
+
 enum le_operator_param {
   /// 0..10
   LE_OPERATOR_ALGORITHM(392),
@@ -11271,6 +13635,27 @@ final class le_output_fx_snapshot extends ffi.Struct {
 
   @ffi.Array.multi([64, 32])
   external ffi.Array<ffi.Array<ffi.Float>> params;
+}
+
+/// A pad sample's settings (le_engine_add_pad_sample), in this order: the
+/// pad (0..7), and the frames it plays from and to (which the Drum Sampler
+/// does not read: its own settings say).
+enum le_pad_sample_setting {
+  LE_PAD_SAMPLE_PAD(0),
+  LE_PAD_SAMPLE_START(1),
+  LE_PAD_SAMPLE_END(2),
+  LE_PAD_SAMPLE_SETTINGS(3);
+
+  final int value;
+  const le_pad_sample_setting(this.value);
+
+  static le_pad_sample_setting fromValue(int value) => switch (value) {
+    0 => LE_PAD_SAMPLE_PAD,
+    1 => LE_PAD_SAMPLE_START,
+    2 => LE_PAD_SAMPLE_END,
+    3 => LE_PAD_SAMPLE_SETTINGS,
+    _ => throw ArgumentError('Unknown value for le_pad_sample_setting: $value'),
+  };
 }
 
 /// Why the most recent take stopped (le_snapshot.perf_stop_reason). NONE while
@@ -12181,6 +14566,104 @@ enum le_sampler_param {
     229 => LE_SMP_LAYER_CROSSFADE,
     230 => LE_SAMPLER_PARAMS,
     _ => throw ArgumentError('Unknown value for le_sampler_param: $value'),
+  };
+}
+
+/// A zone's warping. The markers tie `point_count` (2 to
+/// LE_SAMPLER_WARP_POINTS_MAX) frames to the beats they fall on, both
+/// ascending. A segment is `grid` beats long (0..64), or, when that is 0,
+/// runs from one transient to the next: `onsets` holds `onset_count`
+/// ascending frames within the sample (none plays quarter beats). `envelope`
+/// is 0..1: how long each segment takes to die away, or 1 to hold its level.
+/// Re-Pitch reads only the markers.
+final class le_sampler_warp extends ffi.Struct {
+  /// le_sampler_warp_mode
+  @ffi.Int32()
+  external int mode;
+
+  /// le_sampler_warp_repeat
+  @ffi.Int32()
+  external int repeat;
+
+  @ffi.Double()
+  external double grid;
+
+  @ffi.Float()
+  external double envelope;
+
+  @ffi.Int32()
+  external int point_count;
+
+  external ffi.Pointer<ffi.Double> frames;
+
+  external ffi.Pointer<ffi.Double> beats;
+
+  external ffi.Pointer<ffi.Int32> onsets;
+
+  @ffi.Int32()
+  external int onset_count;
+
+  static ffi.Pointer<le_sampler_warp> $allocate(
+    ffi.Allocator $allocator, {
+    required int mode,
+    required int repeat,
+    required double grid,
+    required double envelope,
+    required int point_count,
+    required ffi.Pointer<ffi.Double> frames,
+    required ffi.Pointer<ffi.Double> beats,
+    required ffi.Pointer<ffi.Int32> onsets,
+    required int onset_count,
+  }) => $allocator<le_sampler_warp>()
+    ..ref.mode = mode
+    ..ref.repeat = repeat
+    ..ref.grid = grid
+    ..ref.envelope = envelope
+    ..ref.point_count = point_count
+    ..ref.frames = frames
+    ..ref.beats = beats
+    ..ref.onsets = onsets
+    ..ref.onset_count = onset_count;
+}
+
+/// How a warped zone follows the song's tempo: in segments, each at the
+/// note's pitch, or by the speed it is read at.
+enum le_sampler_warp_mode {
+  LE_SAMPLER_WARP_BEATS(0),
+  LE_SAMPLER_WARP_REPITCH(1),
+  LE_SAMPLER_WARP_MODES(2);
+
+  final int value;
+  const le_sampler_warp_mode(this.value);
+
+  static le_sampler_warp_mode fromValue(int value) => switch (value) {
+    0 => LE_SAMPLER_WARP_BEATS,
+    1 => LE_SAMPLER_WARP_REPITCH,
+    2 => LE_SAMPLER_WARP_MODES,
+    _ => throw ArgumentError('Unknown value for le_sampler_warp_mode: $value'),
+  };
+}
+
+/// What fills the time a segment leaves when the song is slower than the
+/// sample: silence, or the segment's second half over again, forward or back
+/// and forth.
+enum le_sampler_warp_repeat {
+  LE_SAMPLER_WARP_REPEAT_OFF(0),
+  LE_SAMPLER_WARP_REPEAT_FORWARD(1),
+  LE_SAMPLER_WARP_REPEAT_BACK_AND_FORTH(2),
+  LE_SAMPLER_WARP_REPEATS(3);
+
+  final int value;
+  const le_sampler_warp_repeat(this.value);
+
+  static le_sampler_warp_repeat fromValue(int value) => switch (value) {
+    0 => LE_SAMPLER_WARP_REPEAT_OFF,
+    1 => LE_SAMPLER_WARP_REPEAT_FORWARD,
+    2 => LE_SAMPLER_WARP_REPEAT_BACK_AND_FORTH,
+    3 => LE_SAMPLER_WARP_REPEATS,
+    _ => throw ArgumentError(
+      'Unknown value for le_sampler_warp_repeat: $value',
+    ),
   };
 }
 

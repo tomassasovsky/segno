@@ -22,6 +22,17 @@
 extern "C" {
 #endif
 
+/* The song's beats, in quarter notes, at the next frame played. */
+typedef struct le_inst_beat {
+  float bpm;    /* <= 0: no tempo */
+  double frame; /* what one frame is */
+  double bar;
+  double at;    /* where the song is, while it has beats to follow */
+  double lap;   /* and after how many it is back at 0; 0: never */
+  int running;  /* whether it has any */
+  int jumped;   /* set for an effect: the song is not where it had counted to */
+} le_inst_beat;
+
 /* One effect. Parameter 0 of every effect is On, which the strip handles:
  * an effect that is off passes its input through. */
 typedef struct le_inst_fx {
@@ -44,6 +55,13 @@ typedef struct le_inst_fx {
   void (*set_values)(void* d, const float* values);
   /* the tempo, before a block; NULL for an effect that takes none */
   void (*set_tempo)(void* d, float bpm);
+  /* Where the song is, before a block, for an effect whose doings have a
+   * place in it; NULL for the others. `at` goes on when a loop starts over,
+   * and at the tempo by itself when there is no song to follow. */
+  void (*set_beat)(void* d, const le_inst_beat* beat);
+  /* whether it counts the frames to what it does next, and so has to run
+   * through silence too */
+  int counts;
   /* forgets the sound so far, on the audio thread, a bounded piece a call:
    * 1 once all of it is gone. NULL for an effect that keeps none */
   int (*reset)(void* d);
@@ -52,6 +70,9 @@ typedef struct le_inst_fx {
   /* The frames it plays behind what it is handed, its dry sound with them,
    * at these clamped values; NULL for none. */
   int32_t (*latency)(int32_t sample_rate, const float* values);
+  /* The frames it can play nothing for before sound it keeps comes out, at
+   * these clamped values; NULL where that is never ten seconds. */
+  int32_t (*holds)(int32_t sample_rate, const float* values);
 } le_inst_fx;
 
 /* The entry for `id`, or NULL when it names no effect. */
@@ -67,19 +88,24 @@ typedef struct le_fx_strip le_fx_strip;
 int32_t le_fx_strip_new(int32_t sample_rate, const int32_t* effects, int32_t count,
                         const float* values, const le_inst_fx_sound* sounds, le_fx_strip** out);
 
-/* Whether any of its effects keeps sound to play later (a delay). */
-int le_fx_strip_keeps(const le_fx_strip* s);
+/* The frames it can play nothing for before sound it keeps (a delay) comes
+ * out; 0 when none of its effects keeps any. */
+int32_t le_fx_strip_keeps(const le_fx_strip* s);
 
 /* The frames it plays behind what it was handed, at the values it was built
  * with; NULL is none. */
 int32_t le_fx_strip_latency(const le_fx_strip* s);
 
+/* Whether one of its effects `counts`; 0 for NULL. */
+int le_fx_strip_counts(const le_fx_strip* s);
+
 /* Off the audio thread; NULL is nothing. */
 void le_fx_strip_free(le_fx_strip* s);
 
 /* Audio thread. At most LE_FX_STRIP_FRAMES frames through the strip, in
- * place. `bpm` <= 0: no tempo. */
-void le_fx_strip_run(le_fx_strip* s, float* left, float* right, int32_t frames, float bpm);
+ * place. */
+void le_fx_strip_run(le_fx_strip* s, float* left, float* right, int32_t frames,
+                     const le_inst_beat* beat);
 
 /* Audio thread. As le_fx_slot_cut; NULL is nothing. */
 void le_fx_strip_cut(le_fx_strip* s);
@@ -117,8 +143,9 @@ int32_t le_fx_slot_set_params(le_fx_slot* s, int32_t index, int32_t effect, cons
 int le_fx_slot_live(const le_fx_slot* s);
 
 /* Audio thread. Runs a block of the slot's bus through its effects, in
- * place. `bpm` <= 0: no tempo. */
-void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames, float bpm);
+ * place. */
+void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames,
+                        const le_inst_beat* beat);
 
 /* Audio thread. Silences what the effects still ring with at once; they play
  * on, from silence, with what comes next. */

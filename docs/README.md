@@ -11,8 +11,9 @@ so it can disagree with the code.
 
 | Document | Contents |
 | --- | --- |
-| [`PROGRESS.md`](PROGRESS.md) | Project status: the active work threads, how to build and test, the architecture, what is done, and the roadmap. Updated as work lands. |
-| [`TRACKING.md`](TRACKING.md) | How work is tracked in the Jira project SEG: the board, the pipeline stages, the gate labels, the merge gate and auto-merge rules. |
+| [`BUILDING.md`](BUILDING.md) | How to build and test, and the traps of the environment. |
+| [`HISTORY.md`](HISTORY.md) | What was built before 2026-12-30, the architecture and the reasons. Not added to. |
+| [`TRACKING.md`](TRACKING.md) | How work is tracked in the Jira project SEG: the board, the pipeline stages, the gate labels, the merge gate and who merges. |
 | [`RUNNING_ON_RPI.md`](RUNNING_ON_RPI.md) | Running Segno on the console (Raspberry Pi 5): how the app starts, logs, profiling, storage, the power button, touchscreen calibration, the audio interface and the on-device checklist. |
 | [`COMPANION.md`](COMPANION.md) | The companion app for tablets and phones: installing and building it, pairing it with a console, the code, the limits of this version and the checks still to do on the hardware. |
 | [`HARDWARE_VALIDATION.md`](HARDWARE_VALIDATION.md) | Checks that need real hardware and cannot run in CI, with the results of the first bench pass. |

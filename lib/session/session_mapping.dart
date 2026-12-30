@@ -217,6 +217,7 @@ SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
             },
             midi: SessionMidiInput(
               enabled: i.midi.enabled,
+              layer: i.midi.layer,
               deviceId: i.midi.deviceId,
               channel: i.midi.channel,
               low: i.midi.low,
@@ -270,6 +271,7 @@ InstrumentsWorkingCopy instrumentsFromSession(SessionInstruments instruments) =>
             },
             midi: MidiNoteInput(
               enabled: i.midi.enabled,
+              layer: i.midi.layer,
               deviceId: i.midi.deviceId,
               channel: i.midi.channel,
               low: i.midi.low,
@@ -314,6 +316,12 @@ SessionAbletonSound _sessionSoundOf(AbletonSound sound) => SessionAbletonSound(
     for (final chain in sound.chains)
       SessionSoundChain(
         sound: _sessionSoundOf(chain.sound),
+        noteEffects: _sessionEffectsOf(chain.noteEffects),
+        rests: SessionChainRests(
+          modulation: chain.rests.modulation,
+          pressure: chain.rests.pressure,
+          slide: chain.rests.slide,
+        ),
         pad: switch (chain.pad) {
           null => null,
           ChainPad(:final note, :final plays, :final choke) => SessionChainPad(
@@ -368,6 +376,12 @@ AbletonSound _soundFromSession(SessionAbletonSound sound) => AbletonSound(
     for (final chain in sound.chains)
       AbletonChain(
         sound: _soundFromSession(chain.sound),
+        noteEffects: _effectsFromSession(chain.noteEffects),
+        rests: ChainRests(
+          modulation: chain.rests.modulation,
+          pressure: chain.rests.pressure,
+          slide: chain.rests.slide,
+        ),
         pad: switch (chain.pad) {
           null => null,
           SessionChainPad(:final note, :final plays, :final choke) => ChainPad(

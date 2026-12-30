@@ -292,11 +292,6 @@ class FootLengthProjection extends Equatable {
         _ => true,
       };
 
-  /// Whether the visible bank holds any recording.
-  bool get bankHasContent =>
-      [for (var slot = 0; slot < 4; slot++) trackAt(slot)]
-          .any((track) => track.hasContent);
-
   @override
   List<Object?> get props => [bank, cursor, tracks];
 }

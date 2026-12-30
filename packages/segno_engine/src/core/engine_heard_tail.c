@@ -36,6 +36,7 @@
 #include "engine_fx.h"
 #include "engine_instruments.h" /* le_source_is_instrument */
 #include "engine_internal.h"
+#include "engine_own_rate.h" /* le_own_fill */
 #include "rt_alloc.h"
 
 enum {
@@ -211,8 +212,21 @@ static void le_heard_tail_end(le_engine* e, int t) {
   (void)le_ring_push(&e->evt_ring, evt); /* a full ring: no tail */
 }
 
+/* The frames of a tail this block of [frames] may add on track [t]. A piece of
+ * a loop at a rate of its own is made before it is added to (SEG-288), which
+ * takes longer than the adding: twice the block's time there, so that a tail
+ * published late still catches up. */
+static int32_t le_heard_tail_most(const le_engine* e, int t,
+                                  const le_heard_tail* j, uint32_t frames) {
+  return frames < LE_HEARD_TAIL_ADD_BUDGET / 2 &&
+                 le_own_needs(le_own_at(e, t, j->slot)) != NULL
+             ? 2 * (int32_t)frames
+             : LE_HEARD_TAIL_ADD_BUDGET;
+}
+
 /* Adds what is due of track [t]'s published tail, or lets go of it. */
-static void le_heard_tail_add(le_engine* e, int t, le_heard_tail* j) {
+static void le_heard_tail_add(le_engine* e, int t, le_heard_tail* j,
+                              uint32_t frames) {
   le_track* tr = &e->tracks[t];
   const int32_t live = load_i32(&tr->lanes[0].a_live);
   /* Still the last pass's tail, on the take it ended (no capture since, or
@@ -229,8 +243,13 @@ static void le_heard_tail_add(le_engine* e, int t, le_heard_tail* j) {
   int32_t upto = (int32_t)(e->fx_clock_base - j->start_clock);
   if (upto < 0 || upto > j->most) upto = j->most;
   if (keep && upto > j->done) {
+    const int32_t most = le_heard_tail_most(e, t, j, frames);
     int32_t n = upto - j->done;
-    if (n > LE_HEARD_TAIL_ADD_BUDGET) n = LE_HEARD_TAIL_ADD_BUDGET;
+    if (n > most) n = most;
+    const int32_t first = n < j->len - j->q ? n : j->len - j->q;
+    const int32_t lanes = le_lanes_active(tr);
+    (void)le_own_fill(e, t, j->slot, lanes, j->q, first);
+    (void)le_own_fill(e, t, j->slot, lanes, 0, n - first);
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       if (!((j->lanes >> l) & 1u) || j->out[l] == NULL) continue;
       float* pl;
@@ -268,14 +287,14 @@ static void le_heard_tail_add(le_engine* e, int t, le_heard_tail* j) {
   atomic_store_explicit(&j->a_state, LE_HEARD_TAIL_DONE, memory_order_release);
 }
 
-void le_heard_tail_block(le_engine* e, int tc) {
+void le_heard_tail_block(le_engine* e, int tc, uint32_t frames) {
   for (int t = 0; t < tc; ++t) {
     if (e->heard_pass[t].capturing && !le_heard_track_may_write(e, t)) {
       le_heard_tail_end(e, t);
     }
     le_heard_tail* j =
         atomic_load_explicit(&e->heard_tail[t], memory_order_acquire);
-    if (j != NULL) le_heard_tail_add(e, t, j);
+    if (j != NULL) le_heard_tail_add(e, t, j, frames);
   }
 }
 

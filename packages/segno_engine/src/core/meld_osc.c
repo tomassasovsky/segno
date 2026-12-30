@@ -7,6 +7,7 @@
 #include <pthread.h>
 #include <string.h>
 
+#include "engine_fx_simd.h"
 #include "le_math.h"
 
 #define MO_PI 3.14159265358979323846
@@ -171,6 +172,7 @@ static float mo_r44(le_meld_osc* o, float (*gen)(le_meld_osc*)) {
  * increment dt: -(p/dt - 1)^2 after it, ((p - (1 - dt))/dt)^2 before it,
  * halved. */
 static float basic_blep(float p, float dt) {
+  if (!(p < dt) && !(p > 1.0f - dt)) return 0.0f; /* most of the cycle */
   float after = p / dt + -1.0f;
   after = 0.0f - after * after;
   if (!(p < dt)) after = 0.0f;
@@ -189,6 +191,7 @@ static float basic_from(float p, float at) {
 
 /* The triangle's corner correction at phase p (its corner at phase 0). */
 static float basic_blamp(float p, float dt) {
+  if (!(p < dt) && !(p > 1.0f - dt)) return 0.0f;
   float after = p / dt + -1.0f;
   after = 0.0f - after * after * after;
   if (!(p < dt)) after = 0.0f;
@@ -703,19 +706,56 @@ static float noisy_tick(le_meld_osc* o) {
 
 /* ---- Swarm and Chord's shared parts ---- */
 
+/* basic_blep, basic_from, basic_blamp and mm_sin on four phases at once,
+ * operation for operation. */
+static inline le_f4 sc_blep4(le_f4 p, le_f4 dt) {
+  const le_f4 edge = 1.0f - dt;
+  const le_u4 near = (le_u4)(p < dt), far = (le_u4)(p > edge);
+  if (!le_u4_any(near | far)) return le_f4_set1(0.0f);
+  const le_f4 a = p / dt + -1.0f;
+  const le_f4 b = (p - edge) / dt;
+  return (le_f4_keep(b * b, far) + le_f4_keep(0.0f - a * a, near)) * 0.5f;
+}
+
+static inline le_f4 sc_from4(le_f4 p, float at) {
+  const le_f4 q = p + -at;
+  return le_f4_pick((le_u4)(q < 0.0f), q + 1.0f, q);
+}
+
+static inline le_f4 sc_blamp4(le_f4 p, le_f4 dt) {
+  const le_u4 near = (le_u4)(p < dt), far = (le_u4)(p > 1.0f - dt);
+  if (!le_u4_any(near | far)) return le_f4_set1(0.0f);
+  const le_f4 a = p / dt + -1.0f;
+  const le_f4 b = (p + -1.0f) / dt + 1.0f;
+  return (le_f4_keep(b * b * b, far) + le_f4_keep(0.0f - a * a * a, near)) / 6.0f;
+}
+
+static inline le_f4 sc_sin4(le_f4 p) {
+  const le_f4 up = le_f4_fma(p, le_f4_set1(4.0f), le_f4_set1(-3.0f));
+  const le_f4 t = (1.0f - le_f4_abs(2.0f - le_f4_abs(up))) * 1.57079637f;
+  const le_f4 t2 = t * t;
+  le_f4 c = le_f4_fma(t2, le_f4_set1(-0.000182845673f), le_f4_set1(0.00830482505f));
+  c = le_f4_fma(t2, c, le_f4_set1(-0.166649491f));
+  c = le_f4_fma(t2, c, le_f4_set1(0.999998331f));
+  return t * c;
+}
+
 /* The saw both play: 2p below half a cycle, 2(p - 1) above, with the
  * two-sample correction at the step (basic_blep halved, doubled back
  * without fusing). Swarm Saw and Chord use it. */
-static float sc_saw(float p, float dt) {
-  const float a = 0.5f > p ? p : p + -1.0f;
-  const float b = basic_blep(basic_from(p, 0.5f), dt);
+static inline le_f4 sc_saw4(le_f4 p, le_f4 dt) {
+  const le_f4 a = le_f4_pick((le_u4)(0.5f > p), p, p + -1.0f);
+  const le_f4 b = sc_blep4(sc_from4(p, 0.5f), dt);
   return (a + a) - (b + b);
 }
 
-/* One step of a phase: up by the increment, less a whole cycle past 1. */
-static float sc_advance(float p, float inc) {
-  const float n = p + inc;
-  return n >= 1.0f ? n + -1.0f : n;
+/* A step of four phases: up by the increment, less a whole cycle past 1.
+ * Returns the phases before it. */
+static inline le_f4 sc_advance4(float* ph, le_f4 inc) {
+  const le_f4 p = le_f4_load(ph);
+  const le_f4 n = p + inc;
+  le_f4_store(ph, le_f4_pick((le_u4)(n >= 1.0f), n + -1.0f, n));
+  return p;
 }
 
 /* The odd polynomial of the quarter sine, sin(t) for t in [0, pi/2]. */
@@ -882,28 +922,29 @@ static void swarm_update(le_meld_osc* o) {
   }
 }
 
-/* The wave at phase p (read before its step) with increment inc. */
-static float swarm_wave(int32_t type, float p, float inc) {
-  const float dt = fabsf(inc);
+/* The wave at four phases (read before their step) with increments inc. */
+static inline le_f4 swarm_wave(int32_t type, le_f4 p, le_f4 inc) {
+  const le_f4 dt = le_f4_abs(inc);
   switch (type) {
     case LE_MELD_OSC_SWARM_SINE:
-      return mm_sin(p);
+      return sc_sin4(p);
     case LE_MELD_OSC_SWARM_TRIANGLE: {
       /* the triangle with a corner correction at a quarter and three
        * quarters of the cycle */
-      const float d8 = dt * 8.0f;
-      const float t = 1.0f - fabsf(2.0f - fabsf(p * 4.0f + -3.0f));
-      const float b1 = d8 * basic_blamp(basic_from(p, 0.25f), dt);
-      const float b2 = d8 * basic_blamp(basic_from(p, 0.75f), dt);
+      const le_f4 d8 = dt * 8.0f;
+      const le_f4 t = 1.0f - le_f4_abs(2.0f - le_f4_abs(p * 4.0f + -3.0f));
+      const le_f4 b1 = d8 * sc_blamp4(sc_from4(p, 0.25f), dt);
+      const le_f4 b2 = d8 * sc_blamp4(sc_from4(p, 0.75f), dt);
       return b2 + (t - b1);
     }
     case LE_MELD_OSC_SWARM_SAW:
-      return sc_saw(p, dt);
+      return sc_saw4(p, dt);
     default: {
       /* the square, +1 below half a cycle, corrected at both steps */
-      const float b0 = basic_blep(p, dt);
-      const float bh = basic_blep(basic_from(p, 0.5f), dt);
-      return ((0.5f > p ? 1.0f : -1.0f) + (b0 + b0)) - (bh + bh);
+      const le_f4 one = le_f4_set1(1.0f);
+      const le_f4 b0 = sc_blep4(p, dt);
+      const le_f4 bh = sc_blep4(sc_from4(p, 0.5f), dt);
+      return (le_f4_pick((le_u4)(0.5f > p), one, -one) + (b0 + b0)) - (bh + bh);
     }
   }
 }
@@ -918,16 +959,13 @@ static float swarm_tick(le_meld_osc* o) {
     swarm_stacks(o, o->s.swarm.m2.cur);
   }
   const float wa = o->s.swarm.wa, wb = o->s.swarm.wb;
-  float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-  for (int g = 0; g < 3; ++g) {
-    for (int l = 0; l < 4; ++l) {
-      const int32_t ka = 4 * g + l, kb = LE_MELD_SWARM_LANES + ka;
-      const float pa = o->s.swarm.ph[ka], pb = o->s.swarm.ph[kb];
-      const float ia = o->s.swarm.inc[ka], ib = o->s.swarm.inc[kb];
-      o->s.swarm.ph[ka] = sc_advance(pa, ia);
-      o->s.swarm.ph[kb] = sc_advance(pb, ib);
-      acc[l] = acc[l] + (wa * swarm_wave(o->type, pa, ia) + wb * swarm_wave(o->type, pb, ib));
-    }
+  le_f4 acc = le_f4_set1(0.0f);
+  for (int32_t ka = 0; ka < LE_MELD_SWARM_LANES; ka += 4) {
+    const int32_t kb = LE_MELD_SWARM_LANES + ka;
+    const le_f4 ia = le_f4_load(&o->s.swarm.inc[ka]), ib = le_f4_load(&o->s.swarm.inc[kb]);
+    const le_f4 pa = sc_advance4(&o->s.swarm.ph[ka], ia);
+    const le_f4 pb = sc_advance4(&o->s.swarm.ph[kb], ib);
+    acc = acc + (wa * swarm_wave(o->type, pa, ia) + wb * swarm_wave(o->type, pb, ib));
   }
   return ((acc[0] + acc[1]) + (acc[2] + acc[3])) * 0.288675129f;
 }
@@ -1106,14 +1144,10 @@ static float chord_tick(le_meld_osc* o) {
     o->s.chord.left = MO_CHORD_UPDATE;
   }
   const float wa = o->s.chord.wa, wb = o->s.chord.wb;
-  float acc[4];
-  for (int t = 0; t < 4; ++t) {
-    const float pa = o->s.chord.ph[t], pb = o->s.chord.ph[4 + t];
-    const float ia = o->s.chord.inc[t], ib = o->s.chord.inc[4 + t];
-    o->s.chord.ph[t] = sc_advance(pa, ia);
-    o->s.chord.ph[4 + t] = sc_advance(pb, ib);
-    acc[t] = wa * sc_saw(pa, fabsf(ia)) + wb * sc_saw(pb, fabsf(ib));
-  }
+  const le_f4 ia = le_f4_load(&o->s.chord.inc[0]), ib = le_f4_load(&o->s.chord.inc[4]);
+  const le_f4 pa = sc_advance4(&o->s.chord.ph[0], ia);
+  const le_f4 pb = sc_advance4(&o->s.chord.ph[4], ib);
+  const le_f4 acc = wa * sc_saw4(pa, le_f4_abs(ia)) + wb * sc_saw4(pb, le_f4_abs(ib));
   return ((acc[0] + acc[1]) + (acc[2] + acc[3])) * 0.3f;
 }
 

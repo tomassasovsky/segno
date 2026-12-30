@@ -15,6 +15,7 @@ import 'package:instrument_repository/src/models/sound_library.dart';
 import 'package:instrument_repository/src/models/working_copy.dart';
 import 'package:instrument_repository/src/note_dispatcher.dart';
 import 'package:instrument_repository/src/route_compiler.dart';
+import 'package:instrument_repository/src/sample_warp.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
 
@@ -30,6 +31,14 @@ Future<Float32List?> _noWavetables(String name) async => null;
 typedef SampleReader = Future<LiveSample?> Function(String place);
 
 Future<LiveSample?> _noSamples(String place) async => null;
+
+/// A zone a sound plays, read: its settings in the engine's order, its
+/// sample, and how the sample follows the tempo.
+typedef _ReadZone = ({
+  List<double> settings,
+  LiveSample sample,
+  InstrumentSampleWarp? warp,
+});
 
 /// What one engine slot was last given: a patch index and its three
 /// parameters, a device, the saved sound its values come from and its
@@ -171,26 +180,27 @@ class InstrumentRepository {
     const [],
   );
 
-  /// The zones each slot's sample player was handed, or asked for and still
-  /// being read; null when none were.
-  final _zonesSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
+  /// The devices whose pads play samples ([AudioEngine.setPadSamples]).
+  static const Set<InstrumentDevice> _padDevices = {
+    InstrumentDevice.impulse,
+    InstrumentDevice.drumSampler,
+  };
 
-  /// The pad samples each slot's drum sampler was handed, or asked for and
-  /// still being read; null when none were. The engine keeps them apart
-  /// from the sample player's zones.
-  final _padsSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
+  /// The zones each slot's sample player and [_padDevices] were handed, or
+  /// asked for and still being read; null when none were. The engine keeps
+  /// each device's apart.
+  final Map<InstrumentDevice, List<List<SampleZone>?>> _zonesSent = {
+    for (final device in [InstrumentDevice.sampler, ..._padDevices])
+      device: List.filled(kMaxInstruments, null),
+  };
 
-  /// The samples each slot's zones ([_zonesMissing]) or pads
-  /// ([_padsMissing]) name that this console did not hold when they were
-  /// sent: [retryMissingSamples] sends them again once one can be read.
-  final _zonesMissing = List<Set<String>>.generate(
-    kMaxInstruments,
-    (_) => <String>{},
-  );
-  final _padsMissing = List<Set<String>>.generate(
-    kMaxInstruments,
-    (_) => <String>{},
-  );
+  /// The samples each slot's zones name that this console did not hold when
+  /// they were sent: [retryMissingSamples] sends them again once one can be
+  /// read.
+  final Map<InstrumentDevice, List<Set<String>>> _zonesMissing = {
+    for (final device in [InstrumentDevice.sampler, ..._padDevices])
+      device: List.generate(kMaxInstruments, (_) => <String>{}),
+  };
 
   /// The rack each slot was handed, or asked for and still being read; empty
   /// when it was handed none, and null when it is to be sent again.
@@ -323,6 +333,32 @@ class InstrumentRepository {
 
   /// The applied definitions.
   InstrumentsWorkingCopy get workingCopy => _state.workingCopy;
+
+  /// Has the keyboard play instrument [id]; the notes held on the one before
+  /// go on until they are let go. False when [id] is none of
+  /// [InstrumentsState.choices].
+  bool choose(String id) {
+    if (!_state.choices.any((i) => i.id == id)) return false;
+    _state = _state.copyWith(chosenId: () => id);
+    _reconcile();
+    return true;
+  }
+
+  /// Has the keyboard play the first instrument: a session was opened.
+  void chooseFirst() {
+    _state = _state.copyWith(chosenId: () => null);
+    _reconcile();
+  }
+
+  /// Has the keyboard play the instrument [step] places after the one it
+  /// plays, round from the last to the first. False with nothing to change
+  /// to.
+  bool chooseBy(int step) {
+    final choices = _state.choices;
+    if (choices.length < 2) return false;
+    final at = choices.indexOf(_state.chosen!);
+    return choose(choices[(at + step) % choices.length].id);
+  }
 
   /// Drives the engine from [next]. Returns [EngineResult.invalid] for a copy
   /// whose parameters are out of range (nothing changes); otherwise the copy
@@ -643,12 +679,12 @@ class InstrumentRepository {
         tables.fillRange(0, tables.length, '');
       }
       _effectsSent.fillRange(0, kMaxInstruments, const []);
-      _zonesSent.fillRange(0, kMaxInstruments, null);
-      _padsSent.fillRange(0, kMaxInstruments, null);
+      for (final sent in _zonesSent.values) {
+        sent.fillRange(0, kMaxInstruments, null);
+      }
       _racksSent.fillRange(0, kMaxInstruments, const []);
       for (final places in [
-        ..._zonesMissing,
-        ..._padsMissing,
+        for (final missing in _zonesMissing.values) ...missing,
         ..._effectsMissing,
         ..._racksMissing,
       ]) {
@@ -733,7 +769,11 @@ class InstrumentRepository {
       }
     }
     final attached = _attachPorts();
-    final compiled = compileRoutes(workingCopy, attached);
+    final compiled = compileRoutes(
+      workingCopy,
+      attached,
+      chosenId: _state.chosen?.id,
+    );
     if (_epoch != 0 && !_listEquals(compiled.routes, _publishedRoutes)) {
       if (_engine.setInstrumentRoutes(compiled.routes).isOk) {
         _publishedRoutes = compiled.routes;
@@ -860,16 +900,9 @@ class InstrumentRepository {
       _sendTables(slot, want.saved?.wavetables ?? const []);
     }
     // A slot that plays another device lets its samples go.
-    _sendZones(
-      slot,
-      want.device == InstrumentDevice.sampler ? want.saved : null,
-      _zonesSent,
-    );
-    _sendZones(
-      slot,
-      want.device == InstrumentDevice.impulse ? want.saved : null,
-      _padsSent,
-    );
+    for (final device in _zonesSent.keys) {
+      _sendZones(slot, device, want.device == device ? want.saved : null);
+    }
     _sendRack(
       slot,
       want.device == InstrumentDevice.rack
@@ -1080,69 +1113,77 @@ class InstrumentRepository {
   /// How many wavetables are kept read: each is at most 1 MiB.
   static const _tableCacheSize = 16;
 
-  /// Hands [slot]'s sample player ([_zonesSent]) or drum sampler
-  /// ([_padsSent]) the zones [sound] plays, each sample once read; a zone
-  /// whose sample this console does not hold is left out.
-  void _sendZones(
-    int slot,
-    AbletonSound? sound,
-    List<List<SampleZone>?> sentTo,
-  ) {
+  /// Hands [device] of [slot] the zones [sound] plays, each sample once
+  /// read; a zone whose sample this console does not hold is left out.
+  void _sendZones(int slot, InstrumentDevice device, AbletonSound? sound) {
+    final sentTo = _zonesSent[device]!;
     final zones = sound?.zones ?? const <SampleZone>[];
     final sent = sentTo[slot];
     if (sent == null ? zones.isEmpty : _listEquals(sent, zones)) return;
     sentTo[slot] = zones;
-    unawaited(_sendZonesOf(slot, sound, zones, sentTo));
+    unawaited(_sendZonesOf(slot, device, sound, zones));
   }
 
   Future<void> _sendZonesOf(
     int slot,
+    InstrumentDevice device,
     AbletonSound? sound,
     List<SampleZone> zones,
-    List<List<SampleZone>?> sentTo,
   ) async {
+    final sentTo = _zonesSent[device]!;
     final missing = <String>{};
     final read = sound == null
-        ? const <(List<double>, LiveSample)>[]
+        ? const <_ReadZone>[]
         : await _readZones(sound, missing);
     // Other zones were asked for meanwhile, or the engine started over.
     if (_disposed || !identical(sentTo[slot], zones)) return;
-    final result = identical(sentTo, _padsSent)
-        ? _engine.setImpulseSamples(slot: slot, samples: _padSamplesOf(read))
+    final result = _padDevices.contains(device)
+        ? _engine.setPadSamples(
+            slot: slot,
+            device: device,
+            samples: _padSamplesOf(read),
+          )
         : _engine.setInstrumentSamples(slot: slot, zones: _zoneSamplesOf(read));
     if (!result.isOk) sentTo[slot] = null;
-    (identical(sentTo, _padsSent) ? _padsMissing : _zonesMissing)[slot]
+    _zonesMissing[device]![slot]
       ..clear()
       ..addAll(missing);
   }
 
   /// The settings and sample of each zone [sound] plays, but for those this
   /// console does not hold, which [missing] is told.
-  Future<List<(List<double>, LiveSample)>> _readZones(
+  Future<List<_ReadZone>> _readZones(
     AbletonSound sound,
     Set<String> missing,
   ) async {
     final table = abletonDevices[sound.device];
-    final read = <(List<double>, LiveSample)>[];
+    final read = <_ReadZone>[];
     for (final zone in sound.zones) {
       final settings = table?.zoneValues(zone);
       if (settings == null) continue;
       final sample = await _sample(zone.place);
-      sample == null ? missing.add(zone.place) : read.add((settings, sample));
+      if (sample == null) {
+        missing.add(zone.place);
+        continue;
+      }
+      read.add((
+        settings: settings,
+        sample: sample,
+        warp: warpOf(zone, sample),
+      ));
     }
     return read;
   }
 
   /// The pads [read] plays, without a sample the engine does not take: it
   /// refuses all of them for one.
-  static List<ImpulseSample> _padSamplesOf(
-    List<(List<double>, LiveSample)> read,
-  ) => [
-    for (final (settings, sample) in read)
-      if (ImpulseSample(
+  static List<PadSample> _padSamplesOf(List<_ReadZone> read) => [
+    for (final (:settings, :sample, warp: _) in read)
+      if (PadSample(
             pad: settings[0].toInt(),
-            start: settings[1],
-            end: settings[2],
+            // The Drum Sampler's own settings say which part it plays.
+            start: settings.length > 1 ? settings[1] : 0,
+            end: settings.length > 2 ? settings[2] : 0,
             int16: sample.int16,
             float32: sample.float32,
             channels: sample.channels,
@@ -1154,10 +1195,8 @@ class InstrumentRepository {
   ];
 
   /// The zones [read] plays, as [_padSamplesOf].
-  static List<InstrumentSampleZone> _zoneSamplesOf(
-    List<(List<double>, LiveSample)> read,
-  ) => [
-    for (final (settings, sample) in read)
+  static List<InstrumentSampleZone> _zoneSamplesOf(List<_ReadZone> read) => [
+    for (final (:settings, :sample, :warp) in read)
       if (InstrumentSampleZone(
             settings: settings,
             int16: sample.int16,
@@ -1165,6 +1204,7 @@ class InstrumentRepository {
             channels: sample.channels,
             sampleRate: sample.sampleRate,
             markers: sample.markers,
+            warp: warp,
           )
           case final zone when zone.isValid)
         zone,
@@ -1210,10 +1250,9 @@ class InstrumentRepository {
   Future<RackLoad> _readPart(RackPart part, Set<String> missing) async {
     final sound = part.chain?.sound;
     final read = sound == null
-        ? const <(List<double>, LiveSample)>[]
+        ? const <_ReadZone>[]
         : await _readZones(sound, missing);
-    final pads =
-        abletonDevices[sound?.device]?.engine == InstrumentDevice.impulse;
+    final pads = _padDevices.contains(abletonDevices[sound?.device]?.engine);
     final tables = <Float32List>[];
     for (final name in sound?.wavetables ?? const <String>[]) {
       final frames = name.isEmpty ? null : await _readTable(name);
@@ -1232,16 +1271,16 @@ class InstrumentRepository {
     );
   }
 
-  /// Sends again the zones, pads, rack or effects of each slot that was handed
-  /// them without a sample ([_zonesMissing], [_padsMissing],
-  /// [_effectsMissing], [_racksMissing]) that can now be read: after a
+  /// Sends again the zones, rack or effects of each slot that was handed
+  /// them without a sample ([_zonesMissing], [_effectsMissing],
+  /// [_racksMissing]) that can now be read: after a
   /// drive's samples are copied in, say. A slot is sent nothing while its
   /// samples are still missing, since a new set fades the notes it is playing.
   Future<void> retryMissingSamples() async {
     var any = false;
     for (final (List<List<Object>?> sentTo, missing) in [
-      (_zonesSent, _zonesMissing),
-      (_padsSent, _padsMissing),
+      for (final MapEntry(key: device, value: sent) in _zonesSent.entries)
+        (sent, _zonesMissing[device]!),
       (_effectsSent, _effectsMissing),
       (_racksSent, _racksMissing),
     ]) {

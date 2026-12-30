@@ -2,7 +2,7 @@
 # Builds Segno.vst3, its null test and its binding test (Release, clang) and
 # runs them: every plugin against the engine's offline render, bit for bit,
 # and every control of the editors' layout against its plugin's parameters.
-# CI runs this on Linux in the native-tests job; on the Mac, install.sh
+# CI runs this on Linux in the native-benches job; on the Mac, install.sh
 # --test does the same against the installed bundle.
 #
 #   bash packages/segno_engine/vst3/test/run_null_test.sh [null test args]

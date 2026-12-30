@@ -59,6 +59,7 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     final sounds = repository.sounds;
     return InstrumentsPageState(
       runtime: repository.state,
+      selectedId: repository.state.chosen?.id,
       ableton: ableton,
       library: [
         for (final family in SoundFamily.values)
@@ -167,12 +168,14 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     }
   }
 
-  /// Shows instrument [id] on the card; the card it leaves drops its
+  /// Shows instrument [id] on the card and has the keyboard play it, so the
+  /// one being edited is the one heard; the card it leaves drops its
   /// parameter drafts.
   void select(String id) {
     if (state.dialog != null) return;
     _releaseAll();
     _discardDrafts();
+    _instruments.choose(id);
     emit(state.copyWith(selectedId: () => id));
   }
 
@@ -601,16 +604,25 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     await commitParams(id);
   }
 
-  /// Turns the selected instrument's MIDI input on or off.
-  Future<void> setMidiEnabled({required bool enabled}) async {
+  /// Turns the selected instrument's MIDI input on or off. Turned on, it is
+  /// the one the keyboard plays.
+  Future<void> setMidiEnabled({required bool enabled}) =>
+      _setMidi((midi) => midi.copyWith(enabled: enabled));
+
+  /// Makes the selected instrument a layer, which its device always plays,
+  /// or one the keyboard changes to; it is then the one it plays.
+  Future<void> setLayer({required bool layer}) =>
+      _setMidi((midi) => midi.copyWith(layer: layer));
+
+  Future<void> _setMidi(MidiNoteInput Function(MidiNoteInput midi) edit) async {
     final instrument = state.selected;
     if (instrument == null) return;
-    _told(
-      await _settings.setMidiInput(
-        instrument.id,
-        instrument.midi.copyWith(enabled: enabled),
-      ),
+    final outcome = await _settings.setMidiInput(
+      instrument.id,
+      edit(instrument.midi),
     );
+    if (outcome.isOk) _instruments.choose(instrument.id);
+    _told(outcome);
   }
 
   /// Turns the selected instrument's computer keys on or off.

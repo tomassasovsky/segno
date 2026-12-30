@@ -2,8 +2,8 @@
  * instrument_fx_convolver.h — plays stereo sound through an impulse
  * response, for the effects after an instrument (SEG-109). Exact and without
  * delay: the response's first frames are applied directly, the rest in the
- * frequency domain, in short blocks and then in long ones whose work is
- * spread over the blocks before it is heard.
+ * frequency domain, in short blocks and then in long and longer ones whose
+ * work is spread over the blocks before it is heard.
  */
 #ifndef SEGNO_INSTRUMENT_FX_CONVOLVER_H
 #define SEGNO_INSTRUMENT_FX_CONVOLVER_H

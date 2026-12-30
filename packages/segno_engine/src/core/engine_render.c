@@ -52,6 +52,7 @@
 #include "engine_fx.h"       /* fx_apply_chain(_with_gain), state teardown */
 #include "engine_heard.h"    /* the heard image (#1713) */
 #include "engine_own_rate.h" /* le_slot_read */
+#include "engine_take.h"     /* le_take_room (SEG-300) */
 #include "engine_wav.h"      /* the one native WAV writer */
 #include "../stretch/le_stretch.h" /* Pitch Unchanged over another span */
 #include "segno_engine_api.h"
@@ -595,6 +596,11 @@ int32_t le_engine_render_begin(le_engine* engine,
     le_render_free_job(j);
     return LE_ERR_CAPACITY;
   }
+  const int32_t room = le_take_room(engine, bytes);
+  if (room != LE_OK) {
+    le_render_free_job(j);
+    return room;
+  }
   j->bytes = bytes;
   j->engine = engine;
 
@@ -720,7 +726,7 @@ static void le_render_stage(le_engine* e, le_render_job* j) {
     /* An image at a rate of its own is converted as it is staged (SEG-288):
      * smaller chunks, so one keeps to the time budget. */
     int32_t n = LE_RENDER_COPY_CHUNK_FRAMES;
-    if (le_own_at(e, s->channel, s->slot) != NULL) n /= LE_OWN_READ_COST;
+    n /= le_slot_read_cost(e, s->channel, s->slot);
     if (n > s->take - at) n = s->take - at;
     if (held > 0) {
       if (held < s->take) {

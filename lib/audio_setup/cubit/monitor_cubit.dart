@@ -653,36 +653,6 @@ class MonitorCubit({
     ]);
   }
 
-  /// Replaces a modal editor's chain and reports the matching callback result.
-  // An exact mutation acknowledgment controls navigation; projected state
-  // cannot identify which accepted recipe the callback applied.
-  // ignore: prefer_void_public_cubit_methods
-  Future<bool> setEffectsConfirmed(
-    int input,
-    List<TrackEffect> effects, {
-    bool Function()? cancelled,
-    int? expectedMixGeneration,
-  }) async {
-    if ((cancelled?.call() ?? false) ||
-        (expectedMixGeneration != null &&
-            expectedMixGeneration != _repository.mixGeneration)) {
-      return false;
-    }
-    final result = _pushEffects(input, effects);
-    if (!result.isOk) return false;
-    final generation = _repository.mixGeneration;
-    final session = _repository.sessionRevision;
-    final applied = await _repository.settleFxRecipes(
-      waitForCallback: true,
-      cancelled: () => isClosed || (cancelled?.call() ?? false),
-    );
-    return applied.isOk &&
-        !isClosed &&
-        !(cancelled?.call() ?? false) &&
-        _repository.mixGeneration == generation &&
-        _repository.sessionRevision == session;
-  }
-
   /// Appends a hosted plugin (identified by [ref]) to monitor [input]'s chain,
   /// Pre — see [addEffect]. The repository loads it through the slot ABI on
   /// the next chain apply.

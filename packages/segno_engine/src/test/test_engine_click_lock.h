@@ -91,12 +91,16 @@ static ckl_score ckl_follow_loop(le_engine* e, int32_t ch, double fpb,
   return s;
 }
 
-/* Records track 0 for [take] frames and closes it. */
+/* Records track 0 for [take] frames and closes it, on the nearest beat with a
+ * tempo set (SEG-321). */
 static void ckl_first_take(le_engine* e, int32_t take) {
   CHECK(le_engine_record(e, 0) == LE_OK);
   ckl_run(e, take);
   CHECK(le_engine_record(e, 0) == LE_OK);
   ckl_run(e, CKL_SR / 100 + 2); /* the seam */
+  for (int i = 0; i < CKL_FPB && ckl_state(e, 0) == LE_TRACK_RECORDING; ++i) {
+    ckl_run(e, 1);
+  }
   CHECK(ckl_state(e, 0) == LE_TRACK_PLAYING);
 }
 
@@ -111,14 +115,21 @@ static const int32_t ckl_presses[] = {13, 290, 555, 871};
 
 #define CKL_COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
-static void ckl_locks_in_mode(int32_t mode) {
+/* [pressed]: the loop keeps the length the take was closed at, as an Undo of
+ * its close gives it. */
+static void ckl_locks_in_mode(int32_t mode, int pressed) {
   static const int32_t clicks[] = {LE_CLICK_REC, LE_CLICK_PLAY_REC};
   for (int c = 0; c < CKL_COUNT(clicks); ++c) {
     for (int t = 0; t < CKL_COUNT(ckl_takes); ++t) {
       for (int p = 0; p < CKL_COUNT(ckl_presses); ++p) {
-        const int32_t take = ckl_takes[t];
+        const int32_t closed = ckl_takes[t];
+        const int32_t beat = (closed + CKL_FPB / 2) / CKL_FPB * CKL_FPB;
+        const int32_t take = pressed ? closed : beat;
+        if (pressed && closed == beat) continue;
         le_engine* e = ckl_rig(mode, clicks[c], 120.0f);
-        ckl_first_take(e, take);
+        tg_keep_pressed_length(e, pressed);
+        ckl_first_take(e, closed);
+        tg_keep_pressed_length(e, 0);
         const le_loop_clock* loop =
             ckl_own_clocks(e) ? &e->tracks[0].free_clock : &e->clock;
         CHECK(loop->length == take);
@@ -169,27 +180,32 @@ static void ckl_locks_in_mode(int32_t mode) {
 
 static void test_click_locks_in_multi(void) {
   printf("test_click_locks_in_multi\n");
-  ckl_locks_in_mode(LE_LOOPER_MODE_MULTI);
+  ckl_locks_in_mode(LE_LOOPER_MODE_MULTI, 0);
+  ckl_locks_in_mode(LE_LOOPER_MODE_MULTI, 1);
 }
 
 static void test_click_locks_in_sync(void) {
   printf("test_click_locks_in_sync\n");
-  ckl_locks_in_mode(LE_LOOPER_MODE_SYNC);
+  ckl_locks_in_mode(LE_LOOPER_MODE_SYNC, 0);
+  ckl_locks_in_mode(LE_LOOPER_MODE_SYNC, 1);
 }
 
 static void test_click_locks_in_song(void) {
   printf("test_click_locks_in_song\n");
-  ckl_locks_in_mode(LE_LOOPER_MODE_SONG);
+  ckl_locks_in_mode(LE_LOOPER_MODE_SONG, 0);
+  ckl_locks_in_mode(LE_LOOPER_MODE_SONG, 1);
 }
 
 static void test_click_locks_in_band(void) {
   printf("test_click_locks_in_band\n");
-  ckl_locks_in_mode(LE_LOOPER_MODE_BAND);
+  ckl_locks_in_mode(LE_LOOPER_MODE_BAND, 0);
+  ckl_locks_in_mode(LE_LOOPER_MODE_BAND, 1);
 }
 
 static void test_click_locks_in_free(void) {
   printf("test_click_locks_in_free\n");
-  ckl_locks_in_mode(LE_LOOPER_MODE_FREE);
+  ckl_locks_in_mode(LE_LOOPER_MODE_FREE, 0);
+  ckl_locks_in_mode(LE_LOOPER_MODE_FREE, 1);
 }
 
 /* The reported case: Multi, the click on Recording, 7 beats at 120. They were

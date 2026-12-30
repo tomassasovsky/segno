@@ -45,7 +45,7 @@ abstract interface class CompanionConsole {
   /// The picture of a take.
   Future<PeaksReply> takePeaks(String takeId);
 
-  /// Whether the console records a take of the set. It says how things are
-  /// now to each new listener.
+  /// Whether the console records a take of the set, or still writes one that
+  /// was stopped. It says how things are now to each new listener.
   Stream<bool> get takeArmed;
 }

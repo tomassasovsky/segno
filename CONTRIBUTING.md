@@ -12,8 +12,9 @@ documentation. Before starting a larger change, open an issue to discuss it.
 - Check [open issues](https://github.com/tomassasovsky/segno/issues) and
   [pull requests](https://github.com/tomassasovsky/segno/pulls) so you don't
   duplicate work in progress.
-- [docs/PROGRESS.md](docs/PROGRESS.md) records what has been built, settled
-  design decisions, and environment notes for building and testing.
+- [docs/BUILDING.md](docs/BUILDING.md) says how to build and test, and
+  [docs/HISTORY.md](docs/HISTORY.md) records what was built before 2026-12-30
+  and the design decisions behind it.
 
 ## Branches
 
@@ -46,7 +47,7 @@ Run these before opening a pull request. CI runs the same checks.
 ```sh
 dart format .
 dart analyze
-bloc lint lib test packages
+bloc lint lib test packages apps/companion
 flutter test
 bash packages/segno_engine/src/test/run_native_tests.sh
 bash firmware/test/run_tests.sh

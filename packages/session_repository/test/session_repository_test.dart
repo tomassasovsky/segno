@@ -268,6 +268,7 @@ void main() {
               sound: SessionPatchSound(soundId: 'pad', params: params),
               midi: SessionMidiInput(
                 enabled: true,
+                layer: true,
                 low: 0,
                 high: 127,
                 remaps: remaps,
@@ -290,6 +291,7 @@ void main() {
     final saved = (await pending).instruments.definitions.single;
     final sound = saved.sound as SessionPatchSound;
     expect(sound.params, [10, 20, 30]);
+    expect(saved.midi.layer, isTrue);
     expect(saved.midi.remaps.single.notes, [60, 64]);
     expect(saved.keys.mappings.single.notes, [36]);
     expect(saved.buttonNotes, [60, 67]);
@@ -340,7 +342,12 @@ void main() {
                   ),
                 ],
               ),
-              midi: const SessionMidiInput(enabled: false, low: 0, high: 127),
+              midi: const SessionMidiInput(
+                enabled: false,
+                layer: false,
+                low: 0,
+                high: 127,
+              ),
               keys: const SessionComputerKeys(enabled: false, mappings: []),
               buttonNotes: const [60],
             ),
@@ -2115,6 +2122,36 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('open without tracks reads the setup alone, at any device rate and '
+      'with its recordings missing (SEG-309)', () async {
+    final source = FakeSessionEngine(sampleRate: 44100)
+      ..tempoBpm = 136.5
+      ..tempoSource = le.TempoSource.manual
+      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
+    final dir = '${tempDir.path}/song';
+    await repoFor(source).save(
+      dir,
+      name: 'Azizam',
+      settings: const SessionSettings(
+        tempoSource: TempoSource.manual,
+        overdubDecay: 40,
+      ),
+    );
+    for (final file in Directory(dir).listSync(recursive: true)) {
+      if (file.path.endsWith('.wav')) file.deleteSync();
+    }
+
+    final (:bundle, :conversion) = await repoFor(FakeSessionEngine())
+        .open(dir, withoutTracks: true);
+
+    expect(conversion, isNull);
+    expect(bundle.session.name, 'Azizam');
+    expect(bundle.session.tempoBpm, 136.5);
+    expect(bundle.session.overdubDecay, 40);
+    expect(bundle.session.tracks, isEmpty);
+    expect(bundle.laneStems, isEmpty);
   });
 
   test('read throws when the bundle is missing', () async {

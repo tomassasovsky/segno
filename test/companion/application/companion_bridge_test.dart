@@ -7,6 +7,8 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart' show EngineResult;
 import 'package:path/path.dart' as p;
+import 'package:performance_repository/performance_repository.dart'
+    show PerformanceCaptureStatus;
 import 'package:segno/companion/application/companion_bridge.dart';
 
 import '../helpers/companion_rig.dart';
@@ -113,6 +115,20 @@ void main() {
         what: 'end of the take',
       );
       expect(early, [false, true, false]);
+    });
+
+    test('says a take is recorded until a stopped one is written', () async {
+      final rig = await CompanionRig.boot();
+      expect(await rig.performance.arm(), EngineResult.ok);
+
+      final written = rig.performance.disarmAndFinalize();
+      await rig.performance.captureStatus.firstWhere(
+        (status) => status == PerformanceCaptureStatus.finalizing,
+      );
+      expect(await rig.bridge.takeArmed.first, isTrue);
+
+      await written;
+      expect(await rig.bridge.takeArmed.first, isFalse);
     });
 
     test('answers what breaks with failed, and logs it', () async {

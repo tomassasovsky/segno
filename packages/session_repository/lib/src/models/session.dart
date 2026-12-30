@@ -1258,8 +1258,11 @@ class Session {
   /// (SEG-109) a Live device's sound keeps its wavetables, samples and
   /// effects. Since 30 (SEG-109) it keeps the chains and returns of a rack
   /// that plays several side by side, and its effects' samples. Since 31
-  /// (SEG-306) it carries the Quantize settings and their bypass.
-  static const int formatVersion = 31;
+  /// (SEG-306) it carries the Quantize settings and their bypass. Since 32
+  /// (SEG-109) it keeps what a chain's notes pass before its instrument, and
+  /// where that instrument's expression rests. Since 33 (SEG-308)
+  /// an instrument says whether it is a layer.
+  static const int formatVersion = 33;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
@@ -1520,6 +1523,9 @@ class Session {
   /// in place of this session's, and its own [laneInputs], [laneOutputs] and
   /// [laneCounts] when it sets what its tracks record (SEG-280).
   ///
+  /// It has no name unless [name] gives one, as a song that opens with empty
+  /// tracks has its session's (SEG-309).
+  ///
   /// Without [keepSetup] (the New session sheet's `Keep your effects, tempo
   /// and pedal setup` turned off, SEG-235) the effects and the tempo go too:
   /// every chain stage is empty unless the template's [trackChains] and
@@ -1533,7 +1539,9 @@ class Session {
     Map<(int, int), int>? laneOutputs,
     Map<int, int>? laneCounts,
     bool keepSetup = true,
+    String? name,
   }) => Session(
+    name: name,
     sampleRate: sampleRate,
     channels: channels,
     baseLengthFrames: 0,

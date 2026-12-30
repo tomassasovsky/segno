@@ -95,26 +95,32 @@ export 'src/fx_draining.dart' show FxDraining;
 export 'src/fx_fingerprint.dart' show FxFingerprint;
 export 'src/fx_recipe.dart'
     show FxOwner, FxRackEdge, FxRecipe, FxRecipeSlot, fxInstanceId;
+export 'src/held_image.dart'
+    show HeldBusy, HeldFrames, HeldGone, HeldImage, HeldImageGone, HeldRead;
 export 'src/history_entry.dart' show HistoryEntry, HistoryKind, TrackHistory;
 export 'src/instruments.dart'
     show
-        ImpulseSample,
         InstrumentDevice,
         InstrumentEffect,
         InstrumentEffectSound,
         InstrumentEffectValues,
+        InstrumentNoteEffect,
+        InstrumentNoteEffectValues,
         InstrumentPad,
         InstrumentRackChain,
         InstrumentRange,
         InstrumentRemap,
         InstrumentRoute,
+        InstrumentSampleWarp,
         InstrumentSampleZone,
         InstrumentsSnapshot,
         MidiCaptureHandle,
         MidiInputSnapshot,
         MidiRemapKind,
+        PadSample,
+        SampleWarpMode,
+        SampleWarpRepeat,
         kImpulsePadFields,
-        kImpulsePads,
         kInstrumentEffectsMax,
         kInstrumentSourceBase,
         kMaxChordNotes,
@@ -124,10 +130,13 @@ export 'src/instruments.dart'
         kMaxRemapNotes,
         kMaxSources,
         kMaxVoiceLimit,
+        kNoteEffectsMax,
+        kPadsMax,
         kRackChainsMax,
         kRackReturnsMax,
         kSamplerFramesMax,
         kSamplerMarkersMax,
+        kSamplerWarpPointsMax,
         kSamplerZoneSettings,
         kSamplerZonesMax,
         kWavetableFrame,
@@ -202,6 +211,7 @@ export 'src/storage_io.dart'
         FileUnreadable,
         NativeStorageIo,
         RenameOutcome,
+        StorageDigest,
         StorageIo;
 export 'src/synth_catalogue.dart'
     show

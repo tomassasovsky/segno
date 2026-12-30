@@ -149,6 +149,40 @@ void main() {
       },
     );
 
+    test('with the memory full says so once and is not tried again', () async {
+      final repo = start();
+      final full = <int>[];
+      final reported = repo.memoryRefusals.listen(full.add);
+      addTearDown(reported.cancel);
+      final before = repo.refusalNotices;
+      engine.recordResult = le.EngineResult.capacity;
+
+      expect(repo.record(), EngineResult.capacity);
+      expect(repo.refusalNotices, before + 1);
+      expect(repo.recordRetryPending(0), isFalse);
+      await poll();
+      expect(recordCalls(), 1);
+      expect(full, [0]);
+      expect(refusals, isEmpty);
+    });
+
+    test('whose retry finds the memory full says that and no more', () async {
+      final repo = start();
+      final full = <int>[];
+      final reported = repo.memoryRefusals.listen(full.add);
+      addTearDown(reported.cancel);
+      engine.recordResult = le.EngineResult.notReady;
+
+      expect(repo.record(), EngineResult.notReady);
+      engine
+        ..recordResult = le.EngineResult.capacity
+        ..nextSnapshot = _rig(2, framesProcessed: 128);
+      await poll();
+      expect(recordCalls(), 2);
+      expect(full, [0]);
+      expect(refusals, isEmpty);
+    });
+
     test(
       'waits a bounded number of polls for publication, then retries',
       () async {

@@ -285,7 +285,16 @@ class CompanionBridge implements CompanionConsole {
 
   @override
   Stream<bool> get takeArmed => _performance.captureStatus
-      .map((status) => status == PerformanceCaptureStatus.armed)
+      .map(
+        (status) => switch (status) {
+          // A Stop writes the loops while the take still records, and the
+          // status says finalizing from then on.
+          PerformanceCaptureStatus.armed ||
+          PerformanceCaptureStatus.finalizing => true,
+          PerformanceCaptureStatus.idle ||
+          PerformanceCaptureStatus.done => false,
+        },
+      )
       .distinct();
 
   /// Stops following the owners. A command that still waits is refused.

@@ -16,7 +16,7 @@ Nothing limits how much RAM the loops and their Undo steps take. When they fill
 it, the kernel ends the app, systemd starts it again, and every unsaved loop is
 lost. This was shown with the real engine, off the console ("What was tried").
 
-This plan keeps 512 MB free at all times:
+This plan keeps 1 GB free at all times:
 
 - **When Undo steps fill the rest,** the oldest ones are dropped, across all
   tracks. The loops that play are never touched, and the last overdub can always
@@ -25,15 +25,15 @@ This plan keeps 512 MB free at all times:
   on as a loop, as it does today at the maximum loop length.
 - **A save** no longer needs as much memory again as the session it saves.
 
-On the console that leaves about 6.5 GB for loops and Undo steps together. At
+On the console that leaves about 6 GB for loops and Undo steps together. At
 96 kHz it holds:
 
 | Recorded | Minutes of loops and Undo steps |
 |---|---|
-| one input | 280 |
-| one input with effects | 94 |
-| four inputs with effects | 24 |
-| eight inputs with effects | 12 |
+| one input | 260 |
+| one input with effects | 87 |
+| four inputs with effects | 22 |
+| eight inputs with effects | 11 |
 
 At 48 kHz it holds twice that. Every lap of an overdub is one Undo step as long
 as the loop.
@@ -102,9 +102,9 @@ memory.
 `engine_decode.c` has a rule for backing tracks: they load only while 512 MB
 stay free (`LE_MEM_RESERVE_BYTES`). It moves to a file of its own,
 `engine_memory.c`, and becomes the rule for everything that takes memory the
-size of a loop.
+size of a loop. The number goes up to 1 GB ("The check on the console").
 
-- **What is free** is the kernel's `MemAvailable`, less the 512 MB, less what has
+- **What is free** is the kernel's `MemAvailable`, less the 1 GB, less what has
   been handed out but not filled yet. The kernel counts a buffer only once it is
   written, so the engine keeps count of the rest: the unfinished jobs of the
   background prefaulter, and what a worker was given for a decode or a render.
@@ -112,7 +112,7 @@ size of a loop.
   request fits. A worker's request waits until the control thread has done that.
 - **The audio thread takes no part.** It does not ask, wait, allocate or free.
 - **It also looks four times a second** while something records. When the rest of
-  the app takes more, further steps are dropped until 512 MB are free again.
+  the app takes more, further steps are dropped until 1 GB is free again.
 - Where the free memory is not known (macOS, Windows) there is no limit, as
   today.
 
@@ -130,6 +130,11 @@ A step leaves the bottom of its track's history, the way it does today when the
 track has used all 256. A Redo that needs it goes with it: after a Peel and an
 Undo, Redo would otherwise be refused from then on.
 
+A Peel keeps how many Peels lie beneath it, and its Undo puts the overdub back
+under them. A Peel that is dropped is no longer counted. Today it still is: on a
+track that has used all 256, pressing Undo twice can bring two overdubs back in
+the wrong order, and a session saved between the two presses does not open.
+
 ### When a buffer may be freed
 
 Today a dropped step's buffer is used again and stays allocated. Freeing it is
@@ -141,8 +146,9 @@ these hold. If one does not, the next oldest step goes instead.
 - **Nothing is under way on its track:** a Clear the callback has not carried out
   yet, an Undo of a length edit or of a Bounce that waits for its answer, a take
   still being moved into its length, an Open.
-- **The callback has finished a block** since the track's playing loop last
-  changed. The callback publishes a count of finished blocks for this.
+- **The callback has finished a block** that began after the track's playing loop
+  last changed. The control thread numbers each change. The callback reads the
+  latest number as a block begins and reports it as the block ends.
 
 A request names everything it needs, all inputs and their effects, before a
 buffer is chosen. Otherwise making room for the second input could free the
@@ -180,6 +186,8 @@ as one at the maximum does.
   between the recording and its limit counts as handed out.
 - **Over other loops it moves by whole lengths,** in Sync and Band from ½ to 1, 2
   and 4 loops. When the tempo comes from another device it moves by whole bars.
+  With a tempo set in Segno the take ends on the beat nearest to its limit, as a
+  press there would (SEG-321).
 - **In Multi, and with a fixed number of loops or bars,** the whole length must
   fit when Record is pressed.
 - **It counts from where in the loop the take began.** The control thread works
@@ -263,7 +271,7 @@ Tests (native, with the free memory set by the test):
 
 On the console, in normal use and without filling its RAM: the most memory the
 app takes while pages open, sounds load and an update is prepared. If that comes
-near 512 MB, the number goes up.
+near 512 MB, the number goes up. It did: see "The check on the console".
 
 ### Part 2: the save
 
@@ -285,6 +293,29 @@ of loops and bars, pressed at the top and in the middle of a loop, with and
 without rec/dub, over a loop of an odd length, with a clock from another device,
 and two takes at once. It keeps all it recorded up to its end, stays in time with
 the other tracks, and leaves them unchanged.
+
+### The check on the console
+
+Done on 2026-12-29. **The number goes up from 512 MB to 1 GB.**
+
+What stays free has to cover what everything but the loops takes after the loops
+have filled the rest. The console writes the app's memory and the free memory to
+a log once a minute (`segno-profile-recorder`). It holds 418 hours of use since
+29 November, so nothing had to be run on the console.
+
+- **Beside the app** (graphics, the kernel, other programs) the memory in use
+  grew by up to 573 MB within one run of the app, at the end of a recorded
+  performance on 28 December. It grew by more than 400 MB in 4 of the 46 runs of
+  half an hour or longer, and by more than 300 MB in 13.
+- **The app itself.** The log does not separate the loops from the rest of the
+  app's memory. On the day of the check the rest was about 300 MB.
+
+Counting all of those 300 MB as growth, that is about 870 MB. 512 MB does not
+cover it, and 1 GB does.
+
+The log does not say what grows beside the app. On the day of the check the
+largest part of it was graphics memory: 435 MB with the app idle. The kernel
+cannot take that back without swap.
 
 ### With SEG-288
 

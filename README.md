@@ -163,7 +163,7 @@ images are published as
 [pre-releases](https://github.com/tomassasovsky/segno/releases). The console
 enclosure is designed and awaiting fabrication. Work is tracked in
 [GitHub Issues](https://github.com/tomassasovsky/segno/issues), and
-[docs/PROGRESS.md](docs/PROGRESS.md) records what has been built.
+[docs/HISTORY.md](docs/HISTORY.md) records what was built before 2026-12-30.
 
 ## Contributing
 

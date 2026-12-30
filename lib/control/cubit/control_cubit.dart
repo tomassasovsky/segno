@@ -82,8 +82,11 @@ import 'package:segno/looper/model/tempo_step.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:session_repository/session_repository.dart'
     show
+        GoToSongCommand,
         NewSessionCommand,
+        NextSongCommand,
         OpenSessionCommand,
+        PreviousSongCommand,
         RefreshSessionsCommand,
         SaveSessionCommand,
         SessionControls;
@@ -4779,6 +4782,14 @@ class ControlCubit({
       case ControlCommand.backingForward:
       case ControlCommand.backingEnd:
         return _runBacking(command);
+      case ControlCommand.songNext:
+        return _stepSong(next: true);
+      case ControlCommand.songPrevious:
+        return _stepSong(next: false);
+      case ControlCommand.instrumentNext:
+        return _instruments?.chooseBy(1) ?? false;
+      case ControlCommand.instrumentPrevious:
+        return _instruments?.chooseBy(-1) ?? false;
     }
   }
 

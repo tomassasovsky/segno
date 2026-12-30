@@ -1107,10 +1107,10 @@ static void test_bounce_made_in_free_ignores_an_older_loop(void) {
   tf_process(e, NULL, 1024, 0.0f);
   CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
   tf_process(e, NULL, 64, 0.0f);
-  tf_record_pulse(e, 0, 5000);
+  tf_record_pulse(e, 0, 6000);
   tf_process(e, NULL, 1024, 0.0f);
   const int32_t len = tf_snap(e).tracks[0].length_frames;
-  CHECK(len == 5000);
+  CHECK(len == 6000);
   const uint32_t job = bb_render(e, 0x1);
   const le_mix_settings two = bb_lanes(2, 2);
   CHECK(bb_bounce(e, job, 2, &two) == LE_OK);
@@ -1140,8 +1140,10 @@ static void test_bounce_redo_beside_a_new_loop(void) {
   CHECK(le_engine_clear(e, 0) == LE_OK);
   tf_process(e, NULL, 1024, 0.0f);
   CHECK(tf_snap(e).master_length_frames == 0);
+  tg_keep_pressed_length(e, 1); /* 8 beats are a frame less than twice 4 */
   tf_record_pulse(e, 0, 2 * TF_LEN90);
   tf_process(e, NULL, 1024, 0.0f);
+  tg_keep_pressed_length(e, 0);
   CHECK(tf_snap(e).master_length_frames == 2 * TF_LEN90);
   bt_tempo(e, 120.0f);
   bt_check_track(e, 0, 2 * TF_LEN90, 1, 1333);
