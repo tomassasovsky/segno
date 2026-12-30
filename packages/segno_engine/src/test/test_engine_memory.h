@@ -42,7 +42,8 @@ static int32_t mem_filled(const float* buf, int32_t cap) {
 
 /* What the images at a rate of their own hold (SEG-288), each once however many
  * steps have it, less the buffers a loop was given that nobody filled: those
- * count with the lanes' buffers. */
+ * count with the lanes' buffers. A copy in the making, or on its way back, still
+ * has its own (engine_own_copy.h). */
 static int64_t mem_own_held(le_engine* e) {
   int64_t bytes = 0;
   for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) {
@@ -51,7 +52,13 @@ static int64_t mem_own_held(le_engine* e) {
     for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
       const struct le_own_slot* own = le_own_at(e, c, s);
       if (own == NULL) continue;
-      bytes -= le_own_unfilled_bytes(e, c, s);
+      const uint32_t none = le_own_unfilled(own) & ~own->lent;
+      for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+        const int32_t n = (int32_t)(none >> l & 1u) +
+                          (none >> (LE_MAX_LANES + l) & 1u ? 2 : 0);
+        bytes -= (int64_t)n * e->tracks[c].lanes[l].pool_cap[s] *
+                 (int64_t)sizeof(float);
+      }
       const struct le_own_image* img = le_own_image_of(own);
       int32_t k = 0;
       while (k < n && seen[k] != img) ++k;
