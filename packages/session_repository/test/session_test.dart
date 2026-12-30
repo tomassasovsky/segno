@@ -619,10 +619,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v32) and the grid in beats', () {
+    test('serializes the manifest version (v33) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 32);
+      expect(json['version'], 33);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -757,6 +757,7 @@ void main() {
         sound: SessionPatchSound(soundId: 'pad', params: [42, 60, 72.5]),
         midi: SessionMidiInput(
           enabled: true,
+          layer: false,
           deviceId: 'usb:1234:5678:Keystation',
           channel: 2,
           low: 48,
@@ -788,7 +789,7 @@ void main() {
           soundId: 'a sound this build lacks',
           params: [0, 100, 50],
         ),
-        midi: SessionMidiInput(enabled: false, low: 0, high: 127),
+        midi: SessionMidiInput(enabled: false, layer: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
         buttonNotes: [60],
       );
@@ -834,6 +835,7 @@ void main() {
                 sound: bass.sound,
                 midi: const SessionMidiInput(
                   enabled: false,
+                  layer: false,
                   low: 0,
                   high: 127,
                   deviceId: 'other',
@@ -1046,7 +1048,7 @@ void main() {
           preset: 'Bass One',
           values: {'Filter_Frequency': 440, 'Oscillator1_Type': 2},
         ),
-        midi: SessionMidiInput(enabled: false, low: 0, high: 127),
+        midi: SessionMidiInput(enabled: false, layer: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
         buttonNotes: [60],
       );
@@ -1059,7 +1061,7 @@ void main() {
           preset: 'Glass',
           values: {},
         ),
-        midi: SessionMidiInput(enabled: false, low: 0, high: 127),
+        midi: SessionMidiInput(enabled: false, layer: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
         buttonNotes: [60],
       );
@@ -1129,7 +1131,7 @@ void main() {
             SessionSoundReturn(output: 0),
           ],
         ),
-        midi: SessionMidiInput(enabled: false, low: 0, high: 127),
+        midi: SessionMidiInput(enabled: false, layer: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
         buttonNotes: [60],
       );

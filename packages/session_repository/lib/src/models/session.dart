@@ -1260,8 +1260,9 @@ class Session {
   /// that plays several side by side, and its effects' samples. Since 31
   /// (SEG-306) it carries the Quantize settings and their bypass. Since 32
   /// (SEG-109) it keeps what a chain's notes pass before its instrument, and
-  /// where that instrument's expression rests.
-  static const int formatVersion = 32;
+  /// where that instrument's expression rests. Since 33 (SEG-308)
+  /// an instrument says whether it is a layer.
+  static const int formatVersion = 33;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
