@@ -15,7 +15,8 @@
 #   attach <kname>    mount /dev/<kname> per its filesystem, write
 #                     volumes/<generation>.json (first without the write
 #                     probe, then again with it), exit 0 even when nothing
-#                     could be mounted (the JSON says why).
+#                     could be mounted (the JSON says why). A mounted drive
+#                     is also offered to segno-ssh-approve (SEG-304).
 #   detach <kname>    unmount (lazily if the device is gone), remove the mount
 #                     point, delete the JSON. Always exits 0 — an ejected
 #                     volume being unplugged is not a failure.
@@ -46,6 +47,7 @@ DEV_DIR="${SEGNO_USB_DEV_DIR:-/dev}"
 PROBE_BYTES="${SEGNO_USB_PROBE_BYTES:-16777216}"
 UPTIME_FILE="${SEGNO_USB_UPTIME_FILE:-/proc/uptime}"
 LOCK_WAIT="${SEGNO_USB_LOCK_WAIT:-60}"
+SSH_APPROVE="${SEGNO_SSH_APPROVE:-/usr/bin/segno-ssh-approve}"
 VOLUMES="$RUN_DIR/volumes"
 REQUESTS="$RUN_DIR/requests"
 GEN_FILE="$RUN_DIR/.generation"
@@ -299,6 +301,12 @@ do_probe() {
 
 # ---- verbs ------------------------------------------------------------------
 
+# approve_computers MOUNTPOINT — approve the computers a drive names for SSH
+# (SEG-304). A failure is logged and never changes the drive's own outcome.
+approve_computers() {
+    "$SSH_APPROVE" "$1" 9>&- || log "no computer was approved from $1"
+}
+
 do_attach() {
     kname=$1
     mkdir -p "$VOLUMES" "$REQUESTS" "$MEDIA_DIR"
@@ -333,6 +341,7 @@ do_attach() {
     if try_mount "$fstype" rw "$DEV_DIR/$kname" "$mp"; then
         write_volume "$gen" "$kname" "$fingerprint" "$label" "$fstype" "$mp" \
             "$size" mounted false null null null
+        approve_computers "$mp"
         bps=$(do_probe "$mp")
         write_volume "$gen" "$kname" "$fingerprint" "$label" "$fstype" "$mp" \
             "$size" mounted false "$bps" null null
@@ -344,6 +353,7 @@ do_attach() {
         log "$kname: rw mount failed ($rw_error); mounted read-only"
         write_volume "$gen" "$kname" "$fingerprint" "$label" "$fstype" "$mp" \
             "$size" readOnly true null "$rw_error" null
+        approve_computers "$mp"
         return 0
     fi
     rmdir "$mp" 2>/dev/null || true

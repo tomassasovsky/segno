@@ -91,6 +91,16 @@ echo "sync \$*" >> "$work/calls"
 STUB
     chmod +x "$work/bin/sync"
 
+    # segno-ssh-approve (SEG-304), which has tests of its own.
+    printf '0\n' > "$work/approve_rc"
+    cat > "$work/bin/approve" <<STUB
+#!/bin/sh
+[ -e /dev/fd/9 ] && echo "approve" >> "$work/fd9"
+echo "approve \$*" >> "$work/calls"
+exit "\$(cat "$work/approve_rc")"
+STUB
+    chmod +x "$work/bin/approve"
+
     # dd runs between the two JSON writes, so it is also where the test
     # captures the first JSON and advances the clock (to uptime_after; 1.00 s
     # unless a test says otherwise).
@@ -156,6 +166,7 @@ run_ctl() {
     SEGNO_USB_UPTIME_FILE="$work/uptime" \
     SEGNO_USB_PROBE_BYTES="${PROBE_OVERRIDE:-16777216}" \
     SEGNO_USB_LOCK_WAIT="${LOCK_WAIT_OVERRIDE:-60}" \
+    SEGNO_SSH_APPROVE="$work/bin/approve" \
         "$SHELL_UNDER_TEST" "$SCRIPT" "$@" 2>"$work/stderr"
 }
 
@@ -599,6 +610,31 @@ end=$(date +%s)
 check "detach, the cleanup path, waits the holder out instead" 0 "$rc"
 check "which took the holder's time, not the wait's" yes "$([ $((end - start)) -ge 2 ] && echo yes || echo no)"
 wait "$holder"
+teardown
+
+echo "attach: a mounted drive may approve a computer for SSH (SEG-304)"
+setup
+vfat_props
+printf '1\n' > "$work/approve_rc"
+run_ctl attach sda1; rc=$?
+check "the mount point is offered once, before the slow write probe" \
+    "approve $work/media/1-SEGNO_USB dd" \
+    "$(grep -E '^(approve|dd)' "$work/calls" | sed 's/^dd.*/dd/' | tr '\n' ' ' | sed 's/ $//')"
+check "a failure there does not change the drive's outcome" "0 mounted" \
+    "$rc $(volume 1 | sed -n 's/.*"status":"\([a-zA-Z]*\)".*/\1/p')"
+teardown
+setup
+vfat_props
+printf '1\n0\n' > "$work/mount_rc"
+run_ctl attach sda1
+check "a write-protected drive is offered too" "approve $work/media/1-SEGNO_USB" \
+    "$(grep '^approve' "$work/calls")"
+teardown
+setup
+vfat_props
+printf '1\n' > "$work/mount_rc"
+run_ctl attach sda1
+check "a drive that did not mount is not" "" "$(grep '^approve' "$work/calls")"
 teardown
 
 echo "probe: failures are null, never errors"

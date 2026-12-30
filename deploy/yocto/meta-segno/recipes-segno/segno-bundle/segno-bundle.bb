@@ -49,6 +49,7 @@ SRC_URI = "file://segno.service \
            file://var-lib-NetworkManager.mount \
            file://segno-ssh-persist \
            file://segno-ssh-persist.service \
+           file://segno-ssh-approve \
            file://segno-mark-good \
            file://segno-mark-good.service \
            file://dropbear-segno.conf \
@@ -169,6 +170,7 @@ FILES:${PN} += "/opt/segno ${bindir}/segno-kiosk-launch ${bindir}/segno-rtirq \
                 ${bindir}/segno-wifi-ctl \
                 ${bindir}/segno-wifi-retry \
                 ${bindir}/segno-ssh-persist \
+                ${bindir}/segno-ssh-approve \
                 ${bindir}/segno-mark-good \
                 ${bindir}/segno-log-check \
                 ${bindir}/segno-eeprom-check \
@@ -415,8 +417,11 @@ do_install() {
     install -m 0644 ${UNPACKDIR}/segno-mark-good.service \
         ${D}${systemd_system_unitdir}/segno-mark-good.service
 
-    # Dropbear host keys on /data so A/B OTA does not rotate SSH identity (#309).
+    # Dropbear host keys on /data so A/B OTA does not rotate SSH identity
+    # (#309), and the approved computers' keys, the only way in over SSH
+    # (SEG-304). segno-usb-ctl runs segno-ssh-approve on each drive it mounts.
     install -m 0755 ${UNPACKDIR}/segno-ssh-persist ${D}${bindir}/segno-ssh-persist
+    install -m 0755 ${UNPACKDIR}/segno-ssh-approve ${D}${bindir}/segno-ssh-approve
     install -m 0644 ${UNPACKDIR}/segno-ssh-persist.service \
         ${D}${systemd_system_unitdir}/segno-ssh-persist.service
     install -d ${D}${sysconfdir}/systemd/system/dropbear@.service.d
