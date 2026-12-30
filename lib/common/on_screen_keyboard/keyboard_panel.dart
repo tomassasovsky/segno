@@ -355,6 +355,12 @@ class KeyboardField extends StatelessWidget {
                 key: const Key('keyboard_clear'),
                 semanticLabel: context.l10n.keyboardClear,
                 onTap: onClear,
+                // The button goes with the text, so the knob moves on to the
+                // keys first.
+                onPress: () {
+                  FocusManager.instance.primaryFocus?.nextFocus();
+                  onClear();
+                },
                 child: Container(
                   width: 44,
                   height: 44,
@@ -391,11 +397,15 @@ class _FieldButton extends StatefulWidget {
     required this.semanticLabel,
     required this.onTap,
     required this.child,
+    this.onPress,
     super.key,
   });
 
   final String semanticLabel;
   final VoidCallback onTap;
+
+  /// What a press of the knob does; [onTap] when null.
+  final VoidCallback? onPress;
   final Widget child;
 
   @override
@@ -416,7 +426,7 @@ class _FieldButtonState extends State<_FieldButton> {
     excludeSemantics: true,
     child: KnobTarget(
       gap: FocusRing.inside,
-      onPress: widget.onTap,
+      onPress: widget.onPress ?? widget.onTap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: (_) => _press(true),

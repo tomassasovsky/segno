@@ -10,6 +10,7 @@ import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/knob_pointer.dart';
 import 'package:segno/common/page_picture_transition.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/stage_instrument_cubit.dart';
@@ -128,13 +129,10 @@ class _StageMenuLayerState extends State<StageMenuLayer>
     if (!_scope.hasFocus) return;
     if (_scope.focusedChild == null) {
       _scope.traversalDescendants.firstOrNull?.requestFocus();
+      KnobPointer.show();
       return;
     }
-    for (var step = 0; step < delta.abs(); step++) {
-      final node = FocusManager.instance.primaryFocus;
-      if (node == null) return;
-      delta > 0 ? node.nextFocus() : node.previousFocus();
-    }
+    KnobPointer.move(delta);
   }
 
   @override

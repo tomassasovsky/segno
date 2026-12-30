@@ -16,7 +16,8 @@ void expectKnobReachesEveryTap(
       .byWidgetPredicate(
         (widget) =>
             !except.contains(widget.key) &&
-            (widget is GestureDetector && widget.onTap != null ||
+            (widget is GestureDetector &&
+                    (widget.onTap != null || widget.onTapUp != null) ||
                 widget is InkResponse && widget.onTap != null),
       )
       .hitTestable();

@@ -391,6 +391,37 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('the mark comes back on the screen when a finger scrolled its '
+        'control away', (tester) async {
+      await pump(tester);
+      await openPage(
+        tester,
+        SizedBox(
+          height: 240,
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                for (var i = 0; i < 12; i++)
+                  SetupButton(key: Key('row$i'), label: '$i', onTap: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      await turn(tester, 2);
+      final view = find.byType(SingleChildScrollView);
+      await tester.drag(view, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const Key('row1'));
+      expect(tester.getRect(row).bottom, lessThan(tester.getRect(view).top));
+
+      await turn(tester, 1);
+      await tester.pump();
+      expect(focused(tester, 'row1'), isTrue);
+      expect(tester.getRect(row).top, greaterThan(tester.getRect(view).top));
+      await finish(tester);
+    });
+
     testWidgets('a press activates the focused control', (tester) async {
       final activated = <String>[];
       await pump(tester);
@@ -573,6 +604,21 @@ void main() {
         expect(value, 1);
         await turn(tester, -1);
         expect(value, closeTo(0.9, 0.001));
+        await finish(tester);
+      });
+
+      testWidgets('a touch elsewhere leaves it held, and the next press ends '
+          'it', (tester) async {
+        await openSlider(tester);
+        await press(tester);
+        await turn(tester, 1);
+        await tester.tapAt(const Offset(5, 590));
+        await tester.pump();
+        await press(tester);
+        expect(told, ['0.6']);
+        await turn(tester, 1);
+        await press(tester);
+        expect(taps, 1);
         await finish(tester);
       });
 

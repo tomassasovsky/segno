@@ -88,6 +88,8 @@ class _TempoEntrySheetState extends State<_TempoEntrySheet> {
       Navigator.of(context).pop();
       return KeyEventResult.handled;
     }
+    // Not a character here, and not a press of the key the knob is on.
+    if (key == LogicalKeyboardKey.space) return KeyEventResult.handled;
     final character = event.character;
     if (character == null || !isTempoKey(character)) {
       return KeyEventResult.ignored;

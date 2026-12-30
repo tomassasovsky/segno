@@ -629,7 +629,7 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     ledAmber: Color(0xFFFFC04D),
     meterTrack: Color(0xFF040405),
     menuArtLine: Color(0xFF556881),
-    encoderFocus: Color(0xFF38BDF8),
+    encoderFocus: Color(0xFF7DD8FF),
     // The pen's frame at high contrast: the page goes to this flavour's
     // black, the rule and the control lines to its `line` and `borderStrong`
     // (Back has no fill, so its line is its only edge and must clear 3:1),

@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/focus_ring.dart';
+import 'package:segno/common/on_screen_keyboard/on_screen_keyboard.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/settings/settings.dart';
 
@@ -155,6 +157,24 @@ void main() {
       expect(rig.presets.state.map((p) => (p.id, p.name.toLowerCase())), [
         ('p1', 'aa'),
       ]);
+    });
+
+    testWidgets('a press on Clear empties the name and leaves the knob on '
+        'the keys', (tester) async {
+      await rig.pump(tester, sounds: boardSounds);
+      await tap(tester, card(0));
+      await tap(tester, const Key('sound_sheet_rename'));
+      final clear = find.byKey(const Key('keyboard_clear'));
+      final target = tester.element(
+        find.descendant(of: clear, matching: find.byType(FocusRing)),
+      );
+      Focus.of(target).requestFocus();
+      await tester.pump();
+      Actions.invoke(target, const ActivateIntent());
+      await tester.pumpAndSettle();
+      expect(clear, findsNothing);
+      final knob = FocusManager.instance.primaryFocus!.context!;
+      expect(knob.findAncestorWidgetOfExactType<OnScreenKeyboard>(), isNotNull);
     });
 
     testWidgets('Delete asks, then the card and the sheet go', (tester) async {

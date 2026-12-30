@@ -33,6 +33,15 @@ class ReadoutViewsPage extends StatelessWidget {
       child: Focus(
         autofocus: true,
         skipTraversal: true,
+        // A held key presses once: its repeats stop here, or the app's
+        // shortcuts would send them on as presses.
+        onKeyEvent: (_, event) =>
+            event is KeyRepeatEvent &&
+                (event.logicalKey == LogicalKeyboardKey.enter ||
+                    event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                    event.logicalKey == LogicalKeyboardKey.space)
+            ? KeyEventResult.handled
+            : KeyEventResult.ignored,
         child: Scaffold(
           backgroundColor: context.stagePalette.band,
           body: DefaultTextStyle.merge(

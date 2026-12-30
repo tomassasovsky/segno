@@ -35,6 +35,7 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/common/edge_fade_mask.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/knob_pointer.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/binding/control_rig.dart';
@@ -8013,6 +8014,17 @@ void main() {
       ]);
       Actions.invoke(focused(), const StageEncoderTurnIntent(-2));
       await tester.pump();
+      // After a touch, a press only shows the mark again.
+      KnobPointer.touched();
+      final finger = await tester.startGesture(
+        tester.getTopLeft(key('stage_session_menu')) + const Offset(20, 6),
+      );
+      await finger.cancel();
+      await tester.pump();
+      Actions.invoke(focused(), const StageEncoderPressIntent());
+      await tester.pump();
+      verifyNever(session.save);
+      expect(within(), 'stage_session_save');
       Actions.invoke(focused(), const StageEncoderPressIntent());
       await tester.pumpAndSettle();
       verify(session.save).called(1);

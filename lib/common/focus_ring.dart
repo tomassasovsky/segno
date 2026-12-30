@@ -16,6 +16,7 @@ class FocusRing extends StatefulWidget {
     required this.child,
     this.radius = 12,
     this.gap = const EdgeInsets.all(4),
+    this.focusNode,
     super.key,
   });
 
@@ -28,6 +29,10 @@ class FocusRing extends StatefulWidget {
   /// The space between the control's edge and the ring. A negative one draws
   /// the ring over the control, where its neighbours leave no room around it.
   final EdgeInsets gap;
+
+  /// The control's own node, for a ring around a control that keeps its
+  /// [Focus] inside itself; null marks the nearest one above.
+  final FocusNode? focusNode;
 
   /// How thick the ring is.
   static const double width = 3;
@@ -59,16 +64,22 @@ class _FocusRingState extends State<FocusRing> {
       setState(() => _pointing = mode == FocusHighlightMode.traditional);
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-    foregroundPainter: _RingPainter(
-      color: _pointing && Focus.of(context).hasPrimaryFocus
-          ? context.surface.encoderFocus
-          : null,
-      radius: widget.radius,
-      gap: widget.gap,
-    ),
-    child: widget.child,
-  );
+  Widget build(BuildContext context) {
+    final color = context.surface.encoderFocus;
+    final node = widget.focusNode ?? Focus.of(context);
+    return ListenableBuilder(
+      listenable: node,
+      builder: (context, child) => CustomPaint(
+        foregroundPainter: _RingPainter(
+          color: _pointing && node.hasPrimaryFocus ? color : null,
+          radius: widget.radius,
+          gap: widget.gap,
+        ),
+        child: child,
+      ),
+      child: widget.child,
+    );
+  }
 }
 
 class _RingPainter extends CustomPainter {

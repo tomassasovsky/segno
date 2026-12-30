@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/common/explain.dart';
 import 'package:segno/common/focus_ring.dart';
+import 'package:segno/common/knob_pointer.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
@@ -167,13 +168,10 @@ class _StagePanelLayerState extends State<StagePanelLayer>
     if (!_scope.hasFocus) return;
     if (_scope.focusedChild == null) {
       _scope.traversalDescendants.firstOrNull?.requestFocus();
+      KnobPointer.show();
       return;
     }
-    for (var step = 0; step < delta.abs(); step++) {
-      final node = FocusManager.instance.primaryFocus;
-      if (node == null) return;
-      delta > 0 ? node.nextFocus() : node.previousFocus();
-    }
+    KnobPointer.move(delta);
   }
 
   /// A press presses the control in focus, or closes the panel.
@@ -183,6 +181,7 @@ class _StagePanelLayerState extends State<StagePanelLayer>
       unawaited(_close());
       return;
     }
+    if (KnobPointer.reveals()) return;
     Actions.maybeInvoke(focused, const ActivateIntent());
   }
 
