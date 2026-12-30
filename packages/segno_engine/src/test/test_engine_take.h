@@ -643,7 +643,7 @@ static void test_take_waiting_for_its_pattern(void) {
     le_engine_drain_events(e);
     if (k == HANDED_OVER) {
       /* In time with the press: the command lands at the block's start. */
-      CHECK(load_i32(&e->clock.position) == since + 512);
+      CHECK(e->clock.position == since + 512);
     }
     if (k == CLEARED) {
       CHECK(le_engine_undo(e, 0) == LE_OK);
