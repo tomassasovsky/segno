@@ -333,6 +333,8 @@ int le_wav_open_reader(le_wav_reader* r, const char* path) {
       LE_WAV_SEEK(f, 0, SEEK_END) == 0 ? (int64_t)LE_WAV_TELL(f) : -1;
   if (bytes < 0 || !le_wav_locate(f, bytes, &at) ||
       at.data_bytes > (uint64_t)(bytes - at.data_at) ||
+      /* Never sealed: it says that it is empty, with audio behind that. */
+      (at.data_bytes == 0 && bytes > at.data_at) ||
       LE_WAV_SEEK(f, at.data_at, SEEK_SET) != 0) {
     fclose(f);
     return 0;
