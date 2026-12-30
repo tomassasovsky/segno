@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/focus_ring.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -264,7 +265,6 @@ class _MarkState extends State<_Mark> {
   /// The room that answers a finger.
   static const Size _touch = Size(64, 56);
 
-  bool _focused = false;
   bool _pressed = false;
 
   void _press(bool pressed) => setState(() => _pressed = pressed);
@@ -292,7 +292,6 @@ class _MarkState extends State<_Mark> {
             ),
           },
           child: Focus(
-            onFocusChange: (focused) => setState(() => _focused = focused),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapDown: (_) => _press(true),
@@ -308,41 +307,36 @@ class _MarkState extends State<_Mark> {
                         ? Duration.zero
                         : const Duration(milliseconds: 150),
                     curve: Curves.easeOut,
-                    child: AnimatedContainer(
-                      duration: still
-                          ? Duration.zero
-                          : const Duration(milliseconds: 150),
-                      curve: Curves.easeOut,
-                      width: ExplainMark.size,
-                      height: ExplainMark.size,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: widget.open
-                            ? palette.ink
-                            : palette.ink.withValues(alpha: 0),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: widget.open ? palette.ink : palette.dim,
-                          width: 2,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: _focused
-                                ? palette.focus
-                                : palette.focus.withValues(alpha: 0),
-                            blurStyle: BlurStyle.outer,
-                            spreadRadius: 3,
+                    child: FocusRing(
+                      radius: ExplainMark.size / 2,
+                      gap: EdgeInsets.zero,
+                      child: AnimatedContainer(
+                        duration: still
+                            ? Duration.zero
+                            : const Duration(milliseconds: 150),
+                        curve: Curves.easeOut,
+                        width: ExplainMark.size,
+                        height: ExplainMark.size,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: widget.open
+                              ? palette.ink
+                              : palette.ink.withValues(alpha: 0),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: widget.open ? palette.ink : palette.dim,
+                            width: 2,
                           ),
-                        ],
-                      ),
-                      child: AppText(
-                        '?',
-                        textScaler: TextScaler.noScaling,
-                        style: TextStyle(
-                          color: widget.open ? palette.ground : palette.muted,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          height: 1,
+                        ),
+                        child: AppText(
+                          '?',
+                          textScaler: TextScaler.noScaling,
+                          style: TextStyle(
+                            color: widget.open ? palette.ground : palette.muted,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            height: 1,
+                          ),
                         ),
                       ),
                     ),

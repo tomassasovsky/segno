@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/settings/settings.dart';
 
+import '../../helpers/helpers.dart';
 import 'sounds_rig.dart';
 
 void main() {
@@ -36,6 +37,13 @@ void main() {
       find.descendant(of: find.byKey(place), matching: find.text(text));
 
   group(SetupSoundsPage, () {
+    testWidgets('the knob reaches and marks every sound and Back', (
+      tester,
+    ) async {
+      await rig.pump(tester, sounds: boardSounds);
+      expectKnobReachesEveryTap(tester);
+    });
+
     testWidgets('a tapped place plays the sound, and Keep leaves it there', (
       tester,
     ) async {

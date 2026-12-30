@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:segno/app/segno_navigator.dart';
@@ -24,6 +25,11 @@ import 'package:segno/pedal/cubit/encoder_cubit.dart';
 /// accepted rule: a turn adjusts the focused control's open draft, or else
 /// moves focus to the next or previous control; a press activates the focused
 /// control, which is how a slider or stepper enters and commits its draft.
+///
+/// The mark on the focused control (`FocusRing`) shows from the first turn or
+/// press until a finger touches the screen. With the mark hidden, that first
+/// turn or press only shows it, so the knob never acts on a control the
+/// player cannot see is chosen.
 class EncoderNavigation extends StatefulWidget {
   /// Creates an [EncoderNavigation] around [child].
   const new({
@@ -43,6 +49,44 @@ class EncoderNavigation extends StatefulWidget {
 }
 
 class _EncoderNavigationState extends State<EncoderNavigation> {
+  @override
+  void initState() {
+    super.initState();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+  }
+
+  @override
+  void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    super.dispose();
+  }
+
+  /// A touch takes the screen from the knob: Flutter's own rule hides the
+  /// mark for a finger and keeps it for a keyboard.
+  void _onPointer(PointerEvent event) {
+    if (event is PointerDownEvent) {
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.automatic;
+    }
+  }
+
+  /// Shows the mark on the focused control.
+  void _point() => FocusManager.instance.highlightStrategy =
+      FocusHighlightStrategy.alwaysTraditional;
+
+  /// Shows which control the knob is on; true when that was hidden and there
+  /// is one to show.
+  bool _showsMark() {
+    final manager = FocusManager.instance;
+    final hidden = manager.highlightMode == FocusHighlightMode.touch;
+    _point();
+    final focused = manager.primaryFocus;
+    return hidden &&
+        focused != null &&
+        focused is! FocusScopeNode &&
+        !focused.skipTraversal;
+  }
+
   void _onGesture(EncoderGesture gesture) {
     // The startup screen hides the stage: a turn or a press there would
     // change what the player cannot see.
@@ -81,11 +125,13 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
         intent: intent,
       );
       if (action != null && action.isEnabled(intent)) {
+        _point();
         Actions.invoke(target, intent);
         return;
       }
     }
-    for (var step = 0; step < delta.abs(); step++) {
+    final steps = _showsMark() ? delta.abs() - 1 : delta.abs();
+    for (var step = 0; step < steps; step++) {
       final node = FocusManager.instance.primaryFocus;
       if (node == null) return;
       delta > 0 ? node.nextFocus() : node.previousFocus();
@@ -110,6 +156,7 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
     if (target == null) return false;
     final action = Actions.maybeFind<T>(target, intent: intent);
     if (action == null || !action.isEnabled(intent)) return false;
+    _point();
     Actions.invoke<T>(target, intent);
     return true;
   }
@@ -120,6 +167,7 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
       unawaited(widget.onStagePress());
       return;
     }
+    if (_showsMark()) return;
     final target = FocusManager.instance.primaryFocus?.context;
     if (target == null) return;
     Actions.maybeInvoke(target, const ActivateIntent());

@@ -7,6 +7,7 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/settings/view/readout_views_page.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../../helpers/helpers.dart';
 import 'destination_harness.dart';
 
 void main() {
@@ -34,6 +35,11 @@ void main() {
       await tester.tap(find.byKey(const Key('readout_views_back')));
       await tester.pumpAndSettle();
       expect(find.byType(ReadoutViewsPage), findsNothing);
+    });
+
+    testWidgets('the knob reaches and marks everything', (tester) async {
+      await openReadoutViews(tester);
+      expectKnobReachesEveryTap(tester);
     });
 
     testWidgets('Escape closes it', (tester) async {

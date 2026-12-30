@@ -271,6 +271,7 @@ class _InputRow extends StatelessWidget {
       button: true,
       label: '${l10n.setupInputsIn(input + 1)}, $name',
       child: SetupFocusable(
+        ringGap: SetupFocusable.rowGap,
         onActivate: onOpen,
         child: Container(
           height: last ? 96 : 98,

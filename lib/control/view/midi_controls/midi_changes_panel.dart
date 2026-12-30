@@ -218,6 +218,7 @@ class _DestinationRow extends StatelessWidget {
             excludeSemantics: true,
             child: SetupFocusable(
               key: Key('midi_control_${control.key}'),
+              ringGap: SetupFocusable.rowGap,
               onActivate: onTap,
               child: ConstrainedBox(
                 // Taller around the button, so it stays clear of the rule.
@@ -495,6 +496,7 @@ class _AddRow extends StatelessWidget {
     excludeSemantics: true,
     child: SetupFocusable(
       key: const Key('midi_add_control'),
+      ringGap: SetupFocusable.rowGap,
       onActivate: onTap,
       child: Container(
         height: 64,

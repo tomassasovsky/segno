@@ -42,7 +42,6 @@ class _SensorFacts extends StatelessWidget {
     final state = context.watch<ConsoleLedsCubit>().state;
     final light = state.light;
     return SetupCard(
-      focused: false,
       key: const Key('console_leds_sensor'),
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 6),
       child: Column(

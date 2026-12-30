@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/focus_ring.dart';
 import 'package:segno/theme/theme.dart';
 
 /// A single stop for keyboard and physical encoder focus. Enter, Space and the
@@ -63,21 +64,7 @@ class LoopFocusable extends StatelessWidget {
         }
         return KeyEventResult.ignored;
       },
-      child: Builder(
-        builder: (context) => DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(
-              color: Focus.of(context).hasFocus
-                  ? context.surface.encoderFocus
-                  : Colors.transparent,
-              width: 3,
-            ),
-          ),
-          child: child,
-        ),
-      ),
+      child: FocusRing(radius: radius, gap: FocusRing.inside, child: child),
     ),
   );
 }

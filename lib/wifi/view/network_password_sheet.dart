@@ -106,6 +106,7 @@ class _PasswordSheetState extends State<_PasswordSheet> {
         : _error;
     return Focus(
       autofocus: true,
+      skipTraversal: true,
       onKeyEvent: _onKey,
       child: KeyboardPanel(
         key: const Key('network_password_sheet'),

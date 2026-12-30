@@ -825,6 +825,7 @@ class _SensorLink extends StatelessWidget {
       excludeSemantics: true,
       child: SetupFocusable(
         key: const Key('displays_console_leds'),
+        ringGap: SetupFocusable.rowGap,
         onActivate: onTap,
         // As tall as the title's line, so the link is level with it.
         child: ConstrainedBox(

@@ -163,7 +163,7 @@ class _BoardPedal extends StatelessWidget {
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
-                        color: context.setupPalette.focus,
+                        color: context.setupPalette.ink,
                         width: 4,
                       ),
                     ),

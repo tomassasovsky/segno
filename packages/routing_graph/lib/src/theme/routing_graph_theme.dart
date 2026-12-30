@@ -24,6 +24,7 @@ class RoutingGraphTheme extends ThemeExtension<RoutingGraphTheme> {
     required this.textPrimary,
     required this.textSecondary,
     required this.textTertiary,
+    required this.focus,
   });
 
   /// The graph's outermost backdrop.
@@ -50,6 +51,9 @@ class RoutingGraphTheme extends ThemeExtension<RoutingGraphTheme> {
   /// Tertiary (low-emphasis) text, disabled labels, and drag handles.
   final Color textTertiary;
 
+  /// The ring around the control a keyboard or an encoder is on.
+  final Color focus;
+
   @override
   RoutingGraphTheme copyWith({
     Color? background,
@@ -60,6 +64,7 @@ class RoutingGraphTheme extends ThemeExtension<RoutingGraphTheme> {
     Color? textPrimary,
     Color? textSecondary,
     Color? textTertiary,
+    Color? focus,
   }) => RoutingGraphTheme(
     background: background ?? this.background,
     surface: surface ?? this.surface,
@@ -69,6 +74,7 @@ class RoutingGraphTheme extends ThemeExtension<RoutingGraphTheme> {
     textPrimary: textPrimary ?? this.textPrimary,
     textSecondary: textSecondary ?? this.textSecondary,
     textTertiary: textTertiary ?? this.textTertiary,
+    focus: focus ?? this.focus,
   );
 
   @override
@@ -84,6 +90,7 @@ class RoutingGraphTheme extends ThemeExtension<RoutingGraphTheme> {
       textPrimary: c(textPrimary, other.textPrimary),
       textSecondary: c(textSecondary, other.textSecondary),
       textTertiary: c(textTertiary, other.textTertiary),
+      focus: c(focus, other.focus),
     );
   }
 }

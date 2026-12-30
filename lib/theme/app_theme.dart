@@ -32,6 +32,7 @@ RoutingGraphTheme routingGraphThemeFromSurface(SurfaceTheme s) =>
       textPrimary: s.textPrimary,
       textSecondary: s.textSecondary,
       textTertiary: s.textTertiary,
+      focus: s.encoderFocus,
     );
 
 /// Track meter (peak bar) color per meter state while in **record** mode.

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/focus_ring.dart';
+import 'package:segno/common/knob_target.dart';
 import 'package:segno/common/reorder_grip.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/readout_palette.dart';
@@ -30,6 +32,7 @@ class ReadoutViewsPage extends StatelessWidget {
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): back},
       child: Focus(
         autofocus: true,
+        skipTraversal: true,
         child: Scaffold(
           backgroundColor: context.stagePalette.band,
           body: DefaultTextStyle.merge(
@@ -97,6 +100,7 @@ class _Header extends StatelessWidget {
             child: _Pressable(
               key: const Key('readout_views_back'),
               radius: 32,
+              ringGap: FocusRing.inside,
               onTap: onBack,
               child: SizedBox.square(
                 dimension: 64,
@@ -472,6 +476,7 @@ class _StartsOnBlock extends StatelessWidget {
               selected: view == setup.startsOn,
               child: _Pressable(
                 key: Key('readout_views_start_${view.name}'),
+                ringGap: const EdgeInsets.symmetric(horizontal: 9),
                 onTap: () =>
                     unawaited(context.read<ReadoutViewsCubit>().startOn(view)),
                 child: Container(
@@ -561,8 +566,12 @@ class _Pressable extends StatefulWidget {
     required this.onTap,
     required this.child,
     this.radius = 0,
+    this.ringGap = const EdgeInsets.all(4),
     super.key,
   });
+
+  /// The space between the control and the ring that marks it.
+  final EdgeInsets ringGap;
 
   final VoidCallback onTap;
   final Widget child;
@@ -582,34 +591,39 @@ class _PressableState extends State<_Pressable> {
   }
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onTapDown: (_) => _press(true),
-    onTapUp: (_) => _press(false),
-    onTapCancel: () => _press(false),
-    onTap: widget.onTap,
-    child: Stack(
-      children: [
-        widget.child,
-        Positioned.fill(
-          child: IgnorePointer(
-            child: AnimatedOpacity(
-              opacity: _pressed ? 1 : 0,
-              // At once on the press; eased away on the lift.
-              duration: _pressed || MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 150),
-              curve: Curves.easeOut,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: context.readoutPalette.pressed,
-                  borderRadius: BorderRadius.circular(widget.radius),
+  Widget build(BuildContext context) => KnobTarget(
+    radius: widget.radius,
+    gap: widget.ringGap,
+    onPress: widget.onTap,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _press(true),
+      onTapUp: (_) => _press(false),
+      onTapCancel: () => _press(false),
+      onTap: widget.onTap,
+      child: Stack(
+        children: [
+          widget.child,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _pressed ? 1 : 0,
+                // At once on the press; eased away on the lift.
+                duration: _pressed || MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 150),
+                curve: Curves.easeOut,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: context.readoutPalette.pressed,
+                    borderRadius: BorderRadius.circular(widget.radius),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }

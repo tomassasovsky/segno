@@ -17,6 +17,7 @@ import 'package:settings_repository/settings_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 
+import '../../helpers/helpers.dart';
 import '../../helpers/text_fit.dart';
 import 'destination_harness.dart';
 
@@ -58,6 +59,11 @@ void main() {
         expect(rect.height, 452);
         expect(rect.left, closeTo(24 + column * (361.6 + 16), 0.01));
       }
+    });
+
+    testWidgets('the knob reaches and marks everything', (tester) async {
+      await pumpHome(tester);
+      expectKnobReachesEveryTap(tester);
     });
 
     testWidgets('names each tile and the band says the loops keep playing', (

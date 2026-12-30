@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/common/explain.dart';
+import 'package:segno/common/focus_ring.dart';
 import 'package:segno/common/svg_path.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -328,10 +329,10 @@ class _LeadingButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
-      child: GestureDetector(
+      child: SetupFocusable(
         key: const Key('setup_leading'),
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
+        ringGap: FocusRing.inside,
+        onActivate: onTap,
         child: SizedBox.square(
           dimension: 64,
           child: Center(
@@ -350,8 +351,7 @@ class _LeadingButton extends StatelessWidget {
 }
 
 /// One focus stop on a Setup page: the encoder lands here and Enter or
-/// Space activates it. It draws nothing of its own; the [SetupBlock] around
-/// it shows the focus.
+/// Space activates it. While the encoder is on it, a [FocusRing] marks it.
 ///
 /// A finger on it dims its content to 40 % at once, as an iOS button does,
 /// and the content eases back over [pressRelease] when the finger lifts or
@@ -363,11 +363,22 @@ class SetupFocusable extends StatefulWidget {
     required this.onActivate,
     this.autofocus = false,
     this.focusNode,
+    this.radius = 12,
+    this.ringGap = const EdgeInsets.all(4),
     super.key,
   });
 
   /// The node the encoder lands on, when the page moves focus itself.
   final FocusNode? focusNode;
+
+  /// The control's corner radius, which the ring follows.
+  final double radius;
+
+  /// The space between the control and the ring.
+  final EdgeInsets ringGap;
+
+  /// The ring's gap for a row of words, which has no edge of its own.
+  static const EdgeInsets rowGap = EdgeInsets.symmetric(horizontal: 9);
 
   /// The control.
   final Widget child;
@@ -449,7 +460,11 @@ class _SetupFocusableState extends State<SetupFocusable>
           onTapUp: activate == null ? null : (_) => _up(),
           onTapCancel: activate == null ? null : _up,
           onTap: activate,
-          child: FadeTransition(opacity: _opacity, child: widget.child),
+          child: FocusRing(
+            radius: widget.radius,
+            gap: widget.ringGap,
+            child: FadeTransition(opacity: _opacity, child: widget.child),
+          ),
         ),
       ),
     );
@@ -457,10 +472,8 @@ class _SetupFocusableState extends State<SetupFocusable>
 }
 
 /// A Setup block: the rounded card every setting sits in, its title (and
-/// help) at the top, then [children] a [gap] apart. While a control inside
-/// it has the encoder's focus its edge turns sky, with a ring outside, as the
-/// boards draw the focused block.
-class SetupBlock extends StatefulWidget {
+/// help) at the top, then [children] a [gap] apart.
+class SetupBlock extends StatelessWidget {
   /// Creates a [SetupBlock].
   const new({
     required this.title,
@@ -496,78 +509,63 @@ class SetupBlock extends StatefulWidget {
   final double gap;
 
   @override
-  State<SetupBlock> createState() => _SetupBlockState();
-}
-
-class _SetupBlockState extends State<SetupBlock> {
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
-    final help = widget.help;
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onFocusChange: (focused) => setState(() => _focused = focused),
-      child: Explained(
-        title: widget.title,
-        text: widget.explain,
-        child: SetupCard(
-          focused: _focused,
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ExplainMark(
-                          title: Text(
-                            widget.title,
-                            style: SetupText.blockTitle(context),
-                          ),
+    final help = this.help;
+    return Explained(
+      title: title,
+      text: explain,
+      child: SetupCard(
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ExplainMark(
+                        title: Text(
+                          title,
+                          style: SetupText.blockTitle(context),
                         ),
-                        if (help != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            help,
-                            style: SetupText.help(context)
-                                .copyWith(color: widget.helpColor),
-                          ),
-                        ],
+                      ),
+                      if (help != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          help,
+                          style: SetupText.help(context)
+                              .copyWith(color: helpColor),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                  if (widget.headRight case final right?) ...[
-                    const SizedBox(width: 12),
-                    right,
-                  ],
+                ),
+                if (headRight case final right?) ...[
+                  const SizedBox(width: 12),
+                  right,
                 ],
-              ),
-              for (final child in widget.children) ...[
-                if (child is! Spacer && child is! Expanded)
-                  SizedBox(height: widget.gap),
-                child,
               ],
+            ),
+            for (final child in children) ...[
+              if (child is! Spacer && child is! Expanded) SizedBox(height: gap),
+              child,
             ],
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// The card a [SetupBlock] draws: radius 18 on the block ground, a 2 px
-/// edge, or the 3 px sky edge with its ring while [focused].
+/// The card a [SetupBlock] draws: radius 18 on the block ground, with a 2 px
+/// edge.
 class SetupCard extends StatelessWidget {
   /// Creates a [SetupCard].
   const new({
     required this.child,
-    required this.focused,
     this.padding = EdgeInsets.zero,
     this.ground,
     this.edge,
@@ -577,33 +575,23 @@ class SetupCard extends StatelessWidget {
   /// The card's content.
   final Widget child;
 
-  /// Whether the encoder's focus is inside.
-  final bool focused;
-
   /// The content's inset inside the edge.
   final EdgeInsets padding;
 
   /// A gradient ground instead of the block ground.
   final Gradient? ground;
 
-  /// The edge colour when not focused, or null for the usual one.
+  /// The edge colour, or null for the usual one.
   final Color? edge;
 
   @override
-  Widget build(BuildContext context) => AnimatedContainer(
-    duration: const Duration(milliseconds: 120),
-    curve: Curves.easeOut,
+  Widget build(BuildContext context) => Container(
     padding: padding,
     decoration: BoxDecoration(
       color: ground == null ? context.setupPalette.block : null,
       gradient: ground,
       borderRadius: BorderRadius.circular(18),
-      border: focused
-          ? Border.all(color: context.setupPalette.focus, width: 3)
-          : Border.all(color: edge ?? context.setupPalette.rule, width: 2),
-      boxShadow: focused
-          ? [BoxShadow(color: context.setupPalette.focusRing, spreadRadius: 3)]
-          : null,
+      border: Border.all(color: edge ?? context.setupPalette.rule, width: 2),
     ),
     child: child,
   );
@@ -686,6 +674,7 @@ class SetupOption extends StatelessWidget {
       excludeSemantics: true,
       child: SetupFocusable(
         autofocus: autofocus,
+        radius: 14,
         onActivate: onTap,
         child: Opacity(
           opacity: onTap == null && (dimChosen || !selected) ? 0.4 : 1,
@@ -1288,6 +1277,7 @@ class SetupLinkRow extends StatelessWidget {
         label: [label, ?value, ?sub].join(', '),
         excludeSemantics: true,
         child: SetupFocusable(
+          ringGap: SetupFocusable.rowGap,
           onActivate: onTap,
           child: Container(
             // The board's min-height is the content's; the rule adds to it.
@@ -1461,7 +1451,11 @@ class SetupFactRow extends StatelessWidget {
       button: true,
       label: [label, ?value, ?sub].join(', '),
       excludeSemantics: true,
-      child: SetupFocusable(onActivate: onTap, child: row),
+      child: SetupFocusable(
+        ringGap: SetupFocusable.rowGap,
+        onActivate: onTap,
+        child: row,
+      ),
     );
   }
 }
@@ -1523,6 +1517,7 @@ class SetupPickRow extends StatelessWidget {
       excludeSemantics: true,
       child: SetupFocusable(
         autofocus: autofocus,
+        radius: 14,
         onActivate: onTap,
         child: Opacity(
           opacity: onTap == null ? 0.4 : 1,
@@ -1923,7 +1918,9 @@ class _SetupSliderState extends State<SetupSlider> {
                             _dragging = false;
                             widget.onChangeCancel?.call();
                           },
-                          child: SetupSliderTrack(value: value),
+                          child: FocusRing(
+                            child: SetupSliderTrack(value: value),
+                          ),
                         );
                       },
                     ),
@@ -2045,6 +2042,7 @@ class SetupSwitch extends StatelessWidget {
       excludeSemantics: true,
       child: SetupFocusable(
         autofocus: autofocus,
+        radius: 26,
         onActivate: onChanged == null ? null : () => onChanged(!on),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),

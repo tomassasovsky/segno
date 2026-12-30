@@ -10,6 +10,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
+import 'package:segno/common/focus_ring.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
@@ -746,7 +747,7 @@ void main() {
     });
 
     testWidgets('a device that negotiates another buffer says so in the '
-        'Buffer size block, which takes the focus (AudioRefused)', (
+        'Buffer size block, whose sizes take the focus (AudioRefused)', (
       tester,
     ) async {
       await pump(tester);
@@ -759,11 +760,11 @@ void main() {
         find.text(l10n.setupIoRefusedBuffer('Scarlett 18i20', 64, 128)),
         findsOneWidget,
       );
-      final block = find.ancestor(
+      final ring = find.ancestor(
         of: find.byKey(const Key('device_buffer_64')),
-        matching: find.byType(SetupCard),
+        matching: find.byType(FocusRing),
       );
-      expect(tester.widget<SetupCard>(block).focused, isTrue);
+      expect(Focus.of(tester.element(ring)).hasPrimaryFocus, isTrue);
     });
 
     testWidgets('a failed open says so', (tester) async {

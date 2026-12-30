@@ -333,6 +333,32 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('a touch hides the mark; the next turn or press shows it where '
+        'it was and does nothing else', (tester) async {
+      final activated = <String>[];
+      FocusHighlightMode mode() => FocusManager.instance.highlightMode;
+      await pump(tester);
+      await openPage(tester, stops(activated));
+      await turn(tester, 2);
+      expect(mode(), FocusHighlightMode.traditional);
+
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pump();
+      expect(mode(), FocusHighlightMode.touch);
+      await press(tester);
+      expect(mode(), FocusHighlightMode.traditional);
+      expect(activated, isEmpty);
+      await press(tester);
+      expect(activated, ['b']);
+
+      await tester.tapAt(const Offset(5, 5));
+      await turn(tester, 1);
+      expect(focused(tester, 'b'), isTrue);
+      await turn(tester, 1);
+      expect(focused(tester, 'c'), isTrue);
+      await finish(tester);
+    });
+
     testWidgets('a press activates the focused control', (tester) async {
       final activated = <String>[];
       await pump(tester);
@@ -578,7 +604,8 @@ void main() {
         await tester.drag(find.byType(SetupSliderTrack), const Offset(80, 0));
         await tester.pump();
         expect(told, ['0.5']);
-        await turn(tester, 1);
+        // The first click shows the mark the drag hid; the second moves it.
+        await turn(tester, 2);
         await press(tester);
         expect(taps, 1);
 
@@ -601,7 +628,7 @@ void main() {
         expect(value, closeTo(0.5, 0.01));
         // Any tap says cancel first, for the drag it could have been.
         expect(told, ['cancel', '0.5']);
-        await turn(tester, 1);
+        await turn(tester, 2);
         await press(tester);
         expect(taps, 1);
         await finish(tester);

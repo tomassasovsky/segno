@@ -109,6 +109,7 @@ class _TempoEntrySheetState extends State<_TempoEntrySheet> {
         : l10n.loopTempoUnset;
     return Focus(
       autofocus: true,
+      skipTraversal: true,
       onKeyEvent: _onKey,
       child: KeyboardPanel(
         key: const Key('tempo_entry_sheet'),

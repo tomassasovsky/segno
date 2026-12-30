@@ -176,6 +176,7 @@ class _ConsoleRenameSheetState extends State<_ConsoleRenameSheet> {
     final error = _saveError;
     return Focus(
       autofocus: true,
+      skipTraversal: true,
       onKeyEvent: _onKey,
       child: KeyboardPanel(
         key: const Key('console_rename_sheet'),
