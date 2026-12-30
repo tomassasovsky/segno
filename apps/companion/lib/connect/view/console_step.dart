@@ -50,11 +50,14 @@ class const ConsoleStep({super.key}) extends StatelessWidget {
 
 /// What the link is like, and what to do when it is not on.
 class const _Link({required final ConnectState state}) extends StatelessWidget {
+  static int _millis(int micros) =>
+      (micros / Duration.microsecondsPerMillisecond).round();
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final connect = context.read<ConnectCubit>();
-    final ConnectState(:console, :chosen, :roundTrip) = state;
+    final ConnectState(:console, :chosen, :delay) = state;
     final notice = LinkNotice.of(l10n, console);
     final text = switch (console.link) {
       ConsoleLinkStatus.connecting => null,
@@ -72,9 +75,12 @@ class const _Link({required final ConnectState state}) extends StatelessWidget {
             text,
             style: context.type.label.copyWith(color: context.colors.sub),
           ),
-        if (roundTrip != null)
+        // The console that the app plays itself has none.
+        if (delay != null &&
+            console.link == ConsoleLinkStatus.online &&
+            !state.isPretend)
           Text(
-            l10n.connectRoundTrip((roundTrip / 1000).toStringAsFixed(1)),
+            l10n.connectDelay(_millis(delay.usual), _millis(delay.slowest)),
             style: context.type.value.copyWith(color: context.colors.sub),
           ),
         if (state.isPretend)
