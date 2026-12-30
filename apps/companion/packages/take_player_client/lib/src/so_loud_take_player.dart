@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/scheduler.dart';
 import 'package:flutter_soloud/flutter_soloud.dart';
 import 'package:take_player_client/src/heard_clock.dart';
 import 'package:take_player_client/src/scheduled_voice.dart';
@@ -12,8 +11,10 @@ import 'package:take_player_client/src/wav_header.dart';
 
 /// The [TakePlayer] of Android and iOS, over flutter_soloud.
 class SoLoudTakePlayer implements TakePlayer {
-  /// Creates a [SoLoudTakePlayer]. A test gives its own [engine].
-  new({SoLoud? engine}) : _given = engine;
+  /// Creates a [SoLoudTakePlayer]. A test gives its own [engine] and [watch].
+  new({SoLoud? engine, Stopwatch? watch})
+    : _given = engine,
+      _watch = watch ?? Stopwatch();
 
   /// How many voices the engine plays at once, of 16 on its own. It drops the
   /// quietest above that.
@@ -41,18 +42,24 @@ class SoLoudTakePlayer implements TakePlayer {
   /// level is then on its way at its first sample, wherever that is in a block.
   static const _silentStart = Duration(milliseconds: 20);
 
+  /// How often it looks what is heard, about once a frame of the screen.
+  static const _every = Duration(milliseconds: 16);
+
   /// What the engine does by itself: its device stops this long after the last
   /// voice.
   static const _idle = Duration(milliseconds: 500);
 
   final SoLoud? _given;
+
+  /// Runs while this player's clock does.
+  final Stopwatch _watch;
+  Timer? _ticks;
   late final SoLoud _engine = _given ?? SoLoud.instance;
 
   final StreamController<Duration> _position = StreamController.broadcast();
   final Map<String, ({PlayerSource source, AudioSource sound, FileStat stat})>
   _open = {};
   final List<ScheduledVoice> _voices = [];
-  late final Ticker _ticker = Ticker(_tick);
 
   Future<void> _loads = Future.value();
   int? _sampleRate;
@@ -182,11 +189,14 @@ class SoLoudTakePlayer implements TakePlayer {
     _engine.setAudioDeviceIdleTimeout(null);
     _clock = HeardClock(now);
     _heard = Duration.zero;
-    _ticker.start();
+    _watch
+      ..reset()
+      ..start();
+    _ticks = Timer.periodic(_every, (_) => _tick());
     return _zero = now + _lead;
   }
 
-  void _tick(Duration watch) {
+  void _tick() {
     final now = _engine.getEngineTime();
     _voices.removeWhere((voice) => voice.end <= now);
     for (final voice in _voices) {
@@ -196,7 +206,8 @@ class SoLoudTakePlayer implements TakePlayer {
     final latency =
         _engine.getOutputLatency() + _engine.getHardwareOutputLatency();
     if (latency > _latency) _latency = latency;
-    final heard = _clock.read(engine: now, watch: watch) - _zero! - _latency;
+    final heard =
+        _clock.read(engine: now, watch: _watch.elapsed) - _zero! - _latency;
     if (heard > _heard) _heard = heard;
     _position.add(_heard);
   }
@@ -234,7 +245,8 @@ class SoLoudTakePlayer implements TakePlayer {
   Future<void> stopAll() async {
     if (_zero == null) return;
     _zero = null;
-    _ticker.stop();
+    _ticks?.cancel();
+    _watch.stop();
     _latency = Duration.zero;
     _engine.setAudioDeviceIdleTimeout(_idle);
     await _stop((_) => true);

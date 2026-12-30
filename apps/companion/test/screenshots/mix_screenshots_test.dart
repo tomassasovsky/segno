@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:companion/app/app.dart';
 import 'package:companion/app/app_version.dart';
+import 'package:companion/common/device_time.dart';
 import 'package:companion/mix/mix.dart';
 import 'package:companion/playing/playing.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -88,12 +89,15 @@ void main() {
       // Not `pumpWholeApp`, which waits until nothing moves.
       final others = TestRepositories(console: console, songs: songs);
       await tester.pumpWidget(
-        App(
-          console: console,
-          songs: songs,
-          takes: others.takes,
-          edits: others.edits,
-          screen: others.screen,
+        DeviceTime(
+          now: () => now,
+          child: App(
+            console: console,
+            songs: songs,
+            takes: others.takes,
+            edits: others.edits,
+            screen: others.screen,
+          ),
         ),
       );
       // The time of the drawing: into the first of its four bars.

@@ -1,19 +1,15 @@
 part of 'mix_cubit.dart';
 
 /// The tracks of the console, by their channel.
-class const MixState({
-  /// The time that the loops are on. It is asked in each frame, so it is no
-  /// value of its own here.
-  required final ConsoleClock clock,
-  final List<MixTrack> tracks = const [],
-}) extends Equatable {
+class const MixState({final List<MixTrack> tracks = const []})
+    extends Equatable {
   /// Whether there are tracks, and all of them are empty.
   bool get hasNoLoops =>
       tracks.isNotEmpty &&
       tracks.every((track) => track.status == MixTrackStatus.empty);
 
   @override
-  List<Object?> get props => [clock, tracks];
+  List<Object?> get props => [tracks];
 }
 
 /// One track.
@@ -37,7 +33,7 @@ class const MixTrack({
   /// Its pedals.
   final List<LookInfo> looks = const [],
 
-  /// Where its loop is, on the time of [MixState.clock]. Null without one.
+  /// Where its loop is, on this device's time. Null without one.
   final LoopAnchor? loop,
 
   /// The loudest points of its loop. Null while there is no picture of it.

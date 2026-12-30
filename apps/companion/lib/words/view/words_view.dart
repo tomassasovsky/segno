@@ -1,4 +1,5 @@
 import 'package:companion/app/router/routes.dart';
+import 'package:companion/common/device_time.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/words/cubit/words_cubit.dart';
 import 'package:companion/words/view/part_bar.dart';
@@ -35,15 +36,6 @@ class const WordsView({super.key}) extends StatelessWidget {
 /// The words beside the card with what comes next. On a phone the card is
 /// above them.
 class const _WordsAndCue() extends StatelessWidget {
-  static const Widget _words = Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      PartBar(),
-      Expanded(child: WordsLines()),
-      WordsButtons(),
-    ],
-  );
-
   @override
   Widget build(BuildContext context) {
     final scale = context.scale;
@@ -54,7 +46,7 @@ class const _WordsAndCue() extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: scale(20),
           children: [
-            const Expanded(child: _words),
+            const Expanded(child: _Words()),
             SizedBox(
               width: scale(isWordsTight(context) ? 270 : 330),
               child: const WordsCue(isTall: true),
@@ -71,7 +63,7 @@ class const _WordsAndCue() extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 10,
               children: [
-                Expanded(child: _words),
+                Expanded(child: _Words()),
                 SizedBox(
                   width: 250,
                   child: SingleChildScrollView(child: WordsCue()),
@@ -83,11 +75,23 @@ class const _WordsAndCue() extends StatelessWidget {
               spacing: 8,
               children: [
                 WordsCue(),
-                Expanded(child: _words),
+                Expanded(child: _Words()),
               ],
             ),
     );
   }
+}
+
+class const _Words() extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      PartBar(now: DeviceTime.of(context)),
+      const Expanded(child: WordsLines()),
+      const WordsButtons(),
+    ],
+  );
 }
 
 /// Whether a wide screen is so narrow that the card and the buttons are

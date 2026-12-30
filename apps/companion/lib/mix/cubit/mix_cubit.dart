@@ -11,7 +11,7 @@ part 'mix_state.dart';
 
 /// The levels, the pans and the mutes of the console's tracks.
 class MixCubit extends Cubit<MixState> {
-  new({required this._console}) : super(MixState(clock: _console.clock)) {
+  new({required this._console}) : super(const MixState()) {
     _hearing.addAll([
       _console.watchValue<RigInfo>(StateKeys.rig).listen((_) {
         _hearTracks();
@@ -67,7 +67,6 @@ class MixCubit extends Cubit<MixState> {
     if (isClosed) return;
     emit(
       MixState(
-        clock: _console.clock,
         tracks: [
           for (var channel = 0; channel < _trackCount; channel++)
             if (_track(channel) case final track?) _mixTrack(channel, track),

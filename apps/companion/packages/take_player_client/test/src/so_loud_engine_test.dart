@@ -23,7 +23,6 @@ void main() {
     late Directory folder;
     late PacedSoundDevice device;
     late SoLoudTakePlayer player;
-    late Timer screen;
 
     setUpAll(() async {
       final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -34,19 +33,11 @@ void main() {
         (_) async => folder.path,
       );
       device = await PacedSoundDevice.open(folder);
-      // Nothing draws outside a widget test, and the player counts on it.
-      final watch = Stopwatch()..start();
-      screen = Timer.periodic(_ms(16), (_) {
-        binding
-          ..handleBeginFrame(watch.elapsed)
-          ..handleDrawFrame();
-      });
     });
 
     setUp(() => player = SoLoudTakePlayer());
 
     tearDownAll(() {
-      screen.cancel();
       SoLoud.instance.deinit();
       device.close();
       folder.deleteSync(recursive: true);

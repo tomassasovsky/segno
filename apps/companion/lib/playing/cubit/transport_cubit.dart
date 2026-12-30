@@ -10,7 +10,7 @@ part 'transport_state.dart';
 /// Starts and stops the console, sets its tempo and takes back what was
 /// changed, for the header of the playing pages.
 class TransportCubit extends Cubit<TransportState> {
-  new({required this._console}) : super(TransportState(clock: _console.clock)) {
+  new({required this._console}) : super(const TransportState()) {
     _hear(
       _console.watchValue<TransportInfo>(StateKeys.transport),
       (transport) => _transport = transport,
@@ -57,7 +57,6 @@ class TransportCubit extends Cubit<TransportState> {
     if (isClosed) return;
     emit(
       TransportState(
-        clock: _console.clock,
         transport: _transport,
         rig: _rig,
         loop: _console.clock.loop,

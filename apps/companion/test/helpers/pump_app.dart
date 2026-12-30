@@ -1,4 +1,5 @@
 import 'package:companion/app/app.dart';
+import 'package:companion/common/device_time.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -25,15 +26,18 @@ extension PumpApp on WidgetTester {
           RepositoryProvider.value(value: given.edits),
           RepositoryProvider.value(value: given.screen),
         ],
-        child: MaterialApp(
-          theme: companionTheme,
-          locale: locale,
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          builder: (context, child) => CompanionScaled(
-            child: CompanionGround(child: CompanionToasts(child: child!)),
+        child: DeviceTime(
+          now: () => given.console.clock.now,
+          child: MaterialApp(
+            theme: companionTheme,
+            locale: locale,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) => CompanionScaled(
+              child: CompanionGround(child: CompanionToasts(child: child!)),
+            ),
+            home: Material(child: widget),
           ),
-          home: Material(child: widget),
         ),
       ),
     );
@@ -43,12 +47,15 @@ extension PumpApp on WidgetTester {
   Future<void> pumpWholeApp({TestRepositories? repositories}) async {
     final given = repositories ?? TestRepositories();
     await pumpWidget(
-      App(
-        console: given.console,
-        songs: given.songs,
-        takes: given.takes,
-        edits: given.edits,
-        screen: given.screen,
+      DeviceTime(
+        now: () => given.console.clock.now,
+        child: App(
+          console: given.console,
+          songs: given.songs,
+          takes: given.takes,
+          edits: given.edits,
+          screen: given.screen,
+        ),
       ),
     );
     await settle();

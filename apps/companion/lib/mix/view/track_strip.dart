@@ -1,4 +1,5 @@
 import 'package:companion/app/router/routes.dart';
+import 'package:companion/common/device_time.dart';
 import 'package:companion/common/level_text.dart';
 import 'package:companion/common/small_pedals.dart';
 import 'package:companion/l10n/l10n.dart';
@@ -154,7 +155,7 @@ class const _Level({required final int channel, required final MixTrack track})
             ),
           ),
         )
-      : TrackFader(channel: channel, track: track);
+      : TrackFader(channel: channel, track: track, now: DeviceTime.of(context));
 }
 
 class const _RecordsHere({required final List<String> inputs})

@@ -2,9 +2,6 @@ part of 'words_cubit.dart';
 
 /// The words, where they are, and what they go with.
 class const WordsState({
-  /// The time that [place] is on. It is asked in each frame.
-  required final ConsoleClock clock,
-
   /// Whether the songs were read, so that none means none.
   final bool isReady = false,
 
@@ -13,6 +10,8 @@ class const WordsState({
 
   /// The song after it in the set.
   final Song? nextSong,
+
+  /// Where the words are, on this device's time.
   final WordsPlace place = const WordsPlace(),
   final ConsoleLinkStatus link = ConsoleLinkStatus.none,
 
@@ -116,7 +115,6 @@ class const WordsState({
   }
 
   WordsState _sized(double size) => WordsState(
-    clock: clock,
     isReady: isReady,
     song: song,
     nextSong: nextSong,
@@ -132,7 +130,6 @@ class const WordsState({
 
   @override
   List<Object?> get props => [
-    clock,
     isReady,
     song,
     nextSong,

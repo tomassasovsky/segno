@@ -19,7 +19,33 @@ class _MockSoLoud extends Mock implements SoLoud {
 
 class _MockAudioSource extends Mock implements AudioSource;
 
+/// A watch that shows [_now] since it was started.
+class _Watch extends Fake implements Stopwatch {
+  new(this._now);
+
+  final Duration Function() _now;
+  Duration _since = Duration.zero;
+
+  @override
+  bool isRunning = false;
+
+  @override
+  Duration get elapsed => _now() - _since;
+
+  @override
+  void reset() => _since = _now();
+
+  @override
+  void start() => isRunning = true;
+
+  @override
+  void stop() => isRunning = false;
+}
+
 const _second = Duration(seconds: 1);
+
+/// How often the player looks what is heard.
+const _tick = Duration(milliseconds: 16);
 
 /// Where the engine's clock is when a test starts, and where the player's own
 /// is zero after that.
@@ -37,6 +63,7 @@ void main() {
     late _MockSoLoud engine;
     late SoLoudTakePlayer player;
     late Duration now;
+    late _Watch watch;
     late String bass;
     late String keys;
 
@@ -73,7 +100,8 @@ void main() {
           .thenAnswer((_) async {});
       when(() => engine.isValidAudioSource(any())).thenReturn(true);
       when(() => engine.disposeSource(any())).thenAnswer((_) async {});
-      player = SoLoudTakePlayer(engine: engine);
+      watch = _Watch(() => now);
+      player = SoLoudTakePlayer(engine: engine, watch: watch);
     });
 
     tearDown(() => folder.deleteSync(recursive: true));
@@ -82,7 +110,7 @@ void main() {
     Future<PlayerSource> load(WidgetTester tester, String path) async =>
         (await tester.runAsync(() => player.load(path)))!;
 
-    /// Lets the engine and the screen go on for [time].
+    /// Lets the engine and the player go on for [time].
     Future<void> goOn(WidgetTester tester, Duration time) async {
       now += time;
       await tester.pump(time);
@@ -388,7 +416,7 @@ void main() {
         player.position.listen(heard.add);
         final source = await load(tester, bass);
         player.schedule(source, _plan());
-        await tester.pump();
+        await tester.pump(_tick);
         expect(heard, [Duration.zero]);
 
         await goOn(tester, _ms(700));
@@ -411,12 +439,12 @@ void main() {
         player.position.listen(heard.add);
         final source = await load(tester, bass);
         player.schedule(source, _plan());
-        await tester.pump();
+        await tester.pump(_tick);
         await goOn(tester, _second);
         await tester.runAsync(player.stopAll);
 
         player.schedule(source, _plan());
-        await tester.pump();
+        await tester.pump(_tick);
 
         expect(heard.last, Duration.zero);
         verify(
@@ -424,6 +452,97 @@ void main() {
               engine.playScheduled(any(), _now + _second + _ms(150), volume: 1),
         ).called(1);
         await tester.runAsync(player.stopAll);
+      });
+    });
+
+    // A timer that is left makes a widget test fail.
+    group('its timer', () {
+      late List<Duration> heard;
+
+      setUp(() {
+        heard = [];
+        player.position.listen(heard.add);
+      });
+
+      /// How often it looked during [ticks] of them.
+      Future<int> looksIn(WidgetTester tester, int ticks) async {
+        final before = heard.length;
+        for (var i = 0; i < ticks; i++) {
+          await goOn(tester, _tick);
+        }
+        return heard.length - before;
+      }
+
+      testWidgets('is one, whatever is planned and however often it '
+          'starts', (tester) async {
+        final source = await load(tester, bass);
+        player
+          ..schedule(source, _plan())
+          ..schedule(source, _plan());
+        expect(await looksIn(tester, 10), 10);
+
+        for (var i = 0; i < 2; i++) {
+          final stopped = player.stopAll();
+          player.schedule(source, _plan());
+          await tester.runAsync(() => stopped);
+        }
+        expect(await looksIn(tester, 10), 10);
+        await tester.runAsync(player.stopAll);
+      });
+
+      testWidgets('needs no watch from outside', (tester) async {
+        player = SoLoudTakePlayer(engine: engine);
+        final source = await load(tester, bass);
+        player
+          ..position.listen(heard.add)
+          ..schedule(source, _plan());
+        await looksIn(tester, 10);
+
+        expect(heard, hasLength(10));
+        await tester.runAsync(player.stopAll);
+      });
+
+      testWidgets('ends with a stop, also a second one', (tester) async {
+        final source = await load(tester, bass);
+        player.schedule(source, _plan());
+        expect(watch.isRunning, isTrue);
+        await tester.runAsync(player.stopAll);
+        await tester.runAsync(player.stopAll);
+
+        expect(await looksIn(tester, 10), 0);
+        expect(watch.isRunning, isFalse);
+      });
+
+      testWidgets('ends when who listens stops it at the end of a '
+          'take', (tester) async {
+        final source = await load(tester, bass);
+        player.position
+            .firstWhere((at) => at >= _second)
+            .then((_) => player.stopAll())
+            .ignore();
+        player.schedule(source, _plan());
+        await looksIn(tester, 100);
+
+        expect(heard.last, greaterThanOrEqualTo(_second));
+        expect(await looksIn(tester, 10), 0);
+      });
+
+      testWidgets('ends when another one claims the player', (tester) async {
+        final source = await load(tester, bass);
+        await tester.runAsync(() => player.claim(() {}));
+        player.schedule(source, _plan());
+        await tester.runAsync(() => player.claim(() {}));
+
+        expect(await looksIn(tester, 10), 0);
+      });
+
+      testWidgets('ends when a file of another rate starts the engine '
+          'again', (tester) async {
+        final other = writeWav(folder, 'b', frames: 960, sampleRate: 96000);
+        player.schedule(await load(tester, bass), _plan());
+        await load(tester, other);
+
+        expect(await looksIn(tester, 10), 0);
       });
     });
 

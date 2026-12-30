@@ -10,7 +10,11 @@ import 'package:songs_repository/songs_repository.dart';
 
 /// The parts of the song, each as wide as it is long, which fill as they are
 /// sung. A tap goes there.
-class const PartBar({super.key}) extends StatefulWidget {
+class const PartBar({
+  /// The time that the place in the song is on, in µs.
+  required final ValueGetter<int> now,
+  super.key,
+}) extends StatefulWidget {
   @override
   State<PartBar> createState() => _PartBarState();
 }
@@ -39,10 +43,7 @@ class _PartBarState extends State<PartBar> with SingleTickerProviderStateMixin {
     _move();
   }
 
-  void _move() {
-    final WordsState(:place, :clock) = _words.state;
-    _progress.value = place.progressAt(clock.now);
-  }
+  void _move() => _progress.value = _words.state.place.progressAt(widget.now());
 
   @override
   void dispose() {

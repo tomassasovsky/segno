@@ -51,8 +51,7 @@ abstract interface class TakePlayer {
   /// Ends the voices of [source] and closes its file.
   Future<void> close(PlayerSource source);
 
-  /// What is heard now, on the clock, in every frame of the screen while it
-  /// runs.
+  /// What is heard now, on the clock, some 60 times a second while it runs.
   Stream<Duration> get position;
 }
 

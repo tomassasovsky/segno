@@ -15,7 +15,7 @@ part 'words_state.dart';
 /// nothing to go with. They never start or silence a track.
 class WordsCubit extends Cubit<WordsState> {
   new({required this._console, required this._songs})
-    : super(WordsState(clock: _console.clock)) {
+    : super(const WordsState()) {
     unawaited(_start());
   }
 
@@ -140,7 +140,6 @@ class WordsCubit extends Cubit<WordsState> {
     final at = set.indexWhere((other) => other.id == song?.id);
     emit(
       WordsState(
-        clock: _console.clock,
         isReady: true,
         song: song,
         nextSong: at >= 0 && at + 1 < set.length ? set[at + 1] : null,

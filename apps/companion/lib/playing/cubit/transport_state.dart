@@ -2,13 +2,10 @@ part of 'transport_cubit.dart';
 
 /// What the console plays, and what of it can be changed now.
 class const TransportState({
-  /// The time that [loop] is on. It is asked in each frame, so it is no value
-  /// of its own here.
-  required final ConsoleClock clock,
   final TransportInfo? transport,
   final RigInfo? rig,
 
-  /// Where the shared loop is, on the time of [clock]. Null without one.
+  /// Where the shared loop is, on this device's time. Null without one.
   final LoopAnchor? loop,
 
   /// Whether the console answers, or did a moment ago.
@@ -59,7 +56,7 @@ class const TransportState({
   };
 
   @override
-  List<Object?> get props => [clock, transport, rig, loop, isThere, canUndo];
+  List<Object?> get props => [transport, rig, loop, isThere, canUndo];
 }
 
 /// Why the music can neither start nor stop now.

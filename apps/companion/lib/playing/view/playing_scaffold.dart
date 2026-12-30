@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:companion/common/device_time.dart';
 import 'package:companion/playing/cubit/playing_cubit.dart';
 import 'package:companion/playing/cubit/transport_cubit.dart';
 import 'package:companion/playing/view/bar_strip.dart';
@@ -58,7 +59,7 @@ class const PlayingScaffold({required final Widget child, super.key})
               builder: (context, state) => BarStrip(
                 bars: state.bars,
                 loop: state.loop,
-                now: () => state.clock.now,
+                now: DeviceTime.of(context),
               ),
             ),
           ),

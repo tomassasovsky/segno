@@ -11,6 +11,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 class const TrackFader({
   required final int channel,
   required final MixTrack track,
+
+  /// The time that its loop is on, in µs.
+  required final ValueGetter<int> now,
   super.key,
 }) extends StatefulWidget {
   @override
@@ -51,7 +54,7 @@ class _TrackFaderState extends State<TrackFader>
 
   // From the loop itself in every frame, so a late one moves nothing.
   void _place() => _playhead.value = _ticker.isActive
-      ? widget.track.loop!.positionAt(_mix.state.clock.now)
+      ? widget.track.loop!.positionAt(widget.now())
       : null;
 
   @override
