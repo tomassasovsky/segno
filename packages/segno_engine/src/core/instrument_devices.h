@@ -59,9 +59,10 @@ typedef struct le_inst_device {
   /* What the notes take of the time (SEG-341). voices_added: the voices
    * the device plays more of once `note` has started, `more` of them already
    * on their way from notes before it. 0 for a note that takes over the voices
-   * that play. voices_kept: the voices that play and do not fade, and those the
-   * events waiting for the device's next block start; one that only rings out
-   * counts too, as its rendering costs as much. */
+   * that play. voices_kept: the voices notes started that do not fade, and those
+   * the events waiting for the device's next block start. Not what runs on
+   * without a voice, as an output stage or a string's body does: it is under
+   * 2 us in 32 frames, and nothing the budget could fade. */
   int32_t (*voices_added)(const void* d, int32_t more, int32_t note, float velocity);
   int32_t (*voices_kept)(const void* d);
 } le_inst_device;

@@ -4099,7 +4099,7 @@ int32_t le_tension_voices_kept(const le_tension* d) {
     if (d->input[i].kind == EV_ON) n += d->copies > 0 ? d->copies : 1;
   }
   if (n > LE_TENSION_VOICE_SLOTS) n = LE_TENSION_VOICE_SLOTS;
-  return n > 0 || le_tension_fading(d) > 0 ? n : le_tension_active(d);
+  return n;
 }
 
 int32_t le_tension_buffered(const le_tension* d) { return d == NULL ? 0 : d->avail; }

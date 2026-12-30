@@ -675,13 +675,16 @@ int32_t le_synth_sustain(le_synth* s, int32_t inst, uint32_t origin, int on) {
     return -1;
   }
   in->sustain[in->sustain_n++] = origin;
+  s->sustain_hint = 1;
   return 0;
 }
 
 void le_synth_sustain_off(le_synth* s, uint32_t origin) {
-  if (s == NULL) return;
+  if (s == NULL || !s->sustain_hint) return;
+  s->sustain_hint = 0;
   for (int32_t k = 0; k < LE_SYNTH_MAX_INSTRUMENTS; ++k) {
     if (s->inst[k].sustain_n > 0) sustain_remove(s, k, origin);
+    if (s->inst[k].sustain_n > 0) s->sustain_hint = 1;
   }
 }
 

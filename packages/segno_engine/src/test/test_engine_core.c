@@ -42858,6 +42858,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_instrument_fx.h"
 #include "test_engine_rack.h"
 #include "test_engine_note_voices.h"
+#include "test_engine_instrument_budget.h"
 #include "test_engine_memory_sounds.h"
 #include "test_engine_note_timed.h"
 #include "test_engine_device_ranges.h"
@@ -44093,6 +44094,7 @@ int main(void) {
   SHARD(run_take_extra_tests);
   SHARD(run_punch_out_tests);
   SHARD(run_note_voices_tests);
+  SHARD(run_instrument_budget_tests);
   SHARD(test_repunch_after_stop_at_every_gap);
   SHARD(test_repunch_while_the_layer_is_filled);
   SHARD(test_repunch_rows_of_presses);

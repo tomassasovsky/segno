@@ -8523,6 +8523,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       break;
     case LE_CMD_SET_VOICE_LIMIT:
     case LE_CMD_INSTRUMENT_RESET:
+    case LE_CMD_SET_NOTES_ROOM:
       le_instruments_apply_command(e, cmd);
       break;
     case LE_CMD_SET_MONITOR_INPUT_OUTPUT: {

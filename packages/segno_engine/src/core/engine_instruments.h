@@ -36,8 +36,8 @@ void le_instruments_destroy(le_engine* e);
  * slot and bumps the synth epoch (configure and reopen, device closed). */
 void le_instruments_reset(le_engine* e, int32_t sample_rate);
 
-/* Audio thread, from apply_command: LE_CMD_SET_VOICE_LIMIT and
- * LE_CMD_INSTRUMENT_RESET. */
+/* Audio thread, from apply_command: LE_CMD_SET_VOICE_LIMIT,
+ * LE_CMD_SET_NOTES_ROOM and LE_CMD_INSTRUMENT_RESET. */
 void le_instruments_apply_command(le_engine* e, const le_command* cmd);
 
 /* Audio thread, once per block after the command drain: applies parameter
