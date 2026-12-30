@@ -355,9 +355,13 @@ static int may_start(le_engine* e, const block* k, int32_t started) {
   const int32_t n = added_by(e, ev, 0);
   if (n == 0) return 1; /* it takes over a voice that plays */
   le_budget_load* l = &b->load[load_of(e, ev->slot)];
-  const int late = (int32_t)(b->now - ev->at) >= e->sample_rate * LE_BUDGET_WAIT_MS / 1000;
-  /* Known three blocks after the first note; without even one, wait on. */
-  if (l->voice.ns <= 0.0f && l->own > 0 && (!late || l->seen <= 0.0f)) return 0;
+  const int32_t waited = (int32_t)(b->now - ev->at);
+  const int late = waited >= e->sample_rate * LE_BUDGET_WAIT_MS / 1000;
+  /* Known three blocks after the first note. */
+  if (l->voice.ns <= 0.0f && l->own > 0 &&
+      (l->seen > 0.0f ? !late : waited < LE_BUDGET_UNSEEN_FRAMES)) {
+    return 0;
+  }
   l->each = n;
   if (is_dear(k, l)) {
     while (fade_oldest(e, k, 1, 0)) {

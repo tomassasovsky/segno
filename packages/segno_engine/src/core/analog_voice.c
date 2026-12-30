@@ -3673,7 +3673,7 @@ int32_t le_analog_voices_kept(const le_analog* d) {
     if (d->input[i].kind == EV_ON) n += d->copies > 0 ? d->copies : 1;
   }
   if (n > LE_ANALOG_VOICES) n = LE_ANALOG_VOICES;
-  return n > 0 || le_analog_fading(d) > 0 ? n : le_analog_active(d);
+  return n;
 }
 int32_t le_analog_buffered(const le_analog* d) { return d == NULL ? 0 : d->avail; }
 
