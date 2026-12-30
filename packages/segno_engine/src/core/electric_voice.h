@@ -191,6 +191,9 @@ void le_electric_render(le_electric* d, float* left, float* right, int32_t frame
  * means the device can stop rendering. */
 int32_t le_electric_active(const le_electric* d);
 int32_t le_electric_fading(const le_electric* d);
+/* instrument_devices.h: the voices `note` adds, and those that play on. */
+int32_t le_electric_voices_added(const le_electric* d, int32_t more, int32_t note, float velocity);
+int32_t le_electric_voices_kept(const le_electric* d);
 
 #ifdef __cplusplus
 }

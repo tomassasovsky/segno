@@ -111,6 +111,9 @@ void le_impulse_set_tempo(le_impulse* d, float bpm);
 void le_impulse_render(le_impulse* d, float* left, float* right, int32_t frames);
 int32_t le_impulse_active(const le_impulse* d);
 int32_t le_impulse_fading(const le_impulse* d);
+/* instrument_devices.h: the voices `note` adds, and those that play on. */
+int32_t le_impulse_voices_added(const le_impulse* d, int32_t more, int32_t note, float velocity);
+int32_t le_impulse_voices_kept(const le_impulse* d);
 
 #ifdef __cplusplus
 }
