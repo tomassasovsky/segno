@@ -40,11 +40,11 @@ abstract interface class ConsoleLinkClient {
   /// Downloads [file] of a take to the path [to], and says how many bytes are
   /// there so far.
   ///
-  /// It goes on from what an earlier call left beside [to], unless the file
-  /// changed on the console. The file is at [to] only when it is whole. To
-  /// stop, cancel the subscription.
+  /// It goes on from what an earlier call left of [file] beside [to]. The file
+  /// is at [to] only when it is whole. To stop, cancel the subscription.
   ///
-  /// Throws, in the stream: a [TakeRunning] while the console records, a
+  /// Throws, in the stream: a [FileChanged] when the console has another
+  /// version of it than [file], a [TakeRunning] while the console records, a
   /// [NoSpace] when this device is full.
   Stream<int> download(
     ConsoleAccess access, {
