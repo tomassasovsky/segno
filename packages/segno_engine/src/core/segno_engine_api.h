@@ -4905,6 +4905,41 @@ LE_EXPORT int32_t le_perf_render_track_status(le_engine* engine,
  * Returns LE_OK, or LE_ERR_INVALID for a null engine. */
 LE_EXPORT int32_t le_perf_render_cancel(le_engine* engine);
 
+/* ---- the listening copy of a recording (SEG-350) ----
+ * The main recording is kept as it was played: quieter than released music,
+ * with peaks over full scale. The listening copy is what is heard and passed
+ * on: the same frames at -12 LUFS (ITU-R BS.1770, gated) with no true peak
+ * over -1 dBTP, as 24-bit WAV. One gain for the whole recording, then a
+ * lookahead limiter. The gain is at most 20 dB; a recording with nothing to
+ * measure keeps its level. */
+
+/* The folder of a recording that holds the copies, one for each part of the
+ * main recording and with the same name. */
+#define LE_PERF_LISTENING_DIR "listening"
+
+/* Writes the listening copies of `files` (`count` names in `dir`, the parts of
+ * one main recording in order) into `dir`/listening, on a worker thread. They
+ * are written into `dir`/listening.part, which takes its name when all are
+ * complete and on the disk, so a listening folder is never half written. Any
+ * listening folder must have been removed first, or the work fails.
+ * Reads only those files and touches nothing of the running engine.
+ * Returns LE_OK once the thread runs, LE_ERR_INVALID for a bad argument, and
+ * LE_ERR_ALREADY_RUNNING until the last work, cancelled or not, is done. */
+LE_EXPORT int32_t le_perf_loudness_begin(le_engine* engine, const char* dir,
+                                         const char* const* files,
+                                         int32_t count);
+
+/* `*done` (may be NULL) is 0 while the worker runs and 1 when it has stopped
+ * or never ran. Once done, returns how the last work ended: LE_OK when the
+ * copy is in place, LE_ERR_NOT_READY when it was cancelled, LE_ERR_INVALID
+ * when the recording could not be read, LE_ERR_DEVICE when the copy could not
+ * be written. Whatever was written is removed unless it is LE_OK. */
+LE_EXPORT int32_t le_perf_loudness_poll(le_engine* engine, int32_t* done);
+
+/* Asks the worker to stop and returns at once; it stops within a block, or
+ * after the sync it is in. A no-op when it does not run. */
+LE_EXPORT int32_t le_perf_loudness_cancel(le_engine* engine);
+
 /* ---- effect-chain fingerprints (control thread; FX divergence detection) ---- *
  * An order-sensitive 64-bit hash of a lane's / monitor's PUBLISHED effect chain:
  * for each of the a_fx_count active entries, its type, plus (for a built-in) its

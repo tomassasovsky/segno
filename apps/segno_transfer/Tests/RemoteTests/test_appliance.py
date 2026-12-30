@@ -72,6 +72,18 @@ class ApplianceTests(unittest.TestCase):
         self.assertEqual([f["path"] for f in recording["files"]],
                          ["master-001.wav", "master-002.wav", "input-0-001.wav"])
 
+    def test_lists_the_listening_copy_once_it_is_complete(self):
+        unfinished = self.take / "listening.part"
+        unfinished.mkdir()
+        (unfinished / "master.wav").write_bytes(wav())
+        files = appliance.catalog(self.root)["recordings"][0]["files"]
+        self.assertEqual([f["path"] for f in files], ["master.wav"])
+        unfinished.rename(self.take / "listening")
+        (self.take / "input-0-001.wav").write_bytes(part(stream=1))
+        files = appliance.catalog(self.root)["recordings"][0]["files"]
+        self.assertEqual([f["path"] for f in files],
+                         ["listening/master.wav", "master.wav", "input-0-001.wav"])
+
     def test_an_open_part_is_not_offered(self):
         take = self.make_take("parts")
         (take / "master.wav").unlink()

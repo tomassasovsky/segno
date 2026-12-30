@@ -71,6 +71,14 @@ class const Take({
   /// How long it plays.
   Duration get heardLength => (trimEnd ?? length) - trimStart;
 
+  /// Where in the whole take, 0 to 1, [position] of what is heard of it is.
+  double placeOf(Duration position) => length == Duration.zero
+      ? 0
+      : ((trimStart + position).inMicroseconds / length.inMicroseconds).clamp(
+          0,
+          1,
+        );
+
   /// Whether some of it is cut off.
   bool get isTrimmed => heardLength < length;
 

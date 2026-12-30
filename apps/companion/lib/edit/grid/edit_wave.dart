@@ -62,6 +62,15 @@ class const EditWave({
     );
   }
 
+  /// The same as loud as it was played, whatever the square's volume is.
+  EditWave get atFullLevel => EditWave(
+    picture: picture,
+    cell: cell.copyWith(gain: 1),
+    length: length,
+    late: late,
+    roundLength: roundLength,
+  );
+
   /// How loud it is from one place of it to another, both 0 to 1. It is 0
   /// where nothing sounds.
   double loudnessIn(double from, double to) {

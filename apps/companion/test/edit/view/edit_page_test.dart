@@ -83,6 +83,21 @@ void main() {
       );
     });
 
+    testWidgets('takes the colour of the volume of a muted track away', (
+      tester,
+    ) async {
+      edits.edit = drawnEdit().mixTrack(bass, muted: true);
+      await open(tester);
+      Color? color() =>
+          tester.widget<LevelSlider>(find.byType(LevelSlider)).color;
+      final muted = tester.element(find.byType(EditPage)).colors.muted;
+
+      await tap(tester, square('Drums', 'Verse 1', 1));
+      expect(color(), isNot(muted));
+      await tap(tester, square('Bass', 'Verse 1', 1));
+      expect(color(), muted);
+    });
+
     testWidgets('makes one step of a drag of the volume', (tester) async {
       await open(tester);
       await tap(tester, square('Drums', 'Verse 1', 1));
@@ -379,6 +394,31 @@ void main() {
         final column = edits.saved.single.columns.single;
         expect(column.start, greaterThan(20 * rate));
         expect(column.start + column.length, 13 * round);
+      });
+
+      testWidgets('trims it as far as a finger that drifts far down', (
+        tester,
+      ) async {
+        await open(tester);
+        Future<int> trim(Offset drift) async {
+          final start = tester.getRect(
+            find.bySemanticsLabel(l10n.takesStartsAt),
+          );
+          final finger = await tester.startGesture(
+            start.centerLeft + const Offset(20, 0),
+          );
+          await finger.moveBy(const Offset(5, 0));
+          await finger.moveBy(const Offset(200, 0) + drift);
+          await finger.up();
+          await tester.pumpAndSettle();
+          return edits.saved.last.columns.single.start;
+        }
+
+        final straight = await trim(Offset.zero);
+        await tap(tester, find.bySemanticsLabel(l10n.undo));
+
+        expect(await trim(const Offset(0, 300)), straight);
+        expect(straight, greaterThan(0));
       });
 
       testWidgets('keeps the line at its place while it is trimmed', (

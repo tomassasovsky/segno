@@ -332,6 +332,7 @@ void main() {
       late String to;
       late Uint8List content;
       late String etag;
+      late String listed;
 
       setUp(() async {
         folder = await Directory.systemTemp.createTemp('download');
@@ -340,13 +341,17 @@ void main() {
         content = Uint8List.fromList([
           for (var i = 0; i < 300000; i++) random.nextInt(256),
         ]);
-        etag = '"1"';
+        etag = listed = '"1"';
       });
 
       tearDown(() => folder.delete(recursive: true));
 
-      Stream<int> download() =>
-          client.download(access, takeId: 'take-1', file: _file, to: to);
+      Stream<int> download() => client.download(
+        access,
+        takeId: 'take-1',
+        file: TakeFileInfo(name: _file.name, bytes: 8, etag: listed),
+        to: to,
+      );
 
       /// The console sends the file as the protocol says. The link breaks after
       /// [cut] bytes when there is one.
@@ -432,7 +437,7 @@ void main() {
         answer = (request) => send(request, cut: 90000);
         await expectLater(download().last, throwsA(isA<NoConsole>()));
         content = Uint8List.fromList(content.reversed.toList());
-        etag = '"2"';
+        etag = listed = '"2"';
         await expectLater(download().first, completion(0));
         await expectLater(download().last, throwsA(isA<NoConsole>()));
         answer = send;
@@ -441,6 +446,19 @@ void main() {
 
         expect(ranges().last, isNotNull);
         await expectWhole();
+      });
+
+      test('takes no other version than the one that was listed', () async {
+        answer = (request) => send(request, cut: 90000);
+        await expectLater(download().last, throwsA(isA<NoConsole>()));
+        final part = there();
+        etag = '"2"';
+        answer = send;
+
+        await expectLater(download().toList(), throwsA(isA<FileChanged>()));
+
+        expect(File(to).existsSync(), isFalse);
+        expect(there(), part);
       });
 
       test('starts again when more is here than the file has', () async {

@@ -1902,6 +1902,28 @@ abstract interface class EnginePerformanceCapture {
   /// later at most, and removes the stems it had begun: no partial stem file
   /// stays.
   EngineResult renderCancel();
+
+  /// Starts writing the listening copy of a finished take (SEG-350): its main
+  /// recording at the loudness of released music, with its peaks held.
+  ///
+  /// [files] are the names of the main recording's parts in [captureDir], in
+  /// order. Each gets a 24-bit WAV of the same name and length in the
+  /// `listening` folder, which appears when all of them are whole and on the
+  /// disk; an older one must be gone. The work reads only those files, on a
+  /// thread of its own, so playing goes on beside it.
+  ///
+  /// Returns [EngineResult.alreadyRunning] until the last work has stopped.
+  EngineResult listeningCopyBegin(String captureDir, List<String> files);
+
+  /// How the last listening copy ended, or null while it is written.
+  ///
+  /// [EngineResult.ok] when it is in place or none was begun,
+  /// [EngineResult.notReady] when it was cancelled, anything else when it
+  /// failed. Nothing is left behind unless it is in place.
+  EngineResult? listeningCopyResult();
+
+  /// Asks the work on a listening copy to stop, without waiting for it.
+  void listeningCopyCancel();
 }
 
 /// The backing player's voice (#1200): one engine-owned stereo file played

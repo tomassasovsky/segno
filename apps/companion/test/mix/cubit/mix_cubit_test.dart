@@ -108,8 +108,8 @@ void main() {
       },
       build: build,
       verify: (cubit) => expect(
-        [for (final track in cubit.state.tracks.take(4)) track.isMoving],
-        [true, false, false, false],
+        [for (final track in cubit.state.tracks.take(3)) !track.isSilent],
+        [true, false, false],
       ),
     );
 

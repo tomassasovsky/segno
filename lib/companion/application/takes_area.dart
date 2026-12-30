@@ -88,18 +88,18 @@ class TakesArea extends BridgeArea {
     if (capture == null) return null;
     final frames = {for (final part in capture.parts) part.file: part.frames};
     final files = <ServedFile>[];
-    for (final name in performance.companionFiles(capture)) {
-      final path = '${capture.path}/$name';
+    for (final file in performance.companionFiles(capture)) {
+      final path = '${capture.path}/${file.path}';
       // A take can be on a slow disk, and this isolate also draws the screen.
       final stat = await FileStat.stat(path);
       if (stat.type != FileSystemEntityType.file) continue;
       files.add(
         ServedFile(
-          name: name,
+          name: file.name,
           path: path,
           bytes: stat.size,
           etag: '"${stat.size}-${stat.modified.microsecondsSinceEpoch}"',
-          frames: frames[name],
+          frames: frames[file.name],
         ),
       );
     }

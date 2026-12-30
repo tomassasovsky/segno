@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:companion/app/router/routes.dart';
 import 'package:companion/common/device_time.dart';
 import 'package:companion/common/level_text.dart';
+import 'package:companion/common/loop_sound.dart';
 import 'package:companion/common/small_pedals.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/mix/cubit/mix_cubit.dart';
@@ -17,9 +20,13 @@ class const TrackStrip({required final int channel, super.key})
     extends StatelessWidget {
   static const double _rowPadding = 5;
 
-  /// How low a row may get: the two lines of its name have to fit.
+  /// How low a row may get: the two lines of its name have to fit, and a level
+  /// that a finger can grab.
   static double minRowHeight(BuildContext context) =>
-      MediaQuery.textScalerOf(context).scale(context.scale(40)) +
+      math.max(
+        MediaQuery.textScalerOf(context).scale(context.scale(40)),
+        LevelFader.leastLyingHeightOf(context),
+      ) +
       2 * _rowPadding;
 
   @override
@@ -29,16 +36,22 @@ class const TrackStrip({required final int channel, super.key})
     );
     // The last ones go away a moment before the page does without them.
     if (track == null) return const SizedBox.shrink();
+    final sound = soundOfLoop(
+      track.loop,
+      track.picture,
+      isSilent: track.isSilent,
+      now: DeviceTime.of(context),
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         color: context.colors.column,
         borderRadius: BorderRadius.circular(context.spacing.tileCorner),
       ),
       child: context.isWide
-          ? _TrackColumn(channel: channel, track: track)
+          ? _TrackColumn(channel: channel, track: track, sound: sound)
           : Padding(
               padding: const EdgeInsets.all(_rowPadding),
-              child: _TrackRow(channel: channel, track: track),
+              child: _TrackRow(channel: channel, track: track, sound: sound),
             ),
     );
   }
@@ -47,6 +60,7 @@ class const TrackStrip({required final int channel, super.key})
 class const _TrackColumn({
   required final int channel,
   required final MixTrack track,
+  required final LoopSound? sound,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -63,11 +77,15 @@ class const _TrackColumn({
             child: _PedalsButton(channel: channel, track: track),
           ),
           Expanded(
-            child: _Level(channel: channel, track: track),
+            child: _Level(channel: channel, track: track, sound: sound),
           ),
           PanSlider(
             label: l10n.panOf(track.name),
             text: panText(l10n, track.pan),
+            color: track.status == MixTrackStatus.muted
+                ? context.colors.muted
+                : context.colors.track(channel),
+            loop: sound,
             textAt: (pan) => panText(l10n, pan),
             pan: track.pan,
             onStart: () => mix.holdPan(channel),
@@ -84,6 +102,7 @@ class const _TrackColumn({
 class const _TrackRow({
   required final int channel,
   required final MixTrack track,
+  required final LoopSound? sound,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
@@ -95,7 +114,7 @@ class const _TrackRow({
         child: _MuteButton(channel: channel, track: track),
       ),
       Expanded(
-        child: _Level(channel: channel, track: track),
+        child: _Level(channel: channel, track: track, sound: sound),
       ),
       SizedBox(
         width: context.scale(52),
@@ -139,12 +158,15 @@ class const _PedalsButton({
 }
 
 /// The fader, or what an empty track would record.
-class const _Level({required final int channel, required final MixTrack track})
-    extends StatelessWidget {
+class const _Level({
+  required final int channel,
+  required final MixTrack track,
+  required final LoopSound? sound,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => track.status == MixTrackStatus.empty
       ? DashedBox(
-          radius: context.isWide ? context.spacing.faderCorner : 8,
+          radius: context.sliderLook.corner,
           child: Center(
             child: Padding(
               padding: EdgeInsets.symmetric(
@@ -155,7 +177,7 @@ class const _Level({required final int channel, required final MixTrack track})
             ),
           ),
         )
-      : TrackFader(channel: channel, track: track, now: DeviceTime.of(context));
+      : TrackFader(channel: channel, track: track, sound: sound);
 }
 
 class const _RecordsHere({required final List<String> inputs})

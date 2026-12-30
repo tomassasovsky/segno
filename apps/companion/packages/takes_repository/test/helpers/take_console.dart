@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/console_link_client.dart';
@@ -45,6 +46,12 @@ class TakeConsole extends FakeConsoleLinkClient {
   /// What the download of a file ends with, by name, after half of it.
   final Map<String, LinkException> failures = {};
 
+  /// Runs when a file is asked for, before the console answers.
+  void Function(String name)? onAsked;
+
+  /// Every byte of the pictures it gives.
+  int peak = 0;
+
   /// The files whose download stops coming after half of it, without an end.
   final Set<String> stuck = {};
 
@@ -84,6 +91,12 @@ class TakeConsole extends FakeConsoleLinkClient {
   }
 
   @override
+  Future<Uint8List> takePeaks(ConsoleAccess access, String takeId) async {
+    final peaks = await super.takePeaks(access, takeId);
+    return peaks..fillRange(0, peaks.length, peak);
+  }
+
+  @override
   Stream<int> download(
     ConsoleAccess access, {
     required String takeId,
@@ -91,9 +104,14 @@ class TakeConsole extends FakeConsoleLinkClient {
     required String to,
   }) {
     asked.add((name: file.name, access: access));
+    onAsked?.call(file.name);
     late final StreamController<int> bytes;
     bytes = StreamController(
       onListen: () async {
+        if (file.etag != (tags[file.name] ?? 'first')) {
+          bytes.addError(const FileChanged());
+          return await bytes.close();
+        }
         bytes.add(file.bytes ~/ 2);
         if (stuck.contains(file.name)) return;
         final failure = refusal ?? failures[file.name];

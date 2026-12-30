@@ -93,6 +93,11 @@ void main() {
 
   Future<CaptureSummary> only() async => (await repo.listCaptures()).single;
 
+  /// The names a phone knows the files of [capture] by.
+  List<String> namesOf(CaptureSummary capture) => [
+    for (final file in repo.companionFiles(capture)) file.name,
+  ];
+
   group('capturesChanged', () {
     /// Follows the list as a reader of the stream does: read once, then only
     /// when told.
@@ -333,7 +338,7 @@ void main() {
 
       final capture = await only();
 
-      expect(repo.companionFiles(capture), [
+      expect(namesOf(capture), [
         'performance.json',
         'events.log',
         'master-001.wav',
@@ -359,6 +364,26 @@ void main() {
       );
     });
 
+    test('gives the listening copy under the name of the part it is '
+        'of', () async {
+      take(
+        'perf-20261006-201500',
+        files: {'listening/master-001.wav': 750, 'listening/master-002.wav': 9},
+      );
+
+      final capture = await only();
+
+      expect(repo.companionFiles(capture).skip(1), [
+        (name: 'master-001.wav', path: 'listening/master-001.wav'),
+        (name: 'master-002.wav', path: 'listening/master-002.wav'),
+        (name: 'input-0-001.wav', path: 'input-0-001.wav'),
+      ]);
+      expect(
+        capture.bytes,
+        File('${capture.path}/performance.json').lengthSync() + 750 + 9 + 4000,
+      );
+    });
+
     test('leaves the stems out until their index says they are all '
         'there', () async {
       take('perf-20261006-201500', files: {'stems/wet/track0-lane0.wav': 30});
@@ -366,10 +391,7 @@ void main() {
       final capture = await only();
 
       expect(capture.stemsReady, isFalse);
-      expect(
-        repo.companionFiles(capture).where((f) => f.startsWith('stems')),
-        isEmpty,
-      );
+      expect(namesOf(capture).where((f) => f.startsWith('stems')), isEmpty);
     });
 
     test('leaves the stems out when a render lost one of them', () async {
@@ -382,10 +404,7 @@ void main() {
       final capture = await only();
 
       expect(capture.stemsReady, isFalse);
-      expect(
-        repo.companionFiles(capture).where((f) => f.startsWith('stems')),
-        isEmpty,
-      );
+      expect(namesOf(capture).where((f) => f.startsWith('stems')), isEmpty);
       expect(repo.stemsRendered(dir), isTrue);
     });
 
@@ -407,7 +426,7 @@ void main() {
       Directory('$dir/stems/dry').createSync();
       Link('$dir/stems/dry/track0-lane0.wav').createSync(secret.path);
 
-      expect(repo.companionFiles(await only()), [
+      expect(namesOf(await only()), [
         'performance.json',
         'master-002.wav',
         'input-0-001.wav',
@@ -417,10 +436,7 @@ void main() {
       Directory('$dir/stems').renameSync('${tempDir.path}/moved');
       Link('$dir/stems').createSync('${tempDir.path}/moved');
 
-      expect(
-        repo.companionFiles(await only()),
-        isNot(contains('stems/stems.json')),
-      );
+      expect(namesOf(await only()), isNot(contains('stems/stems.json')));
     });
 
     test(
@@ -430,10 +446,7 @@ void main() {
         Process.runSync('chmod', ['000', '$dir/stems/wet']);
         addTearDown(() => Process.runSync('chmod', ['755', '$dir/stems/wet']));
 
-        expect(
-          repo.companionFiles(await only()),
-          contains('stems/dry/track0-lane0.wav'),
-        );
+        expect(namesOf(await only()), contains('stems/dry/track0-lane0.wav'));
       },
     );
   });
@@ -468,7 +481,7 @@ void main() {
       );
       final before = await only();
       final exported = repo.dawPackageFiles(before);
-      final lent = repo.companionFiles(before);
+      final lent = namesOf(before);
 
       await repo.takePicture(before);
 
@@ -477,8 +490,52 @@ void main() {
         isTrue,
       );
       expect(repo.dawPackageFiles(before), exported);
-      expect(repo.companionFiles(before), lent);
+      expect(namesOf(before), lent);
       expect(await only(), before);
+    });
+
+    test('is of the listening copy from the moment there is one', () async {
+      final dir = take('perf-20261006-201500');
+      final capture = await only();
+      expect(await repo.takePicture(capture), picture);
+      for (final part in ['001', '002']) {
+        File('$dir/listening/master-$part.wav').createSync(recursive: true);
+      }
+      engine
+        ..peaksRequests.clear()
+        ..peaksOf = (_, buckets) =>
+            Float32List.fromList(List.filled(buckets, 0.8));
+      final louder = List.filled(PerformanceRepository.pictureColumns, 204);
+
+      expect(await repo.takePicture(capture), louder);
+      expect(engine.peaksRequests.map((r) => r.$1), [
+        '$dir/listening/master-001.wav',
+        '$dir/listening/master-002.wav',
+      ]);
+      expect(await repo.takePicture(capture, mayRead: () => false), louder);
+    });
+
+    test('of a take whose copy came while it was read is not kept for the '
+        'copy', () async {
+      final dir = take('perf-20261006-201500');
+      final capture = await only();
+      final peaksOf = engine.peaksOf!;
+      engine.peaksOf = (path, buckets) {
+        if (path.endsWith('002.wav')) {
+          for (final part in ['001', '002']) {
+            File('$dir/listening/master-$part.wav').createSync(recursive: true);
+          }
+        }
+        return peaksOf(path, buckets);
+      };
+
+      expect(await repo.takePicture(capture), picture);
+
+      expect(
+        File('$dir/listening/${PerformanceRepository.pictureName}')
+            .existsSync(),
+        isFalse,
+      );
     });
 
     test(

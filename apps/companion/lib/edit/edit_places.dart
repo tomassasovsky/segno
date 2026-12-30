@@ -24,4 +24,8 @@ extension EditPlaces on TakeEdit {
   Duration timeOf(int frames) => Duration(
     microseconds: frames * Duration.microsecondsPerSecond ~/ sampleRate,
   );
+
+  /// Where [position] is in all of it, 0 to 1.
+  double placeOf(Duration position) =>
+      (position.inMicroseconds / timeOf(length).inMicroseconds).clamp(0, 1);
 }

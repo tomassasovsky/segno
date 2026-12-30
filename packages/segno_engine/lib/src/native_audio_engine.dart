@@ -2944,6 +2944,41 @@ class NativeAudioEngine implements AudioEngine {
     return EngineResult.fromCode(le_perf_render_cancel(_engine));
   }
 
+  @override
+  EngineResult listeningCopyBegin(String captureDir, List<String> files) {
+    _checkAlive();
+    return using((arena) {
+      final names = arena<Pointer<Char>>(files.length);
+      for (final (i, file) in files.indexed) {
+        names[i] = file.toNativeUtf8(allocator: arena).cast();
+      }
+      return EngineResult.fromCode(
+        le_perf_loudness_begin(
+          _engine,
+          captureDir.toNativeUtf8(allocator: arena).cast(),
+          names,
+          files.length,
+        ),
+      );
+    });
+  }
+
+  @override
+  EngineResult? listeningCopyResult() {
+    _checkAlive();
+    return using((arena) {
+      final done = arena<Int32>();
+      final result = le_perf_loudness_poll(_engine, done);
+      return done.value == 0 ? null : EngineResult.fromCode(result);
+    });
+  }
+
+  @override
+  void listeningCopyCancel() {
+    _checkAlive();
+    le_perf_loudness_cancel(_engine);
+  }
+
   /// What [auditionStartFile] waits for before its one retry: longer than
   /// one audio block, so the voice has handed back the preview before last.
   /// A test that pumps the engine itself replaces it.
