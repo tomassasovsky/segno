@@ -7,6 +7,7 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/sheet_scroll_fade.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
 
@@ -135,15 +136,13 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
       final node = FocusManager.instance.primaryFocus;
       if (node == null) return;
       delta > 0 ? node.nextFocus() : node.previousFocus();
-      // Moving focus scrolls only the way the turn goes. From the last
-      // control round to the first, or back, the page scrolls the other way.
+      // Moving focus scrolls only the way the turn goes, and only to the
+      // control's own edge. This scrolls either way, and leaves room for the
+      // ring clear of a list's faded edge.
       final next = node.nearestScope?.focusedChild?.context;
-      if (next != null) {
-        Scrollable.ensureVisible(
-          next,
-          alignmentPolicy: delta > 0
-              ? ScrollPositionAlignmentPolicy.keepVisibleAtStart
-              : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      if (next?.findRenderObject() case final RenderBox box when box.hasSize) {
+        box.showOnScreen(
+          rect: (Offset.zero & box.size).inflate(SheetScrollFade.height),
         );
       }
     }

@@ -359,6 +359,38 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('a control in the middle of a list stops clear of its faded '
+        'edges, either way', (tester) async {
+      await pump(tester);
+      await openPage(
+        tester,
+        SizedBox(
+          height: 240,
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                for (var i = 0; i < 12; i++)
+                  SetupButton(key: Key('row$i'), label: '$i', onTap: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      final view = tester.getRect(find.byType(SingleChildScrollView));
+      Future<void> stopsClear(int turns, String key) async {
+        await turn(tester, turns);
+        await tester.pump();
+        expect(focused(tester, key), isTrue);
+        final rect = tester.getRect(find.byKey(Key(key)));
+        expect(rect.top - view.top, greaterThanOrEqualTo(47.9));
+        expect(view.bottom - rect.bottom, greaterThanOrEqualTo(47.9));
+      }
+
+      await stopsClear(8, 'row7');
+      await stopsClear(-4, 'row3');
+      await finish(tester);
+    });
+
     testWidgets('a press activates the focused control', (tester) async {
       final activated = <String>[];
       await pump(tester);
