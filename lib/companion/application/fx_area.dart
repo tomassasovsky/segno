@@ -163,6 +163,43 @@ class FxArea extends BridgeArea {
     ),
   );
 
+  /// Moves a pedal along a board, as a drag on the Sound page does: alone, in
+  /// or out of a rack, and into another chain of the same board.
+  Future<CommandAnswer> movePedal(
+    MovePedal command, {
+    required String deviceId,
+  }) => _onChain(command.chain, slot: command.slot, (chain, cables) async {
+    final MovePedal(:slot, :to, :index) = command;
+    final target = _chainsOf(cables)
+        .where((chain) => chain.text == to)
+        .firstOrNull;
+    final isStaying = target?.address == chain.address;
+    final others = (target?.entries.length ?? 0) - (isStaying ? 1 : 0);
+    final refused = target == null
+        ? CommandReason.notFound
+        : index < 0 || index > others
+        ? CommandReason.invalid
+        : others == kTrackEffectMax
+        ? CommandReason.noRoom
+        : null;
+    if (refused != null) return CommandAnswer.refused(refused);
+    return await _edited(() async {
+      if (isStaying) {
+        return _ofOne(
+          chain.address,
+          await _fxEdits.moveEntry(chain.address, slot, index),
+        );
+      }
+      return await _fxEdits.carryEntry(
+        chain.destination,
+        slot,
+        target!.destination,
+        at: index,
+        placement: _placementOn(cables),
+      );
+    }, deviceId: deviceId);
+  });
+
   /// Replaces what a board has with a sound, or takes every pedal off it.
   Future<CommandAnswer> loadSound(
     LoadSound command, {
@@ -259,10 +296,20 @@ class FxArea extends BridgeArea {
   }
 
   /// Runs [run] on the cables of the board of [spot], or says why not.
+  ///
+  /// The audio takes no other change to a chain before it plays the last one,
+  /// so a command that comes right after another waits its turn.
   Future<CommandAnswer> _onSpot(
     BoardPlace? spot,
     Future<CommandAnswer> Function(List<BoardCable> cables) run,
   ) async {
+    final session = _looper.sessionRevision;
+    while (!_looper.fxRecipesSettled) {
+      if (!(await _looper.settleFxRecipes()).isOk) break;
+    }
+    if (session != _looper.sessionRevision) {
+      return const CommandAnswer.refused(CommandReason.sessionBusy);
+    }
     // Asked here again: a sound may have been looked for since the bridge
     // did.
     if (_shutsDown()) {

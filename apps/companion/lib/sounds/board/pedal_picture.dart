@@ -12,6 +12,9 @@ class const PedalSwitch({
   required final FxStompFace? face,
   required final bool isOn,
   required final VoidCallback onTap,
+
+  /// Whether a finger carries it, and no longer presses it.
+  final bool isLifted = false,
   super.key,
 }) extends StatefulWidget {
   @override
@@ -29,7 +32,10 @@ class _PedalSwitchState extends State<PedalSwitch> {
 
   bool _isDown = false;
 
-  void _press({required bool down}) => setState(() => _isDown = down);
+  void _press({required bool down}) {
+    // A finger can outlast the pedal under it.
+    if (mounted) setState(() => _isDown = down);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +49,7 @@ class _PedalSwitchState extends State<PedalSwitch> {
       onPointerUp: (_) => _press(down: false),
       onPointerCancel: (_) => _press(down: false),
       child: AnimatedScale(
-        scale: _isDown && !isStill ? .95 : 1,
+        scale: _isDown && !widget.isLifted && !isStill ? .95 : 1,
         duration: const Duration(milliseconds: 80),
         child: CompanionTap(
           onTap: onTap,

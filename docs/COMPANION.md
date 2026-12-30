@@ -1,8 +1,9 @@
 # The companion app
 
 An app for tablets and phones that controls a Segno console over Wi-Fi. It
-mixes, plays pads, changes the effects, shows the words of a song, plans a set,
-and copies recordings to listen to and edit. It runs on Android and on iOS.
+mixes, plays pads, changes the effects and their order, shows the words of a
+song, plans a set, and copies recordings to listen to and edit. It runs on
+Android and on iOS.
 
 The console keeps playing on its own. If the app closes or the Wi-Fi drops,
 the loops go on.
@@ -223,6 +224,11 @@ CI uploads both sets as the `companion-screenshots` artifact.
   no drum patterns, fills or rolls.
 - You cannot start a recording from the app, solo a track or set the output
   levels.
+
+**Sounds**
+
+- To put a pedal in another place, hold it until it lifts, then drag it. One
+  moves at a time, also out of a rack, as on the console.
 
 **Takes and Edit**
 

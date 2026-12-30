@@ -8,8 +8,15 @@ class const SoundsState({
   /// The tracks, by their channels.
   final Map<int, TrackInfo> tracks = const {},
 
+  /// Which start of the console and which of the sessions it loaded since the
+  /// boards belong to. Null before the first link.
+  final ({String boot, int revision})? session,
+
   /// Whose board shows. Null until the console says what there is.
   final BoardPlace? spot,
+
+  /// Its pedals. One that was moved is in its new place at once, and back in
+  /// the old one when the console refuses.
   final BoardInfo? board,
   final KnobsInfo? knobs,
 
@@ -77,6 +84,29 @@ class const SoundsState({
       if (run.input == null) ...run.pedals,
   ].firstOrNull;
 
+  /// What puts [pedal] on the cable that shows so that [to] of its other pedals
+  /// stand before it, or null when it is there already or gone.
+  ///
+  /// The cable can run through several chains. As on the console, a pedal stays
+  /// in its own while it is beside another one of it.
+  MovePedal? moveOf(PedalInfo pedal, int to) {
+    final others = [...pedals];
+    final from = others.indexWhere((other) => other.slot == pedal.slot);
+    if (from < 0 || from == to) return null;
+    final chain = others.removeAt(from).chain;
+    final before = to > 0 ? others[to - 1].chain : null;
+    final after = to < others.length ? others[to].chain : null;
+    final home = before == chain || after == chain
+        ? chain
+        : after ?? board!.runs.last.chains.last;
+    return MovePedal(
+      chain: chain,
+      slot: pedal.slot,
+      to: home,
+      index: others.take(to).where((other) => other.chain == home).length,
+    );
+  }
+
   /// How [pedal] stands, or null until the console says it.
   PedalSettings? settingsOf(PedalInfo pedal) => knobs?.pedals[pedal.slot];
 
@@ -112,6 +142,7 @@ class const SoundsState({
   List<Object?> get props => [
     inputs,
     tracks,
+    session,
     spot,
     board,
     knobs,

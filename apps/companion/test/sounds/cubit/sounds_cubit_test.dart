@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 
 import '../sounds_console.dart';
 
@@ -130,6 +133,224 @@ void main() {
         },
       );
     });
+
+    group('moving a pedal', () {
+      late Completer<CommandAnswer> answer;
+
+      setUp(() {
+        answer = Completer();
+        when(() => console.send(any())).thenAnswer((call) {
+          console.sent.add(call.positionalArguments.single as Command);
+          return answer.future;
+        });
+      });
+
+      blocTest<SoundsCubit, SoundsState>(
+        'shows it in its new place before the console answers',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit.movePedal(SoundsConsole.delay, 0).ignore();
+        },
+        verify: (cubit) {
+          expect(console.sent, const [
+            MovePedal(chain: 'input:0', slot: 'd', to: 'input:0', index: 0),
+          ]);
+          expect(cubit.state.pedals, [
+            SoundsConsole.delay,
+            SoundsConsole.reverb,
+          ]);
+        },
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'puts it back when the console refuses',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          answer.complete(const CommandAnswer.refused(.sessionBusy));
+          await cubit.movePedal(SoundsConsole.delay, 0);
+        },
+        verify: (cubit) => expect(cubit.state.pedals, [
+          SoundsConsole.reverb,
+          SoundsConsole.delay,
+        ]),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'shows the order that the console made of it',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          final moved = cubit.movePedal(SoundsConsole.reverb, 1);
+          // Another device was faster, and its pedal is there too.
+          console.board('input:0', [
+            BoardRun(
+              input: 0,
+              chains: const ['input:0'],
+              pedals: [
+                SoundsConsole.delay,
+                SoundsConsole.reverb,
+                SoundsConsole.harmonizer,
+              ],
+            ),
+          ]);
+          await heard();
+          answer.complete(const CommandAnswer.ok());
+          await moved;
+        },
+        verify: (cubit) => expect(cubit.state.pedals, [
+          SoundsConsole.delay,
+          SoundsConsole.reverb,
+          SoundsConsole.harmonizer,
+        ]),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'to where it is sends nothing',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          await cubit.movePedal(SoundsConsole.delay, 1);
+        },
+        verify: (_) => expect(console.sent, isEmpty),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'that is gone sends nothing',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          await cubit.movePedal(SoundsConsole.plugin, 0);
+        },
+        verify: (_) => expect(console.sent, isEmpty),
+      );
+
+      group('along a cable of two chains', () {
+        const loop = 'loop:0:0';
+        const track = 'track:0';
+        PedalInfo pedal(String slot, String chain) => PedalInfo(
+          slot: slot,
+          chain: chain,
+          look: 'Reverb',
+          name: slot,
+          plugin: false,
+          controls: const [],
+        );
+        final [a, b, c, d] = [
+          pedal('a', loop),
+          pedal('b', loop),
+          pedal('c', track),
+          pedal('d', track),
+        ];
+
+        setUp(
+          () => console.board(track, [
+            BoardRun(chains: const [loop, track], pedals: [a, b, c, d]),
+          ]),
+        );
+
+        void moves(
+          String name,
+          PedalInfo Function() pedal,
+          int to,
+          MovePedal move,
+          List<String> order,
+        ) => blocTest<SoundsCubit, SoundsState>(
+          name,
+          build: build,
+          act: (cubit) async {
+            await heard();
+            cubit.choose(const BoardPlace.track(0));
+            await heard();
+            cubit.movePedal(pedal(), to).ignore();
+          },
+          verify: (cubit) {
+            expect(console.sent, [move]);
+            expect([for (final pedal in cubit.state.pedals) pedal.slot], order);
+          },
+        );
+
+        moves(
+          'it stays in its own beside another pedal of it',
+          () => a,
+          1,
+          const MovePedal(chain: loop, slot: 'a', to: loop, index: 1),
+          ['b', 'a', 'c', 'd'],
+        );
+        moves(
+          'it goes to the other one between two pedals of that',
+          () => a,
+          2,
+          const MovePedal(chain: loop, slot: 'a', to: track, index: 1),
+          ['b', 'c', 'a', 'd'],
+        );
+        moves(
+          'it goes to the other one at the end',
+          () => a,
+          3,
+          const MovePedal(chain: loop, slot: 'a', to: track, index: 2),
+          ['b', 'c', 'd', 'a'],
+        );
+        moves(
+          'it goes to the first one at the beginning',
+          () => d,
+          0,
+          const MovePedal(chain: track, slot: 'd', to: loop, index: 0),
+          ['d', 'a', 'b', 'c'],
+        );
+
+        blocTest<SoundsCubit, SoundsState>(
+          'every change to it goes to its new chain before the console '
+          'answers',
+          setUp: () => console.knobs(track, on: {'a': true}),
+          build: build,
+          act: (cubit) async {
+            await heard();
+            cubit.choose(const BoardPlace.track(0));
+            await heard();
+            cubit.movePedal(a, 3).ignore();
+            const control = PedalControl(
+              index: 0,
+              label: 'Decay',
+              rest: .3,
+              face: true,
+            );
+            final moved = cubit.state.pedals.last;
+            cubit
+              ..switchPedal(moved)
+              ..turnKnob(moved, control, .8)
+              ..releaseKnob(moved, control)
+              ..movePedal(moved, 0).ignore()
+              ..removePedal(cubit.state.pedals.first);
+          },
+          verify: (_) {
+            expect(console.sent, const [
+              MovePedal(chain: loop, slot: 'a', to: track, index: 2),
+              SetPedalOn(chain: track, slot: 'a', on: false),
+              MovePedal(chain: track, slot: 'a', to: loop, index: 0),
+              RemovePedal(chain: loop, slot: 'a'),
+            ]);
+            expect(console.holds.single.turned, const [
+              SetKnob(chain: track, slot: 'a', index: 0, setting: .8),
+            ]);
+          },
+        );
+      });
+    });
+
+    blocTest<SoundsCubit, SoundsState>(
+      'knows which session its boards belong to',
+      setUp: () => console.clock.session(1),
+      build: build,
+      act: (_) async {
+        await heard();
+        console.clock.session(2);
+        await heard();
+      },
+      verify: (cubit) =>
+          expect(cubit.state.session, (boot: 'boot', revision: 2)),
+    );
 
     group('a finger', () {
       blocTest<SoundsCubit, SoundsState>(

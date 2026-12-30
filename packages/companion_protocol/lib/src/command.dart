@@ -35,6 +35,7 @@ sealed class Command extends WireValue {
         'knob' => SetKnob.fromJson(json),
         'pedalAdd' => AddPedal.fromJson(json),
         'pedalRemove' => RemovePedal.fromJson(json),
+        'pedalMove' => MovePedal.fromJson(json),
         'soundLoad' => LoadSound.fromJson(json),
         'effectsOn' => SetEffectsOn.fromJson(json),
         'undoEdit' => UndoEdit.fromJson(json),
@@ -678,6 +679,58 @@ final class RemovePedal extends Command {
 
   @override
   List<Object?> get props => [chain, slot];
+}
+
+/// Moves a pedal to another place on its board.
+final class MovePedal extends Command {
+  /// Creates a [MovePedal].
+  const new({
+    required this.chain,
+    required this.slot,
+    required this.to,
+    required this.index,
+  });
+
+  /// Reads a [MovePedal].
+  factory fromJson(Map<String, Object?> json) => MovePedal(
+    chain: json.read('chain'),
+    slot: json.read('slot'),
+    to: json.read('to'),
+    index: json.read('index'),
+  );
+
+  /// The chain it is in, a `BoardPlace.text`.
+  final String chain;
+
+  /// The pedal, by its `PedalInfo.slot`. It gets another one in another chain.
+  final String slot;
+
+  /// The chain it goes to, a `BoardPlace.text`: [chain], or another one of the
+  /// same board.
+  final String to;
+
+  /// How many pedals of [to] stand before it once it is there, from 0. The
+  /// pedal itself is not counted: in its own chain, the last place is one less
+  /// than the pedals there are.
+  final int index;
+
+  @override
+  String get kind => 'pedalMove';
+
+  @override
+  Object get control => (kind, chain, slot);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'chain': chain,
+    'slot': slot,
+    'to': to,
+    'index': index,
+  };
+
+  @override
+  List<Object?> get props => [chain, slot, to, index];
 }
 
 /// Loads a sound over every pedal of a track or an input.

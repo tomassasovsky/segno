@@ -257,6 +257,11 @@ void main() {
         ),
         ([], const AddPedal(chain: _voice, index: 0, look: 'Delay'), board),
         ([], const RemovePedal(chain: _voice, slot: _reverb), board),
+        (
+          [const AddPedal(chain: _voice, index: 0, look: 'Delay')],
+          const MovePedal(chain: _voice, slot: _reverb, to: _voice, index: 0),
+          board,
+        ),
         ([], const LoadSound(spot: _voice, sound: 'mine-1'), board),
         ([], const SetEffectsOn(spot: _voice, on: false), 'track/4'),
         (
@@ -328,6 +333,23 @@ void main() {
         ),
         (const AddPedal(chain: _voice, index: 0, look: 'Piano'), .notFound),
         (const AddPedal(chain: _voice, index: 9, look: 'Delay'), .invalid),
+        (
+          const MovePedal(chain: _voice, slot: 'x', to: _voice, index: 0),
+          .notFound,
+        ),
+        (
+          const MovePedal(
+            chain: _voice,
+            slot: _reverb,
+            to: 'track:0',
+            index: 0,
+          ),
+          .notFound,
+        ),
+        (
+          const MovePedal(chain: _voice, slot: _reverb, to: _voice, index: 9),
+          .invalid,
+        ),
         (const LoadSound(spot: _voice, sound: 'x'), .notFound),
         (const LoadSound(spot: 'nowhere', sound: null), .notFound),
         (const UndoEdit('change-9'), .notFound),

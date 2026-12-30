@@ -200,6 +200,10 @@ class StageConsole implements CompanionConsole {
         });
       case RemovePedal():
         return _undoably(_board, {'runs': const <Object>[]});
+      case MovePedal(:final slot):
+        return _undoably(_board, {
+          'sound': {'name': slot, 'changed': true},
+        });
       case LoadSound(:final sound):
         return _undoably(_board, {
           'sound': {'id': ?sound, 'changed': false},
