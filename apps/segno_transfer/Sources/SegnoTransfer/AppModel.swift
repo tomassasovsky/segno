@@ -89,17 +89,17 @@ final class AppModel: ObservableObject {
     // Every part of the main recording: one master.wav before #1198, or the
     // ordered master-NNN.wav parts after it.
     if value {
-      for file in recording.files where file.isMain { toggle(recording, file, selected: true) }
+      for file in recording.choices where file.isMain { toggle(recording, file, selected: true) }
     }
-    if !value { for file in recording.files { selected.remove(key(recording, file)) } }
+    if !value { for file in recording.choices { selected.remove(key(recording, file)) } }
   }
   func hasSelection(_ recording: Recording) -> Bool {
-    recording.files.contains { isSelected(recording, $0) }
+    recording.choices.contains { isSelected(recording, $0) }
   }
 
   var selection: [(Recording, RecordingFile)] {
     recordings.flatMap { recording in
-      recording.files.filter { isSelected(recording, $0) }.map { (recording, $0) }
+      recording.choices.filter { isSelected(recording, $0) }.map { (recording, $0) }
     }
   }
   var selectionBytes: Int64 { selection.reduce(0) { $0 + $1.1.bytes } }
@@ -128,7 +128,7 @@ final class AppModel: ObservableObject {
         let wasConnected = connected
         recordings = catalog.recordings.sorted { $0.date > $1.date }
         let available = Set(
-          recordings.flatMap { recording in recording.files.map { key(recording, $0) } })
+          recordings.flatMap { recording in recording.choices.map { key(recording, $0) } })
         selected.formIntersection(available)
         if focused == nil { focusedID = recordings.first?.id }
         if !wasConnected, let first = recordings.first { selectMain(first, true) }

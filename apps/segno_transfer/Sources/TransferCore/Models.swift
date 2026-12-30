@@ -47,6 +47,17 @@ public struct Recording: Decodable, Identifiable {
   /// The take's Ableton Live set (`project.als`), when the console wrote one.
   public let liveSet: RecordingFile?
 
+  /// The files a person chooses from: the main recording is its listening
+  /// copy, at the loudness of released music, once every part has one. The
+  /// original it was made from stays in `files`, which the Live set uses.
+  public var choices: [RecordingFile] {
+    let copied = Set(files.filter(\.isListeningCopy).map(\.name))
+    let hasCopy =
+      !copied.isEmpty
+      && files.allSatisfy { !$0.isMain || $0.isListeningCopy || copied.contains($0.name) }
+    return files.filter { !$0.isMain || $0.isListeningCopy == hasCopy }
+  }
+
   public var date: Date {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -70,11 +81,19 @@ public struct RecordingFile: Decodable, Identifiable, Hashable {
   public let bytes: Int64
   public let version: String
 
+  /// Whether the file is a listening copy: the console keeps one of each part
+  /// of the main recording, with the part's name (SEG-350).
+  public var isListeningCopy: Bool { path.hasPrefix(Self.listening) }
+  private static let listening = "listening/"
+
+  /// The path, for a listening copy that of the part it was made from.
+  var name: String { isListeningCopy ? String(path.dropFirst(Self.listening.count)) : path }
+
   /// The part number of a main-recording part (`master-001.wav` is 1), the
   /// layout appliances write since #1198; nil for any other file.
   public var mainPart: Int? {
-    guard path.count == 14, path.hasPrefix("master-"), path.hasSuffix(".wav") else { return nil }
-    return Self.partNumber(path.dropFirst(7).prefix(3))
+    guard name.count == 14, name.hasPrefix("master-"), name.hasSuffix(".wav") else { return nil }
+    return Self.partNumber(name.dropFirst(7).prefix(3))
   }
 
   /// The input and part number of a live-input part as heard
@@ -99,7 +118,7 @@ public struct RecordingFile: Decodable, Identifiable, Hashable {
   }
 
   /// Whether the file is (part of) the main recording.
-  public var isMain: Bool { path == "master.wav" || mainPart != nil }
+  public var isMain: Bool { name == "master.wav" || mainPart != nil }
 
   private static func partNumber(_ digits: Substring) -> Int? {
     guard digits.count == 3, digits.allSatisfy({ $0.isASCII && $0.isNumber }),
@@ -109,7 +128,7 @@ public struct RecordingFile: Decodable, Identifiable, Hashable {
   }
 
   public var role: String {
-    if path == "master.wav" { return "Main recording" }
+    if name == "master.wav" { return "Main recording" }
     if let part = mainPart { return "Main recording · Part \(part)" }
     if let input = inputPart { return "Live input \(input.input) · Part \(input.part)" }
     if let input = rawInputPart { return "Raw input \(input.input) · Part \(input.part)" }
@@ -129,7 +148,7 @@ public struct RecordingFile: Decodable, Identifiable, Hashable {
   }
 
   public func suggestedName(recording: Recording) -> String {
-    if path == "master.wav" { return recording.name + ".wav" }
+    if name == "master.wav" { return recording.name + ".wav" }
     if let part = mainPart {
       return recording.name + " · Part " + String(format: "%03d", part) + ".wav"
     }
