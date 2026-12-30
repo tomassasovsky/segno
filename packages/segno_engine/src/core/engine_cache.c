@@ -60,6 +60,7 @@
 #include "engine_core.h"    /* le_lanes_active, le_engine_drain_events */
 #include "engine_fx.h"      /* fx_apply_chain, le_fx_prepare, seed/bypass */
 #include "engine_heard.h"   /* the heard image (#1713) */
+#include "engine_internal.h" /* le_engine_cache_worker_busy_for_test */
 #include "engine_own_rate.h" /* le_slot_read */
 #include "engine_platform.h" /* le_platform_name_thread */
 #include "engine_private.h" /* le_engine, le_wet_entry, load/store helpers */
@@ -2722,6 +2723,16 @@ int32_t le_engine_set_fx_cache_cap(le_engine* engine, int64_t bytes) {
 int64_t le_engine_fx_cache_used_bytes(le_engine* engine) {
   if (engine == NULL || engine->cache == NULL) return 0;
   return engine->cache->used_bytes;
+}
+
+int le_engine_cache_worker_busy_for_test(le_engine* engine) {
+  struct le_fx_cache* c = engine->cache;
+  for (int j = 0; c != NULL && j < LE_CACHE_JOB_SLOTS; ++j) {
+    const int32_t st =
+        atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire);
+    if (st == LE_CACHE_JOB_QUEUED || st == LE_CACHE_JOB_RUNNING) return 1;
+  }
+  return 0;
 }
 
 uint32_t le_engine_track_audio_rev(le_engine* engine, int32_t channel) {

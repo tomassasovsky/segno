@@ -45,6 +45,7 @@ enum {
   LANES = 2,
   IMAGES = 3, /* one Undo step, the live one, one Redo step */
   BLOCK = 64,
+  PASS = 125, /* blocks of an overdub, at most */
   ROUNDS = 40
 };
 #define LEVEL 0.2f
@@ -62,8 +63,14 @@ static void sleep_us(long us) {
 static void* audio_thread(void* arg) {
   (void)arg;
   float in[BLOCK * 2], out[BLOCK * 2];
-  for (int i = 0; i < BLOCK * 2; ++i) in[i] = 0.05f;
+  int dubbed = 0;
   while (!atomic_load_explicit(&g_stop, memory_order_acquire)) {
+    /* Each lap of a pass adds the input once more. However late control ends
+     * it, it adds no more than PASS blocks. */
+    const int state = atomic_load_explicit(&g_engine->tracks[0].a_state,
+                                           memory_order_relaxed);
+    dubbed = state == LE_TRACK_OVERDUBBING ? dubbed + 1 : 0;
+    for (int i = 0; i < BLOCK * 2; ++i) in[i] = dubbed < PASS ? 0.05f : 0.0f;
     le_engine_process(g_engine, out, in, BLOCK);
     for (int i = 0; i < BLOCK * 2; ++i) {
       /* Two lanes, and a turn over the old audio at most. */
@@ -177,7 +184,7 @@ static void overdub(int round) {
   }
   for (int pass = 0; pass < 3; ++pass) {
     UNTIL_OK(le_engine_record(e, 0));
-    blocks_pass(5 + (7 * round + 40 * pass) % 120); /* a lap is 75 */
+    blocks_pass(5 + (7 * round + 40 * pass) % (PASS - 5)); /* a lap is 75 */
     UNTIL_OK(le_engine_record(e, 0));
     blocks_pass(2 + (round + pass) % 4);
     if (pass == 1) UNTIL_OK(le_engine_heard_attach(e, 0, LANES));
