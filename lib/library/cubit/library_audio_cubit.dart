@@ -717,7 +717,7 @@ class LibraryAudioCubit({
             ],
           );
         }
-        final parts = capture.masterParts;
+        final parts = _performance.listeningParts(capture);
         return DriveExportPlan(
           name: name,
           folder: AudioExportFolders.performances,

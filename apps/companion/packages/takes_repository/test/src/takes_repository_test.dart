@@ -133,7 +133,8 @@ void main() {
 
       test('keeps a star that comes while the folder is looked up', () async {
         var asked = 0;
-        documents.onFolder = () async {
+        documents.onFolder = (name) async {
+          if (name != 'take-take-1') return;
           // First the download asks, and then the take that it finished.
           if (++asked == 2) await takes.setKept('take-1', kept: true);
         };
@@ -284,6 +285,31 @@ void main() {
         );
       });
 
+      test('come from the console again when the mix is another one', () async {
+        await takes.peaks('take-1', access: _access);
+        await get('take-1');
+        expect(await takes.peaks('take-1', access: null), everyElement(0));
+
+        console
+          ..tags['master-001.wav'] = 'copy'
+          ..peak = 200;
+        await get('take-1');
+
+        expect(await takes.peaks('take-1', access: null), everyElement(200));
+      });
+
+      test('stay when only a stem is another one', () async {
+        await get('take-1');
+        await takes.peaks('take-1', access: _access);
+
+        console
+          ..tags['stems/wet/track1-lane0.wav'] = 'second'
+          ..peak = 200;
+        await get('take-1');
+
+        expect(await takes.peaks('take-1', access: null), everyElement(0));
+      });
+
       test('come also when this device cannot keep them', () async {
         final folder = await documents.folder('peaks');
         Directory('$folder/take-1').createSync();
@@ -343,7 +369,7 @@ class _Documents extends FakeDocumentStore {
   final Set<String> broken = {};
 
   /// What happens while a folder is asked for.
-  Future<void> Function()? onFolder;
+  Future<void> Function(String name)? onFolder;
 
   Future<T> _answer<T>(String call, String name, Future<T> Function() answer) =>
       broken.contains(call)
@@ -360,7 +386,7 @@ class _Documents extends FakeDocumentStore {
 
   @override
   Future<String> folder(String name) async {
-    await onFolder?.call();
+    await onFolder?.call(name);
     return await _answer('folder', name, () => super.folder(name));
   }
 }

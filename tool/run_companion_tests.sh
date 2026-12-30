@@ -4,6 +4,8 @@
 # each against the coverage floor in its `coverage_floor` file: one number, in
 # percent. A package without tests or without a floor fails, so a new one is
 # never skipped in silence. The app's own suite is not run here.
+# As in tool/run_package_tests.sh, the Dart command must not name a --platform
+# (SEG-334).
 #
 # Run it from anywhere after `very_good packages get --recursive` in
 # apps/companion. A floor is raise-only, as in tool/run_package_tests.sh.
@@ -24,7 +26,7 @@ test_package() {   # test_package DIRECTORY
     echo "$1/coverage_floor is missing or is not a whole number"
     return 1
   fi
-  local -a cmd=(very_good dart test -j 4 --platform vm --no-check-ignore)
+  local -a cmd=(very_good dart test -j 4 --no-check-ignore)
   if grep -q '^ *sdk: flutter$' "$1/pubspec.yaml"; then
     cmd=(very_good test -j 4)
   fi

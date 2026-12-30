@@ -210,6 +210,7 @@ class SaveAudioRig {
             BlocProvider(
               create: (context) => LibraryBackingCubit(
                 player: backing ?? mockBackingPlayer(),
+                performance: context.read<PerformanceRepository>(),
                 sessions: context.read<SessionRepository>(),
                 guards: context.read<GuardRegistry>(),
               ),

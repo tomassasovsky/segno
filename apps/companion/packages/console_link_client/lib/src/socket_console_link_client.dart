@@ -115,7 +115,9 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     HttpClientRequest? asking;
     var stopped = false;
 
-    Future<PartBody> ask(PartFound? found) async {
+    Future<PartBody> ask(PartFound? part) async {
+      // The rest of another version is of no use.
+      final found = part?.etag == file.etag ? part : null;
       final request = asking = await _request(access.address, [
         'takes',
         takeId,
@@ -130,10 +132,13 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
       }
       final response = await request.close().timeout(_answerLimit);
       final bytes = response.timeout(_bytesLimit);
+      final etag = response.headers.value(HttpHeaders.etagHeader) ?? file.etag;
       switch (response.statusCode) {
+        case HttpStatus.ok when etag != file.etag:
+          throw const FileChanged();
         case HttpStatus.ok when response.contentLength >= 0:
           return (
-            etag: response.headers.value(HttpHeaders.etagHeader) ?? file.etag,
+            etag: etag,
             from: 0,
             total: response.contentLength,
             bytes: bytes,

@@ -59,6 +59,9 @@ void main() {
     Directory('${temp.path}/usb').createSync();
     drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
     performance = _MockPerformance();
+    when(() => performance.listeningParts(any())).thenAnswer(
+      (call) => (call.positionalArguments.single as CaptureSummary).masterParts,
+    );
     guards = GuardRegistry();
     when(() => performance.rendering).thenReturn(false);
     when(() => performance.stemsRendered(any())).thenReturn(true);
@@ -490,6 +493,51 @@ void main() {
         [1, 1],
       );
       expect(storage.leases, isEmpty);
+    });
+
+    test('a recording is exported from its listening copy, part by '
+        'part', () async {
+      final capture = take('Evening loop', parts: 2);
+      final copy = <CapturePart>[];
+      for (final part in capture.parts) {
+        final file = 'listening/${part.file}';
+        File('${capture.path}/$file')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync([part.index + 5]);
+        copy.add(
+          CapturePart(
+            stream: 0,
+            index: part.index,
+            file: file,
+            frames: part.frames,
+            bytes: 1,
+          ),
+        );
+      }
+      when(() => performance.listeningParts(capture)).thenReturn(copy);
+      when(() => performance.listCaptures()).thenAnswer((_) async => [capture]);
+      final cubit = build();
+      addTearDown(cubit.close);
+      await cubit.load();
+      cubit.openFolder(LibraryAudioFolder.performances);
+      await cubit.select(cubit.state.items.single);
+
+      await cubit.export(
+        LibraryAudioExportKind.recording,
+        purpose: 'Exporting Evening loop',
+      );
+
+      final folder = '${drive.mount}/Segno/Performances';
+      expect(
+        [
+          for (final part in ['001', '002'])
+            File('$folder/Evening loop · Part $part.wav').readAsBytesSync(),
+        ],
+        [
+          [6],
+          [7],
+        ],
+      );
     });
 
     test('Done comes only after every file was fsynced and the '
