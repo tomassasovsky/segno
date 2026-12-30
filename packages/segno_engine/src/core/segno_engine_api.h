@@ -3668,10 +3668,11 @@ LE_EXPORT int32_t le_backing_buffer_peaks(const le_backing_buffer* buffer,
 /* The longest whole file accepted, in seconds of source audio. */
 #define LE_BACKING_MAX_SECONDS 900
 /* What always stays free (MemAvailable on Linux) for the system and the rest of
- * the app. Whatever needs memory the size of a loop asks first (engine_memory.h,
- * SEG-300), so this has to cover what everything else takes after the loops have
- * filled the rest. On the console, the memory in use beside the app grew by up
- * to 573 MB within one run of the app
+ * the app. Whatever needs memory the size of a loop asks first, and so do the
+ * sounds of the instruments, which have as much again of their own
+ * (engine_memory.h, SEG-300). So this has to cover what everything else takes
+ * after those have filled the rest. On the console, the memory in use beside the
+ * app grew by up to 573 MB within one run of the app
  * (docs/plan/2026-12-26-fix-loop-memory-limit-plan.md, "The check on the
  * console"). */
 #define LE_MEM_RESERVE_BYTES (1024ll * 1024 * 1024)
@@ -3700,8 +3701,9 @@ typedef struct le_backing_decode_info {
  *
  * Refuses with LE_ERR_CAPACITY when the decode's peak (the source, the
  * planes a halving works on, and the output) would leave less than
- * LE_MEM_RESERVE_BYTES available with every Undo step but the last given up, or
- * an allocation fails. LE_ERR_UNSUPPORTED
+ * LE_MEM_RESERVE_BYTES available with every Undo step but the last given up (a
+ * whole file: and the room for the sounds of the instruments,
+ * engine_memory.h), or an allocation fails. LE_ERR_UNSUPPORTED
  * and LE_ERR_INVALID as above; LE_ERR_INVALID also for bad arguments and a
  * missing or unreadable file. [info] (may be NULL) is filled as far as the
  * file was read. */
@@ -8526,8 +8528,8 @@ typedef struct le_inst_fx_sound {
  * the effects before. Reset by configure, as the slot's instrument is.
  * Allocates, so never from the audio thread; from one thread at a time.
  * Returns LE_OK, LE_ERR_INVALID (a bad slot, count, effect, sound or NaN
- * value: nothing changed), LE_ERR_CAPACITY (out of memory: nothing changed)
- * or LE_ERR_NOT_RUNNING before configure. */
+ * value: nothing changed), LE_ERR_CAPACITY (out of memory: the slot has none
+ * then) or LE_ERR_NOT_RUNNING before configure. */
 LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t slot,
                                                    const int32_t* effects, int32_t count,
                                                    const float* values,

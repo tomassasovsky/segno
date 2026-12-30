@@ -146,6 +146,7 @@ const _longSession =
 void main() {
   /// The instruments the scene's rig has.
   var played = const <Instrument>[];
+  late InstrumentRepository instruments;
   setUp(() => played = const []);
 
   late MixSettingsCoordinator mixSettings;
@@ -418,7 +419,7 @@ void main() {
         home: MultiRepositoryProvider(
           providers: [
             RepositoryProvider<InstrumentRepository>.value(
-              value: stageMenuInstruments(played),
+              value: instruments = stageMenuInstruments(played),
             ),
             RepositoryProvider<MidiDeviceRepository>.value(
               value: stageMenuMidi(),
@@ -3425,6 +3426,7 @@ void main() {
     'panel_full',
     'backing',
     'message',
+    'pressed',
     'edited',
     'edited_long_es',
   ]) {
@@ -3481,12 +3483,43 @@ void main() {
           await tester.pump(const Duration(milliseconds: 16));
         }
       }
+      // SEG-346: just after Next instrument from an external pedal or a MIDI
+      // control.
+      if (scene == 'pressed') {
+        final events = StreamController<ExternalFeedback>();
+        final presenter = ExternalFeedbackNotices(
+          feedback: events.stream,
+          notices: notices,
+          trackNames: () => tracks.state.names,
+          rig: () => control.state.rig,
+          fadeUnit: () => FadeUnit.loops,
+        );
+        addTearDown(() async {
+          await presenter.close();
+          await events.close();
+        });
+        instruments.choose('1');
+        events.add(
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(
+                CommandAction(ControlCommand.instrumentNext),
+                [],
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/tracks_keyboard_$scene.png'),
       );
-      notices.clear(AppNoticeId.fxCatalogue);
+      notices
+        ..clear(AppNoticeId.fxCatalogue)
+        ..clear(AppNoticeId.externalInstrument);
     }, skip: !rendersScreenshots);
   }
 

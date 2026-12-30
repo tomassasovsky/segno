@@ -186,7 +186,7 @@ struct le_perf_render {
  * short (SEG-300). The render's own thread. */
 static float* le_pr_image_alloc(size_t samples) {
   const size_t bytes = samples * sizeof(float);
-  return le_mem_wait((int64_t)bytes) ? (float*)malloc(bytes) : NULL;
+  return le_mem_wait((int64_t)bytes, 0) ? (float*)malloc(bytes) : NULL;
 }
 
 /* The frame count of a WAV in the fixed format le_pr_read_wav_channel

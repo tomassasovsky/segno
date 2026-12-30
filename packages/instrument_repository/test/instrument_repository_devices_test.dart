@@ -14,9 +14,29 @@ import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
 import 'helpers/presets.dart';
 import 'helpers/warped_zone.dart';
 
-/// An engine that answers [refusal] to a rack that holds anything.
+/// An engine that answers [refusal] to a rack that holds anything. While
+/// [refusesResponses], effects with an impulse response do not fit, and the
+/// slot plays without any.
 class _RefusingEngine extends MockAudioEngine {
   le.EngineResult? refusal;
+  bool refusesResponses = false;
+
+  /// How many effects a slot played after each hand-over.
+  final playedEffects = <int>[];
+
+  @override
+  le.EngineResult setInstrumentEffects({
+    required int slot,
+    required List<InstrumentEffectValues> effects,
+  }) {
+    playedEffects.add(effects.length);
+    if (!refusesResponses || effects.every((effect) => effect.sound == null)) {
+      return super.setInstrumentEffects(slot: slot, effects: effects);
+    }
+    playedEffects.last = 0;
+    super.setInstrumentEffects(slot: slot, effects: const []);
+    return le.EngineResult.capacity;
+  }
 
   @override
   le.EngineResult setInstrumentRack({
@@ -790,6 +810,45 @@ void main() {
         await player.retryMissingSamples();
         await settle(ticks);
         expect(handed()!.channels, 4);
+      });
+
+      test('that does not fit leaves the slot without effects until it does, '
+          'also when it is read again each time', () async {
+        // Longer than the player keeps: each file pushes out the other.
+        final long = LiveSample(
+          channels: 2,
+          sampleRate: 44100,
+          float32: Float32List(9 << 20),
+        );
+        final (player, ticks) = await start((_) async => long);
+        engine.refusesResponses = true;
+        player.apply(copyOf(reverb(['Samples/L.wav', 'Samples/R.wav'])));
+        await settle(ticks);
+        engine.playedEffects.clear();
+        await settle(ticks);
+        await settle(ticks);
+        expect(engine.playedEffects, equals([0, 0]));
+        engine.refusesResponses = false;
+        await settle(ticks);
+        expect(handed()!.channels, equals(4));
+      });
+
+      test('that did not fit does not keep other effects from playing while '
+          'their file is read', () async {
+        final gate = Completer<void>();
+        final (player, ticks) = await start((place) async {
+          if (place == 'Samples/R.wav') await gate.future;
+          return stereo;
+        });
+        engine.refusesResponses = true;
+        player.apply(copyOf(reverb(['Samples/L.wav'])));
+        await settle(ticks);
+        expect(engine.simulatedEffects(2), isEmpty);
+        player.apply(copyOf(reverb(['Samples/R.wav'])));
+        await settle(ticks);
+        expect(engine.simulatedEffects(2), hasLength(1));
+        gate.complete();
+        await settle(ticks);
       });
 
       test('read too late, the effects asked for since stand', () async {

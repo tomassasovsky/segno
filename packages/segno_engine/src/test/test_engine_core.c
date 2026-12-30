@@ -42857,6 +42857,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_drum_sampler.h"
 #include "test_engine_instrument_fx.h"
 #include "test_engine_rack.h"
+#include "test_engine_memory_sounds.h"
 #include "test_engine_note_timed.h"
 #include "test_engine_device_ranges.h"
 #include "test_engine_le_math.h"
@@ -43237,6 +43238,7 @@ int main(void) {
   SHARD(test_take_first_one_meets_the_end);
   SHARD(test_take_over_a_loop_meets_the_end);
   SHARD(run_memory_ask_tests);
+  SHARD(run_memory_sound_tests);
   SHARD(test_memory_random_presses);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_length_tests);

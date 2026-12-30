@@ -20,8 +20,9 @@
  * pass over the loop asks for it like for any memory (le_own_owed). So every
  * press finds what it would without the copy. A copy is made only while
  * LE_OWN_COPY_MAKE_BYTES stay free beyond the reserve (LE_MEM_RESERVE_BYTES),
- * and copies are given up below LE_OWN_COPY_GIVE_BYTES. The loop plays on
- * through the filter:
+ * and copies are given up below LE_OWN_COPY_GIVE_BYTES. Both leave the room for
+ * the sounds of the instruments (LE_MEM_SOUNDS_BYTES), which are written at
+ * once. The loop plays on through the filter:
  *
  *   1. no pass may write the slot any more (le_own_unwritable), and a block
  *      later none does;
@@ -38,14 +39,15 @@
 
 #include <stdint.h>
 
+#include "engine_memory.h"
 #include "engine_private.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define LE_OWN_COPY_MAKE_BYTES (512ll * 1024 * 1024)
-#define LE_OWN_COPY_GIVE_BYTES (256ll * 1024 * 1024)
+#define LE_OWN_COPY_MAKE_BYTES (LE_MEM_FOR_SOUNDS + 512ll * 1024 * 1024)
+#define LE_OWN_COPY_GIVE_BYTES (LE_MEM_FOR_SOUNDS + 256ll * 1024 * 1024)
 
 /* Goes on with the copies. From the event drain, after the slots were settled
  * (le_own_settle). */

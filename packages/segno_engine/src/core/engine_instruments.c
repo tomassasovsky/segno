@@ -37,6 +37,7 @@
 #include <string.h>
 
 #include "engine_core.h"
+#include "engine_memory.h" /* le_mem_ask_sound */
 #include "engine_take.h"
 #include "rt_alloc.h" /* le_rt_alloc(_prefaulted) / le_rt_prefault / le_rt_free */
 #include "segno_engine_api.h"
@@ -432,14 +433,40 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
   return LE_OK;
 }
 
+/* Whether the memory has room for `bytes` of a sound. The effects and racks that
+ * were replaced go for it, then old Undo steps, as they are after the overdub
+ * that has just ended. */
+static int sound_fits(le_engine* e, int64_t bytes) {
+  le_engine_drain_events(e);
+  le_instruments_collect(e);
+  return le_mem_ask_sound(e, bytes, le_take_step_bytes(e));
+}
+
+/* Whether it has room for a strip of these effects. None at all always fit, and
+ * bad ones are left to the strip to refuse. */
+static int effects_fit(le_engine* e, const int32_t* effects, int32_t count, const float* values,
+                       const le_inst_fx_sound* sounds) {
+  if (count == 0) return 1;
+  const int64_t bytes = le_fx_strip_bytes(e->inst_dev_rate, effects, count, values, sounds);
+  return bytes == 0 || sound_fits(e, bytes);
+}
+
 LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t slot,
                                                    const int32_t* effects, int32_t count,
                                                    const float* values,
                                                    const le_inst_fx_sound* sounds) {
   if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
   if (!configured(engine)) return LE_ERR_NOT_RUNNING;
-  return le_fx_slot_set(&engine->inst_fx[slot], engine->inst_dev_rate, effects, count, values,
-                        sounds);
+  le_fx_slot* s = &engine->inst_fx[slot];
+  int32_t result = LE_ERR_CAPACITY;
+  if (effects_fit(engine, effects, count, values, sounds)) {
+    result = le_fx_slot_set(s, engine->inst_dev_rate, effects, count, values, sounds);
+  }
+  /* the slot plays on without any, not through those of the sound before */
+  if (result == LE_ERR_CAPACITY) {
+    (void)le_fx_slot_set(s, engine->inst_dev_rate, NULL, 0, NULL, NULL);
+  }
+  return result;
 }
 
 LE_EXPORT int32_t le_engine_set_instrument_effect_params(le_engine* engine, int32_t slot,
@@ -456,7 +483,10 @@ static le_rack* rack_at(le_engine* e, int32_t slot) {
 
 void le_instruments_collect(le_engine* e) {
   if (rack_at(e, 0) == NULL) return;
-  for (int32_t k = 0; k < LE_MAX_INSTRUMENTS; ++k) le_rack_collect(rack_at(e, k));
+  for (int32_t k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+    le_rack_collect(rack_at(e, k));
+    le_fx_slot_collect(&e->inst_fx[k]);
+  }
 }
 
 /* The instance of `device` that slot `slot` plays, or with `chain` 0 or more
@@ -483,8 +513,8 @@ LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t 
  * bad size is left to the device to refuse. */
 static int sample_fits(le_engine* e, int32_t frames, int32_t channels, int is16) {
   if (frames < 1 || channels < 1 || channels > 2) return 1;
-  return le_take_room(e, (int64_t)frames * channels *
-                             (int64_t)(is16 ? sizeof(int16_t) : sizeof(float))) == LE_OK;
+  return sound_fits(e, (int64_t)frames * channels *
+                           (int64_t)(is16 ? sizeof(int16_t) : sizeof(float)));
 }
 
 static int32_t sampler_result(int32_t r) {
@@ -556,6 +586,8 @@ LE_EXPORT int32_t le_engine_add_rack_chain(le_engine* engine, int32_t slot,
                                            const le_inst_chain* chain, const float* values) {
   if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
   if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  const le_inst_device* dv = chain != NULL ? le_inst_device_find(chain->device) : NULL;
+  if (dv != NULL && !sound_fits(engine, (int64_t)dv->size)) return LE_ERR_CAPACITY;
   return le_rack_add_chain(rack_at(engine, slot), chain, values);
 }
 
@@ -565,6 +597,7 @@ LE_EXPORT int32_t le_engine_set_rack_chain_effects(le_engine* engine, int32_t sl
                                                    const le_inst_fx_sound* sounds) {
   if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
   if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  if (!effects_fit(engine, effects, count, values, sounds)) return LE_ERR_CAPACITY;
   return le_rack_set_effects(rack_at(engine, slot), chain, effects, count, values, sounds);
 }
 

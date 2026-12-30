@@ -144,7 +144,7 @@ static int64_t le_take_slot_bytes(le_engine* e, int32_t len, int32_t buffers) {
 }
 
 int32_t le_take_room(le_engine* e, int64_t bytes) {
-  return le_mem_ask(e, -1, bytes, le_take_step_bytes(e), LE_MEM_LAP);
+  return le_mem_ask(e, -1, bytes, le_take_step_bytes(e), 0, LE_MEM_LAP);
 }
 
 int32_t le_take_room_edit(le_engine* e, int32_t ch, int64_t bytes, int32_t len,
@@ -157,7 +157,7 @@ int32_t le_take_room_edit(le_engine* e, int32_t ch, int64_t bytes, int32_t len,
     keep -= le_take_slot_bytes(e, old, le_take_loop_buffers(e, ch));
     if (keep < 0) keep = 0;
   }
-  return le_mem_ask(e, ch, bytes, keep, LE_MEM_OVERDUB);
+  return le_mem_ask(e, ch, bytes, keep, LE_MEM_FOR_SOUNDS, LE_MEM_OVERDUB);
 }
 
 int64_t le_take_step_bytes(le_engine* e) {
@@ -190,7 +190,8 @@ static int32_t le_take_fits(le_engine* e, int32_t ch, int32_t cap, int32_t next,
   const int64_t own = le_take_slot_bytes(e, next, c->buffers);
   if (!c->dub && own > keep) keep = own;
   const int64_t had = cap > 0 ? le_take_bytes(e, ch, cap) : 0;
-  return le_mem_ask(e, ch, le_take_bytes(e, ch, next) - had, keep, who);
+  return le_mem_ask(e, ch, le_take_bytes(e, ch, next) - had, keep,
+                    LE_MEM_FOR_SOUNDS, who);
 }
 
 /* The takes on the other tracks end as this one starts: what they had left is

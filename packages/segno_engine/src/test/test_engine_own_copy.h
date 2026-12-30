@@ -168,6 +168,72 @@ static void test_own_copy_gives_way(void) {
   copy_rig_close(e);
 }
 
+/* The copies leave the room for the sounds of the instruments (SEG-330). A
+ * sound is written at once, and a copy takes a few blocks to go: so it has what
+ * is there without the copies, and half of the reserve. */
+static void test_own_copy_leaves_room_for_sounds(void) {
+  printf("test_own_copy_leaves_room_for_sounds\n");
+  le_engine* e = copy_rig(0, 1);
+  const int64_t there = mem_held(e), room = 3 * MEM_MB;
+  le_test_mem_sounds = room;
+  g_mem_budget = there + room + 256 * MEM_MB;
+  mem_rig_run(e, 0.0f, OMEM_LEN, NULL);
+  CHECK(copy_plays(e));
+  --g_mem_budget;
+  mem_rig_run(e, 0.0f, OMEM_LEN, NULL);
+  CHECK(le_own_copy_lent(e) == 0);
+  g_mem_budget = there + room + 512 * MEM_MB - 1;
+  mem_rig_run(e, 0.0f, 2 * OMEM_LEN, NULL);
+  CHECK(le_own_copy_lent(e) == 0);
+  ++g_mem_budget;
+  mem_rig_run(e, 0.0f, 2 * OMEM_LEN, NULL);
+  CHECK(copy_plays(e));
+
+  g_mem_budget = COPY_ROOM; /* and a session that is opened */
+  const float pcm[256] = {.1f};
+  CHECK(le_engine_import_layer(e, 1, 0, 0, pcm, 256) == LE_OK);
+  CHECK(copy_plays(e));
+  g_mem_budget += snd_strip_bytes(MEM_RATE) - LE_MEM_RESERVE_BYTES / 2 - 1 -
+                  (le_mem_free(e) - le_own_copy_lent(e));
+  CHECK(snd_effects(e, 0) == LE_ERR_CAPACITY);
+  ++g_mem_budget;
+  CHECK(snd_effects(e, 0) == LE_OK);
+  CHECK(le_own_copy_lent(e) == copy_bytes(1));
+  le_test_mem_sounds = 0;
+  copy_rig_close(e);
+}
+
+/* A sound that is refused because the copies hold more than half of the reserve
+ * costs no Undo step. */
+static void test_own_copy_refused_sound_keeps_steps(void) {
+  printf("test_own_copy_refused_sound_keeps_steps\n");
+  le_engine* e = copy_rig(2, 1);
+  le_track* t = &e->tracks[0];
+  /* What nothing uses goes first, so that only steps are left. */
+  CHECK(!le_mem_make_room(e, -1, 4 * COPY_ROOM, LE_MEM_LAP));
+  struct le_own_image* img = (struct le_own_image*)le_own_image_of(copy_own(e));
+  int32_t* cap = &t->lanes[0].pool_cap[omem_live(e)];
+  const int32_t was_len = img->len, was_cap = *cap, was_max = e->max_loop_frames;
+  /* As if the loop were 48 million frames long, 576 MB with what was heard.
+   * Only the sums read this. */
+  e->max_loop_frames = 1 << 26;
+  img->len = *cap = 48 << 20;
+  CHECK(le_own_copy_lent(e) == 576 * MEM_MB);
+  for (int64_t room = 999; room <= 1000; ++room) {
+    g_mem_budget += room - le_mem_free(e);
+    CHECK(!le_mem_ask_sound(e, 1000, 0));
+    CHECK(e->steps_dropped == 0 && t->undo_count == 2);
+  }
+  img->len = was_len;
+  *cap = was_cap;
+  e->max_loop_frames = was_max;
+  /* With a small one a step goes, and the sound fits. */
+  g_mem_budget += 999 - le_mem_free(e);
+  CHECK(le_mem_ask_sound(e, 1000, 0));
+  CHECK(e->steps_dropped == 1 && t->undo_count == 1);
+  copy_rig_close(e);
+}
+
 /* A Record press, an Undo and a Clear at every step of a copy that is made, and
  * of one that is given up: the press writes the loop, and the others leave
  * nothing behind. */
@@ -333,6 +399,8 @@ static void run_own_copy_tests(void) {
   test_own_copy_is_the_original();
   test_own_copy_leaves_presses_as_they_are();
   test_own_copy_gives_way();
+  test_own_copy_leaves_room_for_sounds();
+  test_own_copy_refused_sound_keeps_steps();
   test_own_copy_interrupted();
   test_own_copy_lane_joins();
   test_own_copy_redone_without();
