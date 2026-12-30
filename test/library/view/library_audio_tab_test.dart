@@ -135,6 +135,9 @@ void main() {
               .deleteSync(recursive: true),
     );
     performance = _MockPerformance();
+    when(() => performance.listeningParts(any())).thenAnswer(
+      (call) => (call.positionalArguments.single as CaptureSummary).masterParts,
+    );
     when(() => performance.rendering).thenReturn(false);
     when(() => performance.listSavedAudio()).thenAnswer((_) async => []);
     when(() => performance.listCaptures())
@@ -195,6 +198,7 @@ void main() {
             BlocProvider(
               create: (context) => LibraryBackingCubit(
                 player: backing ?? mockBackingPlayer(),
+                performance: context.read<PerformanceRepository>(),
                 sessions: context.read<SessionRepository>(),
                 guards: context.read<GuardRegistry>(),
               ),

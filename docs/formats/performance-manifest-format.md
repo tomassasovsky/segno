@@ -277,7 +277,23 @@ into (`trackChains`) is not replayed; its commands are manifest-only.
 `PerformanceRepository.takePicture` keeps the main output's peaks in the
 bundle: 512 bytes, one a column over the whole take, each 0 to 255. The file
 is there only once someone asked for the picture. It is in no export, and it
-can be deleted: the next ask makes it again.
+can be deleted: the next ask makes it again. A take with a listening copy
+keeps the picture of that copy in `listening/`.
+
+## Listening copy (`listening/`, SEG-350)
+
+What is heard, exported and shared as the recording: the main output at
+-12 LUFS (ITU-R BS.1770, gated) with no true peak over -1 dBTP. One 24-bit PCM
+WAV for each main part, with that part's name, channels, rate and frames. The
+parts themselves stay as they were played, and are what the DAW package, the
+Live Set and the stems use.
+
+The sidecar does not mention the copy: a take has one when `listening/` holds a
+regular file for each of its main parts. The engine
+(`le_perf_loudness_begin`) writes the files into `listening.part/` and renames
+that folder once all of them are complete and on the disk, so `listening/` is
+never half written, and `listening.part/` is never to be read. Both can be
+deleted.
 
 ## `armSnapshot`
 
