@@ -12,12 +12,14 @@ LIC_FILES_CHKSUM = "file://LICENSE;md5=39ae29158ce710399736340c60147314"
 # that keeps one DRM framebuffer per scanout buffer
 # (toyota-connected/ivi-homescreen#914). The MSAA backing store (#861) stays
 # off by default on drm-kms-egl, so homescreen.toml turns it on with
-# [global] msaa_samples. No patches.
+# [global] msaa_samples. One patch: the present path no longer waits for the
+# GPU, which the kernel does by itself on this board (SEG-251).
 # gitsm: the build needs every submodule (drm-cxx and its own, fmt,
 # tomlplusplus, cxxopts, asio, rapidjson, Vulkan-Headers, sanitizers-cmake),
 # and fetches nothing at configure or build time once they are present.
 SRCREV = "090a1344e0f2e3234ed047687b8f53f6dd17c74c"
 SRC_URI = "gitsm://github.com/toyota-connected/ivi-homescreen.git;protocol=https;branch=v3.0"
+SRC_URI += "file://0001-drm-kms-egl-don-t-wait-for-the-GPU-before-a-commit.patch"
 PV = "3.1.0"
 S = "${WORKDIR}/git"
 

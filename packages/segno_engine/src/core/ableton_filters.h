@@ -95,6 +95,7 @@ typedef struct le_circuit {
   float level; /* the input level the drive scales; the output undoes it */
   double fc, dfc, r, dr, gin, dgin, gout;
   double wm[3], dwm[3];
+  double at_fc, at_r; /* what `u`'s coefficients stand for; at_fc < 0: nothing yet */
   union {
     le_circ_ms2 ms2[2];
     le_circ_ms2hp ms2hp[2];

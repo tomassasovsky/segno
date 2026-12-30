@@ -213,6 +213,43 @@ void main() {
     await shoot(tester, 'presets');
   }, skip: !rendersScreenshots);
 
+  testWidgets('1c Instrument racks, Glass Room picked', (tester) async {
+    await tester.runAsync(() => seedPenInstruments(rig));
+    await listPresets(tester, [
+      ...penLibrary().where((p) => p.device != 'InstrumentGroupDevice'),
+      ...rackPresets,
+    ]);
+    await openAbleton(tester);
+    await tapKey(tester, 'ableton_device_InstrumentGroupDevice');
+    await tapKey(tester, 'ableton_folder_Pads');
+    await tapKey(tester, 'ableton_preset_/presets/Pads/Glass Room.adg');
+    await shoot(tester, 'racks');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('1d Drum racks, Dust Kit picked', (tester) async {
+    await tester.runAsync(() => seedPenInstruments(rig));
+    await listPresets(tester, [...penLibrary(), ...drumRackPresets]);
+    await openAbleton(tester);
+    await tapKey(tester, 'ableton_device_DrumGroupDevice');
+    await tapKey(tester, 'ableton_folder_Kits');
+    await tapKey(tester, 'ableton_preset_/presets/Kits/Dust Kit.adg');
+    await shoot(tester, 'drum_racks');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('3c Instruments, a drum rack', (tester) async {
+    await listPresets(tester, drumRackPresets);
+    await tester.runAsync(() async {
+      final kit = library!.library.byDevice('DrumGroupDevice')!;
+      await rig.settings.addAbletonPreset(
+        sound: kit.folders.single.presets[1].sound!,
+        name: 'Dust Kit',
+      );
+      await rig.tick();
+    });
+    await pumpInstruments(tester, rig);
+    await shoot(tester, 'drum_rack_instrument');
+  }, skip: !rendersScreenshots);
+
   testWidgets('3b Instruments, a Tension instrument', (tester) async {
     await tester.runAsync(() async {
       await rig.settings.addAbletonPreset(
@@ -330,6 +367,7 @@ void main() {
       ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
     ),
     ('InstrumentImpulse', 'impulse', ['slots', 'global']),
+    ('DrumCell', 'drum_sampler', ['sample', 'filter']),
     (
       'MultiSampler',
       'sampler',

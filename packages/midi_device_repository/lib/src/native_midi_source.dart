@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:midi_device_repository/src/midi_controller_source.dart';
-import 'package:segno_engine/segno_engine.dart' show MidiClient;
+import 'package:midi_device_repository/src/midi_outputs.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show MidiClient, MidiOutputClient;
 
 /// The factory `MidiDeviceRepository` opens one native capture per device
 /// with, kept deliberately separate from audio bootstrap so the MIDI
@@ -26,6 +28,20 @@ MidiControllerSource Function()? nativeMidiCaptures({
   try {
     unawaited(create().dispose());
     return create;
+  } on Object catch (error, stackTrace) {
+    onFailure?.call(error, stackTrace);
+    return null;
+  }
+}
+
+/// The MIDI outputs built on [client], or `null` where the platform has none:
+/// [onFailure] is then given what it threw.
+MidiOutputs? nativeMidiOutputs({
+  required MidiOutputClient Function() client,
+  void Function(Object error, StackTrace stackTrace)? onFailure,
+}) {
+  try {
+    return MidiOutputs(newClient: client);
   } on Object catch (error, stackTrace) {
     onFailure?.call(error, stackTrace);
     return null;

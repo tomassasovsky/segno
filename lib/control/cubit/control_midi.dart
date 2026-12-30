@@ -492,6 +492,7 @@ extension MidiControlEditing on ControlCubit {
     if (readings.isEmpty) return;
     final revision = _midiIngressRevision;
     final session = _looper.sessionRevision;
+    final bounces = _looper.bounceRevision;
     final origins = {
       for (final event in readings)
         event: _controlOrigins([
@@ -514,6 +515,7 @@ extension MidiControlEditing on ControlCubit {
           await _applyMidiProposals(
             _midiEngine.prepare(event),
             dispatched: origins[event],
+            bounces: bounces,
           );
         }
       }),
@@ -601,11 +603,24 @@ extension MidiControlEditing on ControlCubit {
         : 0;
   }
 
+  /// Whether a MIDI toggle on [key] asks for on: a chain held off for room
+  /// reads off, as it does to a pedal, though the toggle left it on.
+  bool _midiAsksOn(String key) => switch (FxBindingTarget.tryParse(key)) {
+    final FxChainTarget target => _looper.bindingHeld(target),
+    _ => false,
+  };
+
+  /// The unit Fade times are in now. While they need recovery none can be
+  /// written, so which one it says does not matter.
+  FadeUnit get _fadeUnit =>
+      (_footFadeActions.durations ?? FadeDurations.defaults).unit;
+
   double _midiStep(String key) {
     final target = ControlValueTarget.tryParse(key);
     // Master uses the hardware encoder's established 1/64 normalized step.
     if (target is MasterGainTarget) return ControlCubit._encoderStep;
     if (target is MixValueTarget) return target.relativeStep;
+    if (target is FadeValueTarget) return target.relativeStepIn(_fadeUnit);
     if (target is OwnedValueTarget) return target.relativeStep;
     if (target is FxParamTarget) {
       final param = _midiSteppedParam(target);
@@ -619,6 +634,7 @@ extension MidiControlEditing on ControlCubit {
   Future<void> _applyMidiProposals(
     List<MidiProposal> proposals, {
     _ControlOrigins? dispatched,
+    int? bounces,
   }) async {
     final session = _looper.sessionRevision;
     final feedbackActions = <ExternalActionResult>[];
@@ -673,10 +689,9 @@ extension MidiControlEditing on ControlCubit {
               final channels = List<int>.unmodifiable(
                 _channelsForAction(action),
               );
-              final applied = await _runAction(
-                action,
-                channels,
-                control: proposal.mappingId,
+              final applied = await _pressedAt(
+                bounces ?? _looper.bounceRevision,
+                () => _runAction(action, channels, control: proposal.mappingId),
               );
               if (session != _looper.sessionRevision || isClosed) return;
               if (applied) {
@@ -743,7 +758,8 @@ extension MidiControlEditing on ControlCubit {
               var value = literal;
               if (target is FxBindingTarget) {
                 final current = _looper.bindingEnabled(target);
-                if (current == null) {
+                if (current == null ||
+                    (!ending && _looper.chainRests(target.address))) {
                   if (ending) {
                     _dropMidiHolder(row, target, holder);
                     accepted.add(op.controlIndex);
@@ -763,7 +779,10 @@ extension MidiControlEditing on ControlCubit {
                 }
                 if (value != null) powers[target] = value >= 0.5;
               } else if (target is ControlValueTarget) {
-                if (!_controlValueResolves(target, cleanup: ending)) {
+                if (!_controlValueResolves(target, cleanup: ending) ||
+                    (!ending &&
+                        target is FxParamTarget &&
+                        _looper.chainRests(target.address))) {
                   if (ending) {
                     _dropMidiHolder(row, target, holder);
                     accepted.add(op.controlIndex);
@@ -874,6 +893,10 @@ extension MidiControlEditing on ControlCubit {
           activations: powers,
           parameters: fx,
         );
+        if (_midiEngine.mappings.byId(proposal.mappingId)?.behavior ==
+            MidiBehavior.toggle) {
+          _reportNoRoom(powers);
+        }
         if (admitted.isNotEmpty) {
           pending = _fxPersistence.beginPending();
           final receipt = await _looper.settleFxRecipes(
@@ -1053,6 +1076,7 @@ extension MidiControlEditing on ControlCubit {
   /// the value at that point of the parameter's shown range, snapped to its
   /// positions (_bindingToChain).
   double _coerceMidiValue(ControlValueTarget target, double value) {
+    if (target is FadeValueTarget) return target.coerceIn(value, _fadeUnit);
     if (target is OwnedValueTarget) return target.coerce(value);
     var clamped = value.clamp(0.0, 1.0);
     if (target is FxParamTarget) {
@@ -1131,7 +1155,17 @@ extension MidiControlEditing on ControlCubit {
         }
       }
       final released = _midiReleasedValues[winner];
-      if (released != null) powers[entry.key] = released >= 0.5;
+      if (released == null) continue;
+      powers[entry.key] = released >= 0.5;
+      // A track's effects switch together, but what was said of one of its
+      // chains since stands.
+      if (entry.key case FxChainTarget(:final address)) {
+        for (final at in _looper.chainsWith(address)) {
+          final said = _activationHolders[FxChainTarget(at)]?.values;
+          if (said?.any((each) => each.order > order) ?? false) continue;
+          powers[FxChainTarget(at)] = released >= 0.5;
+        }
+      }
     }
     for (final target in _parameterHolders.keys.whereType<FxParamTarget>()) {
       final released = _survivingMidiReleased(target);
@@ -1156,8 +1190,13 @@ extension MidiControlEditing on ControlCubit {
     _syncMidiDurableFx();
   }
 
-  double? _readControlValue(ControlValueTarget target) =>
-      target is OwnedValueTarget ? _owned.read(target) : _live.value(target);
+  double? _readControlValue(ControlValueTarget target) => switch (target) {
+    OwnedValueTarget() => _owned.read(target),
+    // A turn builds on the last one, also while a Bounce holds it back.
+    MixValueTarget() =>
+      _mixSettings.waitingValue(target) ?? _live.value(target),
+    _ => _live.value(target),
+  };
 
   bool _controlValueResolves(
     ControlValueTarget target, {

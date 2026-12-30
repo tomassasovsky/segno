@@ -6,6 +6,7 @@ import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/view/external_feedback_text.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:settings_repository/settings_repository.dart' show FadeUnit;
 
 /// Says in the top bar what each external control did (SEG-116): a brief
 /// confirmation, which the readout's band repeats.
@@ -22,12 +23,13 @@ class ExternalFeedbackNotices {
   ///
   /// The track names are read when a message goes up. `rig` is read each
   /// time the message is drawn, and names an effect or a value the way the
-  /// control catalogue does.
+  /// control catalogue does; `fadeUnit`, too, for a Fade time.
   new({
     required Stream<ExternalFeedback> feedback,
     required this._notices,
     required this._trackNames,
     required this._rig,
+    required this._fadeUnit,
     this.interval = const Duration(milliseconds: 100),
   }) {
     _subscription = feedback.listen(_onFeedback);
@@ -39,6 +41,7 @@ class ExternalFeedbackNotices {
   final NoticesCubit _notices;
   final List<String> Function() _trackNames;
   final ControlRig Function() _rig;
+  final FadeUnit Function() _fadeUnit;
   late final StreamSubscription<ExternalFeedback> _subscription;
   Timer? _timer;
   ExternalFeedback? _pending;
@@ -65,7 +68,13 @@ class ExternalFeedbackNotices {
     final hasBody = feedback.actions.isEmpty && !multiTarget;
     ({String title, String? body, List<ExternalFeedbackRow> rows}) text(
       AppLocalizations l10n,
-    ) => externalFeedbackText(l10n, names, _rig(), feedback);
+    ) => externalFeedbackText(
+      l10n,
+      names,
+      _rig(),
+      feedback,
+      fadeUnit: _fadeUnit(),
+    );
     // A press says its action alone; every changed target is a row.
     final tracks = feedback.actions.isNotEmpty && !multiTarget
         ? const <int?>[]

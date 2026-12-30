@@ -42,9 +42,11 @@ import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/visualizer/cubit/readout_views_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:settings_repository/settings_repository.dart';
+import 'package:storage_repository/storage_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
@@ -81,6 +83,13 @@ class MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
 
 /// A mock for the destination harness.
 class MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
+
+/// A mock for the destination harness.
+class MockUsbUpdateCubit extends MockCubit<UsbUpdateState>
+    implements UsbUpdateCubit;
+
+/// A mock for the destination harness.
+class MockStorageRepository extends Mock implements StorageRepository;
 
 /// A mock for the destination harness.
 class MockWaveformWindowCubit extends MockCubit<WaveformWindowState>
@@ -190,6 +199,12 @@ class DestinationHarness {
   /// The guard table touch calibration holds its guard in.
   final GuardRegistry guards = GuardRegistry();
 
+  /// The USB update the Updates page shows: none runs.
+  final MockUsbUpdateCubit usbUpdate = MockUsbUpdateCubit();
+
+  /// The drives the Updates page reads: none.
+  final MockStorageRepository storage = MockStorageRepository();
+
   /// The Track display link calibration draws its targets through.
   MainScreenLink link = NoopMainScreenLink();
 
@@ -213,7 +228,8 @@ class DestinationHarness {
 
   /// Mounts [home] under a root navigator that carries every provider the
   /// five destination pages read, the way the app provides them above its
-  /// navigator. [largeText] turns on Setup › Appearance › Text size › Large.
+  /// navigator. [largeText] turns on Setup › Appearance › Text size › Large;
+  /// [isConsole] mounts them as the console does.
   Future<void> pump(
     WidgetTester tester, {
     Widget home = const SizedBox.shrink(),
@@ -225,6 +241,9 @@ class DestinationHarness {
     PedalLink? pedalLink,
     WaveformWindowState waveformState = const WaveformWindowState(),
     bool largeText = false,
+    bool isConsole = false,
+    Locale? locale,
+    bool effectsFailed = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -336,6 +355,12 @@ class DestinationHarness {
     addTearDown(() => unawaited(pedal.close()));
     addTearDown(() => unawaited(facts.close()));
 
+    when(() => storage.current).thenReturn(const []);
+    whenListen(
+      usbUpdate,
+      const Stream<UsbUpdateState>.empty(),
+      initialState: const UsbUpdateState(),
+    );
     await tester.pumpWidget(
       MultiRepositoryProvider(
         providers: [
@@ -347,10 +372,9 @@ class DestinationHarness {
             value: TouchCalibrationRepository(client: touch),
           ),
           RepositoryProvider<GuardRegistry>.value(value: guards),
+          RepositoryProvider<StorageRepository>.value(value: storage),
           RepositoryProvider.value(value: ReadoutRepository(link: link)),
-          RepositoryProvider.value(
-            value: const ApplianceHost(isConsole: false),
-          ),
+          RepositoryProvider.value(value: ApplianceHost(isConsole: isConsole)),
         ],
         child: MultiBlocProvider(
           providers: [
@@ -363,6 +387,7 @@ class DestinationHarness {
             BlocProvider<RecordTimingCubit>.value(value: timing),
             BlocProvider.value(value: presets),
             BlocProvider<UpdateCubit>.value(value: update),
+            BlocProvider<UsbUpdateCubit>.value(value: usbUpdate),
             BlocProvider<WaveformWindowCubit>.value(value: waveform),
             BlocProvider<HighContrastCubit>.value(value: contrast),
             BlocProvider<AppearanceCubit>.value(value: appearance),
@@ -376,6 +401,10 @@ class DestinationHarness {
             BlocProvider.value(value: leds),
             BlocProvider.value(value: readoutViews),
             BlocProvider.value(value: facts),
+            BlocProvider(
+              create: (_) => testFxCatalogueCubit(failed: effectsFailed),
+              lazy: false,
+            ),
             ...extraProviders(),
           ],
           // The app's notice centre, so a page's messages can be read here
@@ -387,6 +416,7 @@ class DestinationHarness {
               MaterialApp(
                 navigatorKey: segnoNavigatorKey,
                 debugShowCheckedModeBanner: false,
+                locale: locale,
                 theme: AppTheme.neon,
                 localizationsDelegates: appLocalizationsDelegates,
                 supportedLocales: AppLocalizations.supportedLocales,

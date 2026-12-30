@@ -1,0 +1,143 @@
+From: Segno <segno@localhost>
+Subject: [PATCH] drm/vc4: don't wait for the other output before a flip
+
+Every commit pulls in the state shared by all HVS channels, and waits for
+the commits pending on each of them, their vblanks included. With two
+outputs whose vblanks are not in step, a picture committed in good time for
+one output waits for the vblank of the other, and misses its own whenever
+that comes later. On a Pi 5 driving 1080p60 and 1024x600@60 this lost 29
+pictures in the same animations that lost 6 with one output (SEG-251).
+See https://github.com/raspberrypi/linux/issues/5094.
+
+On BCM2712 a commit that only gives planes new contents touches its own
+channel alone, and nothing reads the shared state after such a commit has
+started, so it does not have to wait. One that changes a mode or the muxing
+still waits for everything before it, and is waited for by everything after.
+
+Upstream-Status: Pending
+---
+diff --git a/drivers/gpu/drm/vc4/vc4_drv.h b/drivers/gpu/drm/vc4/vc4_drv.h
+index a5f9f3d..72e7974 100644
+--- a/drivers/gpu/drm/vc4/vc4_drv.h
++++ b/drivers/gpu/drm/vc4/vc4_drv.h
+@@ -419,6 +419,8 @@ struct vc4_hvs_state {
+ 		unsigned in_use: 1;
+ 		unsigned long fifo_load;
+ 		struct drm_crtc_commit *pending_commit;
++		/* pending_commit is more than new contents for its planes */
++		bool pending_modeset;
+ 	} fifo_state[HVS_NUM_CHANNELS];
+ };
+ 
+diff --git a/drivers/gpu/drm/vc4/vc4_kms.c b/drivers/gpu/drm/vc4/vc4_kms.c
+index 2e6ae0d..68dbb36 100644
+--- a/drivers/gpu/drm/vc4/vc4_kms.c
++++ b/drivers/gpu/drm/vc4/vc4_kms.c
+@@ -385,6 +385,31 @@ static void vc6_hvs_pv_muxing_commit(struct vc4_dev *vc4,
+ 	}
+ }
+ 
++/*
++ * Whether @state only gives planes new contents. Each CRTC scans out its own
++ * HVS channel from its own display list, so on BCM2712 such a commit has
++ * nothing to do with what is pending on another CRTC. Older generations read
++ * the shared state again at the end of a commit, and need them in order.
++ */
++static bool vc4_commit_is_independent(struct vc4_dev *vc4,
++				      struct drm_atomic_state *state)
++{
++	struct drm_crtc_state *crtc_state;
++	struct drm_crtc *crtc;
++	unsigned int i;
++
++	if (vc4->gen < VC4_GEN_6_C || vc4->firmware_kms)
++		return false;
++
++	for_each_new_crtc_in_state(state, crtc, crtc_state, i) {
++		if (drm_atomic_crtc_needs_modeset(crtc_state) ||
++		    to_vc4_crtc_state(crtc_state)->update_muxing)
++			return false;
++	}
++
++	return true;
++}
++
+ static void vc4_atomic_commit_tail(struct drm_atomic_state *state)
+ {
+ 	struct drm_device *dev = state->dev;
+@@ -392,6 +417,7 @@ static void vc4_atomic_commit_tail(struct drm_atomic_state *state)
+ 	struct vc4_hvs *hvs = vc4->hvs;
+ 	struct vc4_hvs_state *new_hvs_state;
+ 	struct vc4_hvs_state *old_hvs_state;
++	bool independent = vc4_commit_is_independent(vc4, state);
+ 	unsigned int channel;
+ 
+ 	old_hvs_state = vc4_hvs_get_old_global_state(state);
+@@ -430,6 +456,16 @@ static void vc4_atomic_commit_tail(struct drm_atomic_state *state)
+ 		if (!commit)
+ 			continue;
+ 
++		/*
++		 * Waiting here is waiting for the other output's vblank, and
++		 * misses this one's whenever that comes later. An earlier
++		 * commit on the same CRTC has already been waited for, in
++		 * drm_atomic_helper_wait_for_dependencies().
++		 */
++		if (independent &&
++		    !old_hvs_state->fifo_state[channel].pending_modeset)
++			continue;
++
+ 		ret = drm_crtc_commit_wait(commit);
+ 		if (ret)
+ 			drm_err(dev, "Timed out waiting for commit\n");
+@@ -517,8 +553,10 @@ static int vc4_atomic_commit_setup(struct drm_atomic_state *state)
+ 	struct drm_device *dev = state->dev;
+ 	struct vc4_dev *vc4 = to_vc4_dev(dev);
+ 	struct drm_crtc_state *crtc_state;
++	struct vc4_hvs_state *old_hvs_state;
+ 	struct vc4_hvs_state *hvs_state;
+ 	struct drm_crtc *crtc;
++	bool independent;
+ 	unsigned int i;
+ 
+ 	/* We know for sure we don't want an async update here. Set
+@@ -533,6 +571,26 @@ static int vc4_atomic_commit_setup(struct drm_atomic_state *state)
+ 	if (WARN_ON(IS_ERR(hvs_state)))
+ 		return PTR_ERR(hvs_state);
+ 
++	old_hvs_state = vc4_hvs_get_old_global_state(state);
++	if (WARN_ON(IS_ERR(old_hvs_state)))
++		return PTR_ERR(old_hvs_state);
++
++	/*
++	 * A commit that does not wait for the ones before it leaves them for
++	 * the next one that has to.
++	 */
++	independent = vc4_commit_is_independent(vc4, state);
++	for (i = 0; independent && i < HVS_NUM_CHANNELS; i++) {
++		if (!old_hvs_state->fifo_state[i].in_use ||
++		    !old_hvs_state->fifo_state[i].pending_commit)
++			continue;
++
++		hvs_state->fifo_state[i].pending_commit =
++			drm_crtc_commit_get(old_hvs_state->fifo_state[i].pending_commit);
++		hvs_state->fifo_state[i].pending_modeset =
++			old_hvs_state->fifo_state[i].pending_modeset;
++	}
++
+ 	for_each_new_crtc_in_state(state, crtc, crtc_state, i) {
+ 		struct vc4_crtc_state *vc4_crtc_state =
+ 			to_vc4_crtc_state(crtc_state);
+@@ -545,8 +603,12 @@ static int vc4_atomic_commit_setup(struct drm_atomic_state *state)
+ 		if (!hvs_state->fifo_state[channel].in_use)
+ 			continue;
+ 
++		if (hvs_state->fifo_state[channel].pending_commit)
++			drm_crtc_commit_put(hvs_state->fifo_state[channel].pending_commit);
++
+ 		hvs_state->fifo_state[channel].pending_commit =
+ 			drm_crtc_commit_get(crtc_state->commit);
++		hvs_state->fifo_state[channel].pending_modeset = !independent;
+ 	}
+ 
+ 	return 0;

@@ -1,9 +1,12 @@
 import 'dart:typed_data';
 
 import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/testing.dart';
 
 /// A controllable in-memory [AudioEngine] for repository tests.
-class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
+class FakeAudioEngine
+    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
+    implements AudioEngine {
   // The audition voice (#1178): inert here.
   @override
   Future<AuditionStart> auditionStartFile(
@@ -296,6 +299,13 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   int _fadeRequest = 0;
 
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) => _admitEdit('fadeTo', channel, (fadeIn, seconds));
+
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,
@@ -363,6 +373,10 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   ({int channel, int semitones})? lastTransposeInstall;
   bool? lastTransposeBypass;
 
+  /// Pitches accepted by [installTranspose], keyed by channel; the next
+  /// [commitSession] publishes them, and a clear drops them with the material.
+  final Map<int, int> installedTransposes = {};
+
   RequestAdmission _admitTranspose(void Function() record) {
     if (!transposeAdmission.isOk) {
       return (result: transposeAdmission, request: 0);
@@ -383,12 +397,13 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   RequestAdmission installTranspose({
     required int channel,
     required int semitones,
-  }) => _admitTranspose(
-    () => lastTransposeInstall = (channel: channel, semitones: semitones),
-  );
+  }) => _admitTranspose(() {
+    lastTransposeInstall = (channel: channel, semitones: semitones);
+    installedTransposes[channel] = semitones;
+  });
 
-  /// What the Follow tempo and Pitch settings admit and the receipt each
-  /// answers later (#1179), and every admitted call, in order.
+  /// What the Follow tempo, Pitch and Quantize settings admit and the receipt
+  /// each answers later (#1179), and every admitted call, in order.
   EngineResult settingAdmission = EngineResult.ok;
   EngineResult settingResult = EngineResult.ok;
   final List<({String kind, int? channel, Object? value})> settingCalls = [];
@@ -408,6 +423,14 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   @override
   RequestAdmission setPitchMode({int? channel, PitchMode? mode}) =>
       _admitSetting('pitch', channel, mode);
+
+  @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) =>
+      _admitSetting('quantize', channel, value);
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) =>
+      _admitSetting('quantizeBypass', null, bypassed);
 
   @override
   RequestAdmission setTransposeBypass({required bool bypassed}) =>
@@ -511,6 +534,18 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   }
 
   @override
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool last = false,
+  }) {
+    lastChannel = channel;
+    calls.add('stopTrackWhen:${when.name}:$fadeSeconds:$last');
+    return EngineResult.ok;
+  }
+
+  @override
   EngineResult spareTail({int channel = 0, int following = 0}) {
     lastChannel = channel;
     calls.add('spareTail');
@@ -518,9 +553,9 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   }
 
   @override
-  EngineResult play({int channel = 0}) {
+  EngineResult play({int channel = 0, bool aligned = false}) {
     lastChannel = channel;
-    calls.add('play');
+    calls.add(aligned ? 'playAligned' : 'play');
     return EngineResult.ok;
   }
 
@@ -529,6 +564,7 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     lastChannel = channel;
     calls.add('clear');
     installedReverses.remove(channel);
+    installedTransposes.remove(channel);
     if (importedTracks.remove(channel) != null) {
       importedLanes.removeWhere((key, _) => key.$1 == channel);
       importedLayers.removeWhere((key, _) => key.$1 == channel);
@@ -665,13 +701,18 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   /// Per-(channel, lane) mute passed to [setLaneMute].
   final Map<(int, int), bool> laneMute = {};
 
+  /// The mutes [setLaneMute] took as a Stop's, in order.
+  final List<(int, int)> stopMutes = [];
+
   @override
   EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     laneMute[(channel, lane)] = muted;
+    if (byStop) stopMutes.add((channel, lane));
     lastMuted = muted;
     lastChannel = channel;
     calls.add('setLaneMute');
@@ -1112,6 +1153,13 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return setTrackLengthPresets(bars);
   }
 
+  /// What [timingTrackGate] answers for each channel; open when unset.
+  final Map<int, LooperModeGate> timingTrackGates = {};
+
+  @override
+  LooperModeGate timingTrackGate({required int channel}) =>
+      timingTrackGates[channel] ?? LooperModeGate.open;
+
   /// The last channel passed to [crownPrimary].
   int? lastCrownedChannel;
 
@@ -1119,6 +1167,16 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   EngineResult crownPrimary({required int channel}) {
     lastCrownedChannel = channel;
     calls.add('crownPrimary');
+    return EngineResult.ok;
+  }
+
+  /// The last mask passed to [setRhythmTracks].
+  int? lastRhythmMask;
+
+  @override
+  EngineResult setRhythmTracks({required int mask}) {
+    lastRhythmMask = mask;
+    calls.add('setRhythmTracks');
     return EngineResult.ok;
   }
 
@@ -1370,6 +1428,39 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   }) {
     trackFxEnabled[(channel, index)] = enabled;
     calls.add('setTrackFxEnabled');
+    return EngineResult.ok;
+  }
+
+  /// The [setTrackMonitorThrough] calls, in order.
+  final List<(int, MonitorThrough)> monitorThroughCalls = [];
+
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) {
+    monitorThroughCalls.add((channel, mode));
+    return EngineResult.ok;
+  }
+
+  /// The [setArmedTrack] calls, in order.
+  final List<int?> armedTrackCalls = [];
+
+  @override
+  EngineResult setArmedTrack(int? channel) {
+    armedTrackCalls.add(channel);
+    return EngineResult.ok;
+  }
+
+  /// Per-input flag passed to [setMonitorWhileRecording].
+  final Map<int, bool> monitorWhileRecording = {};
+
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
+    required bool enabled,
+  }) {
+    monitorWhileRecording[input] = enabled;
     return EngineResult.ok;
   }
 
@@ -1742,6 +1833,14 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return states;
   }
 
+  /// The Transpose render states this fake reports, keyed by channel;
+  /// anything unseeded reads as [LaneCacheState.live].
+  final Map<int, LaneCacheState> seededTransposeCacheStates = {};
+
+  @override
+  LaneCacheState transposeCacheState({required int channel}) =>
+      seededTransposeCacheStates[channel] ?? LaneCacheState.live;
+
   /// Per-output structural gate passed to [setOutputEnabled].
   final Map<int, bool> outputEnabled = {};
 
@@ -1889,6 +1988,9 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   }
 
   @override
+  List<int> exportImageKeys(int channel) => const [];
+
+  @override
   TrackHistory exportHistory(int channel) {
     calls.add('exportHistory');
     return TrackHistory.none;
@@ -1925,6 +2027,7 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
         state: TrackState.stopped,
         fade: installedFades[entry.key] ?? const FadeImage(),
         reversed: installedReverses[entry.key] ?? false,
+        transpose: (stored: installedTransposes[entry.key] ?? 0, effective: 0),
         volume: 1,
         muted: false,
         // The live image's length: a length edit's images differ (#1168).
@@ -1973,6 +2076,9 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
 
   /// The target of the most recent perfArm.
   PerfTarget? lastPerfTarget;
+
+  @override
+  void perfNoteLoop(int channel, int rev) {}
 
   @override
   EngineResult perfArm(PerfTarget target) {
@@ -2072,6 +2178,62 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  // ---- Bounce (#1202): scripted by the tests ----
+
+  /// Admission of [bounce] and [recoverBounce].
+  EngineResult bounceAdmission = EngineResult.ok;
+
+  /// Receipt of [bounce] and [recoverBounce].
+  EngineResult bounceResult = EngineResult.ok;
+
+  /// Bounces sent, in order.
+  final List<BounceRequest> bounces = [];
+
+  /// Bounce Undos and Redos sent, in order.
+  final List<BounceRecovery> bounceRecoveries = [];
+
+  /// What [bounceGroup] answers, by track and direction.
+  final Map<(int, {bool redo}), BounceGroup> bounceGroups = {};
+
+  RequestAdmission _admitBounce(String kind) {
+    calls.add(kind);
+    if (!bounceAdmission.isOk) return (result: bounceAdmission, request: 0);
+    final request = ++_fadeRequest;
+    _fadeResults[request] = bounceResult;
+    if (withholdReceipts) withheldRequests.add(request);
+    return (result: EngineResult.ok, request: request);
+  }
+
+  @override
+  RequestAdmission bounce(BounceRequest request) {
+    bounces.add(request);
+    return _admitBounce('bounce');
+  }
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) {
+    bounceRecoveries.add(request);
+    return _admitBounce(request.redo ? 'redoBounce' : 'undoBounce');
+  }
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) =>
+      bounceGroups[(channel, redo: redo)];
+
+  /// Tracks named by [withdrawBounce], in order.
+  final List<int> withdrawals = [];
+
+  /// Ends every withheld Bounce unapplied; [answerWithheld] delivers it.
+  @override
+  EngineResult withdrawBounce({required int channel}) {
+    withdrawals.add(channel);
+    if (withheldRequests.isEmpty) return EngineResult.invalid;
+    for (final request in withheldRequests) {
+      _fadeResults[request] = EngineResult.tracksChanged;
+    }
+    return EngineResult.ok;
+  }
+
   @override
   void dispose() => calls.add('dispose');
 
@@ -2088,6 +2250,15 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   Float32List readTrackVisual(int channel) {
     calls.add('readTrackVisual');
     return visual;
+  }
+
+  /// What [readLoopNotes] returns.
+  Float32List? loopNotes = Float32List(0);
+
+  @override
+  Float32List? readLoopNotes(int channel) {
+    calls.add('readLoopNotes');
+    return loopNotes;
   }
 
   /// Descriptors returned by [scanResults] once a scan has begun.
@@ -2377,6 +2548,7 @@ class _LengthSnapshot extends EngineSnapshot {
     LooperMode? mode,
     FakeAudioEngine engine,
   ) : super(
+        clockSync: engine.simulatedClock,
         mixRevision: engine.mixRevision,
         inputPeaks: source.inputPeaks,
         monitorPeaks: source.monitorPeaks,
@@ -2386,6 +2558,7 @@ class _LengthSnapshot extends EngineSnapshot {
         outputMuted: source.outputMuted,
         outputMono: source.outputMono,
         outputBalances: source.outputBalances,
+        outputFaultCounts: source.outputFaultCounts,
         tailResetRev: source.tailResetRev,
         perfFollowOutput: source.perfFollowOutput,
         perfCaptureBus: source.perfCaptureBus,
@@ -2454,6 +2627,8 @@ class _LengthSnapshot extends EngineSnapshot {
         countInBeatsLeft: source.countInBeatsLeft,
         looperMode: mode ?? source.looperMode,
         primaryTrack: source.primaryTrack,
+        rhythmMask: source.rhythmMask,
+        tapTempoRefusals: source.tapTempoRefusals,
         speed: source.speed,
         transposeBypass: source.transposeBypass,
         recordedTempoBpm: source.recordedTempoBpm,
@@ -2465,6 +2640,8 @@ class _LengthSnapshot extends EngineSnapshot {
         followTempo: source.followTempo,
         tempoFollow: source.tempoFollow,
         pitchMode: source.pitchMode,
+        loopQuantize: source.loopQuantize,
+        loopQuantizeBypass: source.loopQuantizeBypass,
         quantize: engine.lastQuantize ?? source.quantize,
         recordTimingRevision: engine.recordTimingRevision,
         recordTimingResult: engine.recordTimingResult,
@@ -2496,6 +2673,8 @@ class _LengthTrack extends TrackSnapshot {
         transpose: source.transpose,
         followTempoOverride: source.followTempoOverride,
         pitchModeOverride: source.pitchModeOverride,
+        loopQuantizeOverride: source.loopQuantizeOverride,
+        loopQuantizeState: source.loopQuantizeState,
         pitchEffectiveCents: source.pitchEffectiveCents,
         spanFrames: source.spanFrames,
         anchorLap: source.anchorLap,
@@ -2526,6 +2705,9 @@ class _LengthTrack extends TrackSnapshot {
         captureFrames: source.captureFrames,
         captureTargetFrames: source.captureTargetFrames,
         captureVizPoints: source.captureVizPoints,
+        wait: source.wait,
+        waitProgress: source.waitProgress,
+        waitFrames: source.waitFrames,
         pendingTrigger: source.pendingTrigger,
         quantizeOverride: engine.lastQuantize == null
             ? source.quantizeOverride

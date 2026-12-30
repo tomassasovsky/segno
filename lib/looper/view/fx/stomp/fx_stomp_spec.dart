@@ -1,6 +1,7 @@
 import 'package:flutter/painting.dart';
+import 'package:segno/theme/theme.dart';
 
-/// The five kinds of enclosure a pedal is drawn as, each with its own
+/// The kinds of enclosure a pedal is drawn as, each with its own
 /// proportions and room for knobs (the approved pedal design, #1501).
 enum FxStompFaceKind {
   /// A stomp box with a hinged treadle carrying the name.
@@ -16,7 +17,10 @@ enum FxStompFaceKind {
   module(Size(450, 1000), 6),
 
   /// A rubber rocker treadle, the name along its side, and no knobs.
-  rocker(Size(450, 780), 0);
+  rocker(Size(450, 780), 0),
+
+  /// One large knob in a dotted scale, with its value printed under the name.
+  dial(Size(450, 662), 1);
 
   new(this.size, this.maxKnobs);
 
@@ -43,6 +47,9 @@ enum FxStompKnobStyle {
 
   /// A coloured cap ([FxStompSpec.knobCap]) on a black skirt.
   cap,
+
+  /// A smooth dark knob with a white pointer from its middle.
+  smooth,
 }
 
 /// The body's finish.
@@ -229,7 +236,8 @@ class FxStompSpec {
   /// The cap colour of a [FxStompKnobStyle.cap] knob.
   final Color? knobCap;
 
-  /// The pointer colour of a [FxStompKnobStyle.black] knob.
+  /// The pointer colour of a [FxStompKnobStyle.black] knob, and the colour a
+  /// [FxStompFaceKind.dial] prints its value in.
   final Color accent;
 
   /// The LED colour.
@@ -419,6 +427,20 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
     finish: FxStompFinish.brush,
     graphic: FxStompGraphic.tuner,
     titleY: 398,
+    bold: true,
+  ),
+  // dial
+  'Volume': FxStompSpec(
+    face: FxStompFaceKind.dial,
+    name: 'VOLUME',
+    base: Color(0xFFF3EAD6),
+    base2: Color(0xFFCDBF9F),
+    font: SurfaceTheme.displayFont,
+    size: 64,
+    knob: FxStompKnobStyle.smooth,
+    led: Color(0xFFFF5A4D),
+    ink: Color(0xFF26221A),
+    accent: Color(0xFF6B3D12),
     bold: true,
   ),
   // box

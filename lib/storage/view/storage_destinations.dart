@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart' show Key;
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 /// The drives a destination choice offers: every volume but one being
@@ -37,3 +39,27 @@ String? destinationRefusal(
     _ => null,
   };
 }
+
+/// What went wrong with the last eject of [volume], and the line's key: why it
+/// was refused or failed, that the helper has not answered, or that it can no
+/// longer be cancelled. Null when there is nothing to say.
+(Key, String)? ejectWarning(
+  AppLocalizations l10n,
+  StorageState state,
+  RemovableVolume volume,
+) => switch (volume.generation) {
+  final generation when state.ejectFailed == generation => (
+    const Key('storage_eject_failed'),
+    switch (state.ejectBlockedBy) {
+      final kind? => l10n.operationBusy(kind.name),
+      null => l10n.storageEjectFailed,
+    },
+  ),
+  final generation when state.ejectStuck == generation => (
+    const Key('storage_eject_stuck'),
+    l10n.storageEjectStuck,
+  ),
+  _ when state.ejectTaken && volume.status == RemovableVolumeStatus.ejecting =>
+    (const Key('storage_eject_underway'), l10n.storageEjectUnderway),
+  _ => null,
+};

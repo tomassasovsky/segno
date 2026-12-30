@@ -155,6 +155,53 @@ void main() {
     expect(engine.retryCleanup(), isEmpty);
   });
 
+  test('a toggle whose owner turned it off asks for on again, unless its '
+      'mapping has other controls', () {
+    var asksOn = false;
+    for (final (low, high) in [(0.0, 1.0), (1.0, 0.0)]) {
+      for (final others in [0, 1]) {
+        asksOn = false;
+        final note = source();
+        final engine =
+            MidiMappingEngine(
+              read: (_) => .5,
+              step: (_) => .01,
+              asksOn: (key) => asksOn && key == 'chain',
+            )..setMappings(
+              MidiMappingSet(
+                mappings: [
+                  mapping('m', note, MidiBehavior.toggle, [
+                    MidiParameterControl(key: 'chain', low: low, high: high),
+                    for (var i = 0; i < others; i++)
+                      MidiParameterControl(
+                        key: 'other$i',
+                        low: high,
+                        high: low,
+                      ),
+                  ]),
+                ],
+              ),
+            );
+        double press({bool accepted = true}) {
+          final proposal = engine.prepare(event(note, 127)).single;
+          engine
+            ..settle(proposal, accepted ? {0, 1} : {})
+            ..prepare(event(note, 0));
+          return (proposal.operations.first as MidiParameterWrite).value;
+        }
+
+        while (press() < .5) {}
+        asksOn = true;
+        if (others == 0) {
+          expect(press(accepted: false), 1);
+          expect(press(), 1);
+          asksOn = false;
+        }
+        expect(press(), 0);
+      }
+    }
+  });
+
   test('refused press never creates a held action or release', () {
     final note = source();
     final engine = MidiMappingEngine(read: (_) => 0.5, step: (_) => 0.01)

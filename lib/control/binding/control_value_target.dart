@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -9,6 +10,7 @@ import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
+import 'package:settings_repository/settings_repository.dart' show FadeUnit;
 
 /// What a continuous binding sweeps: an FX parameter, Mixer control, or
 /// master gain.
@@ -82,6 +84,15 @@ sealed class ControlValueTarget extends Equatable {
   /// literal 1.0 is read as [mappingTop], unity: the top every mapping got
   /// before unity became the default.
   double decodeEndpoint(double stored) => stored == 1 ? mappingTop : stored;
+
+  /// The two ends of a range set for another target, as this one keeps them.
+  /// A range that reaches over [mappingTop] is scaled to end within it, so an
+  /// effect's full travel does not become a boost on a level fader and the
+  /// two ends stay apart; any other stays as it was.
+  (double, double) keepRange(double from, double to) =>
+      math.max(from, to) > mappingTop
+      ? (from * mappingTop, to * mappingTop)
+      : (from, to);
 
   /// Parses a [canonicalString] back to a target, or `null` when [encoded] is
   /// not a decodable one.
@@ -863,8 +874,8 @@ final class TrackRecordTimingTarget extends RecordTimingValueTarget {
   List<Object?> get props => [channel];
 }
 
-/// A Fade duration endpoint: 0.5–30 s in 0.5 s steps, stored in mappings as
-/// normalized travel across those 60 values.
+/// A Fade time endpoint, stored in mappings as normalized travel across the
+/// steps of whichever unit is in use: 0.25 to 8 loop passes, or 0.5 to 30 s.
 sealed class FadeValueTarget extends OwnedValueTarget {
   /// Creates a Fade duration target.
   const new();
@@ -872,34 +883,37 @@ sealed class FadeValueTarget extends OwnedValueTarget {
   @override
   OwnedSetting get family => OwnedSetting.fade;
 
-  @override
-  double coerce(double normalized) =>
-      normalized.isFinite ? fromDomain(toDomain(normalized)) : normalized;
-
   /// The fixed track, or null for the Default inherited by tracks without an
   /// override.
   int? get channel;
 
-  static const _minMs = 500;
-  static const _stepMs = 500;
-  static const _steps = 59;
-
-  /// Converts normalized source travel into a whole number of 0.5 s steps,
-  /// in milliseconds.
-  int toDomain(double normalized) {
+  /// Converts normalized source travel into the nearest of [unit]'s times.
+  num toDomain(double normalized, FadeUnit unit) {
     if (!normalized.isFinite) {
       throw ArgumentError.value(normalized, 'normalized');
     }
-    return _minMs + (normalized.clamp(0.0, 1.0) * _steps).round() * _stepMs;
+    return unit.at((normalized.clamp(0.0, 1.0) * (unit.steps - 1)).round());
   }
 
-  /// Converts an accepted duration in milliseconds into normalized travel.
-  double fromDomain(int milliseconds) =>
-      (milliseconds.clamp(_minMs, _minMs + _steps * _stepMs) - _minMs) /
-      (_steps * _stepMs);
+  /// Converts an accepted time in [unit] into normalized travel.
+  double fromDomain(num value, FadeUnit unit) =>
+      unit.stepOf(value) / (unit.steps - 1);
+
+  /// [normalized] snapped to the nearest of [unit]'s times; see [coerce].
+  double coerceIn(double normalized, FadeUnit unit) => normalized.isFinite
+      ? fromDomain(toDomain(normalized, unit), unit)
+      : normalized;
+
+  /// One MIDI relative-controller detent: one of [unit]'s times.
+  double relativeStepIn(FadeUnit unit) => 1 / (unit.steps - 1);
 
   @override
-  double get relativeStep => 1 / _steps;
+  double coerce(double normalized) =>
+      throw UnsupportedError('A Fade time snaps in a unit: use coerceIn');
+
+  @override
+  double get relativeStep =>
+      throw UnsupportedError('A Fade time steps in a unit: use relativeStepIn');
 }
 
 /// The Fade duration inherited by tracks without an override.

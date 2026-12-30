@@ -1,5 +1,6 @@
 export 'package:local_storage_client/testing.dart';
 
+export 'audio_repairs.dart';
 export 'fake_audio_engine.dart';
 export 'fake_click_mode_control.dart';
 export 'fake_click_volume_control.dart';
@@ -10,7 +11,9 @@ export 'fake_record_start_control.dart';
 export 'fake_record_timing_control.dart';
 export 'fake_storage_io.dart';
 export 'live_looper_repository.dart';
+export 'mock_storage_cubit.dart';
 export 'notice_log.dart';
+export 'performance_toggles.dart';
 export 'power_storage.dart';
 export 'pump_app.dart';
 export 'screenshot_fonts.dart';
@@ -24,3 +27,4 @@ export 'test_console_services.dart';
 export 'test_fade_settings.dart';
 export 'test_fx_catalogue.dart';
 export 'test_mix_settings.dart';
+export 'test_storage_cubit.dart';

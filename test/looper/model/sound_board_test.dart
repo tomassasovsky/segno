@@ -22,8 +22,6 @@ void main() {
     expect(tracks, hasLength(8));
     expect(outputs, [
       const ChainSpot(FxDestination.allTracks()),
-      const PlayerSpot(SoundPlayer.backing),
-      const PlayerSpot(SoundPlayer.click),
       const ChainSpot(FxDestination.output(0)),
       const ChainSpot(FxDestination.output(1)),
     ]);
@@ -51,10 +49,6 @@ void main() {
           const BoardRun([whole]),
         ],
       );
-    });
-
-    test('are none for what has no effects', () {
-      expect(boardRuns(const PlayerSpot(SoundPlayer.click), const []), isEmpty);
     });
   });
 

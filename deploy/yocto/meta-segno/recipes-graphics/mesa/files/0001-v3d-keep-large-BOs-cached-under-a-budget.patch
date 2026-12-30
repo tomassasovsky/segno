@@ -7,60 +7,230 @@ MSAA, about 73 MB at 1080p on a GPU without
 GL_EXT_multisampled_render_to_texture, and drops it 4 frames after the
 fade. The next transition, seconds later, allocates it again, and the
 kernel zeroes all of its pages at once: a burst of memory writes that
-stalls the audio callback on the Pi 5 (segno #1914). BOs of 4 MB or more
-now stay cached until the large ones cached pass 256 MB, the oldest
-going first, so a transition reuses the last one's whenever it comes.
+stalls the audio callback on the Pi 5 (segno #1914), and that takes about
+half a millisecond a megabyte of a 16.7 ms frame (SEG-251).
+
+BOs of 256 KB or more now have a list of their own, where they stay until
+the cached ones pass 256 MB together, the oldest going first. A BO that is
+in use no longer ends the search, and an image also takes a cached BO that
+is up to a quarter larger than it needs: the layer of a fade has another
+size each time.
 
 Upstream-Status: Inappropriate [embedded specific]
 ---
 --- a/src/gallium/drivers/v3d/v3d_bufmgr.c
 +++ b/src/gallium/drivers/v3d/v3d_bufmgr.c
-@@ -232,16 +232,36 @@
-         free(bo);
- }
+@@ -38,6 +38,11 @@
  
-+/* Large BOs (an offscreen render target's multisample buffers: 73 MB at
-+ * 1080p and 4x) are kept until the large ones cached pass a budget, not for
-+ * 2 s: re-creating one has the kernel zero all of its pages at once, a burst
-+ * that stalls the memory bus, and a renderer that drops its target a few
-+ * frames after use (Impeller) re-creates it on each use otherwise. */
-+#define V3D_BO_CACHE_LARGE (4u << 20)
+ static bool dump_stats = false;
+ 
++/* The large BOs in the cache are kept until they pass this together, see
++ * V3D_BO_CACHE_LARGE.
++ */
 +#define V3D_BO_CACHE_LARGE_BUDGET (256u << 20)
 +
  static void
- free_stale_bos(struct v3d_screen *screen, time_t time)
+ v3d_bo_cache_free_all(struct v3d_bo_cache *cache);
+ 
+@@ -81,46 +86,58 @@
+ static void
+ v3d_bo_remove_from_cache(struct v3d_bo_cache *cache, struct v3d_bo *bo)
+ {
++        if (bo->size >= V3D_BO_CACHE_LARGE)
++                cache->large_size -= bo->size;
+         list_del(&bo->time_list);
+         list_del(&bo->size_list);
+ }
+ 
+ static struct v3d_bo *
+-v3d_bo_from_cache(struct v3d_screen *screen, uint32_t size, const char *name)
++v3d_bo_from_cache(struct v3d_screen *screen, uint32_t size, uint32_t max_size,
++                  const char *name)
  {
          struct v3d_bo_cache *cache = &screen->bo_cache;
-         bool freed_any = false;
-+        uint64_t large = 0;
+-        uint32_t page_index = size / 4096 - 1;
++        struct v3d_bo *found = NULL;
  
-+        list_for_each_entry(struct v3d_bo, bo, &cache->time_list, time_list) {
-+                if (bo->size >= V3D_BO_CACHE_LARGE)
-+                        large += bo->size;
-+        }
+-        if (cache->size_list_size <= page_index)
+-                return NULL;
+-
+-        struct v3d_bo *bo = NULL;
+         mtx_lock(&cache->lock);
+-        if (!list_is_empty(&cache->size_list[page_index])) {
+-                bo = list_first_entry(&cache->size_list[page_index],
+-                                      struct v3d_bo, size_list);
++        const uint32_t end = MIN2(max_size / 4096, cache->size_list_size);
++        for (uint32_t i = size / 4096 - 1; i < end && !found; i++) {
++                if (list_is_empty(&cache->size_list[i]))
++                        continue;
+ 
++                struct v3d_bo *bo = list_first_entry(&cache->size_list[i],
++                                                     struct v3d_bo, size_list);
 +
-+        /* In free order: the oldest large BOs go first while over budget. */
-         list_for_each_entry_safe(struct v3d_bo, bo, &cache->time_list,
-                                  time_list) {
--                /* If it's more than a second old, free it. */
--                if (time - bo->free_time > 2) {
-+                const bool is_large = bo->size >= V3D_BO_CACHE_LARGE;
-+                const bool stale = is_large ?
-+                        large > V3D_BO_CACHE_LARGE_BUDGET :
-+                        time - bo->free_time > 2;
-+                if (stale) {
-+                        if (is_large)
-+                                large -= bo->size;
-                         if (dump_stats && !freed_any) {
-                                 fprintf(stderr, "Freeing stale BOs:\n");
-                                 v3d_bo_dump_stats(screen);
-@@ -249,7 +269,8 @@
-                         }
-                         v3d_bo_remove_from_cache(cache, bo);
-                         v3d_bo_free(bo);
--                } else {
-+                } else if (!is_large && large <= V3D_BO_CACHE_LARGE_BUDGET) {
-+                        /* Every BO after this one is younger. */
-                         break;
+                 /* Check that the BO has gone idle.  If not, then we want to
+                  * allocate something new instead, since we assume that the
+                  * user will proceed to CPU map it and fill it with stuff.
+                  */
+-                if (!v3d_bo_wait(bo, 0, NULL)) {
+-                        mtx_unlock(&cache->lock);
+-                        return NULL;
+-                }
++                if (v3d_bo_wait(bo, 0, NULL))
++                        found = bo;
++        }
+ 
+-                pipe_reference_init(&bo->reference, 1);
+-                v3d_bo_remove_from_cache(cache, bo);
+-
+-                bo->name = name;
++        if (found) {
++                pipe_reference_init(&found->reference, 1);
++                v3d_bo_remove_from_cache(cache, found);
++                found->name = name;
+         }
+         mtx_unlock(&cache->lock);
+-        return bo;
++        return found;
+ }
+ 
+ struct v3d_bo *
+ v3d_bo_alloc(struct v3d_screen *screen, uint32_t size, const char *name)
+ {
++        return v3d_bo_alloc_up_to(screen, size, size, name);
++}
++
++/* Allocates a BO of at least size bytes. One in the cache does when it has no
++ * more than max_size.
++ */
++struct v3d_bo *
++v3d_bo_alloc_up_to(struct v3d_screen *screen, uint32_t size, uint32_t max_size,
++                   const char *name)
++{
+         struct v3d_bo *bo;
+         int ret;
+ 
+@@ -130,7 +147,7 @@
+ 
+         size = align(size, 4096);
+ 
+-        bo = v3d_bo_from_cache(screen, size, name);
++        bo = v3d_bo_from_cache(screen, size, MAX2(size, max_size), name);
+         if (bo) {
+                 if (dump_stats) {
+                         fprintf(stderr, "Allocated %s %dkb from cache:\n",
+@@ -158,7 +175,8 @@
+         ret = v3d_ioctl(screen->fd, DRM_IOCTL_V3D_CREATE_BO, &create);
+ 
+         if (ret != 0) {
+-                if (!list_is_empty(&screen->bo_cache.time_list)) {
++                if (!list_is_empty(&screen->bo_cache.time_list) ||
++                    !list_is_empty(&screen->bo_cache.large_list)) {
+                         v3d_bo_cache_free_all(&screen->bo_cache);
+                         goto retry;
+                 }
+@@ -254,6 +272,14 @@
                  }
          }
+ 
++        list_for_each_entry_safe(struct v3d_bo, bo, &cache->large_list,
++                                 time_list) {
++                if (cache->large_size <= V3D_BO_CACHE_LARGE_BUDGET)
++                        break;
++                v3d_bo_remove_from_cache(cache, bo);
++                v3d_bo_free(bo);
++        }
++
+         if (dump_stats && freed_any) {
+                 fprintf(stderr, "Freed stale BOs:\n");
+                 v3d_bo_dump_stats(screen);
+@@ -265,6 +291,11 @@
+ {
+         mtx_lock(&cache->lock);
+         list_for_each_entry_safe(struct v3d_bo, bo, &cache->time_list,
++                                 time_list) {
++                v3d_bo_remove_from_cache(cache, bo);
++                v3d_bo_free(bo);
++        }
++        list_for_each_entry_safe(struct v3d_bo, bo, &cache->large_list,
+                                  time_list) {
+                 v3d_bo_remove_from_cache(cache, bo);
+                 v3d_bo_free(bo);
+@@ -311,7 +342,12 @@
+ 
+         bo->free_time = time;
+         list_addtail(&bo->size_list, &cache->size_list[page_index]);
+-        list_addtail(&bo->time_list, &cache->time_list);
++        if (bo->size >= V3D_BO_CACHE_LARGE) {
++                list_addtail(&bo->time_list, &cache->large_list);
++                cache->large_size += bo->size;
++        } else {
++                list_addtail(&bo->time_list, &cache->time_list);
++        }
+         if (dump_stats) {
+                 fprintf(stderr, "Freed %s %dkb to cache:\n",
+                         bo->name, bo->size / 1024);
+--- a/src/gallium/drivers/v3d/v3d_bufmgr.h
++++ b/src/gallium/drivers/v3d/v3d_bufmgr.h
+@@ -56,8 +56,18 @@
+         bool private;
+ };
+ 
++/* Large BOs (an offscreen render target's multisample buffers: 73 MB at
++ * 1080p and 4x) stay in the cache under a budget, not for 2 s: creating one
++ * has the kernel zero all of its pages at once, about half a millisecond a
++ * megabyte on the Pi 5, and a renderer that drops its targets a few frames
++ * after use (Impeller) re-creates them on each use otherwise.
++ */
++#define V3D_BO_CACHE_LARGE (256u << 10)
++
+ struct v3d_bo *v3d_bo_alloc(struct v3d_screen *screen, uint32_t size,
+                             const char *name);
++struct v3d_bo *v3d_bo_alloc_up_to(struct v3d_screen *screen, uint32_t size,
++                                  uint32_t max_size, const char *name);
+ void v3d_bo_last_unreference(struct v3d_bo *bo);
+ void v3d_bo_last_unreference_locked_timed(struct v3d_bo *bo, time_t time);
+ struct v3d_bo *v3d_bo_open_name(struct v3d_screen *screen, uint32_t name);
+--- a/src/gallium/drivers/v3d/v3d_resource.c
++++ b/src/gallium/drivers/v3d/v3d_resource.c
+@@ -112,7 +112,15 @@
+         if (rsc->base.target == PIPE_BUFFER && (size % 4096 == 0))
+                 size += 4;
+ 
+-        bo = v3d_bo_alloc(v3d_screen(pscreen), size, "resource");
++        struct v3d_screen *screen = v3d_screen(pscreen);
++        /* An image that is made for a few frames, such as the layer of a
++         * fade, has another size each time. A cached buffer that is up to a
++         * quarter too large saves the kernel zeroing a new one.
++         */
++        uint32_t max_size = size;
++        if (prsc->target != PIPE_BUFFER && size >= V3D_BO_CACHE_LARGE)
++                max_size = size + size / 4;
++        bo = v3d_bo_alloc_up_to(screen, size, max_size, "resource");
+         if (bo) {
+                 v3d_bo_unreference(&rsc->bo);
+                 rsc->bo = bo;
+--- a/src/gallium/drivers/v3d/v3d_screen.c
++++ b/src/gallium/drivers/v3d/v3d_screen.c
+@@ -791,6 +791,7 @@
+         screen->ro = ro;
+ 
+         list_inithead(&screen->bo_cache.time_list);
++        list_inithead(&screen->bo_cache.large_list);
+         (void)mtx_init(&screen->bo_handles_mutex, mtx_plain);
+         screen->bo_handles = util_hash_table_create_ptr_keys();
+ 
+--- a/src/gallium/drivers/v3d/v3d_screen.h
++++ b/src/gallium/drivers/v3d/v3d_screen.h
+@@ -69,6 +69,12 @@
+                 /** List of struct v3d_bo freed, per size, by age. */
+                 struct list_head *size_list;
+                 uint32_t size_list_size;
++                /** List of large struct v3d_bo freed, by age, in place of
++                 * time_list.
++                 */
++                struct list_head large_list;
++                /** Bytes in large_list. */
++                uint64_t large_size;
+ 
+                 mtx_t lock;
+         } bo_cache;

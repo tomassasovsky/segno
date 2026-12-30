@@ -1,6 +1,5 @@
 import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/src/models/fx_preset_additions.dart';
-import 'package:looper_repository/src/models/fx_rack_level.dart';
 import 'package:looper_repository/src/models/fx_slot_ids.dart';
 import 'package:looper_repository/src/models/track_effect.dart';
 
@@ -196,6 +195,17 @@ const Map<String, Map<String, FxModuleBuild>> kFxModuleVariants = {
   'Pitch shift': {'Studio Rack': _studioPitch, 'Vocal Rack': _vocalPitch},
   'Smart tune': {'Vocal Tuner Rack': _smartTune},
   'Harmonizer': {'Vocal Tuner Rack': _harmonizer},
+  'Volume': {
+    "Ed's Rack": _volume,
+    'Drum Rack': _volume,
+    'Dub Rack': _volume,
+    'Guitar Rack': _volume,
+    'Lo-Fi Rack': _volume,
+    'Rhythmic Rack': _volume,
+    'Studio Rack': _volume,
+    'Vocal Rack': _volume,
+    'Vocal Tuner Rack': _volume,
+  },
   // Vocal and Ed's reverbs carry the same keys: an entry saved outside its
   // rack before entries stored their variant takes neither
   // (fxLegacyEntryVariant).
@@ -598,6 +608,13 @@ const FxModuleBuild _dubComp = FxModuleBuild(
   fixed: {1: 6, 2: 1, 3: 80},
 );
 
+// Every rack: its own level, -12 to +12 dB on the Looper X's scale, which is
+// the kind's.
+const FxModuleBuild _volume = FxModuleBuild(
+  type: TrackEffectType.volume,
+  params: ['Master Vol'],
+);
+
 // Drum Rack: the whole transient shaper.
 const FxModuleBuild _transient = FxModuleBuild(
   type: TrackEffectType.transient,
@@ -791,36 +808,18 @@ const FxModuleBuild _rhythmicEq = FxModuleBuild(
   labels: {7: 'mid_gain', 8: 'mid_freq'},
 );
 
-/// The source key that carries a rack's own level.
-const String kFxRackLevelKey = 'Master Vol';
-
 /// Builds the chain entries for a whole factory rack out of [source] with
 /// segno's additions to it ([fxWithAdditions]): one entry per module the
-/// preset holds, in rack order (see [fxPresetModules]), with the preset's
-/// [kFxRackLevelKey] as the rack level.
+/// preset holds, in rack order (see [fxPresetModules]). A preset that changes
+/// its level ends in a Volume pedal.
 ///
-/// The rack level is the last entry's [FxChannels.level], which is where
-/// `FxChainGroup.channels` reads a rack's level from. `Master Vol` belongs
-/// to no module, so it never becomes a module parameter. The Looper X
-/// registers it in every rack as -12 to +12 dB in 0.1 dB steps through a
-/// linear mapper, so its normalized value v is `-12 + 24 * v` dB (see
-/// [fxRackLevelGainAt]), and every factory value lands on that 0.1 dB grid.
-/// A preset without it leaves the rack at unity.
-///
-/// With [onlyEnabled], the modules the preset leaves off are left out, and
-/// the level lands on the last module kept.
+/// With [onlyEnabled], the modules the preset leaves off are left out.
 List<BuiltInEffect> fxRackEntries(FxPreset source, {bool onlyEnabled = false}) {
   final preset = fxWithAdditions(source);
   final entries = [
     for (final module in fxPresetModules(preset)) fxModuleEntry(module, preset),
   ];
   if (onlyEnabled) entries.retainWhere((entry) => entry.enabled);
-  final level = preset.params[kFxRackLevelKey];
-  if (entries.isEmpty || level == null) return entries;
-  final last = entries.last;
-  entries[entries.length - 1] = last.copyWith(
-    channels: last.channels.copyWith(level: fxRackLevelGainAt(level)),
-  );
   return entries;
 }
 

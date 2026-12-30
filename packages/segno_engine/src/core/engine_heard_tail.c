@@ -36,6 +36,7 @@
 #include "engine_fx.h"
 #include "engine_instruments.h" /* le_source_is_instrument */
 #include "engine_internal.h"
+#include "engine_own_rate.h" /* le_own_fill */
 #include "rt_alloc.h"
 
 enum {
@@ -80,6 +81,12 @@ typedef struct le_heard_tail {
   float* in[LE_MAX_LANES];
   float* in_r[LE_MAX_LANES];
   le_fx_frozen_chain chain[LE_MAX_LANES];
+  /* Per lane, for a pass that ended while the source of its take was fading
+   * (le_heard.pre_mix, SEG-198): the chain's Pre run, the mix the last write
+   * had and the one it goes to. [pre] is the chain's count otherwise. */
+  int32_t pre[LE_MAX_LANES];
+  float pre_mix[LE_MAX_LANES];
+  float pre_to[LE_MAX_LANES];
   le_fx_tempo tempo[LE_MAX_LANES];
   float trim[LE_MAX_LANES];
   float* out[LE_MAX_LANES];
@@ -194,6 +201,8 @@ static void le_heard_tail_end(le_engine* e, int t) {
     d->trim[l] = le_source_is_instrument(c) || c >= LE_MAX_CHANNELS
                      ? 1.0f
                      : load_f32(&e->a_in_trim_bits[c]);
+    d->pre_mix[l] = e->heard[t][l].pre_mix;
+    d->pre_to[l] = e->heard[t][l].pre_to;
     d->tempo[l] = e->monitors[c].fx_time.tempo;
     d->tempo[l].chords_asked = NULL; /* it keeps the chords it has */
   }
@@ -203,8 +212,21 @@ static void le_heard_tail_end(le_engine* e, int t) {
   (void)le_ring_push(&e->evt_ring, evt); /* a full ring: no tail */
 }
 
+/* The frames of a tail this block of [frames] may add on track [t]. A piece of
+ * a loop at a rate of its own is made before it is added to (SEG-288), which
+ * takes longer than the adding: twice the block's time there, so that a tail
+ * published late still catches up. */
+static int32_t le_heard_tail_most(const le_engine* e, int t,
+                                  const le_heard_tail* j, uint32_t frames) {
+  return frames < LE_HEARD_TAIL_ADD_BUDGET / 2 &&
+                 le_own_needs(le_own_at(e, t, j->slot)) != NULL
+             ? 2 * (int32_t)frames
+             : LE_HEARD_TAIL_ADD_BUDGET;
+}
+
 /* Adds what is due of track [t]'s published tail, or lets go of it. */
-static void le_heard_tail_add(le_engine* e, int t, le_heard_tail* j) {
+static void le_heard_tail_add(le_engine* e, int t, le_heard_tail* j,
+                              uint32_t frames) {
   le_track* tr = &e->tracks[t];
   const int32_t live = load_i32(&tr->lanes[0].a_live);
   /* Still the last pass's tail, on the take it ended (no capture since, or
@@ -215,11 +237,19 @@ static void le_heard_tail_add(le_engine* e, int t, le_heard_tail* j) {
                    load_i32(&tr->a_state) == LE_TRACK_PLAYING &&
                    live == j->slot && load_i32(&tr->lanes[0].a_len) == j->len &&
                    le_head_is_identity(&tr->head);
+  /* The tail is part of what the pass laid down. A layer of it still being
+   * filled gets live's image as the pass found it, so the tail waits. */
+  if (keep && load_i32(&tr->a_layer_in_flight)) return;
   int32_t upto = (int32_t)(e->fx_clock_base - j->start_clock);
   if (upto < 0 || upto > j->most) upto = j->most;
   if (keep && upto > j->done) {
+    const int32_t most = le_heard_tail_most(e, t, j, frames);
     int32_t n = upto - j->done;
-    if (n > LE_HEARD_TAIL_ADD_BUDGET) n = LE_HEARD_TAIL_ADD_BUDGET;
+    if (n > most) n = most;
+    const int32_t first = n < j->len - j->q ? n : j->len - j->q;
+    const int32_t lanes = le_lanes_active(tr);
+    (void)le_own_fill(e, t, j->slot, lanes, j->q, first);
+    (void)le_own_fill(e, t, j->slot, lanes, 0, n - first);
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       if (!((j->lanes >> l) & 1u) || j->out[l] == NULL) continue;
       float* pl;
@@ -245,20 +275,26 @@ static void le_heard_tail_add(le_engine* e, int t, le_heard_tail* j) {
     return; /* nothing due yet */
   }
   /* Done, or dropped: what was added is content (the wet cache and the
-   * Transpose renders re-key); control frees the tail. */
-  if (j->added) le_audio_rev_bump(tr);
+   * Transpose renders re-key), and the end of the same take; control frees
+   * the tail. An Undo may have put another image live, which is unchanged
+   * and keeps its key. */
+  if (j->added && live == j->slot) {
+    le_audio_rev_bump_finished(tr);
+  } else if (j->added) {
+    atomic_fetch_add_explicit(&tr->a_audio_rev, 1u, memory_order_release);
+  }
   atomic_store_explicit(&e->heard_tail[t], NULL, memory_order_relaxed);
   atomic_store_explicit(&j->a_state, LE_HEARD_TAIL_DONE, memory_order_release);
 }
 
-void le_heard_tail_block(le_engine* e, int tc) {
+void le_heard_tail_block(le_engine* e, int tc, uint32_t frames) {
   for (int t = 0; t < tc; ++t) {
     if (e->heard_pass[t].capturing && !le_heard_track_may_write(e, t)) {
       le_heard_tail_end(e, t);
     }
     le_heard_tail* j =
         atomic_load_explicit(&e->heard_tail[t], memory_order_acquire);
-    if (j != NULL) le_heard_tail_add(e, t, j);
+    if (j != NULL) le_heard_tail_add(e, t, j, frames);
   }
 }
 
@@ -399,12 +435,23 @@ static le_heard_tail* le_heard_tail_build(le_engine* e, int32_t t,
                          m->fx.hop_seed, m->fx.owner_id);
     /* Where the lane runs Post entries live, what the take recorded of the
      * chain is its Pre run (#1741, le_heard_post), and the Post entries
-     * ring out on the lane: the tail is the Pre run's alone. */
-    const le_lane* lane = &e->tracks[t].lanes[l];
-    if (load_i32(&lane->a_fx_count) > load_i32(&lane->a_fx_pre_count)) {
-      const int32_t pre =
-          atomic_load_explicit(&e->heard_mon_pre[c], memory_order_relaxed);
-      if (pre >= 0 && pre < j->chain[l].count) j->chain[l].count = pre;
+     * ring out on the lane: the tail is the Pre run's alone. A take that
+     * ended on its way from one to the other goes on fading in its tail,
+     * unless the chain holds a hosted plugin, whose output cannot be
+     * rendered (below): then the tail is the one it was going to. */
+    const int32_t pre =
+        atomic_load_explicit(&e->heard_mon_pre[c], memory_order_relaxed);
+    j->pre[l] = j->chain[l].count;
+    if (pre >= 0 && pre < j->chain[l].count) {
+      if (end.pre_mix[l] != end.pre_to[l] &&
+          !le_fx_frozen_has(&j->chain[l], 0, j->chain[l].count,
+                            LE_FX_PLUGIN)) {
+        j->pre[l] = pre;
+        j->pre_mix[l] = end.pre_mix[l];
+        j->pre_to[l] = end.pre_to[l];
+      } else if (end.pre_to[l] >= 1.0f) {
+        j->chain[l].count = j->pre[l] = pre;
+      }
     }
     if (!le_fx_frozen_has(&j->chain[l], 0, j->chain[l].count, LE_FX_NONE)) {
       continue; /* no chain: the input itself, which leaves no tail */
@@ -523,6 +570,9 @@ static int le_heard_tail_render_lane(le_engine* e, le_heard_tail* j, int l) {
   int32_t kept = 0;
   int32_t quiet = 0;
   const float trim = j->trim[l];
+  const int32_t pre = j->pre[l];
+  const float step = le_heard_pre_step(sr);
+  float mix = j->pre_mix[l];
   for (int32_t f = 0; ok && f < j->window + most; ++f) {
     if ((f & 4095) == 0 &&
         (le_cache_shutting_down(e) ||
@@ -533,8 +583,18 @@ static int le_heard_tail_render_lane(le_engine* e, le_heard_tail* j, int l) {
     float a = f < j->window ? j->in[l][f] : 0.0f;
     float b = j->in_r[l] == NULL ? a : f < j->window ? j->in_r[l][f] : 0.0f;
     fx->clock = c->clock0 + (uint32_t)f;
-    fx_apply_chain(fx, sr, j->fx_cap, &a, &b, c->count, c->type, c->params,
-                   bits);
+    fx_apply_chain(fx, sr, j->fx_cap, &a, &b, pre, c->type, c->params, bits);
+    if (pre < c->count) {
+      const float pa = a;
+      const float pb = b;
+      fx_apply_chain_from(fx, sr, j->fx_cap, &a, &b, pre, c->count, c->type,
+                          c->params, bits, 1);
+      if (f >= j->window) {
+        mix = le_gate_step(mix, j->pre_to[l], step);
+        a = le_heard_blend(a, pa, mix);
+        b = le_heard_blend(b, pb, mix);
+      }
+    }
     if (f < j->window) continue;
     out[2 * kept] = a * trim;
     out[2 * kept + 1] = b * trim;

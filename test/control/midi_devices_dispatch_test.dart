@@ -116,7 +116,7 @@ class _Rig {
 
   final FakeAsync clock;
   final FakeAudioEngine engine;
-  final LooperRepository looper;
+  final _Looper looper;
   final store = FakeKeyValueStore();
   final link = FakePedalLink();
   final captures = <FakeMidiCapture>[];
@@ -151,6 +151,7 @@ class _Rig {
     required int number,
     int? channel,
     ControlValueTarget? target,
+    ControlAction? action,
   }) {
     final owner = Object();
     cubit.beginMidiEdit(device: device, owner: owner);
@@ -166,11 +167,15 @@ class _Rig {
               ),
               behavior: MidiBehavior.momentary,
               controls: [
-                MidiParameterControl(
-                  key: (target ?? TrackDecayTarget(channel!)).canonicalString(),
-                  low: 0,
-                  high: .75,
-                ),
+                if (action != null)
+                  MidiActionControl(key: action.key)
+                else
+                  MidiParameterControl(
+                    key: (target ?? TrackDecayTarget(channel!))
+                        .canonicalString(),
+                    low: 0,
+                    high: .75,
+                  ),
               ],
             ),
             owner: owner,
@@ -219,6 +224,22 @@ class _Rig {
   }
 }
 
+/// A repository where a Bounce can clear its sources between a press being
+/// read and its action running.
+class _Looper extends LooperRepository {
+  new({required super.engine, required super.ticker});
+
+  bool bounceLands = false;
+  int _bounces = 0;
+
+  @override
+  int get bounceRevision => bounceLands ? _bounces++ : _bounces;
+
+  @override
+  bool refuseRecordAfterBounce(int channel, {required int pressedAt}) =>
+      pressedAt < _bounces;
+}
+
 void main() {
   void check(String name, void Function(_Rig) body) => test(name, () {
     fakeAsync((clock) {
@@ -226,10 +247,7 @@ void main() {
         ..nextSnapshot = const EngineSnapshot.initial().copyWith(
           tracks: List.generate(8, (_) => const TrackSnapshot.empty()),
         );
-      final looper = LooperRepository(
-        engine: engine,
-        ticker: const Stream.empty(),
-      );
+      final looper = _Looper(engine: engine, ticker: const Stream.empty());
       expect(looper.startEngine(const EngineConfig()), EngineResult.ok);
       final r = _Rig(clock, engine, looper);
       try {
@@ -369,5 +387,22 @@ void main() {
       ..send('keys', 22, 0)
       ..send('keys', 22, 127);
     expect(r.decay(1), 75);
+  });
+
+  check('a Record press a Bounce overtook does not start a take', (r) {
+    r.bind(
+      'pedal',
+      number: 23,
+      action: const CommandAction(ControlCommand.recordPlay),
+    );
+    bool recorded() => r.engine.lastRecordImage != null;
+    r.looper.bounceLands = true;
+    r.send('pedal', 23, 127);
+    expect(recorded(), isFalse);
+    r.looper.bounceLands = false;
+    r
+      ..send('pedal', 23, 0)
+      ..send('pedal', 23, 127);
+    expect(recorded(), isTrue);
   });
 }

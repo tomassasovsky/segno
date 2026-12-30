@@ -792,7 +792,7 @@ void main() {
       expect(repository.state.disconnected, isEmpty);
     });
 
-    test('a new synth epoch attaches every port again', () async {
+    test('a new synth epoch leaves the ports attached', () async {
       final b = plug('B');
       repository.apply(playsB);
       await pump();
@@ -801,9 +801,37 @@ void main() {
         ..stop()
         ..start(engine.defaultConfig);
       await pump();
-      expect(attaches(), 2);
+      expect(attaches(), 1);
       expect(engine.simulatedAttached, {0: handleOf(b.bindings)});
       expect(engine.simulatedRoutes[0].port, 0);
+    });
+
+    test('a kept device holds a port while it is away and with no instrument '
+        'on it, and shares it with one', () async {
+      final b = plug('B');
+      repository
+        ..apply(two)
+        ..keepMidiInputs({'gone', 'B'});
+      await pump();
+      final port = repository.midiPortOf('B')!;
+      expect(repository.midiPortOf('gone'), isNotNull);
+      expect(repository.midiPortOf('gone'), isNot(port));
+      expect(engine.simulatedAttached, {port: handleOf(b.bindings)});
+
+      repository.apply(playsB);
+      expect(attaches(), 1);
+      expect(engine.simulatedRoutes[0].port, port);
+
+      b.client.close();
+      expect(engine.simulatedAttached, isEmpty);
+      expect(repository.midiPortOf('B'), port);
+      b.client.open('B', (_, _, _, _) {});
+      expect(engine.simulatedAttached, {port: handleOf(b.bindings)});
+
+      repository.keepMidiInputs(const {});
+      expect(repository.midiPortOf('gone'), isNull);
+      expect(engine.simulatedAttached, {port: handleOf(b.bindings)});
+      expect(attaches(), 2);
     });
 
     test('dispose detaches what it attached', () async {

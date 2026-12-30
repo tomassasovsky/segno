@@ -52,7 +52,6 @@ import 'package:touch_calibration_repository/system.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import 'package:update_repository/system.dart';
 import 'package:update_repository/update_repository.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:wifi_repository/system.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
@@ -144,9 +143,12 @@ Future<void> runSegno(
   final engineSnapshots = StreamController<EngineSnapshot>.broadcast(
     sync: true,
   );
+  // Each open MIDI output lists itself here, and the engine sends on it.
+  final openMidiOutputs = OpenMidiOutputs();
   final looper = LooperRepository(
     engine: audio,
     engineSnapshots: engineSnapshots,
+    midiOutputs: openMidiOutputs,
   );
   final session = SessionRepository(
     engine: audio,
@@ -162,8 +164,6 @@ Future<void> runSegno(
     log: AppLog.warn,
     storageIo: NativeStorageIo.new,
     bootId: readKernelBootId,
-    // The completion sheet's Show in Finder: the host's file manager.
-    revealFolder: (path) => launchUrl(Uri.directory(path)),
   );
   // The engine's volume reading, for the Storage page and the console facts.
   final volumes = performance.volumeSpace;
@@ -186,13 +186,7 @@ Future<void> runSegno(
     samples: internalSamples(keptSamples),
   );
 
-  // One native MIDI capture per plugged-in device; null when no MIDI backend
-  // is available (e.g. the mock flavor), in which case the looper runs
-  // without MIDI. The readout screen already returned above, so it never
-  // opens MIDI.
-  final midiCaptures = nativeMidiCaptures(
-    client: () => openNativeMidiClient(captures: openMidiCaptures),
-    onFailure: (error, stackTrace) {
+  void reportMidiFailure(Object error, StackTrace stackTrace) =>
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,
@@ -201,7 +195,23 @@ Future<void> runSegno(
           context: ErrorDescription('creating the native MIDI source'),
         ),
       );
-    },
+  // One native MIDI capture per plugged-in device; null when no MIDI backend
+  // is available (e.g. the mock flavor), in which case the looper runs
+  // without MIDI. The readout screen already returned above, so it never
+  // opens MIDI.
+  final midiCaptures = nativeMidiCaptures(
+    client: () => openNativeMidiClient(
+      captures: openMidiCaptures,
+      // UART0, behind the console's DIN sockets.
+      serialPort: appliance ? '/dev/ttyAMA0' : null,
+    ),
+    onFailure: reportMidiFailure,
+  );
+  // The outputs name no serial port: it is the process's, and the captures
+  // above have named it.
+  final midiOutputs = nativeMidiOutputs(
+    client: () => openNativeMidiOutputClient(openMidiOutputs),
+    onFailure: reportMidiFailure,
   );
   // The console board's pedal link: the Pi's uart3 to the board's Pico 2 on
   // the appliance (the link owns the device node, retries until the overlay
@@ -220,7 +230,7 @@ Future<void> runSegno(
     sources: [ConsoleCtrlSource(pedalRepository)],
   );
   final settings = SettingsRepository(
-    store: SharedPreferencesKeyValueStore(),
+    store: _settingsStore(),
     // The ALSA period count is part of the latency-calibration key: #809 made
     // it move the playback start threshold, so a record offset measured under
     // one period count is stale under another. Only the Linux engine reads
@@ -283,6 +293,14 @@ Future<void> runSegno(
     log: AppLog.warn,
     wavetables: keptWavetables,
     samples: keptSamples,
+    // A build that does not know its version reads the presets each time.
+    saved: () async {
+      final version = await updates.currentVersion();
+      return version == Version.none
+          ? null
+          : LibraryIndex(path: await defaultPresetIndex(), version: '$version');
+    },
+    runElsewhere: Isolate.run,
   );
   // A scan may copy in samples an instrument asked for before it ran.
   abletonLibrary.libraries.listen(
@@ -293,6 +311,7 @@ Future<void> runSegno(
   // restart audio.
   final midiDeviceRepository = MidiDeviceRepository(
     captures: midiCaptures,
+    outputs: midiOutputs,
     loadSavedDevice: settings.loadMidiDevice,
     saveSavedDevice: settings.saveMidiDevice,
   );
@@ -301,7 +320,12 @@ Future<void> runSegno(
   // the per-input routing graph. Runs before the engine-start branch (and so on
   // the mock path and a first launch too), independent of whether a saved audio
   // config exists.
-  await runMonitorMigration(settings);
+  // One whose settings cannot be read now runs again at the next start.
+  try {
+    await runMonitorMigration(settings);
+  } on KeyValueStoreException catch (error, stack) {
+    AppLog.error('monitor migration stopped', error: error, stack: stack);
+  }
 
   // Auto-start the engine and lands directly on the looper (no first-run gate).
   // The mock flavor opens a deterministic default config; the native flavor
@@ -312,12 +336,26 @@ Future<void> runSegno(
   if (startConfig != null) {
     looper.startEngine(startConfig);
   } else {
-    final result = await tryAutoStartEngine(
-      repository: looper,
-      settings: settings,
-      mixSettings: mixSettings,
-    );
-    audioRecoveryConfig = result.recoveryConfig;
+    try {
+      final result = await tryAutoStartEngine(
+        repository: looper,
+        settings: settings,
+        mixSettings: mixSettings,
+      );
+      audioRecoveryConfig = result.recoveryConfig;
+    } on KeyValueStoreException catch (error, stack) {
+      // The settings cannot be read now. The app opens without audio, which
+      // Setup can start.
+      AppLog.error('audio auto-start stopped', error: error, stack: stack);
+    }
+  }
+
+  // For Setup, after the start, which may have saved another one.
+  StoredAudioConfig? savedAudioConfig;
+  try {
+    savedAudioConfig = await settings.loadAudioConfig();
+  } on KeyValueStoreException catch (error, stack) {
+    AppLog.error('saved audio not read', error: error, stack: stack);
   }
 
   // The 7" readout's end of the screen link, on the appliance; the macOS dev
@@ -344,6 +382,7 @@ Future<void> runSegno(
         midiDeviceRepository: midiDeviceRepository,
         pedalRepository: pedalRepository,
         audioRecoveryConfig: audioRecoveryConfig,
+        savedAudioConfig: savedAudioConfig,
         settings: settings,
         mixSettings: mixSettings,
         readout: readout,
@@ -359,10 +398,16 @@ Future<void> runSegno(
         touchCalibration: TouchCalibrationRepository(
           client: createTouchCalibrationClient(run: runProcess),
         ),
-        consoleFacts: ConsoleFactsRepository(client: consoleFacts),
+        consoleFacts: ConsoleFactsRepository(
+          client: consoleFacts,
+          log: AppLog.info,
+        ),
         guards: registry,
         storage: storage,
         appliance: appliance,
+        cardSharesTouchController: appliance
+            ? soundCardSharesTouchController
+            : null,
         console: console,
         // The factory effects catalogue, through the app's asset bundle.
         fxCatalogue: FxCatalogueRepository(
@@ -438,6 +483,19 @@ ConsoleServicesRepository consoleServicesFor(
     notify: main ? openNotify() : null,
   );
 }
+
+/// Where the settings are kept. On Linux a file that a full drive or a power
+/// cut leaves whole (SEG-303); elsewhere the platform's own preferences.
+KeyValueStore _settingsStore() => Platform.isLinux
+    ? JsonFileKeyValueStore(
+        syncDirectory: _syncSettingsDirectory,
+        log: AppLog.warn,
+      )
+    : SharedPreferencesKeyValueStore();
+
+/// Off the UI isolate: a dragged fader is saved several times a second.
+Future<void> _syncSettingsDirectory(String path) =>
+    Isolate.run(() => const NativeStorageIo().syncDirectory(path));
 
 /// Flushes the directory [path]'s own entries to disk, so a rename inside it
 /// is durable when this returns, not only once the filesystem next commits.

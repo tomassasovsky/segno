@@ -1168,6 +1168,7 @@ void le_circuit_init(le_circuit* f, double fs, int32_t type, int32_t circuit, in
   f->qb = fmin(f->inv_fs * 10000.0 + 0.25, 0.5);
   f->qc = 1.0 / (f->qb * f->qb * f->qb);
   f->rmax = 2.0;
+  f->at_fc = -1.0;
   f->gout = circuit == LE_CIRC_PRD ? (double)(1.0f / level) / 0.275 : (double)(1.0f / level);
   for (int32_t i = 0; i < 2; ++i) {
     switch (circuit) {
@@ -1253,7 +1254,7 @@ static double circ_q_prdhp(const le_circuit* f, double fc, double r) {
   return fmin(q0, qmax);
 }
 
-static void circ_coefs(le_circuit* f, double q) {
+static void circ_work_out(le_circuit* f, double q) {
   const int32_t n = f->slope ? 2 : 1;
   if (f->circuit == LE_CIRC_PRD && f->type == 0) { prd_coefs(&f->u.prd, f->fc, circ_q_prd(f, f->fc, f->r)); return; }
   if (f->circuit == LE_CIRC_PRD) { prdhp_coefs(&f->u.prdhp, f->fc, circ_q_prdhp(f, f->fc, f->r)); return; }
@@ -1269,10 +1270,18 @@ static void circ_coefs(le_circuit* f, double q) {
   }
 }
 
+/* The coefficients at the cutoff and resonance of now, unless they stand. */
+static void circ_coefs(le_circuit* f) {
+  if (f->fc == f->at_fc && f->r == f->at_r) return;
+  f->at_fc = f->fc;
+  f->at_r = f->r;
+  circ_work_out(f, circ_q(f, f->fc, f->r));
+}
+
 float le_circuit_tick(le_circuit* f, float x) {
   const int32_t n = f->slope ? 2 : 1;
   if (f->rest) {
-    circ_coefs(f, circ_q(f, f->fc, f->r));
+    circ_coefs(f);
     for (int32_t i = 0; i < n; ++i) {
       if (f->circuit == LE_CIRC_PRD) { if (i == 0) { if (f->type == 0) prd_rest(&f->u.prd, 0.0); else prdhp_rest(&f->u.prdhp, 0.0); } }
       else if (f->circuit == LE_CIRC_OSR) osr_rest(&f->u.osr[i], 0.0);
@@ -1285,7 +1294,7 @@ float le_circuit_tick(le_circuit* f, float x) {
   f->r = f->r + f->dr;
   f->gin = f->gin + f->dgin;
   double y = f->gin * (double)x;
-  circ_coefs(f, circ_q(f, f->fc, f->r));
+  circ_coefs(f);
   if (f->circuit == LE_CIRC_OSR) {
     if (f->type == 4) for (int32_t j = 0; j < 3; ++j) f->wm[j] = f->wm[j] + f->dwm[j];
     for (int32_t i = 0; i < n; ++i) {

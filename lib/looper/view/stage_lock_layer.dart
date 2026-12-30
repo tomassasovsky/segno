@@ -4,10 +4,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/common/encoder_intents.dart';
-import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
-import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/notices/notices.dart' show noticeTextWidth;
@@ -18,9 +16,6 @@ import 'package:segno/theme/theme.dart';
 /// nothing with it but show how to unlock. The band shields its own
 /// readouts, folds Menu away and turns Lock into the unlock button.
 ///
-/// A foot view still covers the whole screen, band and all, so over one the
-/// layer covers the screen and draws the lock button in the band's corner.
-///
 /// The footswitches, the encoder and the keyboard never arrive as touches,
 /// so they pass the layer untouched.
 class StageLockLayer extends StatelessWidget {
@@ -30,16 +25,12 @@ class StageLockLayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lock = context.watch<StageLockCubit>().state;
-    final footView = context.select<ControlCubit, bool>(
-      (cubit) =>
-          !cubit.state.mode.isPlateState && !footModeOnStage(cubit.state.mode),
-    );
     return Stack(
       fit: StackFit.expand,
       children: [
         if (lock.locked)
           Positioned.fill(
-            top: footView ? 0 : StageTopBar.height,
+            top: StageTopBar.height,
             child: _LockedFocus(
               child: GestureDetector(
                 key: const Key('stage_lock_shield'),
@@ -67,13 +58,6 @@ class StageLockLayer extends StatelessWidget {
             ),
           ),
         ),
-        if (lock.locked && footView)
-          const Positioned(
-            top: 0,
-            right: StageTopBar.bandInset,
-            height: StageTopBar.height,
-            child: Center(child: StageLockButton()),
-          ),
       ],
     );
   }
@@ -300,7 +284,6 @@ class _StageLockButtonState extends State<StageLockButton>
   /// Drains the fill when the finger lifts early; the pill shrinks once it
   /// is empty. After a full hold the stage is already unlocked.
   void _up() {
-    // Over a foot view a full hold removes the button before the lift.
     if (!mounted) return;
     if (!_cubit.state.locked) {
       _pressed.animateBack(0, duration: StageLockButton.morph);

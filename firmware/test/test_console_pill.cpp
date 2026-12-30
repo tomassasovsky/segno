@@ -5,8 +5,24 @@
 
 #include "../console_board/console_board.ino"
 #include "stusb4500_sim.h"
+#include "veml7700_sim.h"
+
+// The ring's snapshot, which it sends every 20 ms: the board answers with its
+// ring state only then (SEG-273).
+static void ringSpeaks() {
+  const uint8_t payload[ring_link::INPUT_LEN] = {7};
+  uint8_t packet[ring_link::MAX_FRAME];
+  const size_t size = ring_link::encode(ring_link::INPUT_STATE, payload, packet);
+  for (size_t i = 0; i < size; ++i) ringLink.received.push_back(packet[i]);
+}
 
 static void at(uint32_t now) {
+  fake_arduino::now = now;
+  ringSpeaks();
+  loop();
+}
+
+static void atWithRingQuiet(uint32_t now) {
   fake_arduino::now = now;
   loop();
 }
@@ -102,7 +118,7 @@ static void ringStateForwarding() {
   auto ring = lastRingState();
   assert(ring.r == 255 && ring.g == 235 && ring.b == 0 && ring.gain == 200);
   assert(ring.flags == (ring_link::FLAG_LIVE | ring_link::FLAG_ACTIVE | ring_link::FLAG_LOADED));
-  // Every frame is forwarded at once, so the gain arc follows without delay.
+  // Every frame is forwarded, so the gain arc follows.
   state.master_gain = 201;
   ringLink.sent.clear();
   receive(state, now += 1);
@@ -124,6 +140,50 @@ static void ringStateForwarding() {
   assert(lastRingState().flags == ring_link::FLAG_LIVE);
   at(now += 5001);
   expectRingDark();
+}
+
+// The ring's wires disturb each other when both carry data, so a state waits
+// for the end of the ring's next snapshot, and one goes out for all that asked
+// meanwhile (SEG-273).
+static void ringStateWaitsForTheRing() {
+  uint32_t now = 500000;
+  pedal_state state = {};
+  receive(state, now);
+  ringLink.sent.clear();
+  const auto frameIn = [&](uint8_t gain) {
+    state.master_gain = gain;
+    uint8_t bytes[PEDAL_LINK_MAX_FRAME];
+    const size_t size = pedal_link_encode_state(&state, bytes);
+    for (size_t i = 0; i < size; ++i) fake_arduino::received.push_back(bytes[i]);
+  };
+  frameIn(10);
+  atWithRingQuiet(now += 5);
+  frameIn(20);
+  atWithRingQuiet(now += 5);
+  assert(ringLink.sent.empty());
+  // Half a snapshot is the ring still speaking.
+  ringSpeaks();
+  const std::deque<uint8_t> whole = ringLink.received;
+  ringLink.received.resize(9);
+  atWithRingQuiet(now += 1);
+  assert(ringLink.sent.empty());
+  // So is a whole one with the next already starting.
+  ringLink.received.assign(whole.begin() + 9, whole.end());
+  ringLink.received.insert(ringLink.received.end(), whole.begin(), whole.begin() + 3);
+  atWithRingQuiet(now += 1);
+  assert(ringLink.sent.empty());
+  ringLink.received.assign(whole.begin() + 3, whole.end());
+  atWithRingQuiet(now += 1);
+  assert(ringLink.sent.size() == 2 && lastRingState().gain == 20);  // LEVEL, STATE
+  // No ring to listen for: the state goes out anyway, well inside its lease.
+  ringLink.sent.clear();
+  frameIn(30);
+  atWithRingQuiet(now += 1);
+  atWithRingQuiet(now += RING_WAIT_MS - 1);
+  assert(ringLink.sent.empty());
+  atWithRingQuiet(now += 1);
+  assert(lastRingState().gain == 30);
+  static_assert(ring_link::STATE_MS + RING_WAIT_MS < ring_link::TIMEOUT_MS / 2, "");
 }
 
 // Every HELLO is followed by the PD trigger's status (#1352). Nothing answers
@@ -175,20 +235,21 @@ static void ledLevel() {
   state.active_button_mask = 1;
   state.pedal_colors[0] = {255, 0, 0};
   receive(state, now += 20);
-  assert(ind.shown[59] == (191u << 16));
+  assert(ind.shown[59] == (255u << 16));
   ringLink.sent.clear();
   receiveLedLevel(128, now += 1);
   at(now += RENDER_MS);  // one render: one fade step, not a jump
-  assert(ind.shown[59] == (onePixel(191, 255 - LED_FADE_STEP) << 16));
+  assert(ind.shown[59] == (onePixel(255, 255 - LED_FADE_STEP) << 16));
+  at(now += 1);  // the ring's follows its next snapshot
   assert(lastRingLevel() == 255 - LED_FADE_STEP);
   for (int i = 0; i < 60; ++i) at(now += RENDER_MS);
-  assert(ind.shown[59] == (onePixel(191, 128) << 16));
+  assert(ind.shown[59] == (onePixel(255, 128) << 16));
   assert(lastRingLevel() == 128);
   // The idle dim applies on top of the level.
   state.dimmed = 1;
   receive(state, now += 20);
   assert(ind.shown[59] ==
-         (onePixel(191, ring_link::outputLevel(128, true)) << 16));
+         (onePixel(255, ring_link::outputLevel(128, true)) << 16));
   state.dimmed = 0;
   receive(state, now += 20);
   // A level of 0 is refused and changes nothing.
@@ -196,19 +257,19 @@ static void ledLevel() {
                           PEDAL_LINK_TYPE_LED_LEVEL ^ 1};
   for (const uint8_t byte : zero) fake_arduino::received.push_back(byte);
   for (int i = 0; i < 10; ++i) at(now += RENDER_MS);
-  assert(ind.shown[59] == (onePixel(191, 128) << 16));
+  assert(ind.shown[59] == (onePixel(255, 128) << 16));
   // The app is gone: dark. A level that arrives before the next frame takes
   // effect at once, so a reconnect never flashes full and fades down.
   at(now += 5001);
   expectAllDark();
   receiveLedLevel(64, now += 1);
   receive(state, now += 20);
-  assert(ind.shown[59] == (onePixel(191, 64) << 16));
+  assert(ind.shown[59] == (onePixel(255, 64) << 16));
   // Without one the next app gets full, as firmware 2.6 showed.
   at(now += 5001);
   expectAllDark();
   receive(state, now += 20);
-  assert(ind.shown[59] == (191u << 16));
+  assert(ind.shown[59] == (255u << 16));
   ringLink.sent.clear();
   at(now += 120);
   assert(lastRingLevel() == 255);
@@ -239,36 +300,107 @@ static void runFor(unsigned long duration) {
   while (fake_arduino::now < end) at(fake_arduino::now + 10);
 }
 
-// AMBIENT (#1564): nothing on J22 is reported as no sensor from the first
-// hello on; a sensor plugged in is found by two probes and reported once it
-// has a second of light. The probe's pulls never reach a sample.
+// AMBIENT (SEG-134): nothing on J22 is reported as no sensor within two
+// seconds; a sensor plugged in is set up, read over the sketch's own pins and
+// reported once it has a second of light.
+static void receiveClearHold(uint8_t button, uint8_t progress, uint32_t now);
+static void sendStarting(uint32_t now);
+static Veml7700Sim lightSensor;
 static void ambientLight() {
-  fake_arduino::floating[PIN_AMBIENT] = true;
+  fake_gpio::onDirection = [](unsigned pin, bool output) {
+    if (pin == PIN_ALS_SCL) lightSensor.setScl(!output);
+    if (pin == PIN_ALS_SDA) lightSensor.setSda(!output);
+  };
+  fake_gpio::lineLevel = [](unsigned pin) -> int {
+    return pin == PIN_ALS_SCL ? lightSensor.scl() : pin == PIN_ALS_SDA ? lightSensor.sda() : -1;
+  };
+  lightSensor.present = false;
   fake_arduino::now = 900000;
   setup();
   fake_arduino::sent.clear();
-  runFor(PEDAL_LINK_HELLO_MS + 20);
+  runFor(2 * PEDAL_LINK_HELLO_MS + 20);
   assert(lastAmbient() == std::make_pair((int)PEDAL_AMBIENT_NONE, 0));
-  assert(!fake_arduino::pullUp[PIN_AMBIENT] || g_ambientPhase != AMBIENT_SAMPLING);
 
-  // A lead with the sensor reading 300 counts, and the 2.2 k holding the
-  // pull-up to about 170 counts above that.
-  fake_arduino::floating[PIN_AMBIENT] = false;
-  fake_arduino::analog[PIN_AMBIENT] = 300;
-  fake_arduino::loaded[PIN_AMBIENT] = 170;
-  runFor(2 * AMBIENT_PROBE_MS + 2 * PEDAL_LINK_HELLO_MS + 100);
-  const auto reading = lastAmbient();
-  assert(reading.first == PEDAL_AMBIENT_READING);
-  assert(std::abs(reading.second - 132) <= 1);  // 16 * log2(300)
+  lightSensor.present = true;
+  lightSensor.light = 1488;  // 100 lux
+  runFor(3 * PEDAL_LINK_HELLO_MS + 100);
+  assert(lastAmbient() == std::make_pair((int)PEDAL_AMBIENT_READING, 170));  // 16 * log2(1600)
 
-  // Pulled out again: two probes later, no sensor.
-  fake_arduino::floating[PIN_AMBIENT] = true;
+  lightSensor.present = false;
   fake_arduino::sent.clear();
-  runFor(2 * AMBIENT_PROBE_MS + PEDAL_LINK_HELLO_MS + 100);
+  runFor(3 * PEDAL_LINK_HELLO_MS + 100);
   assert(lastAmbient() == std::make_pair((int)PEDAL_AMBIENT_NONE, 0));
-  fake_arduino::floating[PIN_AMBIENT] = false;
-  fake_arduino::analog[PIN_AMBIENT] = 0;
-  fake_arduino::loaded[PIN_AMBIENT] = 0;
+  fake_gpio::onDirection = nullptr;
+  fake_gpio::lineLevel = nullptr;
+}
+
+// The pills go from the soft curve to even as the light at the sensor rises
+// (SEG-115): soft at 1 lux, part way at 16, even at 45 and with no sensor.
+static void pillsFollowLight() {
+  const uint8_t curve[8] = {38,92,201,255,255,201,92,38};
+  assert(pillEvenShareAt(0) == 0 && pillEvenShareAt(112) == 0);
+  assert(pillEvenShareAt(144) == 255 && pillEvenShareAt(255) == 255);
+  for (unsigned level = 1; level < 256; ++level) {
+    assert(pillEvenShareAt((uint8_t)level) >= pillEvenShareAt((uint8_t)(level - 1)));
+  }
+  fake_gpio::onDirection = [](unsigned pin, bool output) {
+    if (pin == PIN_ALS_SCL) lightSensor.setScl(!output);
+    if (pin == PIN_ALS_SDA) lightSensor.setSda(!output);
+  };
+  fake_gpio::lineLevel = [](unsigned pin) -> int {
+    return pin == PIN_ALS_SCL ? lightSensor.scl() : pin == PIN_ALS_SDA ? lightSensor.sda() : -1;
+  };
+  pedal_state state = {};
+  state.active_button_mask = 1u << PEDAL_BTN_TRACK2;  // group 2
+  for (auto &color : state.pedal_colors) color = {255,0,0};
+  auto red = [](unsigned pixel) { return ind.shown[pillPixelIndex(2, pixel)] >> 16; };
+  // 30 s in one light, never a jump on the way.
+  auto settle = [&](bool present, uint16_t counts) {
+    lightSensor.present = present;
+    lightSensor.light = counts;
+    unsigned before = red(0);
+    for (unsigned second = 0; second < 30; ++second) {
+      receive(state, fake_arduino::now + 10);
+      const unsigned long end = fake_arduino::now + 1000;
+      while (fake_arduino::now < end) {
+        at(fake_arduino::now + 10);
+        const unsigned level = red(0);
+        assert((level > before ? level - before : before - level) <= 2 * LED_FADE_STEP);
+        before = level;
+      }
+    }
+  };
+  receive(state, fake_arduino::now + 10);
+  runFor(500);
+  settle(true, 18);  // 1.2 lux
+  for (unsigned pixel = 0; pixel < 8; ++pixel) assert(red(pixel) == curve[pixel]);
+  settle(true, 238);  // 16 lux
+  assert(red(0) > curve[0] && red(0) < 255 && red(3) == 255);
+  settle(true, 670);  // 45 lux
+  for (unsigned pixel = 0; pixel < 8; ++pixel) assert(red(pixel) == 255);
+  settle(true, 18);
+  for (unsigned pixel = 0; pixel < 8; ++pixel) assert(red(pixel) == curve[pixel]);
+  // In low light a clear fill and its flash are at the soft fill level, and at
+  // full over a red pill.
+  receiveClearHold(PEDAL_BTN_TRACK2 + 1, 128, fake_arduino::now + 20);
+  assert(red(0) == PILL_PEAK);
+  state.pedal_colors[PEDAL_BTN_TRACK2] = {0,255,0};
+  receive(state, fake_arduino::now + 20);
+  assert(red(0) == 147 && red(3) == 0);
+  receiveClearHold(PEDAL_BTN_TRACK2 + 1, 255, fake_arduino::now + 20);
+  for (unsigned pixel = 0; pixel < 8; ++pixel) assert(red(pixel) == 147);
+  at(fake_arduino::now + PILL_CLEAR_FLASH_TOTAL_MS);
+  state.pedal_colors[PEDAL_BTN_TRACK2] = {255,0,0};
+  // The startup lights end on the light's own look, not on a fade to it.
+  g_pillEvenShare = 255;
+  sendStarting(fake_arduino::now + 20);
+  assert(g_pillEvenShare == 0);
+  receive(state, fake_arduino::now + 20);
+  at(fake_arduino::now + ring_link::STARTING_FADE_MS);
+  settle(false, 0);
+  for (unsigned pixel = 0; pixel < 8; ++pixel) assert(red(pixel) == 255);
+  fake_gpio::onDirection = nullptr;
+  fake_gpio::lineLevel = nullptr;
 }
 
 // A trigger that was not answering is asked again only every tenth hello,
@@ -309,8 +441,8 @@ static void lateTrigger() {
 // lights the whole pill. When the queue ends on a lit pill it blends to the
 // diffused curve over 300 ms.
 static void songQueueFill() {
-  const uint8_t level[8] = {28,69,151,191,191,151,69,28};
-  const unsigned uniform = 110;  // the mean of level[]
+  const uint8_t level[8] = {38,92,201,255,255,201,92,38};
+  const unsigned uniform = 147;  // the mean of level[]
   unsigned sum = 0;
   for (const uint8_t l : level) sum += l;
   assert((sum + 4) / 8 == uniform);
@@ -318,7 +450,7 @@ static void songQueueFill() {
   state.mode = PEDAL_MODE_REC;
   state.looper_mode = PEDAL_LOOPER_SONG;
   state.master_gain = 255;
-  for (auto &color : state.pedal_colors) color = {0,255,0};
+  for (auto &color : state.pedal_colors) color = {255,255,255};
   // Track 2 waits on bank A; track 1 plays. Track 2 is group 2, track 1 is
   // group 3 (physical harness order, PILL_BUTTON).
   state.active_button_mask = (1u << PEDAL_BTN_TRACK1) | (1u << PEDAL_BTN_TRACK2);
@@ -394,9 +526,11 @@ static void songQueueFill() {
   state.goodbye = 1;
   receive(state, now += 20);
   expectAllDark();
+  // A single-channel colour fills at full, the level it is lit at.
+  state.pedal_colors[PEDAL_BTN_TRACK2] = {0,255,0};
   state.goodbye = 0;
   receive(state, now += 20);
-  assert(green(2, 0) > 0);
+  assert(ind.shown[pillPixelIndex(2, 0)] == (255u << 8));
   at(now += 5001);
   expectAllDark();
 }
@@ -414,8 +548,8 @@ static void receiveClearHold(uint8_t button, uint8_t progress, uint32_t now) {
 // shows. It ends on a message with no button, when the messages stop, and with
 // the frame; it never lights a pill the app leaves dark.
 static void clearHoldFill() {
-  const uint8_t level[8] = {28,69,151,191,191,151,69,28};
-  const unsigned ink = 110;  // PILL_FILL_LEVEL, the red channel when covered
+  const uint8_t level[8] = {255,255,255,255,255,255,255,255};  // one channel: even
+  const unsigned ink = 255;  // the red channel when covered
   pedal_state state = {};
   state.mode = PEDAL_MODE_REC;
   state.master_gain = 255;
@@ -525,10 +659,14 @@ static void clearHoldFill() {
   assert(red(3, 0) == ink && red(3, 3) == 0);  // track 1 fills beside it
   receiveClearHold(PEDAL_BTN_TRACK2 + 1, 64, now += 20);
   assert(!g_clearFlashing[PEDAL_BTN_TRACK2]);
+  // At 64 the ends are covered and the next pair only just starts (a fill of
+  // 1 of 255); the centre is untouched.
   for (unsigned pixel = 0; pixel < 8; ++pixel) {
     const bool end = pixel == 0 || pixel == 7;
-    assert(red(2, pixel) == (end ? ink : 0));
-    assert(green(2, pixel) == (end ? 0 : level[pixel]));
+    const bool next = pixel == 1 || pixel == 6;
+    assert(red(2, pixel) == (end ? ink : next ? (ink + 127) / 255 : 0));
+    assert(green(2, pixel) ==
+           (end ? 0 : next ? (level[pixel] * 254u + 127) / 255 : level[pixel]));
   }
   receiveClearHold(0, 0, now += 20);
   expectNormal(2);
@@ -585,7 +723,8 @@ static void clearFlashConstants() {
 // full brightness from both ends; releasing early restores it at once, and a
 // fired hold flashes as on any other pill.
 static void clearHoldUnderRed() {
-  const uint8_t level[8] = {28,69,151,191,191,151,69,28};
+  const uint8_t level[8] = {255,255,255,255,255,255,255,255};  // one channel: even
+  const uint8_t white[8] = {38,92,201,255,255,201,92,38};
   pedal_state state = {};
   state.mode = PEDAL_MODE_REC;
   state.master_gain = 255;
@@ -615,28 +754,28 @@ static void clearHoldUnderRed() {
   // Half way: full-brightness ends, a centre at about a third of its level.
   receiveClearHold(PEDAL_BTN_TRACK2 + 1, 128, now += 20);
   assert(red(0) == PILL_PEAK && red(1) == PILL_PEAK);
-  assert(red(3) == (191u * 85 + 127) / 255 && red(3) < level[3] / 2);
+  assert(red(3) == (255u * 85 + 127) / 255 && red(3) < level[3] / 2);
   // Released early: recording brightness at once.
   receiveClearHold(0, 0, now += 20);
   expectRecording();
   // A pill that is not red keeps its level under the usual fill.
   receiveClearHold(PEDAL_BTN_TRACK1 + 1, 128, now += 20);
   assert(((ind.shown[pillPixelIndex(3, 3)] >> 8) & 255) == level[3]);
-  assert((ind.shown[pillPixelIndex(3, 0)] >> 16) == PILL_FILL_LEVEL);
+  assert((ind.shown[pillPixelIndex(3, 0)] >> 16) == PILL_PEAK);
   receiveClearHold(0, 0, now += 20);
   // A fired hold on the red pill flashes like any other, then the frame (the
   // cleared track, here no longer recording) decides it.
   receiveClearHold(PEDAL_BTN_TRACK2 + 1, 128, now += 20);
   const uint32_t fired = now += 20;
   receiveClearHold(PEDAL_BTN_TRACK2 + 1, 255, fired);
-  for (unsigned pixel = 0; pixel < 8; ++pixel) assert(red(pixel) == PILL_FILL_LEVEL);
+  for (unsigned pixel = 0; pixel < 8; ++pixel) assert(red(pixel) == PILL_PEAK);
   at(now = fired + PILL_CLEAR_FLASH_MS + 20);
   for (unsigned pixel = 0; pixel < 8; ++pixel) assert(ind.shown[pillPixelIndex(2, pixel)] == 0);
   state.pedal_colors[PEDAL_BTN_TRACK2] = {255,255,255};
   receive(state, now += 20);
   at(now = fired + PILL_CLEAR_FLASH_TOTAL_MS);
   for (unsigned pixel = 0; pixel < 8; ++pixel) {
-    assert(ind.shown[pillPixelIndex(2, pixel)] == ((uint32_t)level[pixel] * 0x010101u));
+    assert(ind.shown[pillPixelIndex(2, pixel)] == ((uint32_t)white[pixel] * 0x010101u));
   }
 }
 
@@ -644,8 +783,8 @@ static void clearHoldUnderRed() {
 // not cut the first flash short or a live fill elsewhere, and a pill the app
 // does not light when the hold fires does not flash (#1534).
 static void clearFlashPerPill() {
-  const uint8_t level[8] = {28,69,151,191,191,151,69,28};
-  const unsigned ink = PILL_FILL_LEVEL;
+  const uint8_t level[8] = {255,255,255,255,255,255,255,255};  // one channel: even
+  const unsigned ink = PILL_PEAK;
   pedal_state state = {};
   state.mode = PEDAL_MODE_REC;
   state.master_gain = 255;
@@ -684,12 +823,122 @@ static void clearFlashPerPill() {
   for (unsigned pixel = 0; pixel < 8; ++pixel) assert(ind.shown[pillPixelIndex(2, pixel)] == 0);
 }
 
+static void sendStarting(uint32_t now) {
+  uint8_t bytes[PEDAL_LINK_MAX_FRAME];
+  const size_t size = pedal_link_encode_starting(bytes);
+  for (size_t i = 0; i < size; ++i) fake_arduino::received.push_back(bytes[i]);
+  at(now);
+}
+
+static uint32_t pillTotal(unsigned group) {
+  uint32_t sum = 0;
+  for (unsigned pixel = 0; pixel < 8; ++pixel) sum += ind.shown[group * 8 + pixel] & 255;
+  return sum;
+}
+
+// The startup lights (SEG-270): a dim white wave from the left pedal to the
+// right until the app's first frame, which it mixes into.
+static void startingLights() {
+  uint32_t now = 900000;
+  pedal_state state = {};
+  state.active_button_mask = 0x3ff;
+  for (auto &color : state.pedal_colors) color = {0, 255, 0};
+  receive(state, now += 20);
+  const auto green = ind.shown;
+  state.goodbye = 1;
+  receive(state, now += 20);
+  expectAllDark();
+  at(now += 5001);
+  expectAllDark(); expectRingDark();  // a goodbye says nothing about a return
+
+  // The Pi restarts: white and dim everywhere, never quite dark once risen,
+  // and the crest passes the front row's columns in order.
+  const uint32_t from = now += 20;
+  sendStarting(from);
+  assert(lastRingState().flags == ring_link::FLAG_STARTING);
+  uint32_t crest[10] = {}, at_[10] = {};
+  while (now < from + 2 * ring_link::STARTING_PERIOD_MS) {
+    at(now += 20);
+    for (const uint32_t p : ind.shown) {
+      assert((p >> 16) == (p & 255) && ((p >> 8) & 255) == (p & 255));
+      assert((p & 255) <= ring_link::STARTING_PEAK);
+    }
+    if (now < from + ring_link::STARTING_PERIOD_MS) continue;
+    for (unsigned group = 0; group < 10; ++group) {
+      const uint32_t total = pillTotal(group);
+      assert(total > 0);
+      if (total > crest[group]) { crest[group] = total; at_[group] = now; }
+    }
+  }
+  for (unsigned group = 1; group < 8; ++group) assert(at_[group] < at_[group - 1]);
+  assert(at_[8] == at_[5] && at_[9] == at_[4]);  // CLEAR with UNDO, BANK with MODE
+
+  // Said again, the wave runs on where it was.
+  const uint32_t since = g_startingSinceMs;
+  sendStarting(now += 20);
+  assert(g_startingSinceMs == since);
+  // The switches report meanwhile.
+  buttonEdge(PEDAL_BTN_STOP, 3, true, now);
+  buttonEdge(PEDAL_BTN_STOP, 3, false, now);
+
+  // The app's first frame: no jump, then its colours exactly.
+  const auto wave = ind.shown;
+  state.goodbye = 0;
+  receive(state, now += 20);
+  assert(ind.shown == wave);
+  at(now += ring_link::STARTING_FADE_MS / 2);
+  assert(ind.shown != wave && ind.shown != green);
+  at(now += ring_link::STARTING_FADE_MS / 2);
+  assert(ind.shown == green);
+  assert(lastRingState().flags & ring_link::FLAG_LIVE);
+  // An app that goes quiet leaves the panel dark, not starting.
+  at(now += 5001);
+  expectAllDark();
+
+  // An app that never comes: dark after STARTING_MAX_MS.
+  sendStarting(now += 20);
+  for (uint32_t step = 0; step < STARTING_MAX_MS - 100; step += 1000) at(now += 1000);
+  at(now += 1000);
+  at(now += ring_link::STARTING_FADE_MS);
+  expectAllDark(); expectRingDark();
+}
+
+// Every colour keeps its pill within what a white pill draws on the curve, and
+// uses it: a colour that fits lights all eight LEDs fully (SEG-115).
+static void pillBudget() {
+  unsigned sum = 0;
+  for (const uint8_t weight : PILL_WEIGHTS) sum += weight;
+  assert(sum == PILL_WEIGHT_SUM);
+  auto total = [](uint32_t c) {
+    const uint32_t channels = (c >> 16) + ((c >> 8) & 255) + (c & 255);
+    uint32_t levels = 0;
+    for (unsigned pixel = 0; pixel < 8; ++pixel) levels += pillLevel(pixel, pillEvenness(c));
+    return channels * levels;
+  };
+  for (unsigned r = 0; r <= 255; r += 5) {
+    for (unsigned g = 0; g <= 255; g += 5) {
+      for (unsigned b = 0; b <= 255; b += 5) {
+        const uint32_t c = r << 16 | g << 8 | b;
+        assert(total(c) <= PILL_BUDGET);
+        const bool fits = (r + g + b) * 8 * 255 <= PILL_BUDGET;
+        assert((pillEvenness(c) == 255) == fits);
+        if (!fits) assert(total(c) >= PILL_BUDGET * 98 / 100);
+      }
+    }
+  }
+  assert(pillEvenness(0xFFFFFF) == 0 && pillFillLevel(0) == 147);
+  assert(pillEvenness(0xFF0000) == 255 && pillFillLevel(255) == 255);
+}
+
 int main() {
   fake_arduino::analog[26] = fake_arduino::analog[27] = 4095;
+  pillBudget();
   setup();
   expectAllDark();
+  at(500);  // powered up with no app yet: the startup lights, unasked
+  assert(channelTotal() > 0 && lastRingState().flags == ring_link::FLAG_STARTING);
   const uint8_t buttons[10] = {7,6,5,4,3,2,1,0,8,9};
-  const uint8_t bright[8] = {28,69,151,191,191,151,69,28};
+  const uint8_t bright[8] = {38,92,201,255,255,201,92,38};
   pedal_state state = {};
   state.mode = PEDAL_MODE_CUSTOM;
   state.master_gain = 255;
@@ -702,6 +951,7 @@ int main() {
   state.global_color = PEDAL_GLOBAL_RED;
   for (auto &led : state.track_leds) led = PEDAL_LED_BLUE;
   receive(state, now);
+  at(now += ring_link::STARTING_FADE_MS);
   expectAllDark();
   for (uint8_t bank = 0; bank < 2; ++bank) {
     state.active_bank = bank;
@@ -711,7 +961,7 @@ int main() {
       for (unsigned group = 0; group < 10; ++group) {
         for (unsigned pixel = 0; pixel < 8; ++pixel) {
           assert(ind.shown[group * 8 + pixel] ==
-              (buttons[group] == button ? (uint32_t)bright[pixel] << 16 : 0));
+              (buttons[group] == button ? 255u << 16 : 0));
         }
       }
     }
@@ -727,9 +977,9 @@ int main() {
       uint32_t expected = 0;
       const unsigned button = buttons[group];
       if (button == 0 || button == 9) {
-        const unsigned level = bright[pixel];
-        expected = ((Adafruit_NeoPixel::gamma8(128 + button * 7) * level +127)/255)<<16 |
-                   ((Adafruit_NeoPixel::gamma8(165) * level +127)/255)<<8 | level;
+        const unsigned r = Adafruit_NeoPixel::gamma8(128 + button * 7), g = Adafruit_NeoPixel::gamma8(165);
+        const unsigned level = pillLevel(pixel, pillEvenness(r << 16 | g << 8 | 255));
+        expected = ((r * level +127)/255)<<16 | ((g * level +127)/255)<<8 | level;
       }
       assert(ind.shown[group * 8 + pixel] == expected);
     }
@@ -758,7 +1008,7 @@ int main() {
       assert(ind.shown[group * 8 + pixel] == (level << 16 | level << 8 | level));
     }
   }
-  assert(channelTotal() == 10u * 3u * 878u);
+  assert(channelTotal() == 10u * 3u * 1172u);
   const auto allWhite = ind.shown;
   for (unsigned repeat = 0; repeat < 8; ++repeat) {
     receive(state, now += 100);
@@ -786,7 +1036,7 @@ int main() {
   state.active_button_mask = 1;
   state.pedal_colors[0] = {255,0,0};
   receive(state, now += 20);
-  assert(ind.shown[59] == (191u << 16));
+  assert(ind.shown[59] == (255u << 16));
   const auto sparse = ind.shown;
   const auto pushes = ind.showCount;
   at(now += 260);
@@ -795,7 +1045,7 @@ int main() {
   // come back on the next undimmed frame.
   state.dimmed = 1;
   receive(state, now += 20);
-  assert(ind.shown[59] == (onePixel(191, ring_link::DIM_LEVEL) << 16));
+  assert(ind.shown[59] == (onePixel(255, ring_link::DIM_LEVEL) << 16));
   assert(lastRingState().flags & ring_link::FLAG_DIMMED);
   state.dimmed = 0;
   receive(state, now += 20);
@@ -818,9 +1068,12 @@ int main() {
   clearHoldUnderRed();
   clearFlashPerPill();
   ringStateForwarding();
+  ringStateWaitsForTheRing();
   pdStatusFollowsHello();
   lateTrigger();
   ledLevel();
   ambientLight();
-  puts("Console v3 ten pills, Song queue fill, clear-hold fill and flash, ring state, LED level and light sensor: all physical groups, host activity, limits, dimming, PD status and lifecycle pass");
+  pillsFollowLight();
+  startingLights();
+  puts("Console v3 startup lights, ten pills, Song queue fill, clear-hold fill and flash, ring state, LED level and light sensor: all physical groups, host activity, limits, dimming, PD status and lifecycle pass");
 }

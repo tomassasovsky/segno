@@ -17,9 +17,8 @@ const int kWpa2PassphraseMaxLength = 63;
 /// cancelled. [error] is the line under the field when the sheet reopens
 /// after a refusal (pen 29/04, "Incorrect password. Try again.").
 ///
-/// The console has **one keyboard**, and it is built into this sheet. The
-/// app-wide on-screen keyboard host is driven by *field focus*, so a sheet
-/// holding a real [TextField] would summon a second keyboard panel under it.
+/// The keyboard is built into this sheet: the console has no input method,
+/// so a [TextField] on it cannot be typed into.
 /// The password lives only in this sheet's state: Cancel, Connect and leaving
 /// all drop it.
 Future<String?> showNetworkPasswordSheet(
@@ -132,7 +131,6 @@ class _PasswordSheetState extends State<_PasswordSheet> {
         noteKey: message == null ? null : const Key('network_password_message'),
         keys: OnScreenKeyboard(
           layout: OnScreenKeyboardLayout.text,
-          showNumberRow: true,
           doneLabel: l10n.networkConnect,
           onKey: _type,
           onBackspace: _backspace,

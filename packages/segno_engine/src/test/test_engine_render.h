@@ -612,6 +612,52 @@ static void test_render_cancel_and_shutdown(void) {
   remove(path);
 }
 
+/* A cancel that lands while the worker finishes the file: once the caller has
+ * removed what was there when it cancelled, nothing appears later. */
+static void test_render_cancel_at_the_end_leaves_no_file(void) {
+  printf("test_render_cancel_at_the_end_leaves_no_file\n");
+  le_engine* e = rr_fixture();
+  char path[512], part[520];
+  snprintf(path, sizeof(path), "%s/rr_late_%d.wav", rr_tmp(), (int)test_getpid());
+  snprintf(part, sizeof(part), "%s.part", path);
+  le_render_request q = rr_request(0x3, LE_RENDER_CUT);
+  q.target = LE_RENDER_TARGET_FILE;
+  q.path = path;
+  int late = 0;
+  for (int k = 0; k < 60; ++k) {
+    uint32_t id = 0;
+    CHECK(le_engine_render_begin(e, &q, &id) == LE_OK);
+    drain(e);
+    int32_t state = LE_RENDER_FREEZING;
+    for (int p = 0; p < 20000 && state < LE_RENDER_RENDERING; ++p) {
+      CHECK(le_engine_render_poll(e, id, &state, NULL, NULL) == LE_OK);
+    }
+    for (volatile int spin = 0; spin < k * 20000; ++spin) {
+    }
+    CHECK(le_engine_render_cancel(e, id) == LE_OK);
+    remove(path);
+    /* The worker has left the job once it is freed, so nothing it writes can
+     * come after the checks below. */
+    for (int w = 0; w < 5000 && e->render_retired != NULL; ++w) {
+      drain(e);
+      le_engine_drain_events(e);
+      test_sleep_ms(1);
+    }
+    CHECK(e->render_retired == NULL);
+    FILE* f = fopen(path, "rb");
+    if (f != NULL) {
+      ++late;
+      fclose(f);
+      remove(path);
+    }
+    f = fopen(part, "rb");
+    CHECK(f == NULL);
+    if (f != NULL) fclose(f);
+  }
+  CHECK(late == 0);
+  le_engine_destroy(e);
+}
+
 static void test_render_file_target_wav(void) {
   printf("test_render_file_target_wav\n");
   le_engine* e = rr_fixture();
@@ -1159,6 +1205,7 @@ static void run_render_tests(void) {
   test_render_refusals();
   test_render_staging_tracks_changed();
   test_render_cancel_and_shutdown();
+  test_render_cancel_at_the_end_leaves_no_file();
   test_render_file_target_wav();
   test_render_plugin_mask();
   test_render_worker_choice();

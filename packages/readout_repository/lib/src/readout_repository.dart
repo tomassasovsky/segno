@@ -27,6 +27,9 @@ class ReadoutRepository {
   /// Closes the Track display; see [MainScreenLink.close].
   Future<void> close() => _link.close();
 
+  /// Sets the Track display's colours; see [MainScreenLink.setHighContrast].
+  void setHighContrast({required bool on}) => _link.setHighContrast(on: on);
+
   /// Sends a waveform frame; see [MainScreenLink.pushWaveform].
   Future<void> pushWaveform(
     Float32List samples,

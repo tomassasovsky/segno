@@ -27,6 +27,8 @@ import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/record_settings.dart';
@@ -37,6 +39,7 @@ import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
+import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
@@ -44,6 +47,8 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
+import 'package:segno/update/usb/usb_update_package.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
@@ -58,6 +63,7 @@ import 'package:wifi_repository/wifi_repository.dart';
 import '../helpers/helpers.dart';
 import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
+import '../helpers/text_fit.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
 import 'screenshot_settings.dart';
 
@@ -68,10 +74,20 @@ class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
 
 class _MockMidiDevices extends Mock implements MidiDeviceRepository;
 
-class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
+class _MockUsbUpdateCubit extends MockCubit<UsbUpdateState>
+    implements UsbUpdateCubit;
+
+class _MockStorage extends Mock implements StorageRepository;
+
+class _MockBackingCubit extends MockCubit<BackingCubitState>
+    implements BackingCubit;
+
+class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
 class _MockRecorder extends MockCubit<PerformanceRecorderState>
     implements PerformanceRecorderCubit;
+
+class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
 
 /// What the appliance reports about its own build. A real [UpdateCubit] over
 /// the unsupported backend knows neither its version nor its channel, and the
@@ -175,7 +191,13 @@ class _PreviewWifiClient implements WifiClient {
     this.holdJoins = false,
     this.refuse,
     this.joining = false,
+    this.wired,
+    this.wiredInternet = true,
   });
+
+  /// The Ethernet port, null with no cable in it.
+  final WiredStatus? wired;
+  final bool wiredInternet;
 
   final bool enabled;
   final bool connected;
@@ -210,6 +232,7 @@ class _PreviewWifiClient implements WifiClient {
       signal: -42,
       autoConnect: const {'The Studio': true, 'Venue backstage': false},
       lastSsid: 'The Studio',
+      wired: wired,
     );
   }
 
@@ -261,6 +284,9 @@ class _PreviewWifiClient implements WifiClient {
 
   @override
   Future<bool> checkConnectivity() async => internet;
+
+  @override
+  Future<bool> checkWiredConnectivity() async => wiredInternet;
 
   @override
   Future<void> holdReconnects({required bool hold}) async {}
@@ -316,6 +342,7 @@ void main() {
     registerFallbackValue(<FxControlReach>[]);
     when(() => looper.fxReachFits(any())).thenReturn(true);
     when(() => looper.sessionRevision).thenReturn(0);
+    when(() => looper.bounceRevision).thenReturn(0);
     stubScreenshotSettings(looper);
     when(() => looper.recordStartSettingsFailures)
         .thenAnswer((_) => const Stream<EngineResult>.empty());
@@ -582,6 +609,7 @@ void main() {
     required SettingsRepository settings,
     ConsoleFactsClient? client,
     UpdateState? updateState,
+    Stream<UpdateState> updateStates = const Stream.empty(),
   }) {
     final waveform = WaveformWindowCubit(settings: settings);
     final contrast = HighContrastCubit(settings: settings);
@@ -633,7 +661,7 @@ void main() {
     final update = _MockUpdateCubit();
     whenListen(
       update,
-      const Stream<UpdateState>.empty(),
+      updateStates,
       initialState: updateState ?? _consoleBuild,
     );
     addTearDown(() => unawaited(waveform.close()));
@@ -680,7 +708,10 @@ void main() {
   Future<void> pumpPage(
     WidgetTester tester, {
     required Widget page,
+    Locale? locale,
+    bool largeText = false,
     WifiRepository? wifi,
+    UsbUpdateState usbUpdate = const UsbUpdateState(),
     ({
       WaveformWindowCubit waveform,
       HighContrastCubit contrast,
@@ -719,63 +750,92 @@ void main() {
       ),
     );
     addTearDown(() => unawaited(tuner.close()));
+    final usb = _MockUsbUpdateCubit();
+    whenListen(
+      usb,
+      const Stream<UsbUpdateState>.empty(),
+      initialState: usbUpdate,
+    );
+    final storage = _MockStorage();
+    when(() => storage.current).thenReturn(const [
+      RemovableVolume(
+        generation: 1,
+        fingerprint: 'fp1',
+        label: 'SEGNO USB',
+        fsType: 'vfat',
+        sizeBytes: 1 << 30,
+        status: RemovableVolumeStatus.mounted,
+        mountPoint: '/media/1',
+      ),
+    ]);
     return tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: _theme(),
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: MultiRepositoryProvider(
-          providers: [
-            RepositoryProvider.value(
-              value:
-                  wifi ?? const WifiRepository(client: UnsupportedWifiClient()),
-            ),
-            RepositoryProvider<LooperRepository>.value(value: rig.looper),
-            RepositoryProvider.value(
-              value: const DisplayOutputsRepository(
-                client: UnknownDisplayOutputs(),
-              ),
-            ),
-            // The console's panels take a calibration, so the Displays cards
-            // offer Calibrate touch as they do on the console.
-            RepositoryProvider.value(
-              value: TouchCalibrationRepository(
-                client: FakeTouchCalibrationClient(),
-              ),
-            ),
-          ],
-          child: MultiBlocProvider(
+      textSized(
+        large: largeText,
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: _theme(),
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MultiRepositoryProvider(
             providers: [
-              BlocProvider.value(value: tuner),
-              BlocProvider.value(value: rig.control),
-              if (system == null) BlocProvider.value(value: rig.pedal),
-              BlocProvider.value(value: rig.midi),
-              BlocProvider<LooperBloc>.value(value: rig.bloc),
-              BlocProvider.value(value: rig.tempo),
-              BlocProvider(
-                create: (_) => RecordOptionsCubit(settings: rig.options),
+              RepositoryProvider.value(
+                value:
+                    wifi ??
+                    const WifiRepository(client: UnsupportedWifiClient()),
               ),
-              BlocProvider.value(value: rig.tracks),
-              BlocProvider.value(value: rig.quantize),
-              BlocProvider.value(value: rig.inputs),
-              BlocProvider.value(value: rig.audio),
-              BlocProvider.value(value: rig.monitor),
-              if (system case final s?) ...[
-                BlocProvider.value(value: s.waveform),
-                BlocProvider.value(value: s.contrast),
-                BlocProvider.value(value: s.refresh),
-                BlocProvider.value(value: s.facts),
-                BlocProvider.value(value: s.storage),
-                BlocProvider.value(value: s.destination),
-                BlocProvider<PerformanceRecorderCubit>.value(value: s.recorder),
-                BlocProvider.value(value: s.pedal),
-                BlocProvider.value(value: s.update),
-                BlocProvider.value(value: s.brightness),
-                BlocProvider.value(value: s.idle),
-              ],
+              RepositoryProvider(create: (_) => GuardRegistry()),
+              RepositoryProvider<StorageRepository>.value(value: storage),
+              RepositoryProvider<LooperRepository>.value(value: rig.looper),
+              RepositoryProvider.value(
+                value: const DisplayOutputsRepository(
+                  client: UnknownDisplayOutputs(),
+                ),
+              ),
+              // The console's panels take a calibration, so the Displays cards
+              // offer Calibrate touch as they do on the console.
+              RepositoryProvider.value(
+                value: TouchCalibrationRepository(
+                  client: FakeTouchCalibrationClient(),
+                ),
+              ),
             ],
-            child: page,
+            child: MultiBlocProvider(
+              providers: [
+                BlocProvider.value(value: tuner),
+                BlocProvider.value(value: rig.control),
+                if (system == null) BlocProvider.value(value: rig.pedal),
+                BlocProvider.value(value: rig.midi),
+                BlocProvider<LooperBloc>.value(value: rig.bloc),
+                BlocProvider.value(value: rig.tempo),
+                BlocProvider(
+                  create: (_) => RecordOptionsCubit(settings: rig.options),
+                ),
+                BlocProvider.value(value: rig.tracks),
+                BlocProvider.value(value: rig.quantize),
+                BlocProvider.value(value: rig.inputs),
+                BlocProvider.value(value: rig.audio),
+                BlocProvider(create: (_) => testFxCatalogueCubit()),
+                BlocProvider.value(value: rig.monitor),
+                if (system case final s?) ...[
+                  BlocProvider.value(value: s.waveform),
+                  BlocProvider.value(value: s.contrast),
+                  BlocProvider.value(value: s.refresh),
+                  BlocProvider.value(value: s.facts),
+                  BlocProvider.value(value: s.storage),
+                  BlocProvider.value(value: s.destination),
+                  BlocProvider<PerformanceRecorderCubit>.value(
+                    value: s.recorder,
+                  ),
+                  BlocProvider.value(value: s.pedal),
+                  BlocProvider.value(value: s.update),
+                  BlocProvider<UsbUpdateCubit>.value(value: usb),
+                  BlocProvider.value(value: s.brightness),
+                  BlocProvider.value(value: s.idle),
+                ],
+              ],
+              child: page,
+            ),
           ),
         ),
       ),
@@ -786,8 +846,10 @@ void main() {
   /// facts read for its This console block.
   Future<void> mountNetwork(
     WidgetTester tester,
-    _PreviewWifiClient client,
-  ) async {
+    _PreviewWifiClient client, {
+    Locale? locale,
+    bool largeText = false,
+  }) async {
     await size(tester);
     final rig = controlProviders(tester);
     final system = systemProviders(
@@ -799,6 +861,8 @@ void main() {
     await pumpPage(
       tester,
       page: const NetworkSettingsPage(),
+      locale: locale,
+      largeText: largeText,
       wifi: WifiRepository(client: client),
       control: rig,
       system: system,
@@ -957,6 +1021,51 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // The wired connection beside Wi-Fi (SEG-78), in both languages and at
+  // Large text size.
+  for (final language in const ['en', 'es']) {
+    for (final large in const [false, true]) {
+      final suffix = '${language == 'en' ? '' : '_es'}${large ? '_large' : ''}';
+      testWidgets('Network page, wired$suffix', (tester) async {
+        for (final (name, client) in [
+          (
+            'connected',
+            _PreviewWifiClient(
+              wired: const WiredStatus(connected: true, ip: '192.168.1.50'),
+            ),
+          ),
+          (
+            'no_internet',
+            _PreviewWifiClient(
+              enabled: false,
+              wired: const WiredStatus(connected: true, ip: '192.168.100.150'),
+              wiredInternet: false,
+            ),
+          ),
+          (
+            'not_connected',
+            _PreviewWifiClient(wired: const WiredStatus(connected: false)),
+          ),
+        ]) {
+          await tester.pumpWidget(const SizedBox());
+          await mountNetwork(
+            tester,
+            client,
+            locale: Locale(language),
+            largeText: large,
+          );
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(Scaffold),
+            matchesGoldenFile(
+              'goldens/settings_network_wired_$name$suffix.png',
+            ),
+          );
+        }
+      }, skip: !rendersScreenshots);
+    }
+  }
+
   testWidgets('Network page, forget confirm', (tester) async {
     await pumpNetwork(tester, _PreviewWifiClient());
     await tester.tap(find.byKey(const Key('network_card_action')));
@@ -1082,6 +1191,18 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  testWidgets('Device page, on the shared USB port (SEG-302)', (tester) async {
+    final rig = await pumpAudio(tester);
+    rig.audio.emit(
+      rig.audio.state.copyWith(sharedPortDevice: 'Scarlett 18i20'),
+    );
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_device_shared_port.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   testWidgets('Device page, the loopback measurement failed (#1541)', (
     tester,
   ) async {
@@ -1104,6 +1225,41 @@ void main() {
       matchesGoldenFile('goldens/settings_device_loopback_failed.png'),
     );
   }, skip: !rendersScreenshots);
+
+  // The console started with its saved interface unplugged.
+  for (final locale in AppLocalizations.supportedLocales) {
+    final name = 'settings_device_unplugged_start_${locale.languageCode}';
+    testWidgets('Device page, $name (SEG-315)', (tester) async {
+      await size(tester);
+      final rig = controlProviders(
+        tester,
+        looperState: const LooperState(tracks: [Track()]),
+        status: const EngineStatus(),
+      );
+      rig.audio.emit(
+        rig.audio.state.copyWith(
+          devices: const [],
+          playbackDeviceId: ':2,0',
+          captureDeviceId: ':2,0',
+          connectivityDeviceName: 'Scarlett 4i4 USB',
+          sampleRate: 44100,
+          bufferFrames: 256,
+          maxLoopMinutes: 5,
+        ),
+      );
+      await pumpPage(
+        tester,
+        page: const DevicePage(),
+        control: rig,
+        locale: locale,
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(Scaffold),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
 
   testWidgets('Device page, a draft waiting on Apply (pen 28/01)', (
     tester,
@@ -1189,6 +1345,8 @@ void main() {
     Widget page, {
     ConsoleFactsClient? client,
     UpdateState? updateState,
+    UsbUpdateState usbUpdate = const UsbUpdateState(),
+    Stream<UpdateState> updateStates = const Stream.empty(),
   }) async {
     await size(tester);
     final settings = SettingsRepository(store: FakeKeyValueStore());
@@ -1202,8 +1360,15 @@ void main() {
       settings: settings,
       client: client,
       updateState: updateState,
+      updateStates: updateStates,
     );
-    await pumpPage(tester, page: page, control: rig, system: system);
+    await pumpPage(
+      tester,
+      page: page,
+      control: rig,
+      system: system,
+      usbUpdate: usbUpdate,
+    );
     await tester.pumpAndSettle();
     return system.facts;
   }
@@ -1238,6 +1403,23 @@ void main() {
     await expectLater(
       find.byType(Scaffold),
       matchesGoldenFile('goldens/settings_updates_idle.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Updates page, asking before Experimental', (tester) async {
+    await pumpSystem(
+      tester,
+      const UpdatesSettingsPage(),
+      updateState: _consoleBuild.copyWith(
+        phase: UpdatePhase.upToDate,
+        channel: 'production',
+      ),
+    );
+    await tester.tap(find.byKey(const Key('updates_channel_experimental')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_updates_experimental_ask.png'),
     );
   }, skip: !rendersScreenshots);
 
@@ -1317,6 +1499,59 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  for (final (phase, name) in [
+    (UsbUpdatePhase.copying, 'copying'),
+    (UsbUpdatePhase.waiting, 'waiting'),
+    (UsbUpdatePhase.installing, 'installing'),
+    (UsbUpdatePhase.failed, 'failed'),
+  ]) {
+    testWidgets('Updates page, a USB run $name', (tester) async {
+      await pumpSystem(
+        tester,
+        const UpdatesSettingsPage(),
+        updateState: _consoleBuild.copyWith(
+          phase: UpdatePhase.upToDate,
+          usbInstalling: phase != UsbUpdatePhase.failed,
+        ),
+        usbUpdate: UsbUpdateState(
+          phase: phase,
+          chosen: UsbUpdatePackage(
+            generation: 1,
+            path: '/media/1/segno-0.1.1.raucb',
+            sizeBytes: 412000000,
+            version: Version.parse('0.1.1'),
+          ),
+          progress: 0.42,
+          error: phase == UsbUpdatePhase.failed ? UsbUpdateError.removed : null,
+        ),
+      );
+      await expectLater(
+        find.byType(Scaffold),
+        matchesGoldenFile('goldens/settings_updates_usb_$name.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  testWidgets('Updates page, staged from a USB drive', (tester) async {
+    await pumpSystem(
+      tester,
+      const UpdatesSettingsPage(),
+      updateState: _consoleBuild.copyWith(
+        phase: UpdatePhase.staged,
+        stagedDrive: 1,
+        available: UpdateManifest(
+          version: Version.parse('0.1.1'),
+          bundle: 'b',
+          channel: 'experimental',
+        ),
+      ),
+    );
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_updates_staged_usb.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   testWidgets('Updates page, staged and waiting for a restart', (tester) async {
     await pumpSystem(
       tester,
@@ -1333,6 +1568,61 @@ void main() {
     await expectLater(
       find.byType(Scaffold),
       matchesGoldenFile('goldens/settings_updates_staged.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Updates page, a finished download about to restart', (
+    tester,
+  ) async {
+    final states = StreamController<UpdateState>();
+    addTearDown(states.close);
+    final downloading = _consoleBuild.copyWith(
+      phase: UpdatePhase.downloading,
+      progress: 0.99,
+      available: UpdateManifest(
+        version: Version.parse('0.1.1'),
+        bundle: 'b',
+        channel: 'experimental',
+      ),
+    );
+    final backing = _MockBackingCubit();
+    whenListen(
+      backing,
+      const Stream<BackingCubitState>.empty(),
+      initialState: const BackingCubitState(backing: BackingState()),
+    );
+    final session = _MockSessionCubit();
+    whenListen(
+      session,
+      const Stream<SessionState>.empty(),
+      initialState: const SessionState(currentSessionName: 'set'),
+    );
+    final recorder = _MockRecorder();
+    whenListen(
+      recorder,
+      const Stream<PerformanceRecorderState>.empty(),
+      initialState: const PerformanceRecorderIdle(),
+    );
+    await pumpSystem(
+      tester,
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<SessionCubit>.value(value: session),
+          BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
+          BlocProvider<BackingCubit>.value(value: backing),
+        ],
+        child: const UpdatesSettingsPage(),
+      ),
+      updateState: downloading,
+      updateStates: states.stream,
+    );
+    states.add(downloading.copyWith(phase: UpdatePhase.staged, progress: 1));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 3400));
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_updates_restart_countdown.png'),
     );
   }, skip: !rendersScreenshots);
 

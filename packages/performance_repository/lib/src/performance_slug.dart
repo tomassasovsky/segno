@@ -38,12 +38,17 @@ DateTime? performanceSlugTime(String slug) {
   return performanceSlug(time) == match.group(1) ? time : null;
 }
 
+/// The longest capture slug. A file name holds 255 bytes, and a delete and a
+/// copy to a drive add to the take's name.
+const int performanceCaptureSlugLength = 120;
+
 /// Folds [name] into a folder-safe capture slug for
 /// `PerformanceRepository.renameCapture` (D-NAME) — mirrors
 /// `session_repository`'s `sessionSlug` (this package can't import that one,
 /// so the fold is a small, deliberately duplicated copy). Keeps letters,
 /// digits, spaces, hyphens and underscores, turns every other character into
-/// a space, then collapses internal whitespace runs and trims.
+/// a space, then collapses internal whitespace runs, trims, and cuts to
+/// [performanceCaptureSlugLength].
 ///
 /// Returns `null` when nothing usable remains — or when the fold lands on
 /// [reservedRecoveredDirName] (compared case-insensitively: the exports
@@ -59,5 +64,6 @@ String? performanceCaptureSlug(String name) {
       .trim();
   if (slug.isEmpty) return null;
   if (slug.toLowerCase() == reservedRecoveredDirName) return null;
-  return slug;
+  if (slug.length <= performanceCaptureSlugLength) return slug;
+  return slug.substring(0, performanceCaptureSlugLength).trimRight();
 }

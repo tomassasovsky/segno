@@ -5,9 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
+import 'package:segno/looper/view/sound/board/board_deck.dart';
 import 'package:segno/looper/view/sound/board/board_header.dart';
+import 'package:segno/looper/view/sound/board/board_layout.dart';
 import 'package:segno/looper/view/sound/board/board_scroll.dart';
 import 'package:segno/looper/view/sound/board/board_strip.dart';
+import 'package:segno/looper/view/sound/sound_page.dart';
+import 'package:segno/theme/page_transitions.dart';
 
 import '../../../helpers/sound_harness.dart';
 import '../../../helpers/text_fit.dart';
@@ -81,6 +85,95 @@ void main() {
 
   Offset face(WidgetTester tester) =>
       tester.getRect(soundPedalArt(pedal)).topCenter + const Offset(0, 60);
+
+  testWidgets('a pedal opening close up leaves the bottom row alone', (
+    tester,
+  ) async {
+    await SoundHarness().pump(tester, rig: soundPedalRig(), cursor: 0);
+    await calm(tester);
+    final rebuilt = <Type>{};
+    debugOnRebuildDirtyWidget = (element, _) =>
+        rebuilt.add(element.widget.runtimeType);
+    await tester.tapAt(tester.getCenter(soundPedalArt(pedal)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    debugOnRebuildDirtyWidget = null;
+    expect(rebuilt, contains(SoundView));
+    expect(rebuilt, isNot(contains(BoardStrip)));
+  });
+
+  testWidgets('the board already stands on the first frame of its page, '
+      'which its way in is a picture of', (tester) async {
+    const home = Key('home');
+    await SoundHarness().pump(
+      tester,
+      rig: soundPedalRig(),
+      cursor: 0,
+      moving: true,
+      page: const SizedBox(key: home),
+    );
+    Navigator.of(tester.element(key('home')))
+        .push(desktopPageRoute<void>((_) => const SoundPage()))
+        .ignore();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(shown(soundPedalArt(pedal)), 1);
+    final stands = tester.getRect(soundPedalArt(pedal));
+    await calm(tester);
+    expect(tester.getRect(soundPedalArt(pedal)), stands);
+  });
+
+  testWidgets('the deck comes in under the sixth pedal, and goes again', (
+    tester,
+  ) async {
+    final sound = LiveSound();
+    await sound.pump(
+      tester,
+      tracks: [
+        (
+          inputs: [
+            (0, ['Compressor']),
+          ],
+          shared: ['Reverb', 'Delay', 'Chorus', 'Amp'],
+        ),
+      ],
+      page: const SoundPage(initial: FxDestination.recordedTrack(0)),
+      moving: true,
+    );
+    double shown() => tester
+        .widget<BoardDecks>(find.byType(BoardDecks))
+        .motion
+        .deckShown(BoardDeck.whole);
+    double wide() => tester
+        .widget<BoardDecks>(find.byType(BoardDecks))
+        .motion
+        .value('weight');
+    Future<void> goes({required bool up}) async {
+      var (deck, cable) = (shown(), wide());
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        // No step of it is a jump.
+        expect((shown() - deck).abs(), lessThan(0.25));
+        expect(up ? shown() >= deck : shown() <= deck, isTrue);
+        expect(up ? wide() <= cable : wide() >= cable, isTrue);
+        (deck, cable) = (shown(), wide());
+      }
+    }
+
+    void have(int count) => sound.repository.setTrackEffects(
+      channel: 0,
+      effects: [for (var i = 0; i < count; i++) soundPedal('m$i', 'Delay')],
+    );
+    expect((shown(), wide()), (0, 100));
+    have(5);
+    sound.poll();
+    await goes(up: true);
+    expect((shown(), wide()), (1, 60));
+    have(4);
+    sound.poll();
+    await goes(up: false);
+    expect((shown(), wide()), (0, 100));
+  });
 
   testSound('the close-up slides and fades in and out', (tester) async {
     final swap = key('board_swap');

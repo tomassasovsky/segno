@@ -123,13 +123,9 @@ double? readSpotLevel(BuildContext context, SoundSpot spot) => switch (spot) {
 
 /// The outputs [spot] plays through as a mask, or null for what has none to
 /// choose. Watched.
-int? watchSpotMask(BuildContext context, SoundSpot spot) => switch (spot) {
-  PlayerSpot(player: SoundPlayer.backing) =>
-    context.select<BackingMixCubit, int>((c) => c.state.mix.outputMask),
-  PlayerSpot(player: SoundPlayer.click) => context.select<TempoCubit, int>(
-    (c) => c.state.clickOutputMask,
-  ),
-  ChainSpot(:final destination) => switch (destination.kind) {
+int? watchSpotMask(BuildContext context, ChainSpot spot) {
+  final destination = spot.destination;
+  return switch (destination.kind) {
     FxDestinationKind.liveInput => context.select<MonitorCubit, int>(
       (c) => c.state.forInput(destination.index).outputMask,
     ),
@@ -140,11 +136,25 @@ int? watchSpotMask(BuildContext context, SoundSpot spot) => switch (spot) {
               (b) => TrackRoute.of(b.state, destination.index).mask,
             ),
     FxDestinationKind.output => null,
-  },
-};
+  };
+}
 
-/// Every output [mask] can reach here, in order, with its name. Watched.
-List<({int bus, String name})> watchOutputs(BuildContext context, int mask) {
+/// What the board says under the name of an [input] the interface lacks, or
+/// null. A removed instrument's name already says so. Watched.
+String? watchInputNote(BuildContext context, int input) =>
+    input < kInstrumentSourceBase &&
+        context.select<LooperBloc, bool>(
+          (b) => SoundRig.of(b.state).lacks(soundInputShown(b.state, input)),
+        )
+    ? context.l10n.boardNotOnInterface
+    : null;
+
+/// Every output [mask] can reach here, in order, with its name and whether the
+/// interface has it. Watched.
+List<({int bus, String name, bool here})> watchOutputs(
+  BuildContext context,
+  int mask,
+) {
   final (buses, channels) = context.select<LooperBloc, (int, int)>((b) {
     final rig = SoundRig.of(b.state);
     return (rig.buses, rig.outputChannels);
@@ -156,6 +166,7 @@ List<({int bus, String name})> watchOutputs(BuildContext context, int mask) {
     for (final bus in soundBuses(mask, buses: buses))
       (
         bus: bus,
+        here: bus < buses,
         name: bus < buses
             ? context.l10n.outputName(names, bus, channels: channels)
             : context.l10n.outputPairLabel(2 * bus + 1, 2 * bus + 2),

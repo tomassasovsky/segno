@@ -24,6 +24,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Turns tracks around and publishes the direction like the callback does.
@@ -562,7 +563,7 @@ void main() {
     try {
       await tap(rig, PedalButton.track2);
       await rig.poll();
-      final mask = rig.link.lastFrame!.activeButtonMask;
+      final mask = rig.link.lastFrame!.onMask;
       expect(mask & (1 << PedalButton.track2.index), isNonZero);
       expect(mask & (1 << PedalButton.track1.index), 0);
       expect(mask & (1 << PedalButton.undo.index), 0);
@@ -727,7 +728,7 @@ void main() {
           0,
         }, reason: '1 and 4 were turned twice');
         bool lit(PedalButton button) =>
-            rig.link.lastFrame!.activeButtonMask & (1 << button.index) != 0;
+            rig.link.lastFrame!.onMask & (1 << button.index) != 0;
         // The all-tracks assignment reads active only once every recorded
         // track plays reversed.
         expect(lit(PedalButton.stop), isFalse);

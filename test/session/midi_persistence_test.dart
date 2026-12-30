@@ -323,12 +323,13 @@ void main() {
       );
       expect(bundle.session.monitors.single.volume, closeTo(.2, .0001));
       expect(bundle.session.trackPans[0], -.25);
-      expect(bundle.session.inputSetup.pan[2], -.25);
-      expect(bundle.session.inputSetup.pairs[0], -.25);
+      expect(bundle.session.inputPans[2], -.25);
       expect(bundle.session.outputSetup.level[0], .2);
       expect(bundle.session.outputSetup.balance[0], -.25);
       final capture = performanceChainsFromLooper(looper);
-      expect(capture.monitors.single.volume, closeTo(.8, .0001));
+      // Both inputs of the linked pair, as heard.
+      expect(capture.monitors.map((monitor) => monitor.input), [0, 1]);
+      expect(capture.monitors.first.volume, closeTo(.8, .0001));
       final boot = await settings.loadMixSettings('session test rig');
       expect(boot.laneLevels[(0, 0)], closeTo(.2, .0001));
       expect(boot.monitorLevels[0], closeTo(.2, .0001));
@@ -357,7 +358,6 @@ void main() {
         await sessions.bundlePathOf(await idOf('released MIDI')),
       );
       expect(afterRelease.session.monitors.single.volume, closeTo(.2, .0001));
-      expect(afterRelease.session.inputSetup.pairs[0], -.25);
       await control?.close();
       control = null;
       await cubit.open(await idOf('held MIDI'));

@@ -19,9 +19,12 @@ import 'package:segno_engine/segno_engine.dart'
         EngineResult,
         GridDivision,
         LatencyState,
+        LoopQuantize,
+        LoopQuantizeNote,
         LoopbackInfo,
         LoopbackKind,
         LooperMode,
+        MonitorThrough,
         PitchMode,
         PluginEffect,
         PluginRef,
@@ -53,9 +56,15 @@ class _MuteBootEngine extends FakeAudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) => muted
       ? le.EngineResult.invalid
-      : super.setLaneMute(muted: muted, channel: channel, lane: lane);
+      : super.setLaneMute(
+          muted: muted,
+          channel: channel,
+          lane: lane,
+          byStop: byStop,
+        );
 }
 
 class _DecayBootEngine extends FakeAudioEngine {
@@ -697,6 +706,8 @@ void main() {
         expect(repository.defaultFollowTempo, isTrue);
         expect(repository.trackFollowTempoOverrides, isEmpty);
         expect(repository.defaultPitchMode, PitchMode.unchanged);
+        expect(repository.defaultLoopQuantize, LoopQuantize.off);
+        expect(repository.trackLoopQuantizeOverrides, isEmpty);
         expect(repository.followTempoSettingsSettled, isTrue);
         // Absent defaults never materialize stored keys.
         expect(
@@ -719,6 +730,15 @@ void main() {
           channel: 5,
           followsSpeed: false,
         );
+        const eighths = LoopQuantize(LoopQuantizeNote.eighth, amount: 75);
+        await settings.restoreLoopQuantizeCheckpoint(
+          channel: null,
+          code: eighths.code,
+        );
+        await settings.restoreLoopQuantizeCheckpoint(
+          channel: 6,
+          code: LoopQuantize.off.code,
+        );
         final result = await tryAutoStartEngine(
           repository: repository,
           settings: settings,
@@ -731,6 +751,22 @@ void main() {
         expect(repository.trackPitchModeOverrides, {5: PitchMode.unchanged});
         expect(repository.followTempoSettingsSettled, isTrue);
         expect(repository.pitchModeSettingsSettled, isTrue);
+        expect(repository.defaultLoopQuantize, eighths);
+        expect(repository.trackLoopQuantizeOverrides, {6: LoopQuantize.off});
+        expect(repository.loopQuantizeSettingsSettled, isTrue);
+      });
+
+      test('an unknown stored Quantize code leaves it off and audio still '
+          'opens', () async {
+        await settings.restoreLoopQuantizeCheckpoint(channel: 1, code: 9100);
+        final result = await tryAutoStartEngine(
+          repository: repository,
+          settings: settings,
+          mixSettings: testMixSettings(repository, settings: settings),
+        );
+        expect(result.started, isTrue);
+        expect(repository.defaultLoopQuantize, LoopQuantize.off);
+        expect(repository.trackLoopQuantizeOverrides, isEmpty);
       });
     });
 
@@ -1267,48 +1303,45 @@ void main() {
       expect(engine.laneOutput[(1, 0)], 0x4);
     });
 
-    test(
-      'refuses a saved half-pair instead of silently changing sources',
-      () async {
-        await settings.saveAudioConfig(
-          const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
-        );
-        await settings.seedInputSetup('Fake Device', (
-          trimDb: <int, double>{},
-          pan: <int, double>{},
-          pairs: {0: 0.2},
-        ));
-        engine.nextSnapshot = const EngineSnapshot(
-          isRunning: true,
-          sampleRate: 48000,
-          bufferFrames: 128,
-          inputChannels: 2,
-          outputChannels: 2,
-          framesProcessed: 0,
-          xrunCount: 0,
-          inputRms: 0,
-          inputPeak: 0,
-          outputRms: 0,
-          latencyState: le.LatencyState.idle,
-          measuredLatencyMs: -1,
-          tracks: _emptyTrackSlots,
-        );
+    test('a saved pair over tracks that record one side of it starts, and '
+        'changes neither', () async {
+      await settings.saveAudioConfig(
+        const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
+      );
+      await settings.seedInputSetup('Fake Device', (
+        trimDb: <int, double>{},
+        pan: <int, double>{},
+        pairs: {0: 0.2},
+      ));
+      engine.nextSnapshot = const EngineSnapshot(
+        isRunning: true,
+        sampleRate: 48000,
+        bufferFrames: 128,
+        inputChannels: 2,
+        outputChannels: 2,
+        framesProcessed: 0,
+        xrunCount: 0,
+        inputRms: 0,
+        inputPeak: 0,
+        outputRms: 0,
+        latencyState: le.LatencyState.idle,
+        measuredLatencyMs: -1,
+        tracks: _emptyTrackSlots,
+      );
 
-        final started = await tryAutoStartEngine(
-          mixSettings: testMixSettings(repository, settings: settings),
-          repository: repository,
-          settings: settings,
-        );
+      final started = await tryAutoStartEngine(
+        mixSettings: testMixSettings(repository, settings: settings),
+        repository: repository,
+        settings: settings,
+      );
 
-        expect(started.started, isFalse);
-        expect(engine.stopCalls, greaterThan(0));
-        expect(repository.inputSetup.pairs, isEmpty);
-        expect(
-          (await settings.loadMixSettings('Fake Device')).inputSetup.pairs,
-          {0: 0.2},
-        );
-      },
-    );
+      expect(started.started, isTrue);
+      expect(repository.inputSetup.pairs, {0: 0.2});
+      expect(repository.laneCount(0), 1);
+      expect((await settings.loadMixSettings('Fake Device')).inputSetup.pairs, {
+        0: 0.2,
+      });
+    });
 
     for (final key in [
       'looper.mode',
@@ -1581,6 +1614,41 @@ void main() {
       final mintedId = persisted.entries.single.slotId;
       expect(mintedId, isNotNull);
       expect(mintedId, repository.laneEffects(0, 0).single.slotId);
+    });
+
+    test("restores when each track's effects are heard on its inputs, and "
+        'reads a value it does not know as off (SEG-125)', () async {
+      await settings.saveAudioConfig(
+        const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
+      );
+      await settings.saveTrackMonitorThrough(0, 'recording');
+      await settings.saveTrackMonitorThrough(1, 'sideways');
+      await settings.saveTrackMonitorThrough(2, 'armed');
+      engine.nextSnapshot = const EngineSnapshot(
+        isRunning: true,
+        sampleRate: 48000,
+        bufferFrames: 128,
+        framesProcessed: 0,
+        xrunCount: 0,
+        inputRms: 0,
+        inputPeak: 0,
+        outputRms: 0,
+        latencyState: le.LatencyState.idle,
+        measuredLatencyMs: -1,
+        tracks: _emptyTrackSlots,
+      );
+
+      final result = await tryAutoStartEngine(
+        mixSettings: testMixSettings(repository, settings: settings),
+        repository: repository,
+        settings: settings,
+      );
+
+      expect(result.started, isTrue);
+      expect(repository.allMonitorThrough(), {
+        0: MonitorThrough.recording,
+        2: MonitorThrough.armed,
+      });
     });
 
     test('restores an ENVELOPE lane chain — flag + inheritance meta ride the '

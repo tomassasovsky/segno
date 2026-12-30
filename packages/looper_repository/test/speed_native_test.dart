@@ -118,11 +118,7 @@ void main() {
       empty.pump(frames: 64);
       emptyTicks.add(null);
       expect(emptyRepository.state.speed, SpeedFactor.normal);
-      // On a rig this fresh the repository's own gate still waits for its
-      // record-timing and mix settings to settle (notReady); what matters
-      // here is that Speed does not refuse the take.
-      expect(emptyRepository.record(), isNot(EngineResult.transformed));
-      expect(empty.record(), le.EngineResult.ok);
+      expect(emptyRepository.record(), EngineResult.ok);
       empty.pump(frames: 1);
       expect(empty.snapshot().tracks[0].state, le.TrackState.recording);
     },

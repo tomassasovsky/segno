@@ -37,10 +37,11 @@
 #include <string.h>
 
 #include "engine_core.h"
+#include "engine_take.h"
 #include "rt_alloc.h" /* le_rt_alloc(_prefaulted) / le_rt_prefault / le_rt_free */
 #include "segno_engine_api.h"
 #include "instrument_devices.h"
-#include "impulse_voice.h"   /* le_impulse_begin_samples & co. */
+#include "instrument_rack.h"  /* le_rack_begin & co. */
 #include "sampler_voice.h"   /* le_sampler_begin_samples & co. */
 #include "wavetable_voice.h" /* le_wavetable_prepare_table */
 #include "synth_voice.h"
@@ -167,19 +168,23 @@ int le_instruments_create(le_engine* e) {
 }
 
 void le_instruments_destroy(le_engine* e) {
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) le_fx_slot_clear(&e->inst_fx[k]);
   le_rt_free(e->synth);
   le_rt_free(e->inst_bus);
   e->synth = NULL;
   e->inst_bus = NULL;
   for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
-    /* the sample player's samples live apart from its instances */
+    /* samples live apart from the instances that play them */
     for (int k = 0; e->dev[i] != NULL && le_inst_devices[i].id == LE_INST_DEVICE_SAMPLER &&
                     k < LE_MAX_INSTRUMENTS; ++k) {
       le_sampler_free_samples((le_sampler*)dev_at(e, i, k));
     }
-    for (int k = 0; e->dev[i] != NULL && le_inst_devices[i].id == LE_INST_DEVICE_IMPULSE &&
+    for (int k = 0; e->dev[i] != NULL && k < LE_MAX_INSTRUMENTS; ++k) {
+      le_pad_samples_free(le_inst_device_pads(le_inst_devices[i].id, dev_at(e, i, k)));
+    }
+    for (int k = 0; e->dev[i] != NULL && le_inst_devices[i].id == LE_INST_DEVICE_RACK &&
                     k < LE_MAX_INSTRUMENTS; ++k) {
-      le_impulse_free_samples((le_impulse*)dev_at(e, i, k));
+      le_rack_free_sets((le_rack*)dev_at(e, i, k));
     }
     le_rt_free(e->dev[i]);
     e->dev[i] = NULL;
@@ -199,6 +204,7 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
   e->inst_seq = 0;
   atomic_store_explicit(&e->a_inst_seq_pub, 0u, memory_order_relaxed);
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+    le_fx_slot_clear(&e->inst_fx[k]);
     e->inst_patch_requested[k] = -1;
     e->inst_param_seen[k] = 0;
     atomic_store_explicit(&e->a_inst_param_rev[k], 0u, memory_order_relaxed);
@@ -426,76 +432,154 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
   return LE_OK;
 }
 
+LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t slot,
+                                                   const int32_t* effects, int32_t count,
+                                                   const float* values,
+                                                   const le_inst_fx_sound* sounds) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  return le_fx_slot_set(&engine->inst_fx[slot], engine->inst_dev_rate, effects, count, values,
+                        sounds);
+}
+
+LE_EXPORT int32_t le_engine_set_instrument_effect_params(le_engine* engine, int32_t slot,
+                                                         int32_t index, int32_t effect,
+                                                         const float* values) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  return le_fx_slot_set_params(&engine->inst_fx[slot], index, effect, values);
+}
+
+static le_rack* rack_at(le_engine* e, int32_t slot) {
+  return (le_rack*)le_instruments_device(e, LE_INST_DEVICE_RACK, slot);
+}
+
+void le_instruments_collect(le_engine* e) {
+  if (rack_at(e, 0) == NULL) return;
+  for (int32_t k = 0; k < LE_MAX_INSTRUMENTS; ++k) le_rack_collect(rack_at(e, k));
+}
+
+/* The instance of `device` that slot `slot` plays, or with `chain` 0 or more
+ * that chain of the rack begun on it; NULL when there is none. */
+static void* instance_at(le_engine* e, int32_t device, int32_t slot, int32_t chain) {
+  if (e == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS || chain < -1) return NULL;
+  if (chain >= 0) return le_rack_chain_device(rack_at(e, slot), chain, device);
+  return le_instruments_device(e, device, slot);
+}
+
 LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t slot,
-                                                     int32_t osc, const float* samples,
+                                                     int32_t chain, int32_t osc,
+                                                     const float* samples,
                                                      int32_t frames) {
-  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS || osc < 0 || osc > 1 ||
-      frames < 0 || frames > LE_WT_FRAMES_MAX || (frames > 0 && samples == NULL)) {
+  le_wavetable* w = (le_wavetable*)instance_at(engine, LE_INST_DEVICE_WAVETABLE, slot, chain);
+  if (w == NULL || osc < 0 || osc > 1 || frames < 0 || frames > LE_WT_FRAMES_MAX || (frames > 0 && samples == NULL)) {
     return LE_ERR_INVALID;
   }
-  const le_inst_device* dv = le_inst_device_find(LE_INST_DEVICE_WAVETABLE);
-  le_wavetable* w = (le_wavetable*)dev_at(engine, (int)(dv - le_inst_devices), slot);
   return le_wavetable_prepare_table(w, osc, samples, frames) == 0 ? LE_OK : LE_ERR_INVALID;
 }
 
-/* Slot k's sample player, or NULL for a bad engine or slot. */
-static le_sampler* sampler_at(le_engine* e, int32_t slot) {
-  if (e == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return NULL;
-  return (le_sampler*)le_instruments_device(e, LE_INST_DEVICE_SAMPLER, slot);
+
+/* Whether the memory has room for one sample, old Undo steps given up for it. A
+ * bad size is left to the device to refuse. */
+static int sample_fits(le_engine* e, int32_t frames, int32_t channels, int is16) {
+  if (frames < 1 || channels < 1 || channels > 2) return 1;
+  return le_take_room(e, (int64_t)frames * channels *
+                             (int64_t)(is16 ? sizeof(int16_t) : sizeof(float))) == LE_OK;
 }
 
 static int32_t sampler_result(int32_t r) {
   return r == 0 ? LE_OK : r == -2 ? LE_ERR_CAPACITY : LE_ERR_INVALID;
 }
 
-LE_EXPORT int32_t le_engine_begin_instrument_samples(le_engine* engine, int32_t slot) {
-  le_sampler* d = sampler_at(engine, slot);
+LE_EXPORT int32_t le_engine_begin_instrument_samples(le_engine* engine, int32_t slot,
+                                                     int32_t chain) {
+  le_sampler* d = (le_sampler*)instance_at(engine, LE_INST_DEVICE_SAMPLER, slot, chain);
   return d == NULL ? LE_ERR_INVALID : sampler_result(le_sampler_begin_samples(d));
 }
 
 LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slot,
-                                                  const float* zone, const int16_t* int16,
+                                                  int32_t chain, const float* zone, const int16_t* int16,
                                                   const float* float32, int32_t frames,
                                                   int32_t channels, double sample_rate,
                                                   const int32_t* markers,
-                                                  int32_t marker_count) {
-  le_sampler* d = sampler_at(engine, slot);
+                                                  int32_t marker_count,
+                                                  const le_sampler_warp* warp) {
+  le_sampler* d = (le_sampler*)instance_at(engine, LE_INST_DEVICE_SAMPLER, slot, chain);
   if (d == NULL) return LE_ERR_INVALID;
+  if (!sample_fits(engine, frames, channels, int16 != NULL)) return LE_ERR_CAPACITY;
   return sampler_result(le_sampler_add_sample(d, zone, int16, float32, frames, channels,
-                                              sample_rate, markers, marker_count));
+                                              sample_rate, markers, marker_count, warp));
 }
 
-LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot) {
-  le_sampler* d = sampler_at(engine, slot);
+LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot,
+                                                      int32_t chain) {
+  le_sampler* d = (le_sampler*)instance_at(engine, LE_INST_DEVICE_SAMPLER, slot, chain);
   return d == NULL ? LE_ERR_INVALID : sampler_result(le_sampler_commit_samples(d));
 }
 
-/* Slot k's drum sampler, or NULL for a bad engine or slot. */
-static le_impulse* impulse_at(le_engine* e, int32_t slot) {
-  if (e == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return NULL;
-  return (le_impulse*)le_instruments_device(e, LE_INST_DEVICE_IMPULSE, slot);
+
+/* The pad samples of the instance of `device`, or NULL. */
+static le_pad_samples* pads_at(le_engine* e, int32_t device, int32_t slot, int32_t chain) {
+  return le_inst_device_pads(device, instance_at(e, device, slot, chain));
 }
 
-LE_EXPORT int32_t le_engine_begin_impulse_samples(le_engine* engine, int32_t slot) {
-  le_impulse* d = impulse_at(engine, slot);
-  return d == NULL ? LE_ERR_INVALID : sampler_result(le_impulse_begin_samples(d));
+LE_EXPORT int32_t le_engine_begin_pad_samples(le_engine* engine, int32_t device, int32_t slot,
+                                              int32_t chain) {
+  return sampler_result(le_pad_samples_begin(pads_at(engine, device, slot, chain)));
 }
 
-LE_EXPORT int32_t le_engine_add_impulse_sample(le_engine* engine, int32_t slot,
-                                               const double* zone, const int16_t* int16,
-                                               const float* float32, int32_t frames,
-                                               int32_t channels, int32_t sample_rate,
-                                               const int32_t* markers,
-                                               int32_t marker_count) {
-  le_impulse* d = impulse_at(engine, slot);
+LE_EXPORT int32_t le_engine_add_pad_sample(le_engine* engine, int32_t device, int32_t slot,
+                                           int32_t chain, const double* zone,
+                                           const int16_t* int16, const float* float32,
+                                           int32_t frames, int32_t channels,
+                                           int32_t sample_rate, const int32_t* markers,
+                                           int32_t marker_count) {
+  le_pad_samples* d = pads_at(engine, device, slot, chain);
   if (d == NULL) return LE_ERR_INVALID;
-  return sampler_result(le_impulse_add_sample(d, zone, int16, float32, frames, channels,
-                                              sample_rate, markers, marker_count));
+  if (!sample_fits(engine, frames, channels, int16 != NULL)) return LE_ERR_CAPACITY;
+  return sampler_result(le_pad_samples_add(d, zone, int16, float32, frames, channels,
+                                           sample_rate, markers, marker_count));
 }
 
-LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t slot) {
-  le_impulse* d = impulse_at(engine, slot);
-  return d == NULL ? LE_ERR_INVALID : sampler_result(le_impulse_commit_samples(d));
+LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device, int32_t slot,
+                                               int32_t chain) {
+  return sampler_result(le_pad_samples_commit(pads_at(engine, device, slot, chain)));
+}
+
+LE_EXPORT int32_t le_engine_begin_instrument_rack(le_engine* engine, int32_t slot) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  return le_rack_begin(rack_at(engine, slot));
+}
+
+LE_EXPORT int32_t le_engine_add_rack_chain(le_engine* engine, int32_t slot,
+                                           const le_inst_chain* chain, const float* values) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  return le_rack_add_chain(rack_at(engine, slot), chain, values);
+}
+
+LE_EXPORT int32_t le_engine_set_rack_chain_effects(le_engine* engine, int32_t slot,
+                                                   int32_t chain, const int32_t* effects,
+                                                   int32_t count, const float* values,
+                                                   const le_inst_fx_sound* sounds) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  return le_rack_set_effects(rack_at(engine, slot), chain, effects, count, values, sounds);
+}
+
+LE_EXPORT int32_t le_engine_set_rack_chain_note_effects(le_engine* engine, int32_t slot,
+                                                        int32_t chain, const int32_t* effects,
+                                                        int32_t count, const float* values) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  return le_rack_set_note_effects(rack_at(engine, slot), chain, effects, count, values);
+}
+
+LE_EXPORT int32_t le_engine_commit_instrument_rack(le_engine* engine, int32_t slot) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  return le_rack_commit(rack_at(engine, slot));
 }
 
 LE_EXPORT int32_t le_engine_set_instrument_param(le_engine* engine, int32_t slot,
@@ -831,6 +915,7 @@ void le_instruments_apply_command(le_engine* e, const le_command* cmd) {
       if (cmd->arg_i >= 0 && cmd->arg_i < LE_MAX_INSTRUMENTS) {
         le_synth_cut(s, cmd->arg_i);
         cut_devices(e, cmd->arg_i);
+        le_fx_slot_cut(&e->inst_fx[cmd->arg_i]);
       }
       break;
     default:
@@ -1010,6 +1095,7 @@ void le_instruments_midi_event(le_engine* e, int32_t port,
 }
 
 void le_instruments_cut(le_engine* e) {
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) le_fx_slot_cut(&e->inst_fx[k]);
   if (e->synth != NULL) le_synth_cut((le_synth*)e->synth, -1);
   for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
     if (e->dev[i] == NULL) return;
@@ -1246,6 +1332,48 @@ void le_instruments_apply(le_engine* e) {
   drain_events(e, s);
 }
 
+/* Where the song is at the first frame of the block: in its loop, in the
+ * count-in or the take before it, or on the click. Without any of them
+ * nothing says where a beat is. */
+static le_inst_beat song_beat(le_engine* e) {
+  const double sr = e->sample_rate > 0 ? e->sample_rate : 48000;
+  const float set = load_f32(&e->a_tempo_bpm_bits);
+  if (set > 0.0f) e->inst_tempo = set;
+  const float bpm = e->inst_tempo > 0.0f ? e->inst_tempo : 120.0f;
+  int32_t num = load_i32(&e->a_ts_num), den = load_i32(&e->a_ts_den);
+  if (num <= 0) num = 4;
+  if (den <= 0) den = 4;
+  const double unit = 4.0 / den;
+  le_inst_beat b = {
+      .bpm = bpm * (float)unit, .frame = (double)bpm / 60.0 / sr * unit, .bar = num * unit};
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  if (e->count_in_total > 0) {
+    b.at = (double)(e->count_in_elapsed - e->count_in_total) * b.frame;
+    b.running = !e->clock_wait;
+    return b;
+  }
+  if (e->clock.length > 0) {
+    /* not the transport_held latch, which clears only after the first frame */
+    if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG || le_transport_held(e)) return b;
+    if (e->grid_total_beats > 0) b.frame = e->grid_total_beats * unit / e->clock.length;
+    b.at = e->clock.position * b.frame;
+    b.lap = e->clock.length * b.frame;
+    b.running = 1;
+    return b;
+  }
+  for (int32_t t = 0; t < e->track_count && !b.running; ++t) {
+    if (load_i32(&e->tracks[t].a_state) != LE_TRACK_RECORDING) continue;
+    b.at = (double)e->tracks[t].record_pos * b.frame;
+    b.running = 1;
+  }
+  if (!b.running && e->click_free_running && e->click_free_fpb > 0) {
+    b.at = (e->click_free_beat + (double)e->click_free_frame / e->click_free_fpb) * unit;
+    b.lap = b.bar;
+    b.running = 1;
+  }
+  return b;
+}
+
 void le_instruments_render(le_engine* e, uint32_t frames) {
   le_synth* s = (le_synth*)e->synth;
   /* The buses hold this block's audio (silence included) unless the block
@@ -1262,7 +1390,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
   int any = le_synth_fading(s) > 0;
   for (int k = 0; k < LE_MAX_INSTRUMENTS && !any; ++k) {
     any = (s->inst[k].patch >= 0 && le_synth_active(s, k) > 0) ||
-          e->inst_device[k] != LE_INST_DEVICE_NONE;
+          e->inst_device[k] != LE_INST_DEVICE_NONE || le_fx_slot_live(&e->inst_fx[k]);
     for (int i = 0; i < LE_INST_DEVICE_COUNT && !any; ++i) {
       if (!e->inst_dev_used[k][i]) continue;
       const void* d = dev_at(e, i, k);
@@ -1306,7 +1434,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
     bus[k] = e->inst_bus + (int64_t)k * LE_INST_BUS_CHANNELS * LE_INST_BUS_FRAMES;
   }
   le_synth_render(s, bus, LE_MAX_INSTRUMENTS, (int32_t)frames);
-  const float bpm = load_f32(&e->a_tempo_bpm_bits);
+  const le_inst_beat beat = song_beat(e);
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
     float* right = bus[k] + LE_INST_BUS_FRAMES;
     memcpy(right, bus[k], sizeof(float) * (size_t)frames);
@@ -1318,7 +1446,8 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
       const le_inst_device* dv = &le_inst_devices[i];
       void* d = dev_at(e, i, k);
       if (e->inst_device[k] != dv->id && dv->active(d) == 0 && dv->fading(d) == 0) continue;
-      if (bpm > 0.0f) dv->set_tempo(d, bpm);
+      dv->set_tempo(d, beat.bpm);
+      if (dv->id == LE_INST_DEVICE_RACK) le_rack_set_beat((le_rack*)d, &beat);
       float dl[256], dr[256];
       for (uint32_t f0 = 0; f0 < frames; f0 += 256) {
         const uint32_t n = frames - f0 < 256 ? frames - f0 : 256;
@@ -1328,6 +1457,9 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
           right[f0 + j] += dr[j];
         }
       }
+    }
+    if (le_fx_slot_live(&e->inst_fx[k])) {
+      le_fx_slot_process(&e->inst_fx[k], bus[k], right, (int32_t)frames, &beat);
     }
     float peak = 0.0f;
     for (uint32_t f = 0; f < frames; ++f) {

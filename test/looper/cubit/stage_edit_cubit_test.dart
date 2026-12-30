@@ -1,5 +1,7 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart'
+    show FxAddress, FxStage;
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 
@@ -11,6 +13,22 @@ void main() {
       final cubit = StageEditCubit();
       addTearDown(cubit.close);
       expect(cubit.state.open, isFalse);
+    });
+
+    test('shows the effects of its own chain, on that tab with nothing over '
+        'them', () {
+      const address = FxAddress(stage: FxStage.track, index: 1);
+      const other = FxAddress(stage: FxStage.track, index: 2);
+      const open = StageEditState(destination: track);
+      expect(open.showsEffects(address), isTrue);
+      expect(open.showsEffects(other), isFalse);
+      for (final state in const [
+        StageEditState(),
+        StageEditState(destination: track, tab: StageEditTab.mix),
+        StageEditState(destination: track, adding: true),
+      ]) {
+        expect(state.showsEffects(address), isFalse);
+      }
     });
 
     blocTest<StageEditCubit, StageEditState>(

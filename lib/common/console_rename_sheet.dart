@@ -10,11 +10,9 @@ import 'package:segno/theme/theme.dart';
 /// Asks for a new name, starting from [current]; resolves to the trimmed name,
 /// or null if it was cancelled.
 ///
-/// The console has **one keyboard**, and it is built into this sheet — the
-/// same reason `showNetworkPasswordSheet` holds its own. The app-wide
-/// keyboard host is driven by *field focus*, so a dialog holding a real
-/// `TextField` would summon a second keyboard panel underneath a dialog that
-/// is itself trying to centre in what is left of the screen.
+/// The keyboard is built into this sheet, as it is into
+/// `showNetworkPasswordSheet`: the console has no input method, so a
+/// [TextField] on it cannot be typed into.
 ///
 /// Every console rename comes through here — the stage's
 /// `showRenameTrackDialog` included, which the pen draws with this keyboard
@@ -24,8 +22,7 @@ import 'package:segno/theme/theme.dart';
 /// Built for track names, generalised the moment a second thing needed naming.
 /// The parameters are exactly what the two callers actually differ on —
 /// [title], the [subtitle] that says WHICH thing this is, the announced
-/// [fieldLabel], and [allowEmpty]. [routeSettings] is an optional name so a
-/// host can pop this sheet without also popping whatever sits underneath.
+/// [fieldLabel], and [allowEmpty].
 Future<String?> showConsoleRenameSheet(
   BuildContext context, {
   required String title,
@@ -36,13 +33,9 @@ Future<String?> showConsoleRenameSheet(
   String? actionLabel,
   bool capsLock = false,
   bool allowEmpty = false,
-  bool useRootNavigator = false,
-  RouteSettings? routeSettings,
   Future<String?> Function(String name)? onSave,
 }) => showKeyboardPanel<String>(
   context,
-  useRootNavigator: useRootNavigator,
-  routeSettings: routeSettings,
   builder: (_) => _ConsoleRenameSheet(
     title: title,
     subtitle: subtitle,
@@ -89,10 +82,29 @@ class _ConsoleRenameSheetState extends State<_ConsoleRenameSheet> {
   bool _saving = false;
   String? _saveError;
 
-  void _type(String key) => setState(() => _name += key);
+  void _type(String key) {
+    if (_saving) return;
+    setState(() => _name += key);
+  }
+
+  void _clear() {
+    if (_saving) return;
+    setState(() => _name = '');
+  }
+
+  /// Closes this sheet and nothing else: not the page under it once the sheet
+  /// is on its way out, nor something opened over it.
+  void _close([String? name]) {
+    final route = ModalRoute.of(context)! as ModalRoute<String>;
+    if (route.isCurrent) {
+      Navigator.of(context).pop(name);
+    } else if (route.isActive) {
+      Navigator.of(context).removeRoute(route, name);
+    }
+  }
 
   void _backspace() {
-    if (_name.isEmpty) return;
+    if (_saving || _name.isEmpty) return;
     setState(() => _name = _name.substring(0, _name.length - 1));
   }
 
@@ -129,8 +141,7 @@ class _ConsoleRenameSheetState extends State<_ConsoleRenameSheet> {
         return;
       }
     }
-    if (!mounted) return;
-    Navigator.of(context).pop(trimmed);
+    if (mounted) _close(trimmed);
   }
 
   /// Physical keys too — for desktop builds, and for a console with a USB
@@ -149,7 +160,7 @@ class _ConsoleRenameSheetState extends State<_ConsoleRenameSheet> {
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.escape) {
-      Navigator.of(context).pop();
+      _close();
       return KeyEventResult.handled;
     }
     final character = event.character;
@@ -171,25 +182,34 @@ class _ConsoleRenameSheetState extends State<_ConsoleRenameSheet> {
         cancelKey: const Key('console_rename_cancel'),
         title: widget.title,
         subtitle: widget.subtitle,
-        onCancel: () => Navigator.of(context).pop(),
+        onCancel: _close,
         field: KeyboardField(
           text: _name,
           label: widget.fieldLabel,
           textKey: const Key('console_rename_field'),
-          onClear: () => setState(() => _name = ''),
+          onClear: _clear,
         ),
         note: error ?? widget.hint,
         noteColor: error == null
             ? context.setupPalette.faint
             : context.setupPalette.red,
         noteKey: error == null ? null : const Key('console_rename_error'),
-        keys: OnScreenKeyboard(
-          layout: OnScreenKeyboardLayout.text,
-          capsLock: widget.capsLock,
-          doneLabel: widget.actionLabel ?? l10n.save,
-          onKey: _type,
-          onBackspace: _backspace,
-          onDone: () => unawaited(_submit()),
+        // The keys wait while the name is saved; Cancel does not.
+        keys: IgnorePointer(
+          ignoring: _saving,
+          child: AnimatedOpacity(
+            opacity: _saving ? 0.4 : 1,
+            duration: const Duration(milliseconds: 150),
+            curve: Curves.easeOut,
+            child: OnScreenKeyboard(
+              layout: OnScreenKeyboardLayout.text,
+              capsLock: widget.capsLock,
+              doneLabel: widget.actionLabel ?? l10n.save,
+              onKey: _type,
+              onBackspace: _backspace,
+              onDone: () => unawaited(_submit()),
+            ),
+          ),
         ),
       ),
     );

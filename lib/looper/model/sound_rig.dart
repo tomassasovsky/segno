@@ -11,6 +11,8 @@ class SoundRig extends Equatable {
     required this.inputs,
     required this.instruments,
     required this.sources,
+    required this.pairs,
+    required this.halved,
     required this.channels,
     required this.buses,
     required this.outputChannels,
@@ -35,6 +37,12 @@ class SoundRig extends Equatable {
               (input: source.source, paired: false),
       ],
       sources: state.liveSources,
+      pairs: {...pairs.keys},
+      halved: {
+        if (present)
+          for (final left in pairs.keys)
+            if (left + 1 >= state.status.inputChannels) left,
+      },
       channels: [for (final track in state.tracks) track.channel],
       buses: present ? state.outputBusCount : 0,
       outputChannels: present ? state.status.outputChannels : 0,
@@ -50,6 +58,34 @@ class SoundRig extends Equatable {
   /// Every live source's name and kind, for `AppLocalizations.inputName`.
   final List<LiveSource> sources;
 
+  /// The left jacks of the stereo pairs.
+  final Set<int> pairs;
+
+  /// The left jacks of the pairs whose right one the interface lacks.
+  final Set<int> halved;
+
+  /// What [route] records that this rig does not have, in order and with a
+  /// stereo pair once: a jack past the interface's own, or a removed
+  /// instrument. The track keeps it, and it works again when it is back.
+  /// With no interface open nothing is missing from it.
+  List<int> missingFrom(TrackRoute route) => [
+    for (final input in {for (final each in route.inputs) _shown(each)})
+      if (lacks(input)) input,
+  ];
+
+  /// Whether an interface is open and does not have [input], a stereo pair by
+  /// its left.
+  bool lacks(int input) => (buses > 0 || inputs.isNotEmpty) && !has(input);
+
+  /// Whether [input] is one of its inputs or instruments, a stereo pair by
+  /// its left and only with both of its jacks.
+  bool has(int input) =>
+      !halved.contains(input) &&
+      [...inputs, ...instruments].any((source) => source.input == input);
+
+  int _shown(int input) =>
+      input.isOdd && pairs.contains(input - 1) ? input - 1 : input;
+
   /// The tracks.
   final List<int> channels;
 
@@ -64,6 +100,8 @@ class SoundRig extends Equatable {
     inputs,
     instruments,
     sources,
+    pairs,
+    halved,
     channels,
     buses,
     outputChannels,

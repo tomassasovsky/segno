@@ -837,6 +837,7 @@ class BoardLinkRow extends StatelessWidget {
     required this.onTap,
     this.value,
     this.sub,
+    this.leading,
     this.last = false,
     this.autofocus = false,
     super.key,
@@ -847,6 +848,9 @@ class BoardLinkRow extends StatelessWidget {
 
   /// The line under the name.
   final String? sub;
+
+  /// Before the name, with its own space around it (a control's dot).
+  final Widget? leading;
 
   /// What it is set to.
   final String? value;
@@ -887,14 +891,25 @@ class BoardLinkRow extends StatelessWidget {
           // The value sits against the chevron, as the boards draw it.
           Expanded(
             flex: 3,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 3,
+            child: Row(
               children: [
-                BoardText(label, size: 23, weight: FontWeight.w700),
-                if (sub case final sub?)
-                  BoardText(sub, size: 18, color: context.stagePalette.muted),
+                ?leading,
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 3,
+                    children: [
+                      BoardText(label, size: 23, weight: FontWeight.w700),
+                      if (sub case final sub?)
+                        BoardText(
+                          sub,
+                          size: 18,
+                          color: context.stagePalette.muted,
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -1077,7 +1092,7 @@ class BoardToggle extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: on
                     ? context.stagePalette.band
-                    : context.stagePalette.keyLabel,
+                    : context.stagePalette.knobOff,
               ),
             ),
           ),

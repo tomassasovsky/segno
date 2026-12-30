@@ -255,7 +255,9 @@ class SystemSheet extends StatelessWidget {
     required this.title,
     required this.child,
     required this.actions,
+    this.foot,
     this.width = 1080,
+    this.height,
     super.key,
   });
 
@@ -268,8 +270,15 @@ class SystemSheet extends StatelessWidget {
   /// The foot row, 14 px apart; a [Spacer] pushes the rest to the right.
   final List<Widget> actions;
 
+  /// A lesser choice, centred under [actions] and a thin line.
+  final Widget? foot;
+
   /// The sheet's width.
   final double width;
+
+  /// The sheet's height, with [child] in the room the rest leaves; or null
+  /// for its contents'.
+  final double? height;
 
   @override
   Widget build(BuildContext context) {
@@ -282,6 +291,7 @@ class SystemSheet extends StatelessWidget {
         type: MaterialType.transparency,
         child: Container(
           width: width,
+          height: height,
           padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
           decoration: BoxDecoration(
             color: context.systemPalette.sheet,
@@ -296,7 +306,7 @@ class SystemSheet extends StatelessWidget {
             ],
           ),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: height == null ? MainAxisSize.min : MainAxisSize.max,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               AppText(
@@ -309,9 +319,18 @@ class SystemSheet extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 36),
-              child,
+              if (height == null) child else Expanded(child: child),
               const SizedBox(height: 28),
               Row(spacing: 14, children: actions),
+              if (foot case final foot?) ...[
+                const SizedBox(height: 36),
+                ColoredBox(
+                  color: context.systemPalette.line,
+                  child: const SizedBox(height: 2),
+                ),
+                const SizedBox(height: 20),
+                Center(child: foot),
+              ],
             ],
           ),
         ),
@@ -322,7 +341,7 @@ class SystemSheet extends StatelessWidget {
 
 /// A button on a sheet or a system screen: 64 px high (or [height]), the
 /// [primary] one filled in ink, the [destructive] one in red, the others
-/// outlined.
+/// outlined, or only their label when [quiet].
 class SystemButton extends StatelessWidget {
   /// Creates a [SystemButton].
   const new({
@@ -330,11 +349,13 @@ class SystemButton extends StatelessWidget {
     required this.onPressed,
     this.primary = false,
     this.destructive = false,
+    this.quiet = false,
     this.height = 64,
     this.padding = 28,
     this.autofocus = false,
     super.key,
-  }) : assert(!(primary && destructive), 'A button has one fill.');
+  }) : assert(!(primary && destructive), 'A button has one fill.'),
+       assert(!quiet || !(primary || destructive), 'A quiet one has no fill.');
 
   /// The caption, and the announced label.
   final String label;
@@ -347,6 +368,9 @@ class SystemButton extends StatelessWidget {
 
   /// Filled in red: the answer that deletes something.
   final bool destructive;
+
+  /// The label alone, muted, with no outline: a lesser choice.
+  final bool quiet;
 
   /// The button's height.
   final double height;
@@ -370,6 +394,8 @@ class SystemButton extends StatelessWidget {
         ? context.systemPalette.ground
         : destructive
         ? context.systemPalette.onDestructive
+        : quiet
+        ? context.stagePalette.muted
         : context.systemPalette.buttonInk;
     final button = Container(
       height: height,
@@ -378,7 +404,7 @@ class SystemButton extends StatelessWidget {
       decoration: BoxDecoration(
         color: fill,
         borderRadius: BorderRadius.circular(14),
-        border: filled
+        border: filled || quiet
             ? null
             : Border.all(color: context.systemPalette.line, width: 2),
       ),

@@ -1,13 +1,17 @@
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/testing.dart';
 
 /// A controllable in-memory [AudioEngine] for tests.
 ///
 /// Records interactions and returns scripted results/snapshots, so cubit and
 /// widget tests never touch the native audio device.
-class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
+class FakeAudioEngine
+    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
+    implements AudioEngine {
   // The audition voice (#1178): inert here.
   @override
   Future<AuditionStart> auditionStartFile(
@@ -345,6 +349,13 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   int _fadeRequest = 0;
 
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) => (result: EngineResult.invalid, request: 0);
+
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,
@@ -421,8 +432,8 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     () => lastTransposeInstall = (channel: channel, semitones: semitones),
   );
 
-  /// What the Follow tempo and Pitch settings admit and the receipt each
-  /// answers later (#1179), and every admitted call, in order.
+  /// What the Follow tempo, Pitch and Quantize settings admit and the receipt
+  /// each answers later (#1179), and every admitted call, in order.
   EngineResult settingAdmission = EngineResult.ok;
   EngineResult settingResult = EngineResult.ok;
   final List<({String kind, int? channel, Object? value})> settingCalls = [];
@@ -442,6 +453,14 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   @override
   RequestAdmission setPitchMode({int? channel, PitchMode? mode}) =>
       _admitSetting('pitch', channel, mode);
+
+  @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) =>
+      _admitSetting('quantize', channel, value);
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) =>
+      _admitSetting('quantizeBypass', null, bypassed);
 
   @override
   RequestAdmission setTransposeBypass({required bool bypassed}) =>
@@ -500,13 +519,37 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  /// Every [stopTrackWhen], in order.
+  final List<({int channel, TrackStop when, double fadeSeconds, bool last})>
+  trackStops = [];
+
+  @override
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool last = false,
+  }) {
+    trackStops.add((
+      channel: channel,
+      when: when,
+      fadeSeconds: fadeSeconds,
+      last: last,
+    ));
+    return EngineResult.ok;
+  }
+
+  /// The channels played with Track start Aligned, in order.
+  final List<int> alignedPlays = [];
+
   @override
   EngineResult spareTail({int channel = 0, int following = 0}) =>
       EngineResult.ok;
 
   @override
-  EngineResult play({int channel = 0}) {
+  EngineResult play({int channel = 0, bool aligned = false}) {
     playCalls++;
+    if (aligned) alignedPlays.add(channel);
     return EngineResult.ok;
   }
 
@@ -693,13 +736,18 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   /// Per-(channel, lane) mute passed to [setLaneMute].
   final Map<(int, int), bool> laneMute = {};
 
+  /// The mutes [setLaneMute] took as a Stop's, in order.
+  final List<(int, int)> stopMutes = [];
+
   @override
   EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     laneMute[(channel, lane)] = muted;
+    if (byStop) stopMutes.add((channel, lane));
     lastMuted = muted;
     return EngineResult.ok;
   }
@@ -817,6 +865,9 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   /// The number of [tapTempo] calls.
   int tapTempoCallCount = 0;
 
+  /// What [tapTempo] answers.
+  EngineResult tapTempoResult = EngineResult.ok;
+
   /// The last value passed to [setSyncTempo].
   bool? lastSyncTempo;
 
@@ -903,7 +954,7 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   @override
   EngineResult tapTempo() {
     tapTempoCallCount++;
-    return EngineResult.ok;
+    return tapTempoResult;
   }
 
   @override
@@ -1044,12 +1095,28 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  /// What [timingTrackGate] answers for each channel; open when unset.
+  final Map<int, LooperModeGate> timingTrackGates = {};
+
+  @override
+  LooperModeGate timingTrackGate({required int channel}) =>
+      timingTrackGates[channel] ?? LooperModeGate.open;
+
   /// The last channel passed to [crownPrimary].
   int? lastCrownedChannel;
 
   @override
   EngineResult crownPrimary({required int channel}) {
     lastCrownedChannel = channel;
+    return EngineResult.ok;
+  }
+
+  /// The last mask passed to [setRhythmTracks].
+  int? lastRhythmMask;
+
+  @override
+  EngineResult setRhythmTracks({required int mask}) {
+    lastRhythmMask = mask;
     return EngineResult.ok;
   }
 
@@ -1259,6 +1326,39 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     required bool enabled,
   }) {
     trackFxEnabled[(channel, index)] = enabled;
+    return EngineResult.ok;
+  }
+
+  /// The [setTrackMonitorThrough] calls, in order.
+  final List<(int, MonitorThrough)> monitorThroughCalls = [];
+
+  @override
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  }) {
+    monitorThroughCalls.add((channel, mode));
+    return EngineResult.ok;
+  }
+
+  /// The [setArmedTrack] calls, in order.
+  final List<int?> armedTrackCalls = [];
+
+  @override
+  EngineResult setArmedTrack(int? channel) {
+    armedTrackCalls.add(channel);
+    return EngineResult.ok;
+  }
+
+  /// Per-input flag passed to [setMonitorWhileRecording].
+  final Map<int, bool> monitorWhileRecording = {};
+
+  @override
+  EngineResult setMonitorWhileRecording({
+    required int input,
+    required bool enabled,
+  }) {
+    monitorWhileRecording[input] = enabled;
     return EngineResult.ok;
   }
 
@@ -1598,6 +1698,14 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return states;
   }
 
+  /// The Transpose render states this fake reports, keyed by channel;
+  /// anything unseeded reads as [LaneCacheState.live].
+  final Map<int, LaneCacheState> seededTransposeCacheStates = {};
+
+  @override
+  LaneCacheState transposeCacheState({required int channel}) =>
+      seededTransposeCacheStates[channel] ?? LaneCacheState.live;
+
   /// Per-output structural gate passed to [setOutputEnabled].
   final Map<int, bool> outputEnabled = {};
 
@@ -1620,6 +1728,14 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     trackVisualReads++;
     return Float32List(0);
   }
+
+  /// What [readLoopNotes] returns, by channel; a missing one has none and a
+  /// null one is still being looked for.
+  final loopNotes = <int, Float32List?>{};
+
+  @override
+  Float32List? readLoopNotes(int channel) =>
+      loopNotes.containsKey(channel) ? loopNotes[channel] : Float32List(0);
 
   @override
   Float32List exportTrack(int channel) => Float32List(0);
@@ -1712,6 +1828,9 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   TrackHistory exportHistory(int channel) => TrackHistory.none;
 
   @override
+  List<int> exportImageKeys(int channel) => const [];
+
+  @override
   EngineResult finalizeHistory(
     int channel,
     TrackHistory history, {
@@ -1778,6 +1897,9 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
   bool? _frozenPerfOutputMuted;
 
   @override
+  void perfNoteLoop(int channel, int rev) {}
+
+  @override
   EngineResult perfArm(PerfTarget target) {
     final captureDir = target.captureDir;
     lastPerfTarget = target;
@@ -1812,6 +1934,17 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     perfDisarmCalls++;
     if (!perfDisarmResult.isOk) return perfDisarmResult;
     if (publishPerfCommands) _publishedPerfArmed = false;
+    // The engine's last act for a take is its sidecar: without one, a take
+    // cannot be finalized.
+    if (lastPerfCaptureDir case final dir?
+        when Directory(dir).existsSync() &&
+            FileSystemEntity.typeSync('$dir/performance.json') ==
+                FileSystemEntityType.notFound) {
+      File('$dir/performance.json').writeAsStringSync(
+        '{"sample_rate": 48000, "channel_layout": {"master_channels": 2}, '
+        '"capture_frames": 0}',
+      );
+    }
     return EngineResult.ok;
   }
 
@@ -1879,6 +2012,24 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
 
   @override
   EngineResult cancelRender(int job) => EngineResult.invalid;
+
+  @override
+  RequestAdmission bounce(BounceRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
+  RequestAdmission recoverBounce(BounceRecovery request) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  BounceGroup? bounceGroup({required int channel, required bool redo}) =>
+      bounceGroups[(channel, redo: redo)];
+
+  @override
+  EngineResult withdrawBounce({required int channel}) => EngineResult.invalid;
+
+  /// What [bounceGroup] answers, by track and direction.
+  final Map<(int, {bool redo}), BounceGroup> bounceGroups = {};
 
   // --- Plugin hosting (scan: part 2; slots: part 3) ---
 
@@ -2073,6 +2224,7 @@ class _LengthSnapshot extends EngineSnapshot {
     required double? perfOutputLevel,
     required bool? perfOutputMuted,
   }) : super(
+         clockSync: engine.simulatedClock,
          isRunning: source.isRunning,
          sampleRate: source.sampleRate,
          bufferFrames: source.bufferFrames,
@@ -2088,6 +2240,7 @@ class _LengthSnapshot extends EngineSnapshot {
          inputChannels: source.inputChannels,
          outputChannels: source.outputChannels,
          outputBusCount: source.outputBusCount,
+         outputFaultCounts: source.outputFaultCounts,
          excludedInputMask: source.excludedInputMask,
          inputClipMask: source.inputClipMask,
          masterLengthFrames: source.masterLengthFrames,
@@ -2142,6 +2295,8 @@ class _LengthSnapshot extends EngineSnapshot {
          countInBeatsLeft: source.countInBeatsLeft,
          looperMode: mode ?? source.looperMode,
          primaryTrack: source.primaryTrack,
+         rhythmMask: source.rhythmMask,
+         tapTempoRefusals: source.tapTempoRefusals,
          speed: source.speed,
          transposeBypass: source.transposeBypass,
          recordedTempoBpm: source.recordedTempoBpm,
@@ -2152,6 +2307,8 @@ class _LengthSnapshot extends EngineSnapshot {
          followTempo: source.followTempo,
          tempoFollow: source.tempoFollow,
          pitchMode: source.pitchMode,
+         loopQuantize: source.loopQuantize,
+         loopQuantizeBypass: source.loopQuantizeBypass,
          quantize: engine.lastQuantize ?? source.quantize,
          recordTimingRevision: engine.recordTimingRevision,
          recordTimingResult: 0,
@@ -2205,6 +2362,8 @@ class _LengthTrack extends TrackSnapshot {
          transpose: source.transpose,
          followTempoOverride: source.followTempoOverride,
          pitchModeOverride: source.pitchModeOverride,
+         loopQuantizeOverride: source.loopQuantizeOverride,
+         loopQuantizeState: source.loopQuantizeState,
          pitchEffectiveCents: source.pitchEffectiveCents,
          spanFrames: source.spanFrames,
          anchorLap: source.anchorLap,
@@ -2233,6 +2392,9 @@ class _LengthTrack extends TrackSnapshot {
          captureFrames: source.captureFrames,
          captureTargetFrames: source.captureTargetFrames,
          captureVizPoints: source.captureVizPoints,
+         wait: source.wait,
+         waitProgress: source.waitProgress,
+         waitFrames: source.waitFrames,
          pendingTrigger: source.pendingTrigger,
          quantizeOverride: timing == null
              ? source.quantizeOverride

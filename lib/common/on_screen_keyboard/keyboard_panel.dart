@@ -9,12 +9,8 @@ import 'package:segno/theme/theme.dart';
 Future<T?> showKeyboardPanel<T>(
   BuildContext context, {
   required WidgetBuilder builder,
-  bool useRootNavigator = false,
-  RouteSettings? routeSettings,
 }) => showModalBottomSheet<T>(
   context: context,
-  useRootNavigator: useRootNavigator,
-  routeSettings: routeSettings,
   barrierColor: context.setupPalette.keyboardScrim,
   enableDrag: false,
   backgroundColor: Colors.transparent,
@@ -166,7 +162,8 @@ class KeyboardPanel extends StatelessWidget {
               field,
               const SizedBox(height: 10),
               SizedBox(
-                height: 24,
+                // One line of the note, at the text size in use.
+                height: MediaQuery.textScalerOf(context).scale(20) * 1.2,
                 child: note == null
                     ? null
                     : Semantics(

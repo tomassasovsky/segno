@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/explain.dart';
 import 'package:segno/common/svg_path.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -447,6 +449,7 @@ class SetupBlock extends StatefulWidget {
   /// Creates a [SetupBlock].
   const new({
     required this.title,
+    this.explain,
     this.help,
     this.helpColor,
     this.headRight,
@@ -457,6 +460,9 @@ class SetupBlock extends StatefulWidget {
 
   /// The block's title.
   final String title;
+
+  /// What the setting does, behind a `?` after the title, or null for none.
+  final String? explain;
 
   /// The line under the title.
   final String? help;
@@ -488,43 +494,52 @@ class _SetupBlockState extends State<SetupBlock> {
       canRequestFocus: false,
       skipTraversal: true,
       onFocusChange: (focused) => setState(() => _focused = focused),
-      child: SetupCard(
-        focused: _focused,
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(widget.title, style: SetupText.blockTitle(context)),
-                      if (help != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          help,
-                          style: SetupText.help(context)
-                              .copyWith(color: widget.helpColor),
+      child: Explained(
+        title: widget.title,
+        text: widget.explain,
+        child: SetupCard(
+          focused: _focused,
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ExplainMark(
+                          title: Text(
+                            widget.title,
+                            style: SetupText.blockTitle(context),
+                          ),
                         ),
+                        if (help != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            help,
+                            style: SetupText.help(context)
+                                .copyWith(color: widget.helpColor),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                if (widget.headRight case final right?) ...[
-                  const SizedBox(width: 12),
-                  right,
+                  if (widget.headRight case final right?) ...[
+                    const SizedBox(width: 12),
+                    right,
+                  ],
                 ],
+              ),
+              for (final child in widget.children) ...[
+                if (child is! Spacer && child is! Expanded)
+                  SizedBox(height: widget.gap),
+                child,
               ],
-            ),
-            for (final child in widget.children) ...[
-              if (child is! Spacer && child is! Expanded)
-                SizedBox(height: widget.gap),
-              child,
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -580,9 +595,10 @@ class SetupCard extends StatelessWidget {
 }
 
 /// One option in a row of choices: the chosen one has a 3 px white edge and
-/// a white tick badge in its corner. [picture] sits over the label and
-/// [sub] under it. The words keep clear of the tick's corner whether or not
-/// the option is chosen, so they never move and it never covers them.
+/// a white tick badge: beside a label that is alone on the tick's line,
+/// otherwise in the corner. [picture] sits over the label and [sub] under it.
+/// The words keep clear of the tick's corner whether or not the option is
+/// chosen, so they never move and it never covers them.
 class SetupOption extends StatelessWidget {
   /// Creates a [SetupOption].
   const new({
@@ -594,6 +610,7 @@ class SetupOption extends StatelessWidget {
     this.minHeight = 64,
     this.size = 23,
     this.underTick = false,
+    this.dimChosen = false,
     this.autofocus = false,
     super.key,
   });
@@ -624,6 +641,10 @@ class SetupOption extends StatelessWidget {
   /// width, rather than beside it: for a narrow card with height to spare.
   final bool underTick;
 
+  /// Whether it dims while disabled even as the chosen one, for a choice that
+  /// is kept but does nothing now.
+  final bool dimChosen;
+
   /// Whether it takes focus when its page opens.
   final bool autofocus;
 
@@ -652,7 +673,7 @@ class SetupOption extends StatelessWidget {
         autofocus: autofocus,
         onActivate: onTap,
         child: Opacity(
-          opacity: onTap == null && !selected ? 0.4 : 1,
+          opacity: onTap == null && (dimChosen || !selected) ? 0.4 : 1,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
             curve: Curves.easeOut,
@@ -670,6 +691,9 @@ class SetupOption extends StatelessWidget {
               ),
             ),
             child: Stack(
+              // In a card with no set height the words sit in the middle too,
+              // where the tick is.
+              alignment: AlignmentDirectional.centerStart,
               children: [
                 Padding(
                   padding: EdgeInsets.fromLTRB(
@@ -690,19 +714,28 @@ class SetupOption extends StatelessWidget {
                         const SizedBox(height: 6),
                       ],
                       // A label longer than the card (a longer language)
-                      // shrinks to fit rather than run past the edge.
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          softWrap: false,
-                          style: TextStyle(
-                            fontSize: size,
-                            fontWeight: FontWeight.w700,
-                            color: context.setupPalette.ink,
-                            height: 1.2,
+                      // shrinks to fit rather than run past the edge. Its
+                      // line keeps its height, so a picture over it stays
+                      // level with the ones beside it.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: MediaQuery.textScalerOf(context)
+                              .scale(size * 1.2)
+                              .roundToDouble(),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(
+                              fontSize: size,
+                              fontWeight: FontWeight.w700,
+                              color: context.setupPalette.ink,
+                              height: 1.2,
+                            ),
                           ),
                         ),
                       ),
@@ -714,9 +747,9 @@ class SetupOption extends StatelessWidget {
                   ),
                 ),
                 if (ticks)
-                  Positioned(
-                    top: _tickInset,
-                    right: _tickInset,
+                  SetupTickPlace(
+                    inset: _tickInset,
+                    labelAlone: picture == null && sub == null && !underTick,
                     child: AnimatedOpacity(
                       opacity: selected ? 1 : 0,
                       duration: const Duration(milliseconds: 120),
@@ -730,6 +763,60 @@ class SetupOption extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Where an option card's tick sits in the card's [Stack]: [inset] from the
+/// top right corner, or level with the label when the label is alone in the
+/// card ([labelAlone]) and the corner would put the two on one line, a few
+/// pixels apart. In a card tall enough to part them the tick keeps the corner.
+class SetupTickPlace extends StatelessWidget {
+  /// Creates a [SetupTickPlace].
+  const new({
+    required this.inset,
+    required this.labelAlone,
+    required this.child,
+    super.key,
+  });
+
+  /// The tick's distance from the top and the right.
+  final double inset;
+
+  /// Whether the card holds one label, centred, and nothing else.
+  final bool labelAlone;
+
+  /// The tick.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Positioned.fill(
+    child: CustomSingleChildLayout(
+      delegate: _TickPlace(inset: inset, labelAlone: labelAlone),
+      child: child,
+    ),
+  );
+}
+
+class _TickPlace extends SingleChildLayoutDelegate {
+  const new({required this.inset, required this.labelAlone});
+
+  final double inset;
+  final bool labelAlone;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final middle = (size.height - childSize.height) / 2;
+    // One line: the card's middle falls within the corner's disc.
+    final level = labelAlone && middle - inset < childSize.height / 2;
+    return Offset(size.width - inset - childSize.width, level ? middle : inset);
+  }
+
+  @override
+  bool shouldRelayout(_TickPlace oldDelegate) =>
+      oldDelegate.inset != inset || oldDelegate.labelAlone != labelAlone;
 }
 
 /// The chosen option's badge: a 30 px white disc with the tick.
@@ -772,6 +859,7 @@ class SetupChoice<T> extends StatelessWidget {
     this.minHeight = 64,
     this.size = 23,
     this.underTick = false,
+    this.dimChosen = false,
     this.flex,
     this.enabled,
     this.keyOf,
@@ -806,6 +894,10 @@ class SetupChoice<T> extends StatelessWidget {
   /// ([SetupOption.underTick]).
   final bool underTick;
 
+  /// Whether a disabled row dims its chosen option too
+  /// ([SetupOption.dimChosen]).
+  final bool dimChosen;
+
   /// Each option's share of the row; equal when null.
   final int Function(T value)? flex;
 
@@ -838,6 +930,7 @@ class SetupChoice<T> extends StatelessWidget {
                 minHeight: minHeight,
                 size: size,
                 underTick: underTick,
+                dimChosen: dimChosen,
                 onTap: onChanged == null || !(enabled?.call(value) ?? true)
                     ? null
                     : () => onChanged(value),
@@ -1121,8 +1214,10 @@ class SetupLinkRow extends StatelessWidget {
   const new({
     required this.label,
     required this.onTap,
+    this.explain,
     this.value,
     this.sub,
+    this.off,
     this.last = false,
     this.leading,
     this.minHeight = 76,
@@ -1134,6 +1229,9 @@ class SetupLinkRow extends StatelessWidget {
   /// The row's name.
   final String label;
 
+  /// What the setting does, behind a `?` after the label, or null for none.
+  final String? explain;
+
   /// Where it leads; null shows it without a way in.
   final VoidCallback? onTap;
 
@@ -1142,6 +1240,10 @@ class SetupLinkRow extends StatelessWidget {
 
   /// The line under the label.
   final String? sub;
+
+  /// Why the row cannot be opened, in place of [sub]: the row fades and this
+  /// stays readable. Null while it can be.
+  final String? off;
 
   /// Whether it is the last row (no rule under it).
   final bool last;
@@ -1161,75 +1263,88 @@ class SetupLinkRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final value = this.value;
-    final sub = this.sub;
-    return Semantics(
-      button: onTap != null,
-      label: [label, ?value, ?sub].join(', '),
-      excludeSemantics: true,
-      child: SetupFocusable(
-        onActivate: onTap,
-        child: Container(
-          // The board's min-height is the content's; the rule adds to it.
-          constraints: BoxConstraints(minHeight: minHeight + (last ? 0 : 2)),
-          decoration: last
-              ? null
-              : BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: context.setupPalette.rule,
-                      width: 2,
+    final sub = off ?? this.sub;
+    final opacity = off == null ? 1.0 : 0.4;
+    return Explained(
+      title: label,
+      text: explain,
+      child: Semantics(
+        button: onTap != null,
+        label: [label, ?value, ?sub].join(', '),
+        excludeSemantics: true,
+        child: SetupFocusable(
+          onActivate: onTap,
+          child: Container(
+            // The board's min-height is the content's; the rule adds to it.
+            constraints: BoxConstraints(minHeight: minHeight + (last ? 0 : 2)),
+            decoration: last
+                ? null
+                : BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: context.setupPalette.rule,
+                        width: 2,
+                      ),
                     ),
                   ),
-                ),
-          child: Row(
-            children: [
-              if (leading case final leading?) ...[
-                leading,
-                const SizedBox(width: 18),
-              ],
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: SetupText.rowLabel(context)
-                          .copyWith(fontSize: labelSize),
-                    ),
-                    if (sub != null) ...[
-                      const SizedBox(height: 3),
-                      Text(sub, style: SetupText.rowSub(context)),
+            child: Row(
+              children: [
+                if (leading case final leading?) ...[
+                  leading,
+                  const SizedBox(width: 18),
+                ],
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Opacity(
+                        opacity: opacity,
+                        child: ExplainMark(
+                          title: Text(
+                            label,
+                            style: SetupText.rowLabel(context)
+                                .copyWith(fontSize: labelSize),
+                          ),
+                        ),
+                      ),
+                      if (sub != null) ...[
+                        const SizedBox(height: 3),
+                        Text(sub, style: SetupText.rowSub(context)),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              if (value != null) ...[
+                if (value != null) ...[
+                  const SizedBox(width: 14),
+                  // A long value (an instrument's note action) ends in an
+                  // ellipsis rather than pushing the label out.
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 360),
+                    child: Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: SetupText.rowValue(context),
+                    ),
+                  ),
+                ],
+                if (trailing case final trailing?) ...[
+                  const SizedBox(width: 14),
+                  trailing,
+                ],
                 const SizedBox(width: 14),
-                // A long value (an instrument's note action) ends in an
-                // ellipsis rather than pushing the label out.
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 360),
-                  child: Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: SetupText.rowValue(context),
+                Opacity(
+                  opacity: opacity,
+                  child: SetupGlyphIcon(
+                    SetupGlyph.chevron,
+                    size: 26,
+                    stroke: 2.6,
+                    color: context.setupPalette.dim,
                   ),
                 ),
               ],
-              if (trailing case final trailing?) ...[
-                const SizedBox(width: 14),
-                trailing,
-              ],
-              const SizedBox(width: 14),
-              SetupGlyphIcon(
-                SetupGlyph.chevron,
-                size: 26,
-                stroke: 2.6,
-                color: context.setupPalette.dim,
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1277,6 +1392,8 @@ class SetupFactRow extends StatelessWidget {
     final sub = this.sub;
     final row = Container(
       constraints: const BoxConstraints(minHeight: 78),
+      // The rule's height, so the last row's words sit where the others' do.
+      padding: last ? const EdgeInsets.only(bottom: 2) : null,
       decoration: last
           ? null
           : BoxDecoration(
@@ -1502,6 +1619,9 @@ class SetupSlider extends StatefulWidget {
     this.semanticLabel,
     this.labelOf,
     this.onDoubleTap,
+    this.onStep,
+    this.onDragBy,
+    this.widestLabels = const [],
     super.key,
   });
 
@@ -1511,13 +1631,14 @@ class SetupSlider extends StatefulWidget {
   /// The value in words.
   final String label;
 
-  /// Moves it; null shows it as a readout.
+  /// Moves it; null, with no [onDragBy], shows it as a readout.
   final ValueChanged<double>? onChanged;
 
   /// Told when a drag ends.
   final ValueChanged<double>? onChangeEnd;
 
-  /// Told when a drag stops without ending: the gesture was cancelled, or
+  /// Told when a drag stops without ending: the gesture was cancelled, the
+  /// slider was turned off, or
   /// the slider was taken away while the finger was still on it.
   final VoidCallback? onChangeCancel;
 
@@ -1541,6 +1662,20 @@ class SetupSlider extends StatefulWidget {
   /// trim to zero); null for a slider with no such place.
   final VoidCallback? onDoubleTap;
 
+  /// Takes one encoder or screen reader step, 1 up or -1 down, in place of
+  /// [onChanged] and [onChangeEnd], for a value that is stepped by more than
+  /// this slider; null to move by [step].
+  final ValueChanged<int>? onStep;
+
+  /// Told how far a drag has gone, as a share of the track, in place of
+  /// [onChanged], for a value a stray touch must not change; a tap then does
+  /// nothing.
+  final ValueChanged<double>? onDragBy;
+
+  /// The widest words [label] takes, which it keeps room for, so the track is
+  /// as wide at every value.
+  final List<String> widestLabels;
+
   @override
   State<SetupSlider> createState() => _SetupSliderState();
 }
@@ -1548,6 +1683,10 @@ class SetupSlider extends StatefulWidget {
 class _SetupSliderState extends State<SetupSlider> {
   /// Whether a drag has started and not yet ended.
   bool _dragging = false;
+
+  /// Where the finger was when the drag started and how wide the track was,
+  /// in pixels.
+  ({double at, double width}) _dragStart = (at: 0, width: 1);
 
   @override
   void dispose() {
@@ -1562,18 +1701,47 @@ class _SetupSliderState extends State<SetupSlider> {
   Widget build(BuildContext context) {
     final value = widget.value;
     final label = widget.label;
-    final onChangeEnd = widget.onChangeEnd;
     final onDoubleTap = widget.onDoubleTap;
     final labelOf = widget.labelOf;
     final onChanged = widget.onChanged;
+    final onDragBy = widget.onDragBy;
+    final enabled = onChanged != null || onDragBy != null;
+    // A readout ends no change either.
+    final onChangeEnd = enabled ? widget.onChangeEnd : null;
     void set(double to) => onChanged?.call(to.clamp(0, 1));
     final low = widget.low;
     final high = widget.high;
-    final stepped = onChanged == null ? null : labelOf;
-    void step(double by) {
-      set(value + by);
-      onChangeEnd?.call((value + by).clamp(0, 1));
+    final stepped = enabled ? labelOf : null;
+    void step(int by) {
+      final onStep = widget.onStep;
+      if (onStep != null) {
+        if (enabled) onStep(by);
+        return;
+      }
+      final to = value + by * widget.step;
+      set(to);
+      onChangeEnd?.call(to.clamp(0, 1));
     }
+
+    final labelStyle = TextStyle(
+      fontSize: 24,
+      fontWeight: FontWeight.w700,
+      color: context.setupPalette.ink,
+      height: 1.2,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final labelWidth = [
+      70.0,
+      for (final words in widget.widestLabels)
+        TextPainter.computeMaxIntrinsicWidth(
+          text: TextSpan(
+            text: words,
+            style: DefaultTextStyle.of(context).style.merge(labelStyle),
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        ).ceilToDouble(),
+    ].reduce(math.max);
 
     return Semantics(
       container: true,
@@ -1586,8 +1754,8 @@ class _SetupSliderState extends State<SetupSlider> {
       decreasedValue: stepped == null
           ? null
           : stepped((value - widget.step).clamp(0, 1)),
-      onIncrease: stepped == null ? null : () => step(widget.step),
-      onDecrease: stepped == null ? null : () => step(-widget.step),
+      onIncrease: stepped == null ? null : () => step(1),
+      onDecrease: stepped == null ? null : () => step(-1),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1595,18 +1763,18 @@ class _SetupSliderState extends State<SetupSlider> {
             children: [
               Expanded(
                 child: Focus(
-                  canRequestFocus: onChanged != null,
-                  skipTraversal: onChanged == null,
+                  canRequestFocus: enabled,
+                  skipTraversal: !enabled,
                   onKeyEvent: (_, event) {
                     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
                       return KeyEventResult.ignored;
                     }
                     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                      step(-widget.step);
+                      step(-1);
                       return KeyEventResult.handled;
                     }
                     if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                      step(widget.step);
+                      step(1);
                       return KeyEventResult.handled;
                     }
                     return KeyEventResult.ignored;
@@ -1618,22 +1786,39 @@ class _SetupSliderState extends State<SetupSlider> {
                       double at(Offset local) => local.dx / context.size!.width;
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onDoubleTap: onChanged == null ? null : onDoubleTap,
-                        onTapUp: (details) {
-                          set(at(details.localPosition));
-                          onChangeEnd?.call(
-                            at(details.localPosition).clamp(0, 1),
-                          );
-                        },
+                        onDoubleTap: enabled ? onDoubleTap : null,
+                        onTapUp: onDragBy == null
+                            ? (details) {
+                                set(at(details.localPosition));
+                                onChangeEnd?.call(
+                                  at(details.localPosition).clamp(0, 1),
+                                );
+                              }
+                            : null,
                         onHorizontalDragStart: (details) {
                           _dragging = true;
-                          set(at(details.localPosition));
+                          _dragStart = (
+                            at: details.localPosition.dx,
+                            width: context.size!.width,
+                          );
+                          if (onDragBy == null) {
+                            set(at(details.localPosition));
+                          }
                         },
-                        onHorizontalDragUpdate: (details) =>
-                            set(at(details.localPosition)),
+                        onHorizontalDragUpdate: (details) => onDragBy == null
+                            ? set(at(details.localPosition))
+                            : onDragBy(
+                                (details.localPosition.dx - _dragStart.at) /
+                                    _dragStart.width,
+                              ),
                         onHorizontalDragEnd: (_) {
                           _dragging = false;
-                          onChangeEnd?.call(widget.value.clamp(0, 1));
+                          if (!enabled) {
+                            // Turned off under the finger.
+                            widget.onChangeCancel?.call();
+                          } else {
+                            onChangeEnd?.call(widget.value.clamp(0, 1));
+                          }
                         },
                         onHorizontalDragCancel: () {
                           _dragging = false;
@@ -1647,20 +1832,14 @@ class _SetupSliderState extends State<SetupSlider> {
               ),
               const SizedBox(width: 16),
               ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 70),
+                constraints: BoxConstraints(minWidth: labelWidth),
                 // The slider's value already says it.
                 child: ExcludeSemantics(
                   child: Text(
                     label,
                     textAlign: TextAlign.right,
                     maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      color: context.setupPalette.ink,
-                      height: 1.2,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                    style: labelStyle,
                   ),
                 ),
               ),

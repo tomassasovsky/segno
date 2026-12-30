@@ -67,6 +67,9 @@ final class SettingsReceipt<T extends Object> {
   /// The value awaiting its callback receipt, if any.
   T? get pending => _pending?.value;
 
+  /// The durable value [pending] was requested with.
+  T? get pendingRestart => _pending?.restart;
+
   /// No command is awaiting its callback receipt.
   bool get settled => _pending == null;
 
@@ -219,8 +222,13 @@ final class _Pending<T> {
 /// One admission deadline and observer per settings receipt. Family classifiers
 /// decide acceptance and recovery; consumers only await this work.
 final class ReceiptObservation {
+  /// Creates an observation that gives up after its timeout.
+  new({this._timeout = defaultTimeout});
+
+  /// How long an answer may take, unless the request says otherwise.
+  static const defaultTimeout = Duration(milliseconds: 500);
   static const _interval = Duration(milliseconds: 10);
-  static const _timeout = Duration(milliseconds: 500);
+  final Duration _timeout;
   final _completed = Completer<EngineResult>();
   Timer? _deadline;
   Timer? _observer;

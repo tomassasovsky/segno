@@ -225,7 +225,7 @@ class _Column extends StatelessWidget {
           title.toUpperCase(),
           size: 18,
           weight: FontWeight.w800,
-          color: context.stagePalette.keyLabel,
+          color: context.stagePalette.faintText,
           spacing: 1.6,
           height: 1.1,
         ),
@@ -432,7 +432,7 @@ class _SoundDetail extends StatelessWidget {
           BoardText(
             l10n.instrumentsPlayToHear,
             size: 20,
-            color: context.stagePalette.keyLabel,
+            color: context.stagePalette.faintText,
             maxLines: 2,
           ),
         ],
@@ -618,6 +618,7 @@ String? abletonUnplayableText(
   null => null,
   PresetUnplayable.deviceNotSupported =>
     l10n.instrumentsAbletonDeviceNotSupported,
+  PresetUnplayable.rackNotSupported => l10n.instrumentsAbletonRackNotSupported,
   PresetUnplayable.partNotSupported => l10n.instrumentsAbletonPartNotSupported,
   PresetUnplayable.valuesUnreadable => l10n.instrumentsAbletonPresetUnreadable,
 };

@@ -3,9 +3,12 @@ import 'dart:typed_data';
 import 'package:segno_engine/src/audio_device.dart';
 import 'package:segno_engine/src/audition.dart';
 import 'package:segno_engine/src/backing.dart';
+import 'package:segno_engine/src/bounce.dart';
+import 'package:segno_engine/src/clock_sync.dart';
 import 'package:segno_engine/src/engine_config.dart';
 import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/fx_recipe.dart';
+import 'package:segno_engine/src/held_image.dart';
 import 'package:segno_engine/src/history_entry.dart';
 import 'package:segno_engine/src/instruments.dart';
 import 'package:segno_engine/src/interface_inputs.dart';
@@ -52,7 +55,7 @@ enum EngineResult {
 
   /// A requested allocation would exceed engine capacity (A6, D17): e.g. a
   /// track length preset that would not fit `max_loop_frames` even at the
-  /// slowest possible tempo.
+  /// slowest possible tempo, or a tempo at which the loops would not.
   capacity,
 
   /// Recovering history would violate the current looper mode's loop lengths.
@@ -94,7 +97,15 @@ enum EngineResult {
   /// A reopen with [EngineConfig.keepMaterial] that would have cleared the
   /// recorded loops (`LE_ERR_WOULD_CLEAR`, #1270): nothing was cleared and
   /// the device is closed again.
-  wouldClear;
+  wouldClear,
+
+  /// A tempo edit while an external MIDI clock owns the tempo
+  /// (`LE_ERR_EXTERNAL_CLOCK`, #1228).
+  externalClock,
+
+  /// A change of the clock source while a track records, overdubs or is
+  /// armed, or a count-in runs (`LE_ERR_SYNC_LOCKED`, #1228).
+  syncLocked;
 
   /// Maps a native `le_result` integer to an [EngineResult].
   ///
@@ -116,6 +127,8 @@ enum EngineResult {
     -17 => EngineResult.tracksChanged,
     -14 => EngineResult.noInstrument,
     -15 => EngineResult.unknownPatch,
+    -20 => EngineResult.externalClock,
+    -21 => EngineResult.syncLocked,
     -22 => EngineResult.wouldClear,
     _ => EngineResult.invalid,
   };
@@ -362,6 +375,11 @@ abstract interface class EngineMetering {
   /// lanes summed), for per-track waveform thumbnails. Per-lane waveforms are
   /// not exposed yet.
   Float32List readTrackVisual(int channel);
+
+  /// Where the notes of [channel]'s loop were played and where they are heard
+  /// (SEG-306), as pairs (played, heard) in `0..1` of the loop. Null while they
+  /// are being looked for: asking starts that, so ask again.
+  Float32List? readLoopNotes(int channel);
 }
 
 /// Per-track looper transport + recording-behaviour settings.
@@ -380,6 +398,14 @@ abstract interface class LooperTransport {
 
   /// Queues a callback-owned toggle, with a full-travel duration in seconds.
   RequestAdmission toggleFade({required int channel, required double seconds});
+
+  /// Queues a fade to full level ([fadeIn]) or to silence, with a full-travel
+  /// duration in seconds. A track already there or on its way is left as it is.
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  });
 
   /// Installs a complete image bound to observed native material/lifetime.
   RequestAdmission installFade({
@@ -443,7 +469,7 @@ abstract interface class LooperTransport {
 
   /// Sets the Follow tempo default every track inherits ([channel] null,
   /// [follow] required) or track [channel]'s override ([follow] null
-  /// inherits), #1179. With content on a bar grid and a following track, a
+  /// inherits), #1179. With content on a beat grid and a following track, a
   /// song-tempo change retimes the recorded tracks
   /// ([EngineSnapshot.tempoFollow]). Admitted whenever the engine is
   /// configured; [EngineResult.invalid] for a bad channel or a default
@@ -455,12 +481,38 @@ abstract interface class LooperTransport {
   /// to a following track's pitch. Admitted like [setFollowTempo].
   RequestAdmission setPitchMode({int? channel, PitchMode? mode});
 
+  /// Sets the Quantize default ([channel] null, [value] required) or track
+  /// [channel]'s own ([value] null inherits), SEG-306: the notes of a recorded
+  /// loop move onto the beat, the take kept. A corrected copy is rendered in
+  /// the background and [TrackSnapshot.loopQuantizeState] says when it sounds.
+  /// Admitted like [setFollowTempo]; [EngineResult.invalid] also for an amount
+  /// outside 0 to 100.
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value});
+
+  /// Plays every track as recorded, its Quantize setting kept, or corrected
+  /// again (SEG-306).
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed});
+
   /// Consumes a completed Fade, Reverse, Speed, Transpose, length, Follow
-  /// tempo or Pitch callback result; null means still pending.
+  /// tempo, Pitch or Quantize callback result; null means still pending.
   EngineResult? readRequestResult(int request);
 
   /// Halts track [channel]'s playback, retaining the loop buffer.
   EngineResult stopTrack({int channel = 0});
+
+  /// Stops track [channel] alone (SEG-201): now, at the end of its pass, or
+  /// after fading out over [fadeSeconds]. The track's own Fade comes back
+  /// once it is silent. A second call while the stop waits stops it now, and
+  /// [play] calls the stop off. A capture ends first, on its record-timing
+  /// grid when it has one. [last] says no other track is heard: a stop that
+  /// lands at once then stops everything. Sync's running primary track always
+  /// takes the others along.
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool last = false,
+  });
 
   /// The Rec-mode Stop's mute (#1773): the next mute of each of track
   /// [channel]'s lanes, when it lands on the stopped track and the lane was
@@ -474,8 +526,10 @@ abstract interface class LooperTransport {
   /// fit, so the caller refuses the whole Stop instead of applying half.
   EngineResult spareTail({int channel = 0, int following = 0});
 
-  /// Resumes playback of track [channel].
-  EngineResult play({int channel = 0});
+  /// Resumes playback of track [channel]. With [aligned] the track plays from
+  /// its own beginning, and waits for the shared loop's next top while that
+  /// loop runs (SEG-201); a second call while it waits calls the start off.
+  EngineResult play({int channel = 0, bool aligned = false});
 
   /// Erases track [channel] (and resets the master loop if all tracks empty).
   ///
@@ -611,7 +665,9 @@ abstract interface class LooperTransport {
   EngineResult finalizeTake({required int channel});
 
   /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
-  /// with a record press continues into overdub instead of playback.
+  /// with a record press continues into overdub instead of playback. A take
+  /// whose length is already set plays: a later take in Multi, or a primary
+  /// recorded again beside another loop.
   EngineResult setRecDub({required bool enabled});
 
   /// Sets whether a free first take's close snaps to the take's own beat
@@ -654,11 +710,16 @@ abstract interface class EngineRouting {
   /// `0..LE_MAX_GAIN` (2.0, +6.02 dB headroom above unity).
   EngineResult setLaneVolume(double volume, {int channel = 0, int lane = 0});
 
-  /// Mutes or unmutes lane [lane] of track [channel].
+  /// Mutes or unmutes lane [lane] of track [channel]. [byStop] marks the mute
+  /// as the one Stop in Record mode sends: it silences the loop, and an input
+  /// heard through the track's effects
+  /// ([EffectsControl.setTrackMonitorThrough]) goes on being heard. A lane
+  /// that is muted already does not take the mark.
   EngineResult setLaneMute({
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   });
 
   /// Sets lane [lane] of track [channel]'s pan: `-1` is hard left, `1` hard
@@ -768,7 +829,7 @@ abstract interface class TempoControl {
 
   /// Enables/disables loop↔grid sync (default on). When [on], finalizing the
   /// DEFINING loop establishes the grid relationship: with a tempo already
-  /// set, the loop's whole-bar count is rounded to the existing grid and the
+  /// set, the loop is counted in whole beats of the existing grid and the
   /// tempo is untouched; with no tempo set, a tempo is derived from the loop
   /// (D7) and [EngineSnapshot.tempoSource] becomes [TempoSource.derived].
   /// The loop's audio length is never altered either way. When off, the loop
@@ -894,15 +955,30 @@ abstract interface class LooperModeControl {
   /// A refusal, including callback gate rejection, changes none of these.
   EngineResult setLooperModeWithPresets(LooperMode mode, List<int> bars);
 
+  /// What [crownPrimary] would do with [channel] right now: the same answers
+  /// as [looperModeGate]. [LooperModeGate.spans] when another take is not
+  /// half, one, two or four times this one, or this one holds a fraction of
+  /// a beat; [LooperModeGate.open] for today's timing track, for a track
+  /// with no take, and outside Sync and Band.
+  LooperModeGate timingTrackGate({required int channel});
+
   /// Crowns [channel] the primary track (Sync/Band, D18). Accepted in every
-  /// looper mode and NOT gated by the D4 content lock — the crown is a
-  /// persistent per-session designation, not content — though it is inert
-  /// outside Sync/Band. Persists through a track clear/undo-to-empty and
+  /// looper mode, though it is inert outside Sync/Band. There, a track with a
+  /// take becomes the shared loop: playing tracks stop and stay stopped,
+  /// every take keeps its audio and length, and the tempo stays. Refused with
+  /// [EngineResult.invalid] while [timingTrackGate] reads capturing, queued
+  /// or spans. Persists through a track clear/undo-to-empty and
   /// across mode switches; only an explicit re-crown moves it (no
   /// auto-reassignment, and no "un-crown" call exists — see
   /// [EngineSnapshot.primaryTrack]'s doc for the `-1` = none sentinel).
   /// Returns [EngineResult.invalid] for an out-of-range channel.
   EngineResult crownPrimary({required int channel});
+
+  /// Sets Band's rhythm tracks: bit n of [mask] marks track n. In Band they
+  /// play together, and every other track is a section, one at a time. Takes
+  /// effect at the next block, moves no take and starts or stops nothing.
+  /// Kept across a restart and a clear; the default is track 0.
+  EngineResult setRhythmTracks({required int mask});
 
   /// Sets track [channel]'s One Shot flag (song-mode-spec.md §2): when
   /// [oneShot] is `true`, the track plays once and then stops instead of
@@ -1263,6 +1339,12 @@ abstract interface class EffectsControl {
   /// configured).
   Map<(int, int), LaneCacheState> laneCacheStates();
 
+  /// The state of track [channel]'s Transpose render (#1179):
+  /// [LaneCacheState.gaveUp] when it does not fit the render memory or kept
+  /// failing, so the track stays at its recorded pitch. The native call
+  /// drains events, so ask only about a track that waits for its render.
+  LaneCacheState transposeCacheState({required int channel});
+
   // ---- Track-stage (per-track stereo bus) chain (FX v3 part 1b) ----
   //
   // One chain per track, downstream of its per-lane chains. While EMPTY
@@ -1332,6 +1414,18 @@ abstract interface class EffectsControl {
     required int channel,
     required bool enabled,
   });
+
+  /// Sets when the inputs track [channel] records are heard through its own
+  /// effect chain (SEG-125). Recordings do not change. A direct store, reset
+  /// to [MonitorThrough.off] by a (re)start.
+  EngineResult setTrackMonitorThrough({
+    required int channel,
+    required MonitorThrough mode,
+  });
+
+  /// Sets the armed track for [MonitorThrough.armed]: the one selected in
+  /// Record mode, null for none. A direct store, reset to none by a (re)start.
+  EngineResult setArmedTrack(int? channel);
 }
 
 /// Per-input live monitoring: a single chain per hardware input — enable plus
@@ -1344,6 +1438,15 @@ abstract interface class MonitorControl {
   /// and is independent of any track's record/playback state; a loopback-
   /// excluded input is never monitored.
   EngineResult setMonitorInputEnabled({
+    required int input,
+    required bool enabled,
+  });
+
+  /// Tells the engine that [input] is monitored only while a track records it.
+  /// It matters only for an input that a track with a [MonitorThrough] setting
+  /// records: the engine then opens and closes it itself, instead of following
+  /// [setMonitorInputEnabled]. A direct store, reset by a (re)start.
+  EngineResult setMonitorWhileRecording({
     required int input,
     required bool enabled,
   });
@@ -1473,6 +1576,41 @@ abstract interface class SessionIo {
   /// by the snapshot's `undoDepth`, which reads 0 while a Clear restore is in
   /// flight. [TrackHistory.none] for an out-of-range [channel]. Read-only.
   TrackHistory exportHistory(int channel);
+
+  /// The content key of each of track [channel]'s images, in the ordinal
+  /// order [exportLayer] reads them. A key names one content of the track for
+  /// the engine's lifetime: Undo, Redo, Peel, a length edit and a Clear taken
+  /// back all keep it, and audio recorded later never has a key seen before.
+  /// So a key that is gone names audio the track no longer holds. Read it for
+  /// a settled track only; it copies no audio. Empty for an out-of-range
+  /// [channel].
+  List<int> exportImageKeys(int channel);
+
+  /// Keeps track [channel]'s image at [ordinal] ([exportLayer]) readable while
+  /// the player plays on, and returns the hold's id for [readHeldImage].
+  ///
+  /// It stays the image held whatever Undo, Clear, an overdub or a new take do
+  /// to the track. An Undo or Redo step can still be given up when memory runs
+  /// short; the loop itself is gone only when a Clear cuts off an overdub over
+  /// it. Every hold is given back with [releaseHold]. For a settled track:
+  /// throws a [HeldImageGone] when an overdub starts just now, and a
+  /// [StateError] when there is no such image.
+  int holdImage(int channel, int ordinal);
+
+  /// Reads lane [lane] of the image [hold] keeps, from frame [offset], into
+  /// [into]: the clean image (mono), or with [heard] the heard one
+  /// (interleaved stereo). Without [into] nothing is copied and the frames
+  /// reported are the image's length. `HeldImage` reads one to its end.
+  HeldRead readHeldImage(
+    int hold,
+    int lane, {
+    bool heard,
+    int offset,
+    Float32List? into,
+  });
+
+  /// Lets go of [hold].
+  void releaseHold(int hold);
 
   /// Track [channel]'s content revision: it changes on every write to the
   /// track's audio (record, overdub, undo, redo, clear, import), on either
@@ -1695,6 +1833,13 @@ abstract interface class EnginePerformanceCapture {
   /// (re)start because a (re)start does not clear it.
   EngineResult setPerfFollowOutput({required bool follow});
 
+  /// Says that the bundle has track [channel]'s loop as it was at the content
+  /// revision [rev] ([SessionIo.trackAudioRev], read before the loop was).
+  /// Said right before [perfArm] or [perfDisarm] for each loop written with
+  /// its snapshot: any other loop, and one that changed since, has its image
+  /// staged by the capture itself.
+  void perfNoteLoop(int channel, int rev);
+
   /// Disarms performance-recording capture: signals the audio thread to stop
   /// writing, waits for a quiescent handshake to confirm it has (never a
   /// use-after-free / audio-thread free), then stops and joins the drain
@@ -1886,6 +2031,30 @@ abstract interface class EngineSelectedRender {
 
   /// Cancels and releases [job]. A file job leaves no partial file.
   EngineResult cancelRender(int job);
+
+  /// Puts a finished memory render on one track. Admission is
+  /// [EngineResult.ok] with the request to read back, or a refusal that
+  /// changed nothing: [EngineResult.notReady] (a track is busy),
+  /// [EngineResult.tracksChanged] (a source changed since the render),
+  /// [EngineResult.modeMismatch], [EngineResult.capacity] or
+  /// [EngineResult.invalid]. A callback refusal changes nothing either.
+  RequestAdmission bounce(BounceRequest request);
+
+  /// Undoes or redoes a whole Bounce, its cleared sources included.
+  /// [EngineResult.invalid] when no Bounce is the next step on its
+  /// destination, [EngineResult.tracksChanged] when a newer edit on one of
+  /// its tracks comes first; the other refusals are [bounce]'s.
+  RequestAdmission recoverBounce(BounceRecovery request);
+
+  /// The Bounce that owns [channel]'s next Undo step (or Redo step, with
+  /// [redo]), or `null` when that step is an ordinary one.
+  BounceGroup? bounceGroup({required int channel, required bool redo});
+
+  /// Asks the Bounce, or the Undo or Redo of one, still on its way to track
+  /// [channel] to end without changing any track. Its receipt then reads
+  /// [EngineResult.tracksChanged], or `ok` when it had already gone in.
+  /// [EngineResult.invalid] when none is on its way.
+  EngineResult withdrawBounce({required int channel});
 }
 
 /// Instrument slots (#1197): up to [kMaxInstruments] synthesized mono
@@ -1961,6 +2130,35 @@ abstract interface class InstrumentHost {
     required List<double> values,
   });
 
+  /// The value each parameter of [effect] starts at, in its native parameter
+  /// order and units ([InstrumentEffect.params] of them). A pure read.
+  List<double> instrumentEffectDefaults(InstrumentEffect effect);
+
+  /// Plays instrument [slot] through [effects], in that order, from the next
+  /// block; none takes its effects away. Whatever the slot plays goes through
+  /// them, and they fade in over 5 ms from the effects before. The first
+  /// value of every effect is On. An effect's sound is copied, and takes the
+  /// shape the values give it now.
+  /// [EngineResult.invalid] for more than [kInstrumentEffectsMax] effects, a
+  /// wrong count of values, a NaN or a sound the effect cannot take (nothing
+  /// changed);
+  /// [EngineResult.capacity] when memory runs out;
+  /// [EngineResult.notRunning] before the engine is configured.
+  EngineResult setInstrumentEffects({
+    required int slot,
+    required List<InstrumentEffectValues> effects,
+  });
+
+  /// Sets every parameter of effect [index] of those [slot] was last given,
+  /// which is [values]' effect, from the next block.
+  /// [EngineResult.invalid] for an effect the slot does not have there, a
+  /// wrong count of values or a NaN.
+  EngineResult setInstrumentEffectParams({
+    required int slot,
+    required int index,
+    required InstrumentEffectValues values,
+  });
+
   /// Hands Wavetable oscillator [oscillator] (0 or 1) of [slot] its
   /// wavetable: [samples] holds whole frames of [kWavetableFrame] samples,
   /// at most [kWavetableFramesMax] of them; none goes back to the built-in
@@ -1987,16 +2185,33 @@ abstract interface class InstrumentHost {
     required List<InstrumentSampleZone> zones,
   });
 
-  /// Hands the drum sampler of [slot] its pads' samples, at most one a pad
-  /// (a pad given two plays the last; a pad given none is silent). The
-  /// samples are copied on the calling thread and taken at the next note
-  /// or block. The slot keeps them until others are handed over, whatever
-  /// device it plays meanwhile. [EngineResult.invalid] for another slot, a
-  /// sample that is not valid ([ImpulseSample.isValid]) or more than
-  /// [kImpulsePads] samples; [EngineResult.capacity] when memory runs out.
-  EngineResult setImpulseSamples({
+  /// Hands [device] of [slot], [InstrumentDevice.impulse] or
+  /// [InstrumentDevice.drumSampler], its pads' samples, at most one a pad (a
+  /// pad given two plays the last; a pad given none is silent; the Drum Sampler
+  /// plays pad 0 alone). The samples are copied on the calling thread and taken
+  /// at the next note or block. The slot keeps them until others are handed
+  /// over, whatever device it plays meanwhile. [EngineResult.invalid] for
+  /// another slot or device, a sample that is not valid ([PadSample.isValid])
+  /// or more than [kPadsMax] samples; [EngineResult.capacity] when memory runs
+  /// out.
+  EngineResult setPadSamples({
     required int slot,
-    required List<ImpulseSample> samples,
+    required InstrumentDevice device,
+    required List<PadSample> samples,
+  });
+
+  /// Hands [slot] the [chains] its rack plays, at most [kRackChainsMax]: a
+  /// slot whose device is [InstrumentDevice.rack] plays them from the next
+  /// block, those before fading out; none plays nothing. Everything in them
+  /// is copied on the calling thread. The slot keeps them until others are
+  /// handed over, whatever device it plays meanwhile.
+  /// [EngineResult.invalid] for another slot or a chain the engine does not
+  /// take ([InstrumentRackChain.isValid]; one in a rack that is not before
+  /// it), [EngineResult.capacity] when memory runs out (nothing changed),
+  /// [EngineResult.notRunning] before the engine is configured.
+  EngineResult setInstrumentRack({
+    required int slot,
+    required List<InstrumentRackChain> chains,
   });
 
   /// Limits the sounding voices of all instruments together to [limit]
@@ -2071,6 +2286,33 @@ abstract interface class MidiInputSink {
   EngineResult detachMidiInput(int port);
 }
 
+/// MIDI clock (#1228): which input port sets the tempo, and what each MIDI
+/// output is sent. The source's capture is attached through [MidiInputSink].
+///
+/// The engine keeps every setting here, and every attached output, through a
+/// stop, a start and a reopen; a new engine has none of them.
+abstract interface class ClockSync {
+  /// Asks for the clock vector [settings]. An admitted request's outcome is
+  /// published under its number ([ClockSyncSnapshot.receipt]).
+  /// [EngineResult.syncLocked] when it changes the source while a track
+  /// records, overdubs or is armed, or a count-in runs.
+  RequestAdmission setClockSync(ClockSyncVector settings);
+
+  /// Gives the open output [output] to the engine as output [slot]
+  /// (`0..kMaxMidiOutputs-1`). [EngineResult.device] when it is not open.
+  /// Closing the output takes it off again.
+  EngineResult attachMidiOutput(MidiOutputHandle output, {required int slot});
+
+  /// Takes the output off [slot], sending it the Stop it is owed.
+  /// [EngineResult.ok] also when nothing was attached.
+  EngineResult detachMidiOutput(int slot);
+
+  /// What output [slot] is sent. It can be set before an output is attached,
+  /// and outlives it. [EngineResult.invalid] for an offset outside
+  /// ±[kMaxClockOffsetMs].
+  EngineResult setClockOutput(int slot, ClockOutputConfig config);
+}
+
 /// The interface's own input switches (#1646): Inst or Line, Pad, Air and
 /// 48 V phantom power, read from and written to the card the engine records
 /// from. No engine handle is needed, and nothing is stored: the interface
@@ -2116,6 +2358,7 @@ abstract interface class AudioEngine
         MonitorControl,
         InstrumentHost,
         MidiInputSink,
+        ClockSync,
         EnginePluginHosting,
         EnginePerformanceCapture,
         EngineSelectedRender,

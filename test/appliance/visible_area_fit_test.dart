@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/appliance/visible_area.dart';
 import 'package:segno/appliance/visible_area_fit.dart';
+import 'package:segno/theme/theme.dart';
 
 void main() {
   const area = (left: 14, top: 10, right: 18, bottom: 12);
@@ -79,6 +80,45 @@ void main() {
       expect(taps, hasLength(count));
     });
 
+    testWidgets('fills the covered margin with four plain rectangles', (
+      tester,
+    ) async {
+      await pump(tester, area);
+      final fit = tester.renderObject<RenderVisibleAreaFit>(
+        find.byType(VisibleAreaFit),
+      );
+      final shown = fitVisibleArea(area, width: 1920, height: 1080);
+      final right = shown.left + 1920 * shown.scale;
+      const near = 0.01;
+      Matcher margin(double l, double t, double r, double b) =>
+          rectMoreOrLessEquals(Rect.fromLTRB(l, t, r, b), epsilon: near);
+      expect(
+        fit,
+        paints
+          ..something(
+            (method, arguments) =>
+                method == #drawRect &&
+                margin(0, 0, 1920, 10).matches(arguments[0], {}),
+          )
+          ..something(
+            (method, arguments) =>
+                method == #drawRect &&
+                margin(0, 1068, 1920, 1080).matches(arguments[0], {}),
+          )
+          ..something(
+            (method, arguments) =>
+                method == #drawRect &&
+                margin(0, 10, shown.left, 1068).matches(arguments[0], {}),
+          )
+          ..something(
+            (method, arguments) =>
+                method == #drawRect &&
+                margin(right, 10, 1920, 1068).matches(arguments[0], {}),
+          ),
+      );
+      expect(fit, isNot(paints..drrect()));
+    });
+
     testWidgets('with nothing covered adds no layer and no transform', (
       tester,
     ) async {
@@ -86,7 +126,7 @@ void main() {
       final fit = tester.renderObject<RenderVisibleAreaFit>(
         find.byType(VisibleAreaFit),
       );
-      expect(fit, isNot(paints..drrect()));
+      expect(fit, isNot(paints..rect(color: SystemPalette.standard.covered)));
       expect(
         tester.getRect(find.byKey(const Key('page'))),
         const Rect.fromLTWH(0, 0, 1920, 1080),

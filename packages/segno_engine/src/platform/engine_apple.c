@@ -181,6 +181,19 @@ void le_platform_fx_wait(_Atomic uint32_t* word, uint32_t seen) {
   (void)__ulock_wait(LE_UL_COMPARE_AND_WAIT, (void*)word, seen, 0);
 }
 
+void le_platform_wait_until(_Atomic uint32_t* word, uint32_t seen,
+                            uint64_t until_ns) {
+  uint32_t us = 0; /* no end */
+  if (until_ns != UINT64_MAX) {
+    const uint64_t now = le_now_ns();
+    if (until_ns <= now) return;
+    /* Rounded up; an hour is as good as any later time. */
+    const uint64_t left = (until_ns - now + 999u) / 1000u;
+    us = left > 3600000000ull ? 3600000000u : (uint32_t)left;
+  }
+  (void)__ulock_wait(LE_UL_COMPARE_AND_WAIT, (void*)word, seen, us);
+}
+
 void le_platform_fx_wake(_Atomic uint32_t* word, int n) {
   if (n <= 0) return;
   (void)__ulock_wake(LE_UL_COMPARE_AND_WAIT | LE_ULF_WAKE_ALL, (void*)word, 0);

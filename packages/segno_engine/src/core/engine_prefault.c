@@ -395,6 +395,20 @@ void le_prefault_buffer(le_engine* e, float* buf, int32_t frames,
   le_prefault_add(e, (le_prefault_job){0, buf, -1, 0, frames, 0, 0, 0, ready});
 }
 
+int64_t le_prefault_unfilled_bytes(le_engine* e) {
+  struct le_prefaulter* p = e->prefaulter;
+  if (p == NULL) return 0;
+  int64_t frames = 0;
+  pthread_mutex_lock(&p->mu);
+  for (int i = 0; i < p->njobs; ++i) {
+    const le_prefault_job* j = &p->jobs[i];
+    const int32_t to = j->channel >= 0 ? le_follow_target(e, j) : j->cap;
+    if (to > j->done) frames += to - j->done;
+  }
+  pthread_mutex_unlock(&p->mu);
+  return frames * (int64_t)sizeof(float);
+}
+
 void le_prefault_start(le_engine* e) {
   if (e == NULL || !le_rt_prefault_can_run_concurrently()) return;
   struct le_prefaulter* p = le_prefaulter_get(e);

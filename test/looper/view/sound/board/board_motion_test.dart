@@ -53,6 +53,18 @@ void main() {
     expect(hang.distance, lessThan(1));
   });
 
+  test('settled, everything stands where it was going, the cables still', () {
+    const end = Offset(100, 0);
+    var hang = const Offset(9, 9);
+    void lay() => hang = motion.swing('c', Offset.zero, end);
+    mote.target = (x: 200, y: 50, scale: 0.4, opacity: 1);
+    motion.settle(lay);
+    expect((mote.x, mote.y, mote.scale), (200, 50, 0.4));
+    expect(hang, Offset.zero);
+    expect(motion.step(1 / 60, lay), isFalse);
+    expect(hang, Offset.zero);
+  });
+
   test('with motion reduced everything is there at once', () {
     motion
       ..reduced = true

@@ -44,6 +44,10 @@ enum PerformanceTakeFailure {
   /// Internal, the next start tries to recover it).
   notSaved,
 
+  /// Its USB drive went away before it was finalized. It is finished when the
+  /// drive comes back.
+  driveLost,
+
   /// It was finalized, but delivering it (its render result, its DAW
   /// project) failed. Its files are kept.
   notFinished,
@@ -52,16 +56,16 @@ enum PerformanceTakeFailure {
 /// The outcome of a finished capture, carried by
 /// [PerformanceRecorderCompleted].
 sealed class PerformanceRecordResult extends Equatable {
-  const new();
+  const new(this.path);
+
+  /// The capture bundle's directory.
+  final String path;
 }
 
 /// The bundle finalized and every stem rendered successfully.
 class PerformanceRecordDone extends PerformanceRecordResult {
   /// Creates a [PerformanceRecordDone] pointing at the finished bundle.
-  const new(this.path);
-
-  /// The capture bundle's directory.
-  final String path;
+  const new(super.path);
 
   @override
   List<Object?> get props => [path];
@@ -72,10 +76,7 @@ class PerformanceRecordDone extends PerformanceRecordResult {
 /// (partial success, matching `PerformanceRepository.renderTrackStatuses`).
 class PerformanceRecordPartial extends PerformanceRecordResult {
   /// Creates a [PerformanceRecordPartial] pointing at the still-usable bundle.
-  const new(this.path);
-
-  /// The capture bundle's directory.
-  final String path;
+  const new(super.path);
 
   @override
   List<Object?> get props => [path];
@@ -87,10 +88,7 @@ class PerformanceRecordPartial extends PerformanceRecordResult {
 class PerformanceRecordStoppedEarly extends PerformanceRecordResult {
   /// Creates a [PerformanceRecordStoppedEarly] pointing at the delivered
   /// bundle, for [reason].
-  const new(this.path, this.reason);
-
-  /// The capture bundle's directory.
-  final String path;
+  const new(super.path, this.reason);
 
   /// Why the capture stopped.
   final PerformanceStopReason reason;

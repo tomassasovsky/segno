@@ -67,6 +67,7 @@ void writeOpenPart(
   int index = 1,
   int sampleRate = 48000,
   int tornBytes = 0,
+  String takeId = zeroTakeId,
 }) {
   final header = ByteData(84);
   void tag(int at, String text) {
@@ -91,6 +92,12 @@ void writeOpenPart(
     ..setUint32(40, 32, Endian.little)
     ..setUint16(60, stream, Endian.little)
     ..setUint16(62, index, Endian.little);
+  for (var i = 0; i < 16; i++) {
+    header.setUint8(
+      44 + i,
+      int.parse(takeId.substring(2 * i, 2 * i + 2), radix: 16),
+    );
+  }
   tag(76, 'data');
   final body = ByteData(samples.length * 4 + tornBytes);
   for (var i = 0; i < samples.length; i++) {
@@ -119,6 +126,7 @@ void writeSealedPart(
   int channels = 2,
   int stream = 0,
   int index = 1,
+  String takeId = zeroTakeId,
 }) {
   writeOpenPart(
     path,
@@ -126,6 +134,7 @@ void writeSealedPart(
     channels: channels,
     stream: stream,
     index: index,
+    takeId: takeId,
   );
   final data = samples.length * 4;
   final file = File(path).openSync(mode: FileMode.append);

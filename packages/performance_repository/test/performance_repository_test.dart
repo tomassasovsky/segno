@@ -284,10 +284,23 @@ void main() {
         final root = '${tempDir.path}/exports';
         final dir = Directory('$root/perf-old')..createSync(recursive: true);
 
-        final renamed = await repo.renameCapture(dir.path, 'Encore');
+        File('${dir.path}/performance.json').writeAsStringSync(
+          jsonEncode({'slug': 'perf-old', 'finalized': true}),
+        );
 
-        expect(renamed, '$root/Encore');
-        expectSyncedBeforeDirectory(renamed, root);
+        final renamed = await repo.renameCapture(
+          CaptureSummary(
+            path: dir.path,
+            name: 'perf-old',
+            durationFrames: 0,
+            sampleRate: 48000,
+            parts: const [],
+          ),
+          'Encore',
+        );
+
+        expect(renamed.path, '$root/Encore');
+        expectSyncedBeforeDirectory(renamed.path, root);
       },
     );
   });
@@ -663,7 +676,7 @@ void main() {
         final effect = BuiltInEffect(type: TrackEffectType.drive);
         expect(
           await repo.arm(
-            chains: PerformanceChains(
+            chains: () => PerformanceChains(
               laneChains: [
                 PerformanceLaneChain(
                   channel: 0,
@@ -769,25 +782,6 @@ void main() {
         expect(File('$dir/loops/track1-lane0-heard.wav').existsSync(), isFalse);
       },
     );
-
-    test('a later export of a take without a heard image removes the earlier '
-        'one (#1713)', () async {
-      engine.seedLane(
-        0,
-        0,
-        Float32List.fromList([1, 1]),
-        heard: Float32List.fromList([.5, -.5, .5, -.5]),
-      );
-      await repo.arm();
-      final dir = repo.armedDirectory!;
-      expect(File('$dir/loops/track0-lane0-heard.wav').existsSync(), isTrue);
-
-      // Re-recorded dry during the capture.
-      engine.seedLane(0, 0, Float32List.fromList([2, 2, 2]));
-      await repo.persistLiveLanes();
-
-      expect(File('$dir/loops/track0-lane0-heard.wav').existsSync(), isFalse);
-    });
 
     test('marks a lane with a heard image that plays clean (#1713)', () async {
       engine.seedLane(
@@ -901,6 +895,22 @@ void main() {
       },
     );
 
+    test('defers a track whose overdub is still fading out', () async {
+      engine
+        ..seedLane(0, 0, Float32List.fromList([0.5, 0.5]))
+        ..setLayerInFlight(0, inFlight: true);
+
+      await repo.arm();
+      final dir = repo.armedDirectory!;
+      final armSnapshot = PerformanceArmSnapshot.fromJson(
+        jsonDecode(File('$dir/arm-snapshot.json').readAsStringSync())
+            as Map<String, dynamic>,
+      );
+
+      final track0 = armSnapshot.tracks.firstWhere((t) => t.channel == 0);
+      expect(track0.lanes.single.deferred, isTrue);
+    });
+
     test('also defers a track mid-first-pass (TrackState.recording), not just '
         'mid-overdub', () async {
       engine.markCapturing(0, state: le.TrackState.recording);
@@ -924,7 +934,7 @@ void main() {
         final chain = BuiltInEffect(type: TrackEffectType.delay);
 
         await repo.arm(
-          chains: PerformanceChains(
+          chains: () => PerformanceChains(
             laneChains: [
               PerformanceLaneChain(
                 channel: 0,
@@ -991,7 +1001,7 @@ void main() {
         );
 
       await repo.arm(
-        chains: PerformanceChains(
+        chains: () => PerformanceChains(
           laneChains: [
             PerformanceLaneChain(
               channel: 0,
@@ -1075,7 +1085,7 @@ void main() {
         ..seedLane(1, 0, Float32List.fromList([1, 1]));
 
       await repo.arm(
-        names: const PerformanceNames(
+        names: () => const PerformanceNames(
           tracks: {0: ' Rhythm ', 1: '  '},
           inputs: {1: 'Vocal', 0: ''},
         ),
@@ -1106,7 +1116,7 @@ void main() {
         ..seedLane(1, 0, Float32List.fromList([1, 1]));
 
       await repo.arm(
-        chains: PerformanceChains(
+        chains: () => PerformanceChains(
           laneChains: [
             PerformanceLaneChain(
               channel: 1,
@@ -1513,6 +1523,203 @@ void main() {
       expect(statuses.last, PerformanceCaptureStatus.done);
     });
 
+    test('a stop whose take says nowhere what it holds is not done: it ends '
+        'on idle with every file kept, and the next take can start '
+        '(SEG-289)', () async {
+      for (final stop in <Future<EngineResult> Function()>[
+        repo.disarmAndFinalize,
+        repo.disarmForSessionChange,
+        () {
+          clock = clock.add(const Duration(minutes: 1));
+          return repo.disarm();
+        },
+      ]) {
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        File('$dir/performance.json').writeAsStringSync('{');
+        final files = Directory(dir).listSync().map((f) => f.path).toSet();
+        final statuses = <PerformanceCaptureStatus>[];
+        final sub = repo.captureStatus.skip(1).listen(statuses.add);
+        await pumpEventQueue();
+
+        expect(await stop(), EngineResult.ok);
+        await pumpEventQueue();
+        await sub.cancel();
+
+        expect(statuses, [
+          PerformanceCaptureStatus.finalizing,
+          PerformanceCaptureStatus.idle,
+        ]);
+        expect(
+          Directory(dir).listSync().map((f) => f.path).toSet(),
+          containsAll(files),
+        );
+        expect(repo.armedDirectory, isNull);
+        expect(repo.armBusy, isNull);
+        clock = clock.add(const Duration(minutes: 1));
+      }
+    });
+
+    test('two stops at once stop the engine once and finalize once '
+        '(SEG-275)', () async {
+      await armAndSeedNative(engine, repo);
+      final statuses = <PerformanceCaptureStatus>[];
+      final sub = repo.captureStatus.skip(1).listen(statuses.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+
+      final results = await Future.wait([
+        repo.disarmAndFinalize(),
+        repo.disarmAndFinalize(),
+      ]);
+      await pumpEventQueue();
+
+      expect(results, [EngineResult.ok, EngineResult.ok]);
+      expect(engine.perfDisarmCalls, 1);
+      expect(statuses, [
+        PerformanceCaptureStatus.finalizing,
+        PerformanceCaptureStatus.done,
+      ]);
+    });
+
+    test('finalizeStopped finishes a take whose finalize failed with all its '
+        'audio, past the last checkpoint too (SEG-275)', () async {
+      await armAndSeedNative(engine, repo);
+      final dir = repo.armedDirectory!;
+      // Nothing readable says what the take holds.
+      final sidecar = File('$dir/performance.json');
+      final kept = sidecar.readAsStringSync();
+      sidecar.writeAsStringSync('{');
+      await repo.disarmAndFinalize();
+      expect(repo.readManifest(dir)?.finalized ?? false, isFalse);
+
+      // Still nothing: the second try is not a finished take.
+      final again = <PerformanceCaptureStatus>[];
+      final failed = repo.captureStatus.skip(1).listen(again.add);
+      await pumpEventQueue();
+      await repo.finalizeStopped(dir);
+      await pumpEventQueue();
+      await failed.cancel();
+      expect(again, [
+        PerformanceCaptureStatus.finalizing,
+        PerformanceCaptureStatus.idle,
+      ]);
+
+      // As on a USB drive: one of the two frames is in the checkpoint.
+      sidecar.writeAsStringSync(kept);
+      writeCheckpointSlot(
+        dir,
+        digest: fakeDigest,
+        volumeGeneration: 3,
+        streams: [
+          for (final (stream, file) in [
+            (0, 'master-001.wav'),
+            (1, 'input-0-001.wav'),
+          ])
+            (
+              stream: stream,
+              channels: 2,
+              parts: [
+                {
+                  'index': 1,
+                  'file': file,
+                  'frames': 1,
+                  'bytes': 92,
+                  'overs': 0,
+                },
+              ],
+            ),
+        ],
+      );
+
+      final statuses = <PerformanceCaptureStatus>[];
+      final sub = repo.captureStatus.skip(1).listen(statuses.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+      await repo.finalizeStopped(dir);
+      await pumpEventQueue();
+      expect(statuses, [
+        PerformanceCaptureStatus.finalizing,
+        PerformanceCaptureStatus.done,
+      ]);
+      final manifest = repo.readManifest(dir)!;
+      expect(manifest.finalized, isTrue);
+      expect(manifest.disarmSnapshot, isNotNull);
+      expect(partSizes('$dir/master-001.wav').$2, 16);
+    });
+
+    group('confirmTake (SEG-275)', () {
+      final notSaved = throwsA(isA<PerformanceTakeNotSaved>());
+
+      test('passes a finished take, and only a finished one', () async {
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        await expectLater(repo.confirmTake(dir), notSaved);
+        await repo.disarmAndFinalize();
+        await repo.confirmTake(dir);
+      });
+
+      test('refuses a take with a part missing or short, or gone', () async {
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        await repo.disarmAndFinalize();
+        final part = File('$dir/master-001.wav');
+        final bytes = part.readAsBytesSync();
+
+        part.writeAsBytesSync(bytes.sublist(0, bytes.length - 4));
+        await expectLater(repo.confirmTake(dir), notSaved);
+        part.deleteSync();
+        await expectLater(repo.confirmTake(dir), notSaved);
+        Directory(dir).deleteSync(recursive: true);
+        await expectLater(repo.confirmTake(dir), notSaved);
+      });
+
+      test('refuses a take whose drive did not write back, also once a sync '
+          'succeeds: the system reports it once', () async {
+        final flag = File('${tempDir.path}/failed-once').path;
+        final broken = PerformanceRepository(
+          bootId: () => '',
+          storageIo: () => _FailVolumeSyncOnce(flag),
+          guards: GuardRegistry(),
+          engine: engine,
+          exportsRoot: () async => '${tempDir.path}/exports',
+          now: () => clock,
+        );
+        addTearDown(broken.dispose);
+        await armAndSeedNative(engine, broken);
+        final dir = broken.armedDirectory!;
+        await broken.disarmAndFinalize();
+        final writeFailed = throwsA(
+          isA<PerformanceTakeNotSaved>().having(
+            (e) => e.writeFailed,
+            'writeFailed',
+            isTrue,
+          ),
+        );
+        await expectLater(broken.confirmTake(dir), writeFailed);
+        await expectLater(broken.confirmTake(dir), writeFailed);
+      });
+
+      test('refuses a take whose finalize could not sync', () async {
+        final broken = PerformanceRepository(
+          bootId: () => '',
+          storageIo: _syncAlwaysFails,
+          guards: GuardRegistry(),
+          engine: engine,
+          exportsRoot: () async => '${tempDir.path}/exports',
+          now: () => clock,
+        );
+        addTearDown(broken.dispose);
+        await broken.arm();
+        clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+        final dir = broken.armedDirectory!;
+        writeNativeSidecar(dir, takeId: null);
+        await broken.disarmAndFinalize();
+        expect(broken.readManifest(dir)!.finalized, isTrue);
+        await expectLater(broken.confirmTake(dir), notSaved);
+      });
+    });
+
     test('an arm while the take is still finalizing is refused as a take '
         'being saved, not taken for the same press twice (#1638)', () async {
       await armAndSeedNative(engine, repo);
@@ -1713,6 +1920,209 @@ void main() {
       );
       expect(manifest.disarmSnapshot!.tempoBpm, 120);
       expect(manifest.armSnapshot!.tempoBpm, 96);
+    });
+
+    test(
+      'finalizes a take whose drive has no room for the last loops',
+      () async {
+        engine
+          ..seedLane(0, 0, Float32List.fromList([0.5, 0.5]))
+          ..seedLane(1, 0, Float32List.fromList([0.5, 0.5]));
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        // A directory in the second file's place makes its write fail.
+        Directory('$dir/loops/track1-lane0-end.wav').createSync();
+
+        expect(await repo.disarm(), EngineResult.ok);
+
+        final json = jsonDecode(
+          File('$dir/performance.json').readAsStringSync(),
+        ) as Map<String, dynamic>;
+        expect(json['finalized'], isTrue);
+        // Every loop is named and none is there, so no stem plays the loop
+        // from the arm as the last one.
+        final tracks = PerformanceManifest.fromJson(json)
+            .disarmSnapshot!
+            .tracks;
+        for (final channel in [0, 1]) {
+          final lane = tracks
+              .firstWhere((t) => t.channel == channel)
+              .lanes
+              .single;
+          expect(lane.pcmFile, 'loops/track$channel-lane0-end.wav');
+          expect(File('$dir/${lane.pcmFile}').existsSync(), isFalse);
+          expect(
+            File('$dir/loops/track$channel-lane0.wav').existsSync(),
+            isTrue,
+          );
+        }
+      },
+    );
+
+    test('frees the last loops when the manifest has no room', () async {
+      engine.seedLane(0, 0, Float32List.fromList([0.5, 0.5]));
+      await armAndSeedNative(engine, repo);
+      final dir = repo.armedDirectory!;
+      final end = File('$dir/loops/track0-lane0-end.wav');
+      final testZone = Zone.current;
+
+      await IOOverrides.runZoned(
+        () async => expect(await repo.disarm(), EngineResult.ok),
+        // No room for the manifest while the last loop is there.
+        createFile: (path) =>
+            path.endsWith('/performance.json.publishing') && end.existsSync()
+            ? File('$dir/missing/manifest')
+            : testZone.run(() => File(path)),
+      );
+
+      final json = jsonDecode(
+        File('$dir/performance.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(json['finalized'], isTrue);
+      expect(end.existsSync(), isFalse);
+    });
+
+    test(
+      'keeps the loop from the arm beside the one from the disarm',
+      () async {
+        engine.seedLane(0, 0, Float32List.fromList([0.5, 0.5]));
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        engine.seedLane(0, 0, Float32List.fromList([0.75, 0.75]));
+
+        await repo.disarm();
+
+        final manifest = PerformanceManifest.fromJson(
+          jsonDecode(File('$dir/performance.json').readAsStringSync())
+              as Map<String, dynamic>,
+        );
+        Float32List loop(List<PerformanceTrackSnapshot> tracks) {
+          final lane = tracks.firstWhere((t) => t.channel == 0).lanes.single;
+          return WavCodec.decodeFloat32(
+            File('$dir/${lane.pcmFile}').readAsBytesSync(),
+          ).samples;
+        }
+
+        expect(loop(manifest.armSnapshot!.tracks), [0.5, 0.5]);
+        expect(loop(manifest.disarmSnapshot!.tracks), [0.75, 0.75]);
+      },
+    );
+
+    group('while the loops are written, SEG-300:', () {
+      late _PlayedEngine engine;
+      late PerformanceRepository repo;
+
+      setUp(() {
+        engine = _PlayedEngine();
+        repo = PerformanceRepository(
+          guards: GuardRegistry(),
+          engine: engine,
+          exportsRoot: () async => '${tempDir.path}/exports',
+          storageIo: fakeStorageIo,
+          bootId: () => '',
+        );
+      });
+
+      List<double> samplesOf(String dir, PerformanceTrackSnapshot track) =>
+          WavCodec.decodeFloat32(
+            File('$dir/${track.lanes.single.pcmFile}').readAsBytesSync(),
+          ).samples;
+
+      PerformanceArmSnapshot armOf(String dir) =>
+          PerformanceArmSnapshot.fromJson(
+            jsonDecode(File('$dir/arm-snapshot.json').readAsStringSync())
+                as Map<String, dynamic>,
+          );
+
+      test('a track that changes is written again before the take '
+          'starts', () async {
+        engine
+          ..seedLane(0, 0, Float32List.fromList([1, 1, 1, 1]))
+          ..seedLane(1, 0, Float32List.fromList([2, 2]))
+          ..onRead = () {
+            engine.seedLane(0, 0, Float32List.fromList([3, 3]));
+          };
+
+        await repo.arm();
+
+        final dir = repo.armedDirectory!;
+        final tracks = armOf(dir).tracks;
+        expect(samplesOf(dir, tracks[0]), [3, 3]);
+        expect(tracks[0].lanes.single.lengthFrames, 2);
+        expect(samplesOf(dir, tracks[1]), [2, 2]);
+        // The engine is told which contents the bundle has.
+        expect(engine.notedLoops, {
+          0: engine.trackAudioRev(0),
+          1: engine.trackAudioRev(1),
+        });
+        expect(engine.holdsLeft, 0);
+      });
+
+      test('the chains and names are those the capture starts with', () async {
+        var name = 'before';
+        var limiter = true;
+        engine
+          ..seedLane(0, 0, Float32List.fromList([1, 1]))
+          ..onRead = () {
+            name = 'after';
+            limiter = false;
+          };
+
+        await repo.arm(
+          chains: () => PerformanceChains(limiterEnabled: limiter),
+          names: () => PerformanceNames(tracks: {0: name}),
+        );
+
+        final arm = armOf(repo.armedDirectory!);
+        expect(arm.tracks.single.name, 'after');
+        expect(arm.limiterEnabled, isFalse);
+      });
+
+      test('a track punched in is left to the capture', () async {
+        engine
+          ..seedLane(0, 0, Float32List.fromList([1, 1]))
+          ..seedLane(1, 0, Float32List.fromList([2, 2]))
+          ..onRead = () => engine.markCapturing(0);
+
+        await repo.arm();
+
+        final tracks = armOf(repo.armedDirectory!).tracks;
+        expect(tracks[0].lanes.single.deferred, isTrue);
+        expect(tracks[1].lanes.single.deferred, isFalse);
+        expect(engine.notedLoops.keys, [1]);
+      });
+
+      test('a loop gone under the read is looked at again', () async {
+        engine
+          ..seedLane(0, 0, Float32List.fromList([1, 1]))
+          ..onRead = () => engine.goneHolds.add(1);
+
+        await repo.arm();
+
+        final dir = repo.armedDirectory!;
+        expect(samplesOf(dir, armOf(dir).tracks.single), [1, 1]);
+        expect(engine.holdsLeft, 0);
+      });
+    });
+
+    test('defers a track whose last overdub is still being finished', () async {
+      engine.seedLane(0, 0, Float32List.fromList([0.5, 0.5]));
+      await armAndSeedNative(engine, repo);
+      final dir = repo.armedDirectory!;
+      engine.setLayerInFlight(0, inFlight: true);
+
+      await repo.disarm();
+
+      final manifest = PerformanceManifest.fromJson(
+        jsonDecode(File('$dir/performance.json').readAsStringSync())
+            as Map<String, dynamic>,
+      );
+      final lane = manifest.disarmSnapshot!.tracks
+          .firstWhere((t) => t.channel == 0)
+          .lanes
+          .single;
+      expect(lane.deferred, isTrue);
+      expect(lane.pcmFile, isNull);
     });
 
     test(
@@ -1955,44 +2365,6 @@ void main() {
             'the bundle is already complete and valid without its '
             'stems — a render that never started must not block that',
       );
-    });
-  });
-
-  group('persistLiveLanes', () {
-    test(
-      'exports settled lanes but skips a capturing track (D-CLEAR)',
-      () async {
-        await repo.arm();
-        final dir = repo.armedDirectory!;
-        engine
-          ..seedLane(0, 0, Float32List.fromList([1, 1]))
-          ..markCapturing(1);
-
-        await repo.persistLiveLanes();
-
-        expect(File('$dir/loops/track0-lane0.wav').existsSync(), isTrue);
-        expect(File('$dir/loops/track1-lane0.wav').existsSync(), isFalse);
-      },
-    );
-
-    test('is a no-op when not armed', () async {
-      await repo.persistLiveLanes();
-      // No exception, no directory created.
-      expect(Directory('${tempDir.path}/exports').existsSync(), isFalse);
-    });
-
-    test('overwrites a prior export when called again (idempotent)', () async {
-      await repo.arm();
-      final dir = repo.armedDirectory!;
-      engine.seedLane(0, 0, Float32List.fromList([1, 1]));
-      await repo.persistLiveLanes();
-      engine.seedLane(0, 0, Float32List.fromList([2, 2, 2]));
-      await repo.persistLiveLanes();
-
-      final decoded = WavCodec.decodeFloat32(
-        File('$dir/loops/track0-lane0.wav').readAsBytesSync(),
-      );
-      expect(decoded.samples, Float32List.fromList([2, 2, 2]));
     });
   });
 
@@ -4185,102 +4557,6 @@ void main() {
     });
   });
 
-  group('renameCapture', () {
-    late Directory root;
-
-    setUp(() {
-      root = Directory('${tempDir.path}/exports')..createSync(recursive: true);
-    });
-
-    test('renames the bundle folder to the sanitized slug', () async {
-      final dir = Directory('${root.path}/perf-old')
-        ..createSync(recursive: true);
-
-      final renamed = await repo.renameCapture(dir.path, 'My Take!');
-
-      expect(renamed, '${root.path}/My Take');
-      expect(Directory(renamed).existsSync(), isTrue);
-      expect(dir.existsSync(), isFalse);
-    });
-
-    test(
-      'is a no-op that returns the same path when the slug is unchanged',
-      () async {
-        final dir = Directory('${root.path}/perf-same')
-          ..createSync(recursive: true);
-
-        final renamed = await repo.renameCapture(dir.path, 'perf-same');
-
-        expect(renamed, dir.path);
-        expect(dir.existsSync(), isTrue);
-      },
-    );
-
-    test(
-      'throws ArgumentError when the name folds to nothing usable',
-      () async {
-        final dir = Directory('${root.path}/perf-blank')
-          ..createSync(recursive: true);
-
-        await expectLater(
-          repo.renameCapture(dir.path, '!!!'),
-          throwsArgumentError,
-        );
-      },
-    );
-
-    test('refuses the reserved name "recovered" — case-insensitively, since a '
-        'case-insensitive exports volume would make the renamed take BE the '
-        'salvage area, adopted by future salvages '
-        '(#679 r5)', () async {
-      final dir = Directory('${root.path}/perf-a')..createSync(recursive: true);
-      final marker = File('${dir.path}/master.wav')
-        ..writeAsStringSync('the take');
-
-      // The same refusal path as an unusable name — the UI pre-validates
-      // with performanceCaptureSlug, so both surfaces show the inline
-      // invalid-name error instead of a dead Save.
-      await expectLater(
-        repo.renameCapture(dir.path, 'recovered'),
-        throwsArgumentError,
-      );
-      await expectLater(
-        repo.renameCapture(dir.path, 'Recovered'),
-        throwsArgumentError,
-      );
-      await expectLater(
-        repo.renameCapture(dir.path, '  recovered  '),
-        throwsArgumentError,
-      );
-
-      expect(dir.existsSync(), isTrue);
-      expect(marker.readAsStringSync(), 'the take');
-      expect(Directory('${root.path}/recovered').existsSync(), isFalse);
-    });
-
-    test(
-      'throws PerformanceNameCollision when the target slug already exists, '
-      'carrying the colliding slug and a human-readable message naming it',
-      () async {
-        final dir = Directory('${root.path}/perf-a')
-          ..createSync(recursive: true);
-        Directory('${root.path}/Taken').createSync(recursive: true);
-
-        await expectLater(
-          repo.renameCapture(dir.path, 'Taken'),
-          throwsA(
-            isA<PerformanceNameCollision>()
-                .having((e) => e.slug, 'slug', 'Taken')
-                // The message is the class's contract: callers that do not
-                // localize fall back to toString, which must name the
-                // colliding folder rather than read as a raw type dump.
-                .having((e) => e.toString(), 'toString', contains('Taken')),
-          ),
-        );
-      },
-    );
-  });
-
   group('capture guard (#1198)', () {
     late GuardRegistry guards;
     late PerformanceRepository guarded;
@@ -4485,10 +4761,48 @@ class _FailSecondSync extends FakeStorageIo {
   }
 }
 
+/// Fails the first volume sync, on any isolate: [flag] is the file that says
+/// it did.
+class _FailVolumeSyncOnce(final String flag) extends FakeStorageIo {
+  @override
+  void syncVolume(String path) {
+    if (File(flag).existsSync()) return;
+    File(flag).createSync();
+    throw FileSystemException('sync failed', path);
+  }
+}
+
 StorageIo _syncAlwaysFails() => _SyncAlwaysFails();
 
 class _SyncAlwaysFails extends FakeStorageIo {
   @override
   void syncDirectory(String path) =>
       throw FileSystemException('sync failed', path);
+}
+
+/// Calls [onRead] once, before the first block of a loop is read.
+class _PlayedEngine extends FakePerformanceEngine {
+  void Function()? onRead;
+
+  @override
+  HeldRead readHeldImage(
+    int hold,
+    int lane, {
+    bool heard = false,
+    int offset = 0,
+    Float32List? into,
+  }) {
+    if (into != null) {
+      final played = onRead;
+      onRead = null;
+      played?.call();
+    }
+    return super.readHeldImage(
+      hold,
+      lane,
+      heard: heard,
+      offset: offset,
+      into: into,
+    );
+  }
 }

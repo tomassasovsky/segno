@@ -99,6 +99,18 @@ const Map<String, (InstrumentDevice, Map<String, int>)> _devices = {
       'VolumeMute.7': 203,
     },
   ),
+  'DrumCell': (
+    InstrumentDevice.drumSampler,
+    {
+      'Voice_Gain': 0,
+      'Voice_Filter_On': 7,
+      'Voice_Envelope_Mode': 15,
+      'Volume': 18,
+      'Effect_Type': 21,
+      'Effect_StretchFactor': 22,
+      'Effect_NoiseFrequency': 39,
+    },
+  ),
 };
 
 /// The engine's ranges by its device's name, one entry per parameter: the
@@ -224,6 +236,17 @@ void main() {
     expect(table.zoneValues(zone), [2, 10, 2000.5]);
     stored['TabOmega.2'] = 'end';
     expect(table.soundOf(_preset('InstrumentImpulse', stored)), isNull);
+  });
+
+  test("a Drum Sampler preset's sample is its zone", () {
+    final table = abletonDevices['DrumCell']!;
+    final stored = {
+      ...deviceStored('DrumCell'),
+      'UserSample/Value/SampleRef/FileRef/RelativePath': 'Samples/Kick.wav',
+    };
+    final zone = table.soundOf(_preset('DrumCell', stored))!.zones.single;
+    expect(zone.place, 'Samples/Kick.wav');
+    expect(table.zoneValues(zone), [0]);
   });
 
   test("a preset that uses Operator's older filters does not play", () {

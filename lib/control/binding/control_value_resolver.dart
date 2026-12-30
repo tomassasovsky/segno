@@ -47,6 +47,7 @@ extension ControlValueResolver on LooperRepository {
     }
 
     for (final input in allMonitors().keys.toList()..sort()) {
+      if (inputChainRests(input)) continue; // not heard, nor shown
       add(FxAddress(stage: FxStage.input, index: input), monitorEffects(input));
     }
     final laneKeys = allLaneChains().keys.toList()

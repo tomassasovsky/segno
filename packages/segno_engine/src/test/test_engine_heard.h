@@ -655,6 +655,51 @@ static void test_heard_attach_gives_a_dry_take_an_image(void) {
   le_engine_destroy(e);
 }
 
+/* One undo layer stays posted from each overdub to the next, with the image
+ * the take had at the time. An overdub that runs past the loop's end takes it
+ * for its second lap. When the take has gone back by Undo to where it had no
+ * image, nothing is copied into the layer's: an Undo to it plays the clean
+ * take, not that silence. */
+static void test_heard_layer_from_before_an_undo(void) {
+  printf("test_heard_layer_from_before_an_undo\n");
+  enum { N = 4800, F = 480, LAPS = N + 640 };
+  le_engine* e = heard_engine(48000);
+  le_record_image image = heard_image(15, 0); /* no image */
+  CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+  heard_feed(e, 0, N, 64, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  heard_feed(e, N, 2 * F, 64, NULL);
+  le_track* t = &e->tracks[0];
+  for (int pass = 0; pass < 3; ++pass) {
+    if (pass == 1) {
+      CHECK(le_engine_heard_attach(e, 0, 0) == LE_OK);
+      drain(e);
+      le_engine_drain_events(e);
+    }
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    heard_feed(e, 0, LAPS, 64, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    heard_silence(e, 2 * N, 64, NULL);
+    settle_layers(e);
+    CHECK(le_heard_any(e, 0, 0) == (pass > 0));
+    /* Back to the take before the image. */
+    for (int k = 0; pass == 1 && k < 3; ++k) {
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      drain(e);
+    }
+    CHECK(!le_heard_has(e, 0, 0, load_i32(&t->lanes[0].a_live)));
+  }
+  CHECK(le_engine_undo(e, 0) == LE_OK); /* the second lap */
+  drain(e);
+  CHECK(!le_heard_has(e, 0, 0, load_i32(&t->lanes[0].a_live)));
+  static float out[2 * N];
+  heard_silence(e, N, 64, out);
+  double heard = 0.0;
+  for (int32_t i = 0; i < 2 * N; ++i) heard += fabs((double)out[i]);
+  CHECK(heard > 1.0);
+  le_engine_destroy(e);
+}
+
 /* A lane playing its image is not printed by the wet cache, and its track
  * has no whole-track print; the chain installed on it does not count as
  * printable work. */
@@ -722,5 +767,6 @@ static void run_heard_tests(void) {
   test_heard_lockstep_through_history();
   test_heard_lockstep_through_seams();
   test_heard_attach_gives_a_dry_take_an_image();
+  test_heard_layer_from_before_an_undo();
   test_heard_lane_is_not_printed();
 }

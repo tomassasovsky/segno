@@ -18,6 +18,7 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/setup_palette.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 /// The block beside the pedal board: what the selected pedal does.
 ///
@@ -350,18 +351,58 @@ class _LightSwatch extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 8),
-      Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 18,
-          color: context.setupPalette.muted,
-          height: 1.17,
+      // A name wider than its light is drawn smaller, never cut short.
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          label,
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: 18,
+            color: context.setupPalette.muted,
+            height: 1.17,
+          ),
         ),
       ),
     ],
   );
+}
+
+/// Hold time: how long a hold takes on every pedal, the CTRL jacks' switches
+/// included.
+class PedalHoldTimeBlock extends StatelessWidget {
+  /// Creates a [PedalHoldTimeBlock].
+  const new({required this.time, required this.onChanged, super.key});
+
+  /// The draft's time.
+  final PedalHoldTime time;
+
+  /// Chooses a time.
+  final ValueChanged<PedalHoldTime> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return SetupBlock(
+      title: l10n.setupPedalsHoldTimeTitle,
+      help: l10n.setupPedalsHoldTimeHelp,
+      children: [
+        // The board's 14 under the head, which the block leaves out before
+        // an Expanded child.
+        const SizedBox.shrink(),
+        Expanded(
+          child: SetupChoice<PedalHoldTime>(
+            values: PedalHoldTime.values,
+            selected: time,
+            label: (time) =>
+                l10n.setupPedalsHoldTimeValue(time.milliseconds / 1000),
+            onChanged: onChanged,
+            keyOf: (time) => Key('pedal_setup_hold_time_${time.name}'),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// External pedals: the two CTRL jacks, each with what is plugged into it,

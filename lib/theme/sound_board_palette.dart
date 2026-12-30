@@ -98,6 +98,18 @@ class const SoundBoardPalette({
   /// A round button on the board.
   final Color button = const Color(0xFF26262F),
 
+  /// The board that slides in under many pedals, top to bottom.
+  final List<Color> deck = const [Color(0xFF26262E), Color(0xFF17171C)],
+
+  /// A rail across that board, top to bottom.
+  final List<Color> rail = const [Color(0xFF3A3A44), Color(0xFF202027)],
+
+  /// A hole in that board a cable goes through, and the ring round it.
+  final Color hole = const Color(0xFF0B0B0E),
+
+  /// See [hole].
+  final Color holeRing = const Color(0xFF4A4A55),
+
   /// The disc behind an input's picture.
   final Color disc = const Color(0xFF1C1C23),
 
@@ -119,6 +131,9 @@ class const SoundBoardPalette({
   /// A tile of the bottom row.
   final Color tile = const Color(0xFF15151A),
 
+  /// What lies over the tile of a track another one's Solo silences.
+  final Color silenced = const Color(0xAD0B0B0E),
+
   /// The track numbers' box, and a number that is off in it.
   final Color pad = const Color(0xFF141418),
 
@@ -130,6 +145,9 @@ class const SoundBoardPalette({
 
   /// A choice in a popover.
   final Color choice = const Color(0xFF2E2E38),
+
+  /// A button in a popover with an arrow.
+  final Color popoverKey = const Color(0xFF32323D),
 
   /// An empty spot's dashes.
   final Color dashes = const Color(0xFF4A4A55),
@@ -267,6 +285,7 @@ class const SoundBoardPalette({
     sky: Color(0xFF7DD8FF),
     onSky: Color(0xFF0A0A0B),
     cable: Color(0xFF83859A),
+    holeRing: Color(0xFF8A8A90),
     outline: Color(0xFF8A8A90),
     tileEdge: Color(0xFF8A8A90),
     dashes: Color(0xFF8A8A90),

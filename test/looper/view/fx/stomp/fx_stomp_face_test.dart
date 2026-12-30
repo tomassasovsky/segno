@@ -255,6 +255,20 @@ void main() {
     expect(face.knobs, hasLength(6));
   });
 
+  test('a dial prints its value with its sign', () {
+    final entry = pedal('Volume', 'Guitar Rack');
+    String? at(double setting) =>
+        faceOf(entry.copyWith(params: [...entry.params]..[0] = setting))
+            .knobs
+            .single
+            .value;
+
+    expect(at(19 / 24), '+7 dB');
+    expect(at(.4), '-2.4 dB');
+    expect(at(.5), '0 dB');
+    expect(faceOf(pedal('Overdrive', "Ed's Rack")).knobs.first.value, isNull);
+  });
+
   test('a live knob points where its control is set', () {
     final entry = pedal('Overdrive', "Ed's Rack");
     final turned = entry.copyWith(

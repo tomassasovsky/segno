@@ -146,16 +146,29 @@ GPIO and not `dtoverlay=gpio-shutdown`. The kernel exposes it as `gpio-keys`
   options (the same card as Settings' Power row): "Playback will stop and your
   session will be saved", the session name, and Cancel / Restart / Shut down.
   Both actions run one path: stop the transport, flush settings, save the
-  session (Save As first if it has no name), wait for storage leases, then
+  session (under the next automatic name if it has none), wait for storage leases, then
   `segno-update-ctl reboot` or `poweroff` (`systemctl start poweroff.target` —
   this image has no logind), showing "Restarting" or "Safe to switch off" and
   darkening the pedal. A failed save keeps Segno on ("Segno is staying on":
-  Stay on / Retry); there is no way to halt without saving. With an update
+  Stay on / Retry), and so does a restart or switch-off that the helper fails:
+  Retry runs only that again, and Stay on lights the pedal again. While
+  something is unsaved, Power options also offer Shut down without saving: it
+  asks once more, then skips only the session save. After a failed save, Retry
+  asks it again. A restart always saves. With an update
   staged, the card says it installs during the restart, and Updates' Install
   and restart goes through the same path. A take or transfer in flight
-  (record, overdub, count-in, punch-tail, performance capture, USB copy or
-  eject): Keep playing only — stop the take, then press again. A second press
-  while that UI is up is ignored.
+  (record, overdub, count-in, punch-tail, a performance still being saved, USB
+  copy or eject): Keep playing only — stop the take, then press again. The
+  refusal during an update shows how far an online install is, and turns into
+  Power options when the install ends. While a performance is recording, one
+  question comes first: Keep recording, or Save and shut down (Save and restart
+  from Install and restart). Saving finishes the recording and checks it is
+  whole on its drive, then runs the path above, and waits for the stems before
+  the goodbye. A recording that had stopped by itself before the answer is told
+  of first, with its length and one button, Shut down or Restart. If the
+  recording cannot be saved, Segno stays on. A second press while that UI is
+  up is
+  ignored.
 - **Long press (~5 s).** The PMIC's uninterceptable force-off. Use it if the
   UI is wedged. It does not flush, save, or show goodbye.
 
@@ -436,6 +449,22 @@ The console's hardware design lives in
 - **Power/thermal budget + enclosure intent:**
   [`hardware/console/README.md`](https://github.com/tomassasovsky/segno-hardware/blob/main/hardware/console/README.md) — the per-rail
   power budget and the active-cooling requirement.
+
+**Power supply: a USB-C PD port of its own, 20 V / 5 A (100 W).** Use a charger
+that offers 20 V / 5 A on the port the console is plugged into, a USB-C cable
+rated for 5 A, and nothing else on that charger. When a charger offers less
+than 90 W, the console says so on screen (`lib/pedal/power_supply_text.dart`).
+
+A multi-port charger shared with other devices is not supported, even one rated
+for 100 W or more. Its ports share one power budget. When a laptop or phone on
+another port is plugged in, unplugged or changes its load, the charger can
+negotiate every port again, and the console's 20 V drops or is cut while it
+does. The console has no battery, so it switches off at once, without a
+shutdown, and stays off until the charger supplies 20 V again. This is the
+likely cause of the power loss on 2026-11-04 (SEG-38): the console was on a
+charger that also powered a laptop, its journal stopped mid-stream, and it came
+back an hour later as a cold power-on. How the console negotiates the supply is
+in [`firmware/console_board/README.md`](../firmware/console_board/README.md#pd-trigger-firmware-23).
 
 **7″ display decision: HDMI (not DSI).** Both screens are HDMI, so they
 enumerate as `HDMI-A-1` / `HDMI-A-2` and `homescreen.toml` names each view's

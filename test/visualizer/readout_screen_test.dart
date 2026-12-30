@@ -98,10 +98,7 @@ void main() {
         'them, on the readout and on its calibration', (tester) async {
       ThemeData themeAt(Type face) =>
           Theme.of(tester.element(find.byType(face)));
-      final high = blank.copyWith(
-        visible: true,
-        readout: const PerformanceReadout(highContrast: true),
-      );
+      final high = blank.copyWith(visible: true, highContrast: true);
       await tester.pumpWidget(view());
       states.add(blank.copyWith(visible: true));
       await tester.pump();
@@ -117,8 +114,10 @@ void main() {
         ReadoutPalette.highContrast,
       );
 
+      // Calibration is drawn with the readout off too.
       states.add(
         high.copyWith(
+          visible: false,
           calibrationArea: () => (left: 0, top: 0, right: 0, bottom: 0),
         ),
       );

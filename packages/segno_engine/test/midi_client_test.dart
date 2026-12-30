@@ -14,11 +14,37 @@ void main() {
       );
     });
 
+    test('names the serial port, when given one, before the handle', () {
+      final bindings = FakeMidiBindings();
+      addTearDown(
+        MidiClient(bindings: bindings, serialPort: '/dev/ttyAMA0').dispose,
+      );
+      expect(bindings.calls, ['serial port', 'create']);
+      expect(bindings.serialPort, '/dev/ttyAMA0');
+
+      final desktop = FakeMidiBindings();
+      addTearDown(MidiClient(bindings: desktop).dispose);
+      expect(desktop.calls, ['create']);
+    });
+
     test('allocates a handle on construction', () {
       final bindings = FakeMidiBindings();
       final client = MidiClient(bindings: bindings)..dispose();
       expect(bindings.calls, ['create', 'destroy']);
       expect(client.isDisposed, isTrue);
+    });
+
+    test('a port whose device was unplugged is no longer connected', () {
+      final bindings = FakeMidiBindings();
+      final client = MidiClient(bindings: bindings);
+      addTearDown(client.dispose);
+      expect(client.isConnected, isFalse);
+      client.open('a', _ignore);
+      expect(client.isConnected, isTrue);
+      bindings.connected = false;
+      expect(client.isConnected, isFalse);
+      client.open('a', _ignore);
+      expect(client.isConnected, isTrue);
     });
 
     group('enumerate', () {

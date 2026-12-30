@@ -60,8 +60,10 @@
 #include "engine_core.h"    /* le_lanes_active, le_engine_drain_events */
 #include "engine_fx.h"      /* fx_apply_chain, le_fx_prepare, seed/bypass */
 #include "engine_heard.h"   /* the heard image (#1713) */
+#include "engine_own_rate.h" /* le_slot_read */
 #include "engine_platform.h" /* le_platform_name_thread */
 #include "engine_private.h" /* le_engine, le_wet_entry, load/store helpers */
+#include "engine_quantize.h" /* notes moved onto the beat (SEG-306) */
 #include "segno_engine_api.h"
 #include "../stretch/le_stretch.h" /* Transpose's source renders (#1179) */
 #if defined(__linux__)
@@ -130,6 +132,9 @@ _Static_assert(LE_CACHE_ENTRIES_PER_LANE == LE_SRC_CANDIDATES,
 /* Worker abort-check cadence [B5]: revision/shutdown checked once per this
  * many rendered frames — cheap per block, never per sample. */
 #define LE_CACHE_ABORT_CHECK_FRAMES 4096
+
+/* What le_cache_add_take reads of a part at a time. */
+#define LE_CACHE_ADD_FRAMES 256
 
 /* Quiescent reclaim [R2](c): two processed-buffer boundaries (a_frames seen
  * to change twice) prove the audio thread no longer holds a retracted entry
@@ -209,12 +214,17 @@ typedef struct le_cache_job {
   int32_t lanes;
   int32_t semitones;
   int32_t out_len; /* LE_CACHE_KIND_SOURCE: the render's length (#1179) */
+  le_loop_quant quant; /* LE_CACHE_KIND_SOURCE: the notes to move (SEG-306) */
   /* LE_CACHE_KIND_SOURCE, #1713: the lanes that play a heard image, whose
    * two planes are staged after the clean takes (le_ca_src_buf), and the
    * staged buffers in all. Such a lane's `src` holds its clean render and
    * its image's two, back to back (le_wet_entry.planes 3). */
   uint32_t heard_mask;
   int32_t nbuf;
+  /* LE_CACHE_KIND_NOTES: the hits found in the clean takes in `dry`, and how
+   * many. Worker-allocated, handed over on DONE. */
+  le_quantize_hit* hits;
+  int32_t hit_count;
   float* src[LE_MAX_LANES];
   float* dry;
   float* wet;
@@ -225,6 +235,9 @@ enum {
   LE_CACHE_KIND_LANE = 0,
   LE_CACHE_KIND_TRACK = 1,
   LE_CACHE_KIND_SOURCE = 2, /* a track's Transpose renders, one per lane */
+  /* Where a track's notes were played (SEG-306). It renders nothing and
+   * holds no entry; the clean takes are staged as a source job's are. */
+  LE_CACHE_KIND_NOTES = 3,
 };
 
 /* Frames of dry a job stages per frame of output: one for a part's mono
@@ -261,15 +274,26 @@ static int32_t le_ca_src_buf(const struct le_cache_job* job, int32_t l,
          p;
 }
 
+/* Whether a source job goes through the stretch library: for another pitch or
+ * another length. One that only moves notes does not. */
+static int le_ca_stretches(const le_cache_job* job) {
+  return job->semitones != 0 || job->out_len != job->len;
+}
+
 /* Bytes a job in flight holds: its staged source plus the stereo wet it will
  * produce. Charged up front at enqueue, released at collection. */
-static int64_t le_ca_job_bytes(int32_t kind, int32_t len, int32_t lanes,
-                               int32_t out_len) {
-  if (kind == LE_CACHE_KIND_SOURCE) { /* mono in, mono out, every lane */
-    return (int64_t)lanes * ((int64_t)len + (int64_t)out_len) *
+static int64_t le_ca_job_bytes(const le_cache_job* job) {
+  if (job->kind == LE_CACHE_KIND_NOTES) {
+    return (int64_t)job->nbuf * (int64_t)job->len * (int64_t)sizeof(float);
+  }
+  if (job->kind == LE_CACHE_KIND_SOURCE) { /* mono in, mono out, every lane */
+    /* Notes moved before a stretch are held between the two (SEG-306). */
+    const int64_t in = le_ca_stretches(job) && job->quant.set != 0 ? 2 : 1;
+    return (int64_t)job->nbuf *
+           (in * (int64_t)job->len + (int64_t)job->out_len) *
            (int64_t)sizeof(float);
   }
-  return (int64_t)(le_ca_src_channels(kind) + 2) * (int64_t)len *
+  return (int64_t)(le_ca_src_channels(job->kind) + 2) * (int64_t)job->len *
          (int64_t)sizeof(float);
 }
 
@@ -299,6 +323,15 @@ typedef struct le_cache_grave {
   int boundaries;    /* distinct changes observed since retraction */
 } le_cache_grave;
 
+/* The notes found in a track's take (SEG-306), and the take they are of. */
+typedef struct le_track_notes {
+  le_quantize_hit* hits; /* NULL until a take's were looked for */
+  int32_t count;
+  uint32_t key; /* le_track.a_src_key */
+  int32_t len, lanes, once;
+  int wanted; /* asked for since the last tick */
+} le_track_notes;
+
 struct le_fx_cache {
   le_engine* engine;
   le_lane_cache lanes[LE_MAX_TRACKS][LE_MAX_LANES];
@@ -311,6 +344,8 @@ struct le_fx_cache {
    * job per track, so its lanes publish together) per track. */
   le_lane_cache src_lanes[LE_MAX_TRACKS][LE_MAX_LANES];
   le_lane_cache src_tracks[LE_MAX_TRACKS];
+  le_track_notes notes[LE_MAX_TRACKS];
+  le_lane_cache notes_tracks[LE_MAX_TRACKS]; /* only its job_pending */
   le_cache_job jobs[LE_CACHE_JOB_SLOTS];
   le_cache_grave graveyard[LE_CACHE_GRAVEYARD];
   int64_t used_bytes;
@@ -449,6 +484,7 @@ static le_lane_cache* le_ca_book(struct le_fx_cache* c, int32_t kind, int t,
   if (kind == LE_CACHE_KIND_SOURCE) {
     return l < 0 ? &c->src_tracks[t] : &c->src_lanes[t][l];
   }
+  if (kind == LE_CACHE_KIND_NOTES) return &c->notes_tracks[t];
   return kind == LE_CACHE_KIND_TRACK ? &c->tracks[t] : &c->lanes[t][l];
 }
 
@@ -529,23 +565,38 @@ static int le_ca_evictable(le_engine* e, int32_t kind, int t,
                          : load_i32(&tr->a_transpose_st);
   const int32_t len = load_i32(&tr->lanes[0].a_len);
   const int32_t want_out = le_track_want_out(e, tr);
+  const le_loop_quant quant = le_track_want_quant(e, tr);
   return load_i32(&tr->a_state) == LE_TRACK_EMPTY ||
-         (st == 0 && want_out == len) ||
+         (st == 0 && want_out == len && quant.set == 0) ||
          /* Any render the lane can play is in use (le_src_pick falls back
           * to one without its image). */
          !le_src_entry_fits(
              ent, atomic_load_explicit(&tr->a_src_key, memory_order_acquire),
-             len, st, want_out, 0);
+             len, st, &quant, want_out, 0);
 }
 
-/* LRU eviction until [needed] more bytes fit under [cap]: Pre prints first
- * (the live chain computes the same function), then source renders no
- * track is playing (E7). An evicted lane simply plays live and may re-render
- * later; eviction may take the print the audio thread is currently playing
- * (via the retract + quiesce dance — the audible result is the ordinary
- * same-buffer live fallback). Returns 1 when the budget fits. */
+/* The turn an entry has to go, lowest first, or 0 when it stays: prints the
+ * current setup does not use, then the ones it does, then source renders no
+ * track is playing (E7). A print's own render passes [keep_used] and leaves
+ * the prints in use alone: their schedulers would want them again at once,
+ * so a setup over the cap would evict and render for good (SEG-313). */
+static int le_ca_evict_turn(le_engine* e, int32_t kind, int t,
+                            const le_wet_entry* ent, int keep_used) {
+  if (!le_ca_evictable(e, kind, t, ent)) return 0;
+  if (kind == LE_CACHE_KIND_SOURCE) return 3;
+  if (!ent->in_use) return 1;
+  return keep_used ? 0 : 2;
+}
+
+/* Evicts until [needed] more bytes fit under [cap], by turn
+ * (le_ca_evict_turn) and least recently used within one. An evicted lane
+ * plays live, where its chain computes the same function; eviction may take
+ * the print the audio thread is currently playing (via the retract + quiesce
+ * dance — the audible result is the ordinary same-buffer live fallback).
+ * Returns 1 when the budget fits. */
 static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
-                                  int64_t cap, int64_t needed) {
+                                  int64_t cap, int64_t needed,
+                                  int keep_used) {
   /* The overwhelmingly common case — already under budget — pays one
    * comparison, not the 128-slot scans below (this runs on every tick). */
   if (c->used_bytes + needed <= cap) return 1;
@@ -560,7 +611,7 @@ static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
         const le_lane_cache* book = le_ca_book(c, kind, t, l);
         for (int i = 0; i < LE_CACHE_ENTRIES_PER_LANE; ++i) {
           if (book->entries[i] != NULL &&
-              le_ca_evictable(e, kind, t, book->entries[i])) {
+              le_ca_evict_turn(e, kind, t, book->entries[i], keep_used)) {
             evictable += le_ca_entry_bytes(book->entries[i]);
           }
         }
@@ -572,19 +623,21 @@ static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
   if (needed > 0 && c->used_bytes - evictable + needed > cap) return 0;
   while (c->used_bytes + needed > cap) {
     int32_t bk = -1;
-    int bt = -1, bl = -1, bi = -1;
+    int bt = -1, bl = -1, bi = -1, first = 0;
     uint64_t best = 0;
     for (int32_t kind = LE_CACHE_KIND_LANE; kind <= LE_CACHE_KIND_SOURCE;
          ++kind) {
-      /* a print anywhere goes before any source render */
-      if (kind == LE_CACHE_KIND_SOURCE && bk >= 0) break;
       for (int t = 0; t < LE_MAX_TRACKS; ++t) {
         for (int l = 0; l < le_ca_lane_span(kind); ++l) {
           const le_lane_cache* book = le_ca_book(c, kind, t, l);
           for (int i = 0; i < LE_CACHE_ENTRIES_PER_LANE; ++i) {
             le_wet_entry* ent = book->entries[i];
-            if (ent == NULL || !le_ca_evictable(e, kind, t, ent)) continue;
-            if (bk < 0 || ent->last_used < best) {
+            if (ent == NULL) continue;
+            const int turn = le_ca_evict_turn(e, kind, t, ent, keep_used);
+            if (turn == 0) continue;
+            if (bk < 0 || turn < first ||
+                (turn == first && ent->last_used < best)) {
+              first = turn;
               best = ent->last_used;
               bk = kind;
               bt = t;
@@ -599,6 +652,18 @@ static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
     le_cache_drop_entry(e, c, bk, bt, bl, bi);
   }
   return 1;
+}
+
+/* A free job slot, or NULL. Looked for before room is made: a render that
+ * cannot start must not evict anything. */
+static le_cache_job* le_cache_free_job(struct le_fx_cache* c) {
+  for (int j = 0; j < LE_CACHE_JOB_SLOTS; ++j) {
+    if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) ==
+        LE_CACHE_JOB_EMPTY) {
+      return &c->jobs[j];
+    }
+  }
+  return NULL;
 }
 
 /* ---- publication (control thread, [B5] + [B2]) ---- */
@@ -618,7 +683,8 @@ static void le_cache_install_entry(le_engine* e, struct le_fx_cache* c,
     if (ent != NULL &&
         le_wet_entry_key_matches_kind(ent, key->audio_rev, key->chain_fp,
                                       key->vol_bits, key->len, key->kind,
-                                      key->semitones, key->out_len)) {
+                                      key->semitones, key->out_len,
+                                      &key->quant)) {
       slot = i; /* same key rendered twice (races resolve here): replace */
       break;
     }
@@ -648,6 +714,7 @@ static void le_cache_install_entry(le_engine* e, struct le_fx_cache* c,
   *ent = *key;
   ent->pcm = *pcm;
   ent->last_used = c->lru_clock;
+  ent->in_use = 1; /* its key was just found to be the current one */
   *pcm = NULL; /* ownership moved */
   lc->entries[slot] = ent;
   c->used_bytes += le_ca_entry_bytes(ent);
@@ -725,7 +792,7 @@ static void le_cache_install(le_engine* e, struct le_fx_cache* c,
 }
 
 /* A track's source key as it stands (Transpose, #1179): its content, its
- * stored pitch, and whether it is bypassed. */
+ * stored pitch, whether it is bypassed, and how its notes are moved. */
 static int le_ca_source_current(le_engine* e, const le_cache_job* job) {
   le_track* tr = &e->tracks[job->channel];
   const int32_t st = load_i32(&e->a_transpose_bypass)
@@ -735,12 +802,42 @@ static int le_ca_source_current(le_engine* e, const le_cache_job* job) {
                              .len = job->len,
                              .kind = 1,
                              .semitones = job->semitones,
-                             .out_len = job->out_len};
+                             .out_len = job->out_len,
+                             .quant = job->quant};
+  const le_loop_quant quant = le_track_want_quant(e, tr);
   return le_lanes_active(tr) == job->lanes &&
          le_ca_heard_mask(e, job->channel, job->lanes) == job->heard_mask &&
          le_src_entry_fits(
              &made, atomic_load_explicit(&tr->a_src_key, memory_order_acquire),
-             load_i32(&tr->lanes[0].a_len), st, le_track_want_out(e, tr), 0);
+             load_i32(&tr->lanes[0].a_len), st, &quant,
+             le_track_want_out(e, tr), 0);
+}
+
+/* Whether track [t]'s notes were looked for in the take it holds now. */
+static int le_ca_notes_known(le_engine* e, const struct le_fx_cache* c, int t) {
+  le_track* tr = &e->tracks[t];
+  const le_track_notes* nt = &c->notes[t];
+  return nt->hits != NULL &&
+         nt->key == atomic_load_explicit(&tr->a_src_key,
+                                         memory_order_acquire) &&
+         nt->len == load_i32(&tr->lanes[0].a_len) &&
+         nt->lanes == le_lanes_active(tr) &&
+         nt->once == (load_i32(&tr->a_one_shot) != 0);
+}
+
+/* Keeps a finished job's notes. They carry the take they are of, so a take
+ * that changed meanwhile is looked at again. */
+static void le_cache_keep_notes(struct le_fx_cache* c, le_cache_job* job) {
+  le_track_notes* nt = &c->notes[job->channel];
+  if (job->hits == NULL) return;
+  free(nt->hits);
+  nt->hits = job->hits;
+  nt->count = job->hit_count;
+  nt->key = job->audio_rev;
+  nt->len = job->len;
+  nt->lanes = job->lanes;
+  nt->once = job->quant.once;
+  job->hits = NULL;
 }
 
 /* Collects finished jobs: frees the enqueue copy, publishes a DONE render iff
@@ -760,13 +857,15 @@ static void le_cache_collect(le_engine* e, struct le_fx_cache* c,
     lc->job_pending = 0;
     /* The enqueue copy and the pre-accounted wet leave the books here; a
      * published wet re-enters as entry bytes in le_cache_install. */
-    c->used_bytes -=
-        le_ca_job_bytes(job->kind, job->len,
-                        job->kind == LE_CACHE_KIND_SOURCE ? job->nbuf
-                                                          : job->lanes,
-                        job->out_len);
+    c->used_bytes -= le_ca_job_bytes(job);
     free(job->dry);
     job->dry = NULL;
+    if (job->kind == LE_CACHE_KIND_NOTES) {
+      le_cache_keep_notes(c, job);
+      atomic_store_explicit(&job->a_state, LE_CACHE_JOB_EMPTY,
+                            memory_order_release);
+      continue;
+    }
     if (job->kind == LE_CACHE_KIND_SOURCE) {
       /* Every lane at once, or none: a track never plays two pitches. */
       const int publish = st == LE_CACHE_JOB_DONE && cap > 0 &&
@@ -783,6 +882,7 @@ static void le_cache_collect(le_engine* e, struct le_fx_cache* c,
                                   .kind = 1,
                                   .semitones = job->semitones,
                                   .out_len = job->out_len,
+                                  .quant = job->quant,
                                   .planes = heard ? 3 : 0};
         if (!publish || job->src[l] == NULL) continue;
         /* A lane that already holds this very render (same key, same
@@ -796,7 +896,7 @@ static void le_cache_collect(le_engine* e, struct le_fx_cache* c,
           have = ent != NULL && ent->planes == key.planes &&
                  le_wet_entry_key_matches_kind(
                      ent, key.audio_rev, 0, 0, key.len, key.kind,
-                     key.semitones, key.out_len);
+                     key.semitones, key.out_len, &key.quant);
         }
         if (!have) {
           le_cache_install_entry(e, c, LE_CACHE_KIND_SOURCE, job->channel, l,
@@ -865,7 +965,7 @@ static void le_cache_collect(le_engine* e, struct le_fx_cache* c,
  * These checks remain valid throughout a chunk: its sole control producer
  * cannot submit another command while copying. */
 static int le_cache_source_readable(le_engine* e, int32_t channel) {
-  return le_engine_commands_settled(e) && atomic_load_explicit(
+  return le_commands_applied(e) && atomic_load_explicit(
       &e->tracks[channel].a_cache_source_readable, memory_order_acquire);
 }
 
@@ -876,6 +976,13 @@ static int le_cache_copy_key_matches(le_engine* e, const le_cache_job* job) {
     return le_ca_source_current(e, job) &&
            atomic_load_explicit(&e->tracks[job->channel].a_audio_rev,
                                 memory_order_acquire) == job->copy_rev;
+  }
+  if (job->kind == LE_CACHE_KIND_NOTES) {
+    le_track* of = &e->tracks[job->channel];
+    return atomic_load_explicit(&of->a_audio_rev, memory_order_acquire) ==
+               job->copy_rev &&
+           load_i32(&of->lanes[0].a_len) == job->len &&
+           le_lanes_active(of) == job->lanes;
   }
   le_track* tr = &e->tracks[job->channel];
   le_lane* ln = &tr->lanes[job->lane < 0 ? 0 : job->lane];
@@ -893,6 +1000,51 @@ static int le_cache_copy_key_matches(le_engine* e, const le_cache_job* job) {
   return le_wet_entry_key_matches(&key,
       atomic_load_explicit(&tr->a_audio_rev, memory_order_acquire),
       fp, vol, load_i32(&ln->a_len));
+}
+
+/* Whether a lane's chain does nothing: every entry is LE_FX_NONE (one that
+ * stands in for a plugin that could not be loaded is) and none has a rack
+ * edge. The callback's has_fx (snapshot_lane_fx) is 0 for the same chains. */
+static int le_lane_chain_is_dry(le_lane* ln) {
+  int32_t n = load_i32(&ln->a_fx_count);
+  if (n > LE_FX_MAX) n = LE_FX_MAX;
+  for (int32_t s = 0; s < n; ++s) {
+    if (load_i32(&ln->a_fx_type[s]) != LE_FX_NONE ||
+        load_i32(&ln->a_fx_chan_rack[s]) != 0) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* Withdraws a lane's published print once none describes the lane as it is.
+ * The track scheduler reads a published print as a part that is ready, so one
+ * left from before an edit would start a whole-track job on every tick that
+ * is then refused, after it took the copy budget the lanes' own new prints
+ * need (SEG-312). The entry stays retained for its own key. */
+static void le_cache_withdraw_lane(le_lane* ln) {
+  if (atomic_load_explicit(&ln->a_wet, memory_order_relaxed) != NULL) {
+    atomic_store_explicit(&ln->a_wet, NULL, memory_order_release);
+  }
+}
+
+/* Starts a print scheduler's pass over its slot: none of its prints is the
+ * one in use until the pass finds the one that matches the current key. */
+static void le_cache_unmark(le_lane_cache* lc) {
+  for (int i = 0; i < LE_CACHE_ENTRIES_PER_LANE; ++i) {
+    if (lc->entries[i] != NULL) lc->entries[i]->in_use = 0;
+  }
+}
+
+/* Drops the prints of a cleared track: the clear moved the content revision,
+ * so none can match again, and a track without material is not always
+ * readable, which is where the scheduler would stop. */
+static void le_cache_drop_cleared(le_engine* e, struct le_fx_cache* c,
+                                  int32_t kind, int t, int l) {
+  if (load_i32(&e->tracks[t].a_state) != LE_TRACK_EMPTY) return;
+  for (int i = 0; i < LE_CACHE_ENTRIES_PER_LANE; ++i) {
+    le_cache_drop_entry(e, c, kind, t, l, i);
+  }
 }
 
 /* One lane's scheduler pass: derive the current key, drive the settle
@@ -928,10 +1080,12 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
   le_track* tr = &e->tracks[t];
   le_lane* ln = &tr->lanes[l];
   le_lane_cache* lc = &c->lanes[t][l];
+  le_cache_drop_cleared(e, c, LE_CACHE_KIND_LANE, t, l);
   if (!le_cache_source_readable(e, t)) {
     lc->state = LE_CACHE_LIVE;
     return;
   }
+  le_cache_unmark(lc);
   /* A lane playing its heard image (#1713) does not run its chain, so there
    * is nothing to print. A print already published stays for the moment the
    * lane goes back to its clean take. */
@@ -980,6 +1134,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
   if (has_plugin) {
     lc->state = LE_CACHE_GAVE_UP;
     lc->reason = LE_CACHE_REASON_PLUGIN;
+    lc->has_key = 0; /* any later printable chain re-arms, even the old key */
     return;
   }
   const int32_t len = load_i32(&ln->a_len);
@@ -989,10 +1144,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
     lc->state = LE_CACHE_GAVE_UP;
     lc->reason = LE_CACHE_REASON_FREE_RUNNING;
     lc->has_key = 0; /* any later printable chain re-arms, even the old key */
-    /* Withdraw an older print still published, so the track scheduler does
-     * not read it as a ready part and render a whole-track print it would
-     * then discard. The entry stays retained for its own key. */
-    atomic_store_explicit(&ln->a_wet, NULL, memory_order_release);
+    le_cache_withdraw_lane(ln);
     return;
   }
   /* lc->reason is deliberately NOT cleared here: a RENDER_FAILED give-up
@@ -1008,6 +1160,10 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
         le_cache_drop_entry(e, c, LE_CACHE_KIND_LANE, t, l, i);
       }
     }
+    /* The track's print takes a lane without effects from its recording, but
+     * only while no print is published for it. */
+    le_cache_withdraw_lane(ln);
+    lc->has_key = 0; /* effects put back settle again, even the old ones */
     lc->state = LE_CACHE_LIVE;
     return;
   }
@@ -1056,6 +1212,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
     if (ent == NULL) continue;
     if (le_wet_entry_key_matches(ent, rev, fp, vol_bits, len)) {
       ent->last_used = c->lru_clock;
+      ent->in_use = 1;
       if (atomic_load_explicit(&ln->a_wet, memory_order_relaxed) != ent) {
         atomic_store_explicit(&ln->a_wet, ent, memory_order_release);
       }
@@ -1063,6 +1220,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
       return;
     }
   }
+  le_cache_withdraw_lane(ln);
 
   if (lc->job_pending) {
     lc->state = LE_CACHE_RENDERING;
@@ -1084,8 +1242,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
     lc->state = LE_CACHE_LIVE;
     return;
   }
-  const float* src = ln->pool[load_i32(&ln->a_live)];
-  if (src == NULL) {
+  if (le_slot_frames(e, t, l, load_i32(&ln->a_live)) == 0) {
     lc->state = LE_CACHE_LIVE;
     return;
   }
@@ -1098,24 +1255,13 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
   }
 
   /* Memory cap: the whole job footprint (mono enqueue copy + the stereo wet
-   * it will produce) is accounted up front; eviction makes room (LRU), and a
-   * budget that cannot fit degrades to live and retries later. */
-  const int64_t job_bytes = le_ca_job_bytes(LE_CACHE_KIND_LANE, len, 1, len);
-  if (!le_cache_ensure_budget(e, c, cap, job_bytes)) {
-    lc->state = LE_CACHE_LIVE;
-    return;
-  }
-
-  le_cache_job* job = NULL;
-  for (int j = 0; j < LE_CACHE_JOB_SLOTS; ++j) {
-    if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) ==
-        LE_CACHE_JOB_EMPTY) {
-      job = &c->jobs[j];
-      break;
-    }
-  }
-  if (job == NULL) {
-    lc->state = LE_CACHE_LIVE; /* queue full; retry next tick */
+   * it will produce) is accounted up front. Prints not in use make room; one
+   * that still does not fit plays live and is tried again later. */
+  const int64_t job_bytes = le_ca_job_bytes(
+      &(le_cache_job){.kind = LE_CACHE_KIND_LANE, .len = len});
+  le_cache_job* job = le_cache_free_job(c);
+  if (job == NULL || !le_cache_ensure_budget(e, c, cap, job_bytes, 1)) {
+    lc->state = LE_CACHE_LIVE; /* queue full or no room; retry next tick */
     return;
   }
 
@@ -1182,10 +1328,12 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
   le_fx_bus* b = &tr->bus;
   le_lane_cache* lc = &c->tracks[t];
   lc->reason = LE_CACHE_REASON_NONE;
+  le_cache_drop_cleared(e, c, LE_CACHE_KIND_TRACK, t, 0);
   if (!le_cache_source_readable(e, t)) {
     lc->state = LE_CACHE_LIVE;
     return;
   }
+  le_cache_unmark(lc);
 
   const int32_t total = load_i32(&b->a_fx_count);
   int32_t count = load_i32(&b->a_fx_pre_count);
@@ -1214,6 +1362,7 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
   if (has_plugin) {
     lc->state = LE_CACHE_GAVE_UP;
     lc->reason = LE_CACHE_REASON_PLUGIN;
+    lc->has_key = 0; /* any later printable chain re-arms, even the old key */
     return;
   }
   const int32_t len = load_i32(&tr->lanes[0].a_len);
@@ -1246,6 +1395,7 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
         le_cache_drop_entry(e, c, LE_CACHE_KIND_TRACK, t, 0, i);
       }
     }
+    lc->has_key = 0; /* a chain printable again settles again */
     lc->state = LE_CACHE_LIVE;
     return;
   }
@@ -1292,6 +1442,7 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
     if (ent == NULL) continue;
     if (le_wet_entry_key_matches(ent, rev, fp, vol_bits, len)) {
       ent->last_used = c->lru_clock;
+      ent->in_use = 1;
       if (atomic_load_explicit(&tr->a_track_wet, memory_order_relaxed) != ent) {
         atomic_store_explicit(&tr->a_track_wet, ent, memory_order_release);
       }
@@ -1315,8 +1466,8 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
     lc->state = LE_CACHE_LIVE;
     return;
   }
-  /* Every part must be ready to contribute: its own print published, or an
-   * empty chain whose dry recording stands in for one. A part still settling
+  /* Every part must be ready to contribute: its own print published, or a
+   * dry chain whose dry recording stands in for one. A part still settling
    * simply defers the track by a tick. */
   const int32_t lanes = le_lanes_active(tr);
   for (int32_t l = 0; l < lanes; ++l) {
@@ -1326,8 +1477,8 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
     if (atomic_load_explicit(&ln->a_wet, memory_order_acquire) != NULL) {
       continue;
     }
-    if (load_i32(&ln->a_fx_count) > 0 ||
-        ln->pool[load_i32(&ln->a_live)] == NULL) {
+    if (!le_lane_chain_is_dry(ln) ||
+        le_slot_frames(e, t, l, load_i32(&ln->a_live)) == 0) {
       lc->state = LE_CACHE_LIVE;
       return;
     }
@@ -1340,21 +1491,10 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
     return;
   }
 
-  const int64_t job_bytes = le_ca_job_bytes(LE_CACHE_KIND_TRACK, len, 1, len);
-  if (!le_cache_ensure_budget(e, c, cap, job_bytes)) {
-    lc->state = LE_CACHE_LIVE;
-    return;
-  }
-
-  le_cache_job* job = NULL;
-  for (int j = 0; j < LE_CACHE_JOB_SLOTS; ++j) {
-    if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) ==
-        LE_CACHE_JOB_EMPTY) {
-      job = &c->jobs[j];
-      break;
-    }
-  }
-  if (job == NULL) {
+  const int64_t job_bytes = le_ca_job_bytes(
+      &(le_cache_job){.kind = LE_CACHE_KIND_TRACK, .len = len});
+  le_cache_job* job = le_cache_free_job(c);
+  if (job == NULL || !le_cache_ensure_budget(e, c, cap, job_bytes, 1)) {
     lc->state = LE_CACHE_LIVE;
     return;
   }
@@ -1418,11 +1558,13 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
       }
     }
   }
-  /* What the track wants: its pitch unless bypassed, and a stretch to its
-   * span when it plays over another one with Pitch Unchanged (Part 4a-ii). */
+  /* What the track wants: its pitch unless bypassed, a stretch to its span
+   * when it plays over another one with Pitch Unchanged (Part 4a-ii), and its
+   * notes moved onto the beat (SEG-306). */
   const int32_t want_st = load_i32(&e->a_transpose_bypass) ? 0 : st;
   const int32_t want_out = len > 0 ? le_track_want_out(e, tr) : 0;
-  if (len <= 0 || (want_st == 0 && want_out == len) ||
+  const le_loop_quant quant = le_track_want_quant(e, tr);
+  if (len <= 0 || (want_st == 0 && want_out == len && quant.set == 0) ||
       !le_cache_source_readable(e, t)) {
     if (!lc->job_pending) lc->state = LE_CACHE_LIVE;
     return;
@@ -1434,8 +1576,14 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
   const uint64_t now = atomic_load_explicit(&e->a_frames, memory_order_relaxed);
   /* The lanes that play a heard image render it too (#1713). */
   const uint32_t heard_mask = le_ca_heard_mask(e, t, lanes);
+  const uint64_t moved = le_ca_key_hash(
+      (uint32_t)quant.set,
+      (uint64_t)(uint32_t)quant.beats | ((uint64_t)(uint32_t)quant.span << 32),
+      (uint32_t)quant.ts_num | ((uint32_t)quant.ts_den << 16), quant.once);
   const uint64_t key_hash = le_ca_key_hash(
-      rev, (uint64_t)(uint32_t)want_st | ((uint64_t)(uint32_t)want_out << 32),
+      rev,
+      moved ^ ((uint64_t)(uint32_t)want_st |
+               ((uint64_t)(uint32_t)want_out << 32)),
       (uint32_t)lanes | (heard_mask << 8), len);
   if (!lc->has_key || key_hash != lc->last_key_hash) {
     lc->has_key = 1;
@@ -1450,8 +1598,9 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
     hit[l] = NULL;
     for (int i = 0; i < LE_CACHE_ENTRIES_PER_LANE; ++i) {
       le_wet_entry* ent = c->src_lanes[t][l].entries[i];
-      if (ent != NULL && le_src_entry_fits(ent, rev, len, want_st, want_out,
-                                           (heard_mask >> l) & 1u)) {
+      if (ent != NULL &&
+          le_src_entry_fits(ent, rev, len, want_st, &quant, want_out,
+                            (heard_mask >> l) & 1u)) {
         hit[l] = ent;
       }
     }
@@ -1478,25 +1627,26 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
     return;
   }
   const int32_t nbuf = lanes + 2 * le_ca_popcount(heard_mask);
-  const int64_t job_bytes =
-      le_ca_job_bytes(LE_CACHE_KIND_SOURCE, len, nbuf, want_out);
-  if (!le_cache_ensure_budget(e, c, cap, job_bytes)) {
+  const le_cache_job planned = {.kind = LE_CACHE_KIND_SOURCE,
+                                .len = len,
+                                .out_len = want_out,
+                                .semitones = want_st,
+                                .quant = quant,
+                                .nbuf = nbuf};
+  const int64_t job_bytes = le_ca_job_bytes(&planned);
+  le_cache_job* job = le_cache_free_job(c);
+  if (job == NULL) {
+    lc->state = LE_CACHE_LIVE; /* queue full: retry next tick */
+    return;
+  }
+  if (!le_cache_ensure_budget(e, c, cap, job_bytes, 0)) {
     lc->state = LE_CACHE_GAVE_UP; /* re-armed by any key change */
     lc->reason = LE_CACHE_REASON_BUDGET;
     return;
   }
-  le_cache_job* job = NULL;
-  for (int j = 0; j < LE_CACHE_JOB_SLOTS && job == NULL; ++j) {
-    if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) ==
-        LE_CACHE_JOB_EMPTY) {
-      job = &c->jobs[j];
-    }
-  }
-  float* dry = job != NULL
-                   ? (float*)malloc((size_t)nbuf * (size_t)len * sizeof(float))
-                   : NULL;
+  float* dry = (float*)malloc((size_t)nbuf * (size_t)len * sizeof(float));
   if (dry == NULL) {
-    lc->state = LE_CACHE_LIVE; /* queue full or no memory: retry next tick */
+    lc->state = LE_CACHE_LIVE; /* no memory: retry next tick */
     return;
   }
   memset(job->src, 0, sizeof(job->src));
@@ -1508,6 +1658,7 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
   job->nbuf = nbuf;
   job->semitones = want_st;
   job->out_len = want_out;
+  job->quant = quant;
   job->audio_rev = rev;
   job->copy_rev = copy_rev;
   job->chain_fp = 0;
@@ -1524,21 +1675,96 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
                         memory_order_release);
 }
 
+/* Looks for the notes in track [t]'s take when someone asked for them since
+ * the last tick and the take is not the one they are known for (SEG-306). A
+ * job that does not fit now is tried again when they are next asked for. */
+static void le_cache_schedule_notes(le_engine* e, struct le_fx_cache* c,
+                                    int64_t cap, int t) {
+  le_track* tr = &e->tracks[t];
+  const int wanted = c->notes[t].wanted;
+  c->notes[t].wanted = 0;
+  const int32_t len = load_i32(&tr->lanes[0].a_len);
+  const int32_t lanes = le_lanes_active(tr);
+  const int32_t est = le_effective_state(tr);
+  if (!wanted || len <= 0 || lanes <= 0 || c->notes_tracks[t].job_pending ||
+      le_ca_notes_known(e, c, t) || !le_cache_source_readable(e, t) ||
+      (est != LE_TRACK_PLAYING && est != LE_TRACK_STOPPED) ||
+      atomic_load_explicit(&tr->a_layer_in_flight, memory_order_acquire)) {
+    return;
+  }
+  const le_cache_job planned = {
+      .kind = LE_CACHE_KIND_NOTES, .len = len, .nbuf = lanes};
+  const int64_t job_bytes = le_ca_job_bytes(&planned);
+  le_cache_job* job = le_cache_free_job(c);
+  if (job == NULL || !le_cache_ensure_budget(e, c, cap, job_bytes, 0)) return;
+  float* dry = (float*)malloc((size_t)job_bytes);
+  if (dry == NULL) return;
+  memset(job->src, 0, sizeof(job->src));
+  job->kind = LE_CACHE_KIND_NOTES;
+  job->channel = t;
+  job->lane = -1;
+  job->lanes = lanes;
+  job->heard_mask = 0;
+  job->nbuf = lanes;
+  job->quant = (le_loop_quant){.once = load_i32(&tr->a_one_shot) != 0};
+  job->audio_rev = atomic_load_explicit(&tr->a_src_key, memory_order_acquire);
+  job->copy_rev = atomic_load_explicit(&tr->a_audio_rev, memory_order_acquire);
+  job->len = len;
+  job->sample_rate = e->sample_rate > 0 ? e->sample_rate : 48000;
+  job->copy_pos = 0;
+  job->dry = dry;
+  job->wet = NULL;
+  c->used_bytes += job_bytes;
+  c->notes_tracks[t].job_pending = 1;
+  atomic_store_explicit(&job->a_state, LE_CACHE_JOB_COPYING,
+                        memory_order_release);
+}
+
 /* Advances the COPYING jobs [R2](a) by one shared budget
- * (LE_CACHE_COPY_TICK_FRAMES), the jobs of tracks that sound first, then
- * the rest, each in slot order; a job the budget does not reach waits for
- * the next tick. The source
+ * (LE_CACHE_COPY_TICK_FRAMES), by their le_cache_job_turn and then in slot
+ * order; a job the budget does not reach waits for the next tick. The source
  * pointer is re-resolved per chunk on this same control thread — the only
  * thread that swaps a_live or reallocs pool slots — so a chunk can never
  * read a freed buffer. Settled commands and the callback's readable fact
  * exclude autonomous PCM writes; a changed recipe/content key discards the
  * job before the next chunk. On completion the job
  * becomes QUEUED and the worker takes over. */
+/* Adds frames [from, from + n) of part [l]'s live take to a whole-track job's
+ * source, or of its heard image with [heard]: at level, placed by its pan, as
+ * the mixer plays it. 0 when the live slot holds no such audio. */
+static int le_cache_add_take(le_engine* e, le_cache_job* job, int32_t l,
+                             int heard, int32_t from, int32_t n) {
+  le_lane* ln = &e->tracks[job->channel].lanes[l];
+  const int32_t live = load_i32(&ln->a_live);
+  const float vol = load_f32(&ln->a_vol_bits);
+  const float gl = load_f32(&ln->a_pan_gl_bits);
+  const float gr = load_f32(&ln->a_pan_gr_bits);
+  float a[LE_CACHE_ADD_FRAMES];
+  float b[LE_CACHE_ADD_FRAMES];
+  const float* right = heard ? b : a;
+  for (int32_t i = 0; i < n; i += LE_CACHE_ADD_FRAMES) {
+    const int32_t k = n - i < LE_CACHE_ADD_FRAMES ? n - i : LE_CACHE_ADD_FRAMES;
+    if (!le_slot_read(e, job->channel, l, live,
+                      heard ? LE_SLOT_HEARD_L : LE_SLOT_CLEAN, from + i, k, a,
+                      1) ||
+        (heard && !le_slot_read(e, job->channel, l, live, LE_SLOT_HEARD_R,
+                                from + i, k, b, 1))) {
+      return 0;
+    }
+    float* out = job->dry + 2 * (size_t)(from + i);
+    for (int32_t f = 0; f < k; ++f) {
+      out[2 * f] += a[f] * vol * gl;
+      out[2 * f + 1] += right[f] * vol * gr;
+    }
+  }
+  return 1;
+}
+
 /* Stages one chunk of a whole-track job's source: the COMBINATION of the
  * track's parts over frames [from, from + n).
  *
  * Each part contributes its own PRINTED material — its published print where
- * it has one, its dry recording at level where its chain is empty — placed by
+ * it has one, its dry recording at level where its chain is dry — placed by
  * its pan and skipped when muted. A part's print already carries its level
  * (D-VOL bakes it in front of the chain) and is unpanned, exactly the two
  * facts this needs.
@@ -1560,17 +1786,8 @@ static int le_cache_assemble_chunk(le_engine* e, le_cache_job* job,
     if (load_i32(&ln->a_muted)) continue;
     const float gl = load_f32(&ln->a_pan_gl_bits);
     const float gr = load_f32(&ln->a_pan_gr_bits);
-    /* A part playing its heard image (#1713): the image at level, placed by
-     * its pan, as the mixer plays it. */
-    float* hl;
-    float* hr;
-    if (le_heard_lane_plays(e, job->channel, l) &&
-        le_heard_planes(e, job->channel, l, load_i32(&ln->a_live), &hl, &hr)) {
-      const float vol = load_f32(&ln->a_vol_bits);
-      for (int32_t f = from; f < from + n; ++f) {
-        job->dry[2 * f] += hl[f] * vol * gl;
-        job->dry[2 * f + 1] += hr[f] * vol * gr;
-      }
+    if (le_heard_lane_plays(e, job->channel, l)) { /* #1713 */
+      if (!le_cache_add_take(e, job, l, 1, from, n)) return 0;
       continue;
     }
     le_wet_entry* ent =
@@ -1590,18 +1807,13 @@ static int le_cache_assemble_chunk(le_engine* e, le_cache_job* job,
       }
       continue;
     }
-    /* No print: only an EMPTY chain is allowed here, and its dry recording at
+    /* No print: only a DRY chain is allowed here, and its dry recording at
      * level IS its printed material. A part with a chain and no print means
      * the render cannot describe the track — the scheduler refuses those, so
      * reaching one here is a key that moved. */
-    if (load_i32(&ln->a_fx_count) > 0) return 0;
-    const float* src = ln->pool[load_i32(&ln->a_live)];
-    if (src == NULL) return 0;
-    const float vol = load_f32(&ln->a_vol_bits);
-    for (int32_t f = from; f < from + n; ++f) {
-      const float v = src[f] * vol;
-      job->dry[2 * f] += v * gl;
-      job->dry[2 * f + 1] += v * gr;
+    if (!le_lane_chain_is_dry(ln) ||
+        !le_cache_add_take(e, job, l, 0, from, n)) {
+      return 0;
     }
   }
   return 1;
@@ -1623,41 +1835,70 @@ static int32_t le_cache_copy_take(int64_t* budget, int32_t left, int32_t ways) {
   return (int32_t)n;
 }
 
+/* What a frame of track [t]'s live take costs of that budget: an image at a
+ * rate of its own is converted as it is copied (SEG-288). */
+static int32_t le_cache_read_cost(const le_engine* e, int32_t t) {
+  const int32_t live =
+      load_i32(&((le_engine*)e)->tracks[t].lanes[0].a_live);
+  return le_slot_read_cost(e, t, live);
+}
+
+/* The order in which jobs are copied and rendered [B6]: first the renders that
+ * tracks that sound are waiting to play, at another pitch or tempo, then those
+ * tracks' prints, which only save processor time, then the jobs of silent
+ * tracks. */
+static int le_cache_job_turn(le_engine* e, const le_cache_job* job) {
+  if (!le_cache_track_audible(&e->tracks[job->channel])) return 2;
+  return job->kind == LE_CACHE_KIND_SOURCE ? 0 : 1;
+}
+
+/* What a frame of a whole-track job costs of the budget: both channels of
+ * every part le_cache_assemble_chunk reads, and [cost] times that only for a
+ * part read from its take. A finished print needs no conversion (SEG-312). */
+static int32_t le_cache_assemble_ways(le_engine* e, const le_cache_job* job,
+                                      int32_t cost) {
+  le_track* tr = &e->tracks[job->channel];
+  int32_t ways = 0;
+  for (int32_t l = 0; l < le_lanes_active(tr); ++l) {
+    le_lane* ln = &tr->lanes[l];
+    if (load_i32(&ln->a_muted)) continue;
+    const int from_take =
+        le_heard_lane_plays(e, job->channel, l) ||
+        atomic_load_explicit(&ln->a_wet, memory_order_relaxed) == NULL;
+    ways += 2 * (from_take ? cost : 1);
+  }
+  return ways;
+}
+
 static void le_cache_copy_step(le_engine* e, struct le_fx_cache* c) {
   int64_t budget = LE_CACHE_COPY_TICK_FRAMES;
-  for (int k = 0; k < 2 * LE_CACHE_JOB_SLOTS; ++k) {
+  for (int k = 0; k < 3 * LE_CACHE_JOB_SLOTS; ++k) {
     le_cache_job* job = &c->jobs[k % LE_CACHE_JOB_SLOTS];
     if (atomic_load_explicit(&job->a_state, memory_order_relaxed) !=
             LE_CACHE_JOB_COPYING ||
-        le_cache_track_audible(&e->tracks[job->channel]) !=
-            (k < LE_CACHE_JOB_SLOTS)) {
+        le_cache_job_turn(e, job) != k / LE_CACHE_JOB_SLOTS) {
       continue;
     }
     le_track* tr = &e->tracks[job->channel];
     int discard = !le_cache_source_readable(e, job->channel) ||
                   !le_cache_copy_key_matches(e, job);
-    if (!discard && job->kind == LE_CACHE_KIND_SOURCE) {
-      const int32_t n =
-          le_cache_copy_take(&budget, job->len - job->copy_pos, job->nbuf);
+    const int32_t cost = le_cache_read_cost(e, job->channel);
+    if (!discard && (job->kind == LE_CACHE_KIND_SOURCE ||
+                     job->kind == LE_CACHE_KIND_NOTES)) {
+      const int32_t n = le_cache_copy_take(
+          &budget, job->len - job->copy_pos, job->nbuf * cost);
       for (int32_t l = 0; l < job->lanes && !discard; ++l) {
-        le_lane* ln = &tr->lanes[l];
-        const int32_t live = load_i32(&ln->a_live);
-        const float* src = ln->pool[live];
-        discard = src == NULL;
-        if (!discard) {
-          memcpy(job->dry + (size_t)l * (size_t)job->len + job->copy_pos,
-                 src + job->copy_pos, (size_t)n * sizeof(float));
+        const int32_t live = load_i32(&tr->lanes[l].a_live);
+        discard = !le_slot_read(
+            e, job->channel, l, live, LE_SLOT_CLEAN, job->copy_pos, n,
+            job->dry + (size_t)l * (size_t)job->len + job->copy_pos, 1);
+        if (!((job->heard_mask >> l) & 1u)) continue;
+        for (int p = 0; p < LE_HEARD_PLANES && !discard; ++p) {
+          const int32_t b = le_ca_src_buf(job, l, 0) + p;
+          discard = !le_slot_read(
+              e, job->channel, l, live, p, job->copy_pos, n,
+              job->dry + (size_t)b * (size_t)job->len + job->copy_pos, 1);
         }
-        if (discard || !((job->heard_mask >> l) & 1u)) continue;
-        float* pl;
-        float* pr;
-        discard = !le_heard_planes(e, job->channel, l, live, &pl, &pr);
-        if (discard) break;
-        const int32_t b = le_ca_src_buf(job, l, 0);
-        memcpy(job->dry + (size_t)b * (size_t)job->len + job->copy_pos,
-               pl + job->copy_pos, (size_t)n * sizeof(float));
-        memcpy(job->dry + (size_t)(b + 1) * (size_t)job->len + job->copy_pos,
-               pr + job->copy_pos, (size_t)n * sizeof(float));
       }
       if (!discard) {
         job->copy_pos += n;
@@ -1666,9 +1907,9 @@ static void le_cache_copy_step(le_engine* e, struct le_fx_cache* c) {
         discard = !le_cache_copy_key_matches(e, job);
       }
     } else if (!discard && job->kind == LE_CACHE_KIND_TRACK) {
-      /* both channels of every part */
-      const int32_t n = le_cache_copy_take(
-          &budget, job->len - job->copy_pos, 2 * le_lanes_active(tr));
+      const int32_t n =
+          le_cache_copy_take(&budget, job->len - job->copy_pos,
+                             le_cache_assemble_ways(e, job, cost));
       discard = !le_cache_assemble_chunk(e, job, job->copy_pos, n);
       if (!discard) {
         job->copy_pos += n;
@@ -1677,14 +1918,13 @@ static void le_cache_copy_step(le_engine* e, struct le_fx_cache* c) {
         discard = !le_cache_copy_key_matches(e, job);
       }
     } else if (!discard) {
-      le_lane* ln = &tr->lanes[job->lane];
-      const float* src = ln->pool[load_i32(&ln->a_live)];
-      discard = src == NULL;
-      if (discard) goto copy_done;
       const int32_t n =
-          le_cache_copy_take(&budget, job->len - job->copy_pos, 1);
-      memcpy(job->dry + job->copy_pos, src + job->copy_pos,
-             (size_t)n * sizeof(float));
+          le_cache_copy_take(&budget, job->len - job->copy_pos, cost);
+      discard = !le_slot_read(e, job->channel, job->lane,
+                              load_i32(&tr->lanes[job->lane].a_live),
+                              LE_SLOT_CLEAN, job->copy_pos, n,
+                              job->dry + job->copy_pos, 1);
+      if (discard) goto copy_done;
       job->copy_pos += n;
       if (job->copy_pos < job->len) continue; /* more chunks next tick */
       /* Completion: reject a stale content or recipe key. PCM ownership was
@@ -1694,11 +1934,7 @@ static void le_cache_copy_step(le_engine* e, struct le_fx_cache* c) {
     }
   copy_done:
     if (discard) {
-      c->used_bytes -=
-          le_ca_job_bytes(job->kind, job->len,
-                          job->kind == LE_CACHE_KIND_SOURCE ? job->nbuf
-                                                            : job->lanes,
-                          job->out_len);
+      c->used_bytes -= le_ca_job_bytes(job);
       free(job->dry);
       job->dry = NULL;
       le_lane_cache* book = le_ca_book(c, job->kind, job->channel, job->lane);
@@ -1894,59 +2130,158 @@ int le_cache_source_ready(le_engine* engine, int32_t channel) {
 
 /* ---- the render worker [B6] ---- */
 
-/* Picks the next queued job for a lane currently audible [B6], or NULL with
- * the first queued stopped-lane job in *out_fallback. */
+/* Picks the next queued job of a track that sounds, by le_cache_job_turn and
+ * then in slot order, or NULL with the first queued job of a silent track in
+ * *out_fallback. */
 static le_cache_job* le_cache_pick(le_engine* e, struct le_fx_cache* c,
                                    le_cache_job** out_fallback) {
-  le_cache_job* fallback = NULL;
+  le_cache_job* first[3] = {NULL, NULL, NULL}; /* by turn */
   for (int j = 0; j < LE_CACHE_JOB_SLOTS; ++j) {
     le_cache_job* job = &c->jobs[j];
     if (atomic_load_explicit(&job->a_state, memory_order_acquire) !=
         LE_CACHE_JOB_QUEUED) {
       continue;
     }
-    if (le_cache_track_audible(&e->tracks[job->channel])) return job;
-    if (fallback == NULL) fallback = job;
+    const int turn = le_cache_job_turn(e, job);
+    if (first[turn] == NULL) first[turn] = job;
   }
-  *out_fallback = fallback;
-  return NULL;
+  *out_fallback = first[2];
+  return first[0] != NULL ? first[0] : first[1];
 }
 
-/* Renders a Transpose job: each lane's take through the stretch shim as one
- * lap of a loop (cyclic pre-roll and run-out, so the render loops as
- * seamlessly as the take), at the job's pitch, exact length, fixed seed.
- * Checks between lanes whether the key moved (a second step, a content
- * change) and aborts so the re-keyed job runs next. */
+/* The lines the notes of a [len]-frame take move to under [q]. */
+static le_quantize_grid le_ca_grid(const le_loop_quant* q, int32_t len,
+                                   int32_t sample_rate) {
+  return (le_quantize_grid){
+      .frames = len,
+      .sample_rate = sample_rate,
+      .beats = (double)q->beats * len / q->span,
+      .ts_num = q->ts_num,
+      .ts_den = q->ts_den,
+      .note = le_loop_quant_note(q->set),
+      .amount = (float)le_loop_quant_percent(q->set) / 100.0f,
+      .cyclic = !q->once};
+}
+
+/* Finds the notes in a job's clean takes together. A take they cannot be found
+ * in has none. */
+static void le_cache_find_notes(le_cache_job* job) {
+  const float* in[LE_MAX_LANES];
+  for (int32_t l = 0; l < job->lanes; ++l) {
+    in[l] = job->dry + (size_t)l * (size_t)job->len;
+  }
+  const int32_t cap = le_quantize_max_hits(job->len, job->sample_rate);
+  le_quantize_hit* hits = (le_quantize_hit*)malloc((size_t)cap * sizeof(*hits));
+  int32_t n = 0;
+  if (hits != NULL) {
+    n = le_quantize_find_hits(in, job->lanes, job->len, job->sample_rate,
+                              !job->quant.once, hits, cap);
+  }
+  job->hits = hits;
+  job->hit_count = n > 0 ? n : 0;
+  atomic_store_explicit(
+      &job->a_state, hits != NULL ? LE_CACHE_JOB_DONE : LE_CACHE_JOB_FAILED,
+      memory_order_release);
+}
+
+/* Moves a source job's notes onto the beat (SEG-306): the hits are found in
+ * all its clean takes together, so every buffer staged in `dry` gets the same
+ * moves and cuts and the lanes stay in phase. Fills out[0 .. nbuf). */
+static int le_cache_move_notes(const le_cache_job* job, float* const* out) {
+  const float* in[LE_QUANTIZE_MAX_CHANNELS];
+  for (int32_t b = 0; b < job->nbuf; ++b) {
+    in[b] = job->dry + (size_t)b * (size_t)job->len;
+  }
+  const le_quantize_grid grid =
+      le_ca_grid(&job->quant, job->len, job->sample_rate);
+  const int32_t cap = le_quantize_max_hits(job->len, job->sample_rate);
+  le_quantize_hit* hits = (le_quantize_hit*)malloc((size_t)cap * sizeof(*hits));
+  le_quantize_move* moves =
+      (le_quantize_move*)malloc(((size_t)cap + 2) * sizeof(*moves));
+  int32_t n = LE_QUANTIZE_ERR_ALLOC;
+  if (hits != NULL && moves != NULL) {
+    n = le_quantize_find_hits(in, job->lanes, job->len, job->sample_rate,
+                              grid.cyclic, hits, cap);
+  }
+  if (n >= 0) n = le_quantize_plan_moves(&grid, hits, n, moves, cap + 2);
+  if (n >= 0) {
+    n = le_quantize_render(in, job->nbuf, job->len, job->sample_rate,
+                           grid.cyclic, moves, n, out);
+  }
+  free(moves);
+  free(hits);
+  return n >= 0;
+}
+
+_Static_assert(LE_QUANTIZE_MAX_CHANNELS >= LE_MAX_LANES * (1 + LE_HEARD_PLANES),
+               "a job's buffers go through Quantize together");
+
+/* Renders a source job (Transpose, a stretch, Quantize): each lane's take
+ * through the stretch shim as one lap of a loop (cyclic pre-roll and run-out,
+ * so the render loops as seamlessly as the take), at the job's pitch, exact
+ * length, fixed seed. Quantize moves the notes first, and where nothing else
+ * changes that is the render. Checks between lanes whether the key moved (a
+ * second step, a content change) and aborts so the re-keyed job runs next. */
 static void le_cache_render_source(le_engine* e, struct le_fx_cache* c,
                                    le_cache_job* job) {
   int32_t outcome = LE_CACHE_JOB_DONE;
   const size_t n = (size_t)job->out_len;
   const float tonality = 8000.0f / (float)job->sample_rate;
   const int32_t fold = job->sample_rate * LE_CACHE_SOURCE_FOLD_MS / 1000;
+  const int stretches = le_ca_stretches(job);
+  const float* take = job->dry; /* what the stretch reads */
+  float* moved = NULL;
+  /* Each lane's render; one playing its heard image (#1713) holds the
+   * image's two planes' after its clean take's. */
+  for (int32_t l = 0; l < job->lanes; ++l) {
+    job->src[l] = (float*)malloc(
+        (((job->heard_mask >> l) & 1u) ? 3 : 1) * n * sizeof(float));
+    if (job->src[l] == NULL) outcome = LE_CACHE_JOB_FAILED;
+  }
+  if (outcome == LE_CACHE_JOB_DONE && job->quant.set != 0) {
+    const size_t len = (size_t)job->len;
+    float* out[LE_QUANTIZE_MAX_CHANNELS];
+    if (stretches) {
+      moved = (float*)malloc((size_t)job->nbuf * len * sizeof(float));
+      if (moved == NULL) outcome = LE_CACHE_JOB_FAILED;
+      for (int32_t b = 0; b < job->nbuf && moved != NULL; ++b) {
+        out[b] = moved + (size_t)b * len;
+      }
+      take = moved;
+    } else {
+      for (int32_t l = 0; l < job->lanes; ++l) {
+        out[l] = job->src[l];
+        if (!((job->heard_mask >> l) & 1u)) continue;
+        for (int p = 0; p < LE_HEARD_PLANES; ++p) {
+          out[le_ca_src_buf(job, l, p)] = job->src[l] + (size_t)(1 + p) * n;
+        }
+      }
+    }
+    if (outcome == LE_CACHE_JOB_DONE && !le_cache_move_notes(job, out)) {
+      outcome = LE_CACHE_JOB_FAILED;
+    }
+  }
   for (int32_t l = 0; l < job->lanes && outcome == LE_CACHE_JOB_DONE; ++l) {
     if (atomic_load_explicit(&c->a_shutdown, memory_order_acquire) ||
         !le_ca_source_current(e, job)) {
       outcome = LE_CACHE_JOB_ABORTED;
       break;
     }
-    /* A lane playing its heard image (#1713) renders the image's two planes
-     * as one stereo render after its clean take, into the same buffer, with
-     * the same seed and preset, so all three keep the take's timing. */
-    const int heard = (job->heard_mask >> l) & 1u;
-    job->src[l] = (float*)malloc((heard ? 3 : 1) * n * sizeof(float));
-    if (job->src[l] == NULL ||
-        le_stretch_render_loop(job->dry + (size_t)l * (size_t)job->len,
-                               job->len, job->out_len, job->sample_rate,
+    if (!stretches) continue;
+    if (le_stretch_render_loop(take + (size_t)l * (size_t)job->len, job->len,
+                               job->out_len, job->sample_rate,
                                (float)job->semitones, tonality, 1,
                                LE_CACHE_SOURCE_SEED, fold,
                                job->src[l]) != LE_STRETCH_OK) {
       outcome = LE_CACHE_JOB_FAILED;
       break;
     }
-    if (!heard) continue;
+    /* The image as one stereo render, with the same seed and preset, so all
+     * three keep the take's timing. */
+    if (!((job->heard_mask >> l) & 1u)) continue;
     const int32_t b = le_ca_src_buf(job, l, 0);
-    const float* planes[2] = {job->dry + (size_t)b * (size_t)job->len,
-                              job->dry + (size_t)(b + 1) * (size_t)job->len};
+    const float* planes[2] = {take + (size_t)b * (size_t)job->len,
+                              take + (size_t)(b + 1) * (size_t)job->len};
     float* rendered[2] = {job->src[l] + n, job->src[l] + 2 * n};
     if (le_stretch_render_loop_planar(planes, 2, job->len, job->out_len,
                                       job->sample_rate, (float)job->semitones,
@@ -1955,6 +2290,7 @@ static void le_cache_render_source(le_engine* e, struct le_fx_cache* c,
       outcome = LE_CACHE_JOB_FAILED;
     }
   }
+  free(moved);
   if (outcome != LE_CACHE_JOB_DONE) {
     for (int32_t l = 0; l < job->lanes; ++l) {
       free(job->src[l]);
@@ -1983,6 +2319,10 @@ static void le_cache_render(le_engine* e, struct le_fx_cache* c,
                         memory_order_release);
   if (job->kind == LE_CACHE_KIND_SOURCE) {
     le_cache_render_source(e, c, job);
+    return;
+  }
+  if (job->kind == LE_CACHE_KIND_NOTES) {
+    le_cache_find_notes(job);
     return;
   }
   float* wet = (float*)malloc(2u * (size_t)job->len * sizeof(float));
@@ -2104,9 +2444,11 @@ void le_cache_shutdown(le_engine* engine) {
   for (int j = 0; j < LE_CACHE_JOB_SLOTS; ++j) {
     free(c->jobs[j].dry);
     free(c->jobs[j].wet);
+    free(c->jobs[j].hits);
     for (int l = 0; l < LE_MAX_LANES; ++l) free(c->jobs[j].src[l]);
   }
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
+    free(c->notes[t].hits);
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       le_lane* ln = &engine->tracks[t].lanes[l];
       atomic_store_explicit(&ln->a_wet, NULL, memory_order_release);
@@ -2219,12 +2561,53 @@ void le_cache_tick(le_engine* engine) {
     le_cache_schedule_track(engine, c, cap, t);
     if (!audible[t]) le_cache_schedule_source(engine, c, cap, t);
   }
+  for (int t = 0; t < engine->track_count; ++t) {
+    le_cache_schedule_notes(engine, c, cap, t); /* after every render's job */
+  }
   /* Bounded enqueue copies [R2](a), after the scheduling so a job enqueued
    * this tick copies in it: a stretch render the pitch bridge waits for
    * (#1675) starts a tick sooner. */
   le_cache_copy_step(engine, c);
   /* The cap may have shrunk since entries were installed. */
-  (void)le_cache_ensure_budget(engine, c, cap, 0);
+  (void)le_cache_ensure_budget(engine, c, cap, 0, 0);
+}
+
+int32_t le_engine_read_loop_notes(le_engine* engine, int32_t channel,
+                                  float* out, int32_t max_notes) {
+  if (engine == NULL || channel < 0 || channel >= engine->track_count ||
+      max_notes < 0 || (out == NULL && max_notes > 0)) {
+    return LE_ERR_INVALID;
+  }
+  struct le_fx_cache* c = engine->cache;
+  if (c == NULL) return LE_ERR_NOT_READY;
+  c->notes[channel].wanted = 1;
+  if (!le_ca_notes_known(engine, c, channel)) return LE_ERR_NOT_READY;
+  const le_track_notes* nt = &c->notes[channel];
+  /* The copy that sounds says how its notes were moved; the grid is the one
+   * it was made with, so the marks are its own while another is prepared. */
+  const le_wet_entry* src = atomic_load_explicit(
+      &engine->tracks[channel].a_src_pin[0], memory_order_acquire);
+  le_quantize_move* moves = NULL;
+  int32_t n = 0;
+  if (src != NULL && src->quant.set != 0 && src->audio_rev == nt->key &&
+      src->len == nt->len) {
+    const le_quantize_grid grid = le_ca_grid(
+        &src->quant, nt->len,
+        engine->sample_rate > 0 ? engine->sample_rate : 48000);
+    moves =
+        (le_quantize_move*)malloc(((size_t)nt->count + 2) * sizeof(*moves));
+    if (moves == NULL) return LE_ERR_NOT_READY;
+    n = le_quantize_plan_moves(&grid, nt->hits, nt->count, moves,
+                               nt->count + 2);
+  }
+  for (int32_t i = 0; i < nt->count && i < max_notes; ++i) {
+    const int32_t at = nt->hits[i].at;
+    out[2 * i] = (float)at / (float)nt->len;
+    out[2 * i + 1] =
+        (float)le_quantize_heard(moves, n, nt->len, at) / (float)nt->len;
+  }
+  free(moves);
+  return nt->count;
 }
 
 /* ---- FFI telemetry (log/test-only in v3 [R27]) ---- */

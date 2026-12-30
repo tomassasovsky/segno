@@ -328,14 +328,6 @@ final class LooperCutSoundPressed extends LooperEvent {
   const new();
 }
 
-/// [channel] was crowned the primary track (Sync/Band, D18;
-/// `crownPrimary` — D20). No "un-crown" event exists — the only way to move
-/// the crown is to crown a different channel.
-final class LooperCrownPrimaryPressed extends LooperChannelEvent {
-  /// Creates a [LooperCrownPrimaryPressed].
-  const new(super.channel);
-}
-
 /// Base for events targeting one [lane] of a track [channel].
 sealed class LooperLaneEvent extends LooperChannelEvent {
   const new(super.channel, this.lane);
@@ -913,22 +905,6 @@ final class LooperTrackEffectsChanged extends LooperChannelEvent {
   List<Object?> get props => [channel, effects];
 }
 
-/// Track [channel]'s Track-stage chain was FLIPPED, mirroring
-/// [LooperMuteToggled]. An absolute write goes through
-/// `FxCubit.setChainEnabled`.
-///
-/// The surfaces that toggle rather than set (the tracks tiles, the number
-/// keys) must not compute the new value themselves: their only reading of the
-/// flag is the ~16 ms-polled `LooperState`, which is missing entirely before
-/// the engine publishes tracks and stale for a poll after any other surface
-/// flips the same chain. The handler resolves it against the repository's
-/// remembered intent instead, so every surface agrees on what "the other way"
-/// means.
-final class LooperTrackChainToggled extends LooperChannelEvent {
-  /// Creates a [LooperTrackChainToggled].
-  const new(super.channel);
-}
-
 /// Output destination [bus]'s post-sum chain was replaced with [effects].
 final class LooperOutputEffectsChanged extends LooperEvent {
   /// Creates a [LooperOutputEffectsChanged].
@@ -1085,9 +1061,9 @@ final class LooperFxHoldNoticeDismissed extends LooperEvent {
   const new();
 }
 
-/// The player dismissed the notice that effects are kept for outputs the
-/// open device lacks (#1421); the chains stay kept.
-final class LooperOutputFxWaitingDismissed extends LooperEvent {
-  /// Creates a [LooperOutputFxWaitingDismissed].
+/// The player dismissed the notice that the rig uses inputs or outputs the
+/// open device lacks (#1421); what uses them stays as it is.
+final class LooperMissingPortsDismissed extends LooperEvent {
+  /// Creates a [LooperMissingPortsDismissed].
   const new();
 }

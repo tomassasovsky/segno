@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/testing.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
+import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 import 'package:segno/common/encoder_intents.dart';
@@ -17,11 +19,14 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
 class _MockControl extends MockCubit<ControlState> implements ControlCubit;
 
 class _MockPedal extends MockCubit<PedalState> implements PedalCubit;
+
+class _MockPower extends MockCubit<PowerState> implements PowerCubit;
 
 class _MockAudio extends MockCubit<AudioSetupState> implements AudioSetupCubit;
 
@@ -30,11 +35,14 @@ void main() {
   late PedalRepository pedal;
   late _MockControl control;
   late int stagePresses;
+  late _MockPower power;
 
   setUp(() {
     control = _MockControl();
     when(() => control.state).thenReturn(const ControlState());
     stagePresses = 0;
+    power = _MockPower();
+    when(() => power.state).thenReturn(const PowerState());
   });
 
   /// [covered]: under the console's startup screen, which waits on a pedal
@@ -62,6 +70,7 @@ void main() {
         providers: [
           BlocProvider(create: (_) => EncoderCubit(pedal: pedal)),
           BlocProvider<ControlCubit>.value(value: control),
+          BlocProvider<PowerCubit>.value(value: power),
           BlocProvider<PedalCubit>.value(value: pedalCubit),
           BlocProvider<AudioSetupCubit>.value(value: audio),
         ],
@@ -132,6 +141,24 @@ void main() {
   }
 
   group('on the stage', () {
+    for (final phase in [PowerPhase.saving, PowerPhase.goodbye]) {
+      testWidgets('while Segno switches off (${phase.name}) a turn and a press '
+          'do nothing (SEG-275)', (tester) async {
+        final state = PowerState(
+          phase: phase,
+          action: PowerAction.shutDown,
+          step: phase == PowerPhase.saving ? PowerStep.renderStems : null,
+        );
+        when(() => power.state).thenReturn(state);
+        await pump(tester);
+        await turn(tester, 2);
+        await press(tester);
+        verifyNever(() => control.encoderTurned(any()));
+        expect(stagePresses, 0);
+        await finish(tester);
+      });
+    }
+
     testWidgets('a turn is the performance control', (tester) async {
       await pump(tester);
       await turn(tester, 3);
@@ -161,6 +188,62 @@ void main() {
       verify(() => control.encoderTurned(2)).called(1);
       await finish(tester);
     });
+  });
+
+  testWidgets('a push, a turn or Escape closes a ? bubble opened by touch and '
+      'reaches nothing on the page (SEG-290)', (tester) async {
+    await pump(tester);
+    var pressed = 0;
+    final control = FocusNode();
+    addTearDown(control.dispose);
+    await openPage(
+      tester,
+      SetupFrame(
+        title: 'Loop',
+        body: Align(
+          alignment: Alignment.bottomLeft,
+          child: SizedBox(
+            width: 600,
+            child: SetupBlock(
+              title: 'Hear the click',
+              explain: 'When you hear it.',
+              children: [
+                FocusableActionDetector(
+                  focusNode: control,
+                  actions: {
+                    ActivateIntent: CallbackAction<ActivateIntent>(
+                      onInvoke: (_) => pressed++,
+                    ),
+                  },
+                  child: const SizedBox(height: 60),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    control.requestFocus();
+    await tester.pump();
+    final bubble = find.byKey(const Key('explain_bubble'));
+    for (final close in <Future<void> Function()>[
+      () => press(tester),
+      () => turn(tester, 1),
+      () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+    ]) {
+      await tester.tap(find.byKey(const Key('explain_Hear the click')));
+      await tester.pumpAndSettle();
+      expect(bubble, findsOneWidget);
+      await close();
+      await tester.pumpAndSettle();
+      expect(bubble, findsNothing);
+      expect(pressed, 0);
+      expect(control.hasPrimaryFocus, isTrue);
+      expect(find.byType(SetupFrame), findsOneWidget);
+    }
+    await press(tester);
+    expect(pressed, 1);
+    await finish(tester);
   });
 
   group('a layer over the stage that holds focus', () {
