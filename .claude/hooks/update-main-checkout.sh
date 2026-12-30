@@ -34,7 +34,11 @@ git -C "$MAIN" merge-base --is-ancestor origin/master HEAD && exit 0
 git -C "$MAIN" merge --quiet --ff-only origin/master >/dev/null 2>&1 && exit 0
 
 # Two sessions can start together: the other one may have just updated it, or
-# be updating it now.
+# be updating it now. A lock older than a minute was left by a git that died.
 git -C "$MAIN" merge-base --is-ancestor origin/master HEAD && exit 0
-[ -e "$(git -C "$MAIN" rev-parse --path-format=absolute --git-path index.lock)" ] && exit 0
+LOCK=$(git -C "$MAIN" rev-parse --path-format=absolute --git-path index.lock)
+if [ -e "$LOCK" ]; then
+  [ -n "$(find "$LOCK" -mmin +1 2>/dev/null)" ] || exit 0
+  stuck "a git process left $LOCK behind."
+fi
 stuck "git refused the fast-forward (uncommitted files in the way, or commits that are not on master)."

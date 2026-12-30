@@ -62,7 +62,7 @@ brainstorm → plan → plan-review → build → in-review (PR: CI + code-revie
 | `stage-plan-review`| `plan-technical-review` skill  | review notes / approval            |
 | `stage-build`      | branch pushed / first commit   | branch + commits                   |
 | `stage-in-review`  | PR opened naming `SEG-N`       | PR + `gh pr checks`                |
-| (Done)             | PR merges                      | the agent moves the issue to Done  |
+| (Done)             | PR merges                      | the agent moves the issue to Done (`needs-hardware`: to Needs me) |
 
 **Rule:** a branch is named `<type>/<description>` in Conventional Commits
 form (`fix/console-restart-spinner-notice-band`,
@@ -71,7 +71,8 @@ and `codex/` are wrong. The issue key is not part of the branch name. The
 PR title ends with `(SEG-N)`. The PR body says `Closes SEG-N` for the PR that completes the issue,
 and `Refs SEG-N` for stacked parts that leave work behind. One issue never has
 two open PRs that both close it. Jira does not close issues from a PR, so the
-agent that merges (or sees the merge) moves the issue to Done.
+agent that merges (or sees the merge) moves the issue to Done, or to Needs me
+when it is `needs-hardware`.
 
 ## The gate labels — which call needs the owner
 

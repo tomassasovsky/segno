@@ -98,7 +98,7 @@ render show it. New designs are drawn in artifacts. Penpot is retired
   says `Closes SEG-N` in its body; stacked part PRs that leave work behind say
   `Refs SEG-N`. Do not write `Closes SEG-N` when another open PR already
   closes it. Jira does not close the issue on merge: whoever merges moves it
-  to Done.
+  to Done, or to Needs me when it is `needs-hardware`.
 - Keep the **Active threads** table in `docs/PROGRESS.md` current in your
   branch: add a row when a thread starts, update it when its stage changes,
   and remove it in the PR that closes the issue (or when the work is parked).
