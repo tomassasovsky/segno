@@ -278,6 +278,18 @@ void main() {
       expect(cubit.state.waiting, isNull);
     });
 
+    test('a song waits while a take counts in', () async {
+      final cubit = await play('a');
+      when(() => looper.state).thenReturn(
+        const LooperState(
+          tracks: [Track(pendingLaunch: PendingLaunchAction.record)],
+        ),
+      );
+      controls.setlistCommand(const NextSongCommand());
+      expect(cubit.state.waiting, 'b');
+      expect(asked, isEmpty);
+    });
+
     test('a state from before the loops started does not open the waiting '
         'song', () async {
       final cubit = await play('a');
