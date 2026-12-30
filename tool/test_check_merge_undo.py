@@ -85,6 +85,14 @@ class CheckMergeUndoTest(unittest.TestCase):
         self.assertEqual(self.check(f"Undoes {sha}")[0], 0)
         self.assertEqual(self.check("Undoes 0123456789")[0], 1)
 
+    def test_a_change_of_mode_alone_passes(self):
+        self.git("switch", "-q", "master")
+        self.commit("revert: three (#4)", {"a.txt": "two\n"})
+        self.git("switch", "-q", "-c", "more")
+        (self.repo / "a.txt").chmod(0o755)
+        self.commit("chore: executable", {})
+        self.assertEqual(self.check(), (0, "No merged change is undone.\n"))
+
     def test_removing_a_recent_file_alone_passes(self):
         self.commit("refactor: drop it", {"new.txt": None})
         self.assertEqual(self.check()[0], 0)

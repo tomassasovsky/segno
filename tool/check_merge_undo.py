@@ -50,7 +50,9 @@ def raw_changes(text):
             field = field.lstrip("\n")
         if field.startswith(":"):
             _, _, old, new, _ = field.split()
-            yield commit, old, new, next(fields)
+            path = next(fields)
+            if old != new:  # equal when only the file's mode changed
+                yield commit, old, new, path
 
 
 def find_undone(base, head, window=WINDOW):
