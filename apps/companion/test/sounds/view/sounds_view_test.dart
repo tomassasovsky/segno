@@ -8,6 +8,7 @@ import 'package:companion/sounds/view/sounds_page.dart';
 import 'package:companion/sounds/view/sounds_strip.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,6 +108,42 @@ void main() {
     });
 
     group('the board', () {
+      testWidgets('moves with the loop of a track that is heard, and with no '
+          'input', (tester) async {
+        console.clock
+          ..loops[3] = const LoopAnchor(
+            at: 0,
+            position: .25,
+            lapMicros: 1000000,
+          )
+          ..pictures[3] = Uint8List(8);
+        await open(tester);
+        List<LoopSound?> sounds() => [
+          for (final life in tester.widgetList<SliderLife>(
+            find.descendant(
+              of: find.byType(SoundBoard),
+              matching: find.byType(SliderLife),
+            ),
+          ))
+            life.loop,
+        ];
+        expect(sounds(), isNotEmpty);
+        expect(sounds(), everyElement(isNull));
+
+        await tapTile(tester, 'Track 4');
+        expect(sounds(), isNotEmpty);
+        for (final sound in sounds()) {
+          expect((sound!.isPlaying, sound.position()), (true, .25));
+        }
+
+        console.clock
+          ..loops.clear()
+          ..tell();
+        await tester.pump();
+        await tester.pump();
+        expect(sounds(), everyElement(isNull));
+      });
+
       testWidgets('has the pedals of the input between it and the speaker', (
         tester,
       ) async {

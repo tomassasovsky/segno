@@ -284,7 +284,7 @@ class const _LiftedRow({required final Widget child}) extends StatelessWidget {
           bottom: context.scale(6),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: context.colors.ring,
+              color: context.colors.lifted,
               borderRadius: BorderRadius.circular(context.spacing.tileCorner),
               boxShadow: const [
                 BoxShadow(offset: Offset(0, 14), blurRadius: 34),

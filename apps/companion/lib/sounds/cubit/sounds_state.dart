@@ -20,6 +20,13 @@ class const SoundsState({
   /// Whether the music plays.
   final bool isPlaying = false,
 
+  /// Where the loop of the chosen track is, on this device's time. Null
+  /// without one, and for an input.
+  final LoopAnchor? loop,
+
+  /// The loudest points of that loop. Null while there is no picture of it.
+  final Uint8List? picture,
+
   /// The pedals and the sounds to choose from. Null until the console says
   /// them.
   final ShelfInfo? shelf,
@@ -117,6 +124,8 @@ class const SoundsState({
     knobs,
     pickedInput,
     isPlaying,
+    loop,
+    picture,
     shelf,
   ];
 }

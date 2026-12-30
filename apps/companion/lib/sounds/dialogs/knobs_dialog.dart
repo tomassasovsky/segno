@@ -1,6 +1,7 @@
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/sounds/board/pedal_look.dart';
 import 'package:companion/sounds/board/pedal_picture.dart';
+import 'package:companion/sounds/board/spot_sound.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion/sounds/dialogs/dialog_scroll.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -123,20 +124,21 @@ class const PedalKnob({
     final value = context.select<SoundsCubit, KnobValue?>(
       (cubit) => cubit.state.settingsOf(pedal)?.values[control.index],
     );
-    final spec = pedal.plugin ? null : kFxStompSpecs[pedal.look];
-    return CompanionKnob(
-      label: control.label,
-      value: value?.setting ?? control.rest,
-      text: control.textOf(value),
-      textAt: control.words,
-      steps: control.steps,
-      color: spec?.led ?? context.colors.ink,
-      cap: spec?.knobCap,
-      resetValue: control.rest,
-      onChanged: value == null
-          ? null
-          : (setting) => cubit.turnKnob(pedal, control, setting),
-      onEnd: () => cubit.releaseKnob(pedal, control),
+    return SpotSound(
+      builder: (context, sound) => CompanionKnob(
+        loop: sound,
+        label: control.label,
+        value: value?.setting ?? control.rest,
+        text: control.textOf(value),
+        textAt: control.words,
+        steps: control.steps,
+        color: pedal.light ?? context.colors.noTrack,
+        resetValue: control.rest,
+        onChanged: value == null
+            ? null
+            : (setting) => cubit.turnKnob(pedal, control, setting),
+        onEnd: () => cubit.releaseKnob(pedal, control),
+      ),
     );
   }
 }

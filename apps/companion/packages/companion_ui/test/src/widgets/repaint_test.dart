@@ -25,11 +25,11 @@ void main() {
       loop: loop,
       onChanged: (_) {},
     );
-    CompanionKnob knob(double value) => CompanionKnob(
+    CompanionKnob knob(Color color) => CompanionKnob(
       label: 'Low',
       text: '52%',
-      value: value,
-      color: red,
+      value: .5,
+      color: color,
       onChanged: (_) {},
     );
 
@@ -44,7 +44,7 @@ void main() {
         const CompanionGround(child: SizedBox()),
       ),
       'a fader': (() => fader(red), fader(blue)),
-      'a knob': (() => knob(.5), knob(.6)),
+      'a knob': (() => knob(red), knob(blue)),
       'a slider': (
         () => LevelSlider(
           label: 'Volume',

@@ -140,11 +140,7 @@ class const _Board({
                     if (pedal.mainControl case final control?)
                       SizedBox(
                         height: sliderHeight,
-                        child: MainKnob(
-                          pedal: pedal,
-                          control: control,
-                          color: color,
-                        ),
+                        child: MainKnob(pedal: pedal, control: control),
                       ),
                     if (onAllKnobs case final onAllKnobs?)
                       CompanionTap(
