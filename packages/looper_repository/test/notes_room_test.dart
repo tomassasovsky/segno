@@ -7,6 +7,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'helpers/fake_audio_engine.dart';
 
 const _input = FxAddress(stage: FxStage.input);
+const _lane = FxAddress(stage: FxStage.loop, lane: 0);
 
 /// Effects that ring no tail, so one that is off costs nothing at once.
 List<TrackEffect> _cabs(
@@ -23,6 +24,12 @@ List<TrackEffect> _cabs(
       placement: placement,
     ),
 ];
+
+/// An EQ with none of its sections running.
+BuiltInEffect _flatEq() {
+  final eq = BuiltInEffect(type: TrackEffectType.eq, slotId: 'eq');
+  return eq.copyWith(params: [...eq.params]..[14] = 0);
+}
 
 /// Notes when the time for notes is sent among the other calls.
 class _Engine extends FakeAudioEngine {
@@ -375,6 +382,36 @@ void main() {
       }
     });
 
+    test('gets smaller before a setting makes an effect dearer beside the '
+        'one a control moves', () {
+      start();
+      repo
+        ..setMonitorEffects(input: 0, effects: [_flatEq()])
+        ..setFxReach([
+          FxControlReach(moves: {const FxParamKey(_input, 'eq', 4)}),
+        ]);
+      ticks.add(null);
+      final before = engine.rooms.last;
+      engine.calls.clear();
+      repo.setMonitorEffectParam(input: 0, index: 0, param: 1, value: 1);
+      expect(engine.rooms.last, lessThan(before));
+      expect(engine.rooms.last, roomNow());
+      expect(
+        engine.calls.indexOf('setNotesRoom'),
+        lessThan(engine.calls.indexOf('setMonitorInputFxParam')),
+      );
+    });
+
+    test('gets smaller before the first band of an EQ runs at 44.1 kHz', () {
+      run(44100, 32);
+      start();
+      repo.setMonitorEffects(input: 0, effects: [_flatEq()]);
+      ticks.add(null);
+      final before = engine.rooms.last;
+      repo.setMonitorEffectParam(input: 0, index: 0, param: 1, value: 1);
+      expect(engine.rooms.last, lessThan(before));
+    });
+
     test('gets smaller before a setting makes a take run its effects '
         'live', () async {
       start();
@@ -407,6 +444,57 @@ void main() {
       );
     });
 
+    for (final MapEntry(key: how, value: edit)
+        in <String, void Function(LooperRepository)>{
+          'a rack switched off': (repo) =>
+              repo.setRackEnabled(address: _lane, rackId: 'r', enabled: false),
+          'an effect switched off': (repo) => repo.setLaneEffectEnabled(
+            channel: 0,
+            lane: 0,
+            index: 0,
+            enabled: false,
+          ),
+          'a setting': (repo) => repo.setLaneEffectParam(
+            channel: 0,
+            lane: 0,
+            index: 0,
+            param: 0,
+            value: 0.9,
+          ),
+        }.entries) {
+      test('is not touched by a take that plays its image on, as its effects '
+          'do not fit live: $how', () async {
+        start();
+        repo.setMonitorEffects(
+          input: 0,
+          effects: [
+            ..._cabs(3, placement: FxPlacement.pre),
+            ..._cabs(
+              1,
+              placement: FxPlacement.pre,
+              rack: const FxRack(id: 'r', name: 'R'),
+            ),
+          ],
+        );
+        await repo.settleFxRecipes();
+        await repo.settleMixSettings();
+        ticks.add(null);
+        expect(repo.record(), EngineResult.ok);
+        ticks.add(null);
+        repo.setMonitorEffects(input: 0, effects: _cabs(cabsThatFit() - 2));
+        ticks.add(null);
+        expect(repo.state.fxHeld, isEmpty);
+        final room = engine.rooms.last;
+        engine.rooms.clear();
+
+        edit(repo);
+        expect(repo.state.fxHeld, {_lane});
+        ticks.add(null);
+        expect(engine.rooms, isEmpty);
+        expect(roomNow(), room);
+      });
+    }
+
     test("gets smaller before a track's effects are heard on its input", () {
       start();
       repo
@@ -435,10 +523,7 @@ void main() {
         ..setMonitorEffects(input: 0, effects: [octaver])
         ..setAllTracksEffects(effects: [octaver])
         ..setOutputEffects(bus: 0, effects: _cabs(1))
-        ..setOutputEffects(
-          bus: 1,
-          effects: [BuiltInEffect(type: TrackEffectType.eq, slotId: 'eq')],
-        )
+        ..setMonitorEffects(input: 1, effects: [_flatEq()])
         ..setTrackEffects(channel: 0, effects: _cabs(2))
         ..setTrackEffects(
           channel: 1,
@@ -446,9 +531,23 @@ void main() {
             2,
             rack: const FxRack(id: 'r', name: 'R'),
           ),
-        );
+        )
+        ..setFxReach([
+          FxControlReach(
+            moves: {
+              const FxParamKey(
+                FxAddress(stage: FxStage.input, index: 1),
+                'eq',
+                4,
+              ),
+            },
+          ),
+        ]);
       ticks.add(null);
       final changes = <String, void Function()>{
+        // A control moves the gain of one band, so this makes two that run.
+        'another band of an EQ': () =>
+            repo.setMonitorEffectParam(input: 1, index: 0, param: 1, value: 1),
         "an input's setting": () =>
             repo.setMonitorEffectParam(input: 0, index: 0, param: 3, value: 0),
         "All tracks' setting": () =>
@@ -462,17 +561,6 @@ void main() {
         ),
         'a chain switched off': () =>
             repo.setOutputChainEnabled(bus: 0, enabled: false),
-        'a control that moves the gain of an EQ band': () => repo.setFxReach([
-          FxControlReach(
-            moves: {
-              const FxParamKey(
-                FxAddress(stage: FxStage.output, index: 1),
-                'eq',
-                4,
-              ),
-            },
-          ),
-        ]),
         'a control that can switch it on': () => repo.setFxReach([
           FxControlReach(
             whenOn: {const FxSwitchKey.chain(FxAddress(stage: FxStage.output))},
@@ -492,6 +580,82 @@ void main() {
         expect(engine.rooms.last, isNot(before), reason: what);
         expect(engine.rooms.last, roomNow(), reason: what);
       }
+    });
+
+    test('is not worked out again at a look with nothing changed, also while '
+        'the engine has not taken a chain, or the time', () {
+      start();
+      repo
+        ..setMonitorEffects(input: 0, effects: _cabs(3))
+        ..setMonitorThrough(channel: 0, mode: MonitorThrough.recording);
+      ticks.add(null);
+      int weighed(int looks) {
+        final before = repo.fxWeighings;
+        for (var i = 0; i < looks; i++) {
+          ticks.add(null);
+        }
+        return repo.fxWeighings - before;
+      }
+
+      expect(weighed(5), 0);
+
+      engine.publishRecipes = false;
+      repo.setMonitorEffects(input: 0, effects: const []);
+      ticks.add(null);
+      expect(repo.fxRecipesSettled, isFalse);
+      expect(weighed(5), 0, reason: 'a chain waits');
+
+      engine
+        ..roomResult = le.EngineResult.notReady
+        ..publishRecipe((le.FxOwner.monitor, 0, 0));
+      expect(weighed(5), 0, reason: 'the time was refused');
+      engine.roomResult = le.EngineResult.ok;
+      expect(weighed(1), 0);
+      expect(engine.rooms.last, roomNow());
+    });
+
+    test('is worked out a few times for a press on two chains, however many '
+        'controls alternate', () {
+      start();
+      const other = FxAddress(stage: FxStage.track, index: 1);
+      const track = FxAddress(stage: FxStage.track);
+      List<TrackEffect> chain({required bool on}) => _cabs(
+        2,
+        rack: FxRack(id: 'r', name: 'R', bypassed: !on),
+      );
+      for (var t = 0; t < 8; t++) {
+        repo.setTrackEffects(
+          channel: t,
+          effects: chain(on: t.isEven),
+        );
+      }
+      repo.setFxReach([
+        for (var t = 0; t < 8; t += 2)
+          FxControlReach(
+            whenOn: {
+              FxSwitchKey.rack(FxAddress(stage: FxStage.track, index: t), 'r'),
+            },
+            whenOff: {
+              FxSwitchKey.rack(
+                FxAddress(stage: FxStage.track, index: t + 1),
+                'r',
+              ),
+            },
+          ),
+      ]);
+      ticks.add(null);
+      final before = repo.fxWeighings;
+      repo.fxPress(
+        {
+          track: (entries: chain(on: false), on: true),
+          other: (entries: chain(on: true), on: true),
+        },
+        () => repo
+          ..setTrackEffects(channel: 0, effects: chain(on: false))
+          ..setTrackEffects(channel: 1, effects: chain(on: true)),
+      );
+      ticks.add(null);
+      expect(repo.fxWeighings - before, lessThanOrEqualTo(7));
     });
 
     test('is worked out from one reading of the engine a look', () {
