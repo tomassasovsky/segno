@@ -339,11 +339,12 @@ static int known_device(int32_t device) { return le_inst_device_find(device) != 
  * `request`, then bumps its
  * revision (release), as publish_params does for a patch. Operator's
  * user waves are built here first, on this thread, and handed over: the
- * callback takes them with the values and builds nothing. */
+ * callback takes them with the values and builds nothing. `device` may be
+ * LE_INST_DEVICE_NONE: a refused change puts back a slot that had none. */
 static void publish_device_params(le_engine* e, int32_t slot, int32_t device, uint32_t request,
                                   const float* v, int32_t n) {
   const le_inst_device* dv = le_inst_device_find(device);
-  if (dv->prepare_values != NULL) {
+  if (dv != NULL && dv->prepare_values != NULL) {
     dv->prepare_values(dev_at(e, (int)(dv - le_inst_devices), slot), v);
   }
   for (int p = 0; p < n; ++p) {

@@ -259,6 +259,8 @@ static void test_instrument_refusals(void) {
   }
   const float other[3] = {90.0f, 90.0f, 90.0f};
   CHECK(le_engine_set_instrument(e, 3, syn_patch("lead"), other) == LE_ERR_CAPACITY);
+  CHECK(le_engine_set_instrument_device(e, 3, LE_INST_DEVICE_DRIFT, NULL) ==
+        LE_ERR_CAPACITY); /* a device too, where the slot had none (SEG-359) */
   CHECK(le_engine_set_instrument_param(e, 3, 2, 44.0f) == LE_OK); /* still keys */
   ins_run(e, 64, 64, 0, NULL);
   le_synth* s = (le_synth*)e->synth;
