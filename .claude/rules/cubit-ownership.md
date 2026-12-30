@@ -1,6 +1,8 @@
 ---
 description: Where a Cubit or Bloc is constructed and who closes it
-alwaysApply: true
+paths:
+  - "**/*.dart"
+  - "**/pubspec.yaml"
 ---
 
 # Cubit ownership
@@ -8,6 +10,8 @@ alwaysApply: true
 Create a cubit in `BlocProvider(create:)`. A cubit that lives for the whole process is constructed in `AppRuntime` or `_AppState`, passed with `BlocProvider.value`, and `close()`d in that state's `dispose`.
 
 Split a cubit only when it has two reasons to change. Length is not a reason. `ControlCubit`, `SessionCubit`, `AudioSetupCubit`, `PerformanceRecorderCubit`, `LooperBloc`, `MonitorCubit`, `FxCubit`, `WifiCubit`, `LibraryAudioCubit`, `LibraryCubit`, `UpdateCubit`, and `TouchCalibrationCubit` each have one job. A rule a view or a pure function already owns stays there. A widget test of it is not a reason to move it into a cubit. `visibleWifiNetworks`, `wifiSignalBars`, `idleKeepsAwake`, the network sheet's 8-character floor, and the standing notices are that. The FX page asks before it calls `FxPresetsCubit.replace`; `save` appends. The Loop mode page asks in its panel and then calls `RecordOptionsCubit.resolveLooperMode`. The question stays in the view. A test provides a repository to the cubit that takes it. `LooperPage`, `TracksView`, and `PedalSetupPage` do not read the repositories their harnesses still provide.
+
+A public cubit method returns `void`, `Future<void>` or `FutureOr<void>`. `bloc lint` refuses anything else and `dart analyze` does not, so in a worktree under `.claude/` only CI reports it.
 
 A `Widget` or `State` field does not call a cubit or bloc constructor. A field initializer on a `Widget` runs again whenever the widget is constructed, leaks the instance, and resets its state. A process-lifetime cubit is assigned in `initState`.
 
