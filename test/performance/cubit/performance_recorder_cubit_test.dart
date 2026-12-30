@@ -245,6 +245,22 @@ void main() {
       expect: () => <PerformanceRecorderState>[],
     );
 
+    test('has the listening copies of finished takes made once nothing is '
+        'left to recover', () async {
+      final dir = Directory('${tempDir.path}/exports/perf-kept')
+        ..createSync(recursive: true);
+      writeManifest(dir.path);
+      File('${dir.path}/master.wav').writeAsBytesSync([1, 2, 3, 4]);
+      final cubit = build();
+      addTearDown(cubit.close);
+      expect(engine.listeningCopies, isEmpty);
+
+      await cubit.load();
+      await pumpEventQueue();
+
+      expect(engine.listeningCopies, [dir.path]);
+    });
+
     test('keeps the recovering flag up past load() while a timed-out salvage '
         "render still holds arm's gate, and clears it once the render "
         'settles (#679 r3)', () async {

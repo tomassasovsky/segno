@@ -293,7 +293,8 @@ regular file for each of its main parts. The engine
 (`le_perf_loudness_begin`) writes the files into `listening.part/` and renames
 that folder once all of them are complete and on the disk, so `listening/` is
 never half written, and `listening.part/` is never to be read. Both can be
-deleted.
+deleted: the app makes a missing copy again while nothing is recorded, the
+newest take first.
 
 ## `armSnapshot`
 
