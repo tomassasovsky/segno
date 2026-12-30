@@ -113,6 +113,10 @@ void main() {
       await step();
       expect(engine.snapshot().masterLengthFrames, 21333);
       expect(repository.state.tracks[0].pitchEffectiveCents, -498);
+      // At 90 BPM a take of 120 BPM is read at three quarters of its rate,
+      // with Speed still Normal.
+      expect(repository.state.speed, SpeedFactor.normal);
+      expect(repository.state.tracks[0].headRate, closeTo(0.75, 0.001));
       // Unchanged: the pitch bridge (#1675) and then the stretch render keep
       // the take's own pitch.
       expect(
@@ -132,6 +136,77 @@ void main() {
       expect(repository.state.recordedTempoBpm, 120);
     },
   );
+
+  test('Quantize reaches the engine and the track says when its corrected '
+      'copy sounds, and that the bypass plays it as recorded '
+      '(SEG-306)', () async {
+    // Hits late of the beat by 60 ms, so there is something to move.
+    final late = Float32List(_bar);
+    for (var beat = 0; beat < 4; beat++) {
+      for (var i = 0; i < 800; i++) {
+        late[beat * _bar ~/ 4 + 480 + i] =
+            0.6 * math.exp(-i / 160) * math.sin(2 * math.pi * 440 * i / _rate);
+      }
+    }
+    expect(engine.clear(), le.EngineResult.ok);
+    engine.pump(frames: 256);
+    final subscription = repository.looperState.listen((_) {});
+    addTearDown(subscription.cancel);
+    final callback = Timer.periodic(
+      const Duration(milliseconds: 1),
+      (_) => engine.pump(frames: 0),
+    );
+    try {
+      await repository.applySession(
+        SessionRig(
+          baseLengthFrames: _bar,
+          loopBars: 1,
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+          defaultLoopQuantize: const LoopQuantize(LoopQuantizeNote.quarter),
+          tracks: [
+            SessionRigTrack(
+              channel: 0,
+              fadeAmount: 1,
+              reversed: false,
+              lanes: [
+                SessionRigLane(
+                  lane: 0,
+                  layers: [late],
+                  volume: 1,
+                  muted: false,
+                  outputMask: 1,
+                  inputChannel: 0,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    } finally {
+      callback.cancel();
+    }
+    expect(engine.play(), le.EngineResult.ok);
+    Future<void> reach(LoopQuantizeState state) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      while (repository.state.tracks[0].loopQuantizeState != state &&
+          DateTime.now().isBefore(deadline)) {
+        await step();
+      }
+      expect(repository.state.tracks[0].loopQuantizeState, state);
+    }
+
+    await reach(LoopQuantizeState.corrected);
+    final bypass = repository.setLoopQuantizeBypass(bypassed: true);
+    await step();
+    expect(await bypass, EngineResult.ok);
+    await reach(LoopQuantizeState.asPlayed);
+    expect(repository.state.loopQuantizeBypass, isTrue);
+    expect(
+      repository.state.defaultLoopQuantize,
+      const LoopQuantize(LoopQuantizeNote.quarter),
+    );
+  });
 
   test('a Session recall of a retimed rig (#1179 Part 4b) commits the takes on '
       'the recorded master, retimes to the saved tempo, and installs the '

@@ -1,12 +1,15 @@
 import 'dart:async';
 
+import 'package:companion_repository/companion_repository.dart';
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_storage_client/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/system_sheet.dart';
+import 'package:segno/companion/view/companion_settings_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/view/network_settings_page.dart';
 import 'package:segno/settings/view/setup_kit.dart';
@@ -17,6 +20,7 @@ import 'package:settings_repository/settings_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
+import '../../companion/helpers/fake_companion_server.dart';
 import '../../helpers/standard_palettes.dart';
 
 /// A radio with just enough behaviour to drive the page through pen 29's
@@ -97,6 +101,7 @@ class _PageWifiClient implements WifiClient {
       signal: up ? -40 : 0,
       autoConnect: Map.of(autoConnect),
       lastSsid: lastSsid,
+      wired: wired,
     );
   }
 
@@ -154,6 +159,13 @@ class _PageWifiClient implements WifiClient {
   @override
   Future<bool> checkConnectivity() async => internet;
 
+  /// The Ethernet port, null with no cable in it.
+  WiredStatus? wired;
+  bool wiredInternet = true;
+
+  @override
+  Future<bool> checkWiredConnectivity() async => wiredInternet;
+
   @override
   Future<void> holdReconnects({required bool hold}) async {}
 }
@@ -174,6 +186,7 @@ void main() {
     WidgetTester tester, {
     _PageWifiClient? client,
     ConsoleFactsClient? facts,
+    CompanionRepository? companion,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -190,21 +203,26 @@ void main() {
     addTearDown(() => unawaited(consoleFacts.close()));
     await consoleFacts.load();
     await tester.pumpWidget(
-      RepositoryProvider<WifiRepository>.value(
-        value: WifiRepository(client: wifi),
-        child: MaterialApp(
-          theme: _theme(),
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          // The progress bar sweeps while a join runs; held still, a settled
-          // pump means the page is idle rather than mid-animation.
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: true),
-            child: child!,
-          ),
-          home: BlocProvider.value(
-            value: consoleFacts,
-            child: const NetworkSettingsPage(),
+      MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider(create: (_) => WifiRepository(client: wifi)),
+          if (companion != null) RepositoryProvider.value(value: companion),
+        ],
+        // Above the navigator, for the page that Network leads to.
+        child: BlocProvider.value(
+          value: consoleFacts,
+          child: MaterialApp(
+            navigatorKey: segnoNavigatorKey,
+            theme: _theme(),
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            // The progress bar sweeps while a join runs; held still, a settled
+            // pump means the page is idle rather than mid-animation.
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
+            home: const NetworkSettingsPage(),
           ),
         ),
       ),
@@ -738,6 +756,79 @@ void main() {
     });
   });
 
+  group('wired', () {
+    Finder block() => find.byKey(const Key('network_wired'));
+    Finder says(String text) =>
+        find.descendant(of: block(), matching: find.text(text));
+
+    testWidgets('is not there without a cable', (tester) async {
+      await pumpPage(tester);
+      expect(block(), findsNothing);
+    });
+
+    testWidgets('follows a cable going in, its address, and out again', (
+      tester,
+    ) async {
+      final client = await pumpPage(tester);
+      Future<void> port(WiredStatus? wired) async {
+        client
+          ..wired = wired
+          ..monitor.add(null);
+        await tester.pump(WifiCubit.changeSettle);
+        await tester.pumpAndSettle();
+      }
+
+      await port(const WiredStatus(connected: false, connecting: true));
+      expect(says('Connecting…'), findsOneWidget);
+      await port(const WiredStatus(connected: true, ip: '10.0.0.9'));
+      expect(says('Connected. Address 10.0.0.9'), findsOneWidget);
+      await port(const WiredStatus(connected: false));
+      expect(says('Not connected'), findsOneWidget);
+      await port(null);
+      expect(block(), findsNothing);
+      // The Wi-Fi block kept its own connection throughout.
+      expect(find.text('Connected. Address 10.0.0.4'), findsOneWidget);
+    });
+
+    testWidgets('each connection answers for its own internet', (tester) async {
+      await pumpPage(
+        tester,
+        client: _PageWifiClient()
+          ..wired = const WiredStatus(connected: true, ip: '10.0.0.9')
+          ..wiredInternet = false,
+      );
+      expect(says('Connected. No internet. Address 10.0.0.9'), findsOneWidget);
+      expect(find.text('Connected. Address 10.0.0.4'), findsOneWidget);
+    });
+
+    testWidgets('stays with Wi-Fi off, and has nothing to press', (
+      tester,
+    ) async {
+      await pumpPage(
+        tester,
+        client: _PageWifiClient(enabled: false)
+          ..wired = const WiredStatus(connected: true, ip: '10.0.0.9'),
+      );
+      expect(find.text('Wi-Fi is off'), findsOneWidget);
+      expect(says('Connected. Address 10.0.0.9'), findsOneWidget);
+      expect(
+        find.descendant(of: block(), matching: find.byType(SetupFocusable)),
+        findsNothing,
+      );
+    });
+
+    testWidgets('shows on a build with no serial', (tester) async {
+      await pumpPage(
+        tester,
+        client: _PageWifiClient()
+          ..wired = const WiredStatus(connected: true, ip: '10.0.0.9'),
+        facts: const UnsupportedConsoleFactsClient(),
+      );
+      expect(find.byKey(const Key('network_console')), findsNothing);
+      expect(block(), findsOneWidget);
+    });
+  });
+
   group('other states', () {
     testWidgets('a scan that finds nothing says so', (tester) async {
       await pumpPage(tester, client: _PageWifiClient()..networks = const []);
@@ -818,6 +909,28 @@ void main() {
 
       expect(find.byKey(const Key('network_console')), findsNothing);
       expect(find.byKey(const Key('network_connection_card')), findsOneWidget);
+    });
+
+    testWidgets('leads to Phones and tablets, also without a serial', (
+      tester,
+    ) async {
+      resetSegnoNavigatorForTest();
+      final companion = companionRepository(
+        server: FakeCompanionServer(),
+        settings: SettingsRepository(store: FakeKeyValueStore()),
+      );
+      addTearDown(() => unawaited(companion.close()));
+      await pumpPage(
+        tester,
+        facts: const UnsupportedConsoleFactsClient(),
+        companion: companion,
+      );
+
+      expect(find.byKey(const Key('network_console_name')), findsNothing);
+      await tester.tap(find.byKey(const Key('network_companion')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CompanionSettingsPage), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('the password sheet keeps one size whatever it shows', (

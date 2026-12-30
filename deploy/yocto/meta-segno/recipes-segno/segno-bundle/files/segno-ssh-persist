@@ -1,5 +1,6 @@
 #!/bin/sh
-# Persist Dropbear SSH host keys on /data across A/B rootfs updates.
+# Persist Dropbear's SSH host keys and the approved computers' keys on /data
+# across A/B rootfs updates.
 #
 # Each slot ships its own /etc/dropbear keys, so OTA A<->B changes the host
 # identity and SSH clients scream MITM. Keep the real keys on the shared
@@ -11,6 +12,31 @@ set -eu
 DATA_DIR="${SEGNO_SSH_KEY_DIR:-/data/dropbear}"
 ETC_DIR="${SEGNO_SSH_ETC_DIR:-/etc/dropbear}"
 KEY_NAME="dropbear_rsa_host_key"
+APPROVED_DIR="${SEGNO_SSH_APPROVED_DIR:-/data/ssh}"
+PASSWD_FILE="${SEGNO_PASSWD_FILE:-/etc/passwd}"
+
+# The approved computers (SEG-304). Dropbear reads ~/.ssh/authorized_keys and
+# has no option for another path in this release, so root's ~/.ssh is a link
+# to /data. It ignores the file, and lets nobody in, unless the file, its
+# directory and the home are root's and only root can write to them. The link
+# comes first, so that a full /data cannot leave it out.
+home=$(awk -F: '$1 == "root" { print $6; exit }' "$PASSWD_FILE")
+[ -n "$home" ] || { echo "segno-ssh-persist: root has no home" >&2; exit 1; }
+# A real directory here would swallow the link and lock everyone out.
+if [ -d "$home/.ssh" ] && [ ! -L "$home/.ssh" ]; then
+    rm -rf "$home/.ssh.replaced"
+    mv "$home/.ssh" "$home/.ssh.replaced"
+fi
+rm -f "$home/.ssh"
+ln -s "$APPROVED_DIR" "$home/.ssh"
+
+mkdir -p "$APPROVED_DIR"
+chown 0:0 "$APPROVED_DIR"
+chmod 700 "$APPROVED_DIR"
+if [ -f "$APPROVED_DIR/authorized_keys" ]; then
+    chown 0:0 "$APPROVED_DIR/authorized_keys"
+    chmod 600 "$APPROVED_DIR/authorized_keys"
+fi
 
 mkdir -p "$DATA_DIR" "$ETC_DIR"
 chmod 700 "$DATA_DIR"

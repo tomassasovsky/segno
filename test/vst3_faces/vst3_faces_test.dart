@@ -11,7 +11,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/fx/fx_editor_parts.dart';
+import 'package:segno/looper/model/board_control.dart';
 
 import '../helpers/helpers.dart';
 import 'vst3_faces.dart';

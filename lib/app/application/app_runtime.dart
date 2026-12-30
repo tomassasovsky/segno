@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:backing_repository/backing_repository.dart';
+import 'package:companion_repository/companion_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
@@ -20,16 +22,19 @@ import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/application/session_backing.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/companion/application/companion_bridge.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/application/backing_settings.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -37,6 +42,7 @@ import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/application/session_track_names.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/session/session_mapping.dart';
+import 'package:segno/setlists/setlists.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:session_repository/session_repository.dart';
@@ -64,8 +70,16 @@ class AppRuntime {
     required UpdateRepository updates,
     required GuardRegistry guards,
     InstrumentRepository? instruments,
+    ({CompanionRepository repository, FxCatalogueRepository fxCatalogue})?
+    companion,
   }) : _looper = repository {
+    _settings = settings;
     fxPersistence = FxChainPersistence(looper: repository);
+    fxEdits = FxEdits(
+      looper: repository,
+      settings: settings,
+      persistence: fxPersistence,
+    );
     mixPersistence = SettingsMixPersistence(settings);
     tempo = TempoSettings(
       log: AppLog.sink,
@@ -95,6 +109,7 @@ class AppRuntime {
       settings: settings,
     );
     tuner = TunerSettings(settings: settings);
+    transport = TrackTransportSettings(settings: settings);
     backingSettings = BackingSettings(
       log: AppLog.sink,
       repository: repository,
@@ -132,6 +147,8 @@ class AppRuntime {
     power = PowerCubit(
       log: AppLog.sink,
       stopTransport: () {
+        // A song that waits for the loops to stop does not open now.
+        setlists.stopWaiting();
         for (final track in repository.state.tracks) {
           repository.stopTrack(channel: track.channel);
         }
@@ -159,6 +176,7 @@ class AppRuntime {
     looper = LooperBloc(
       repository: repository,
       settings: settings,
+      transport: transport,
       mixSettings: mix,
       fxPersistence: fxPersistence,
       takeLocked: () => takeLocked,
@@ -183,7 +201,9 @@ class AppRuntime {
         instruments: this.instruments,
       ),
       fadeSettings: fade,
+      loopQuantize: playback.loopQuantizeOwner,
       tunerSettings: tuner,
+      transport: transport,
       pedal: pedal,
       performance: performance,
       controller: controllers,
@@ -243,8 +263,42 @@ class AppRuntime {
       controls: sessions.controls,
       guards: guards,
     );
-    backingView = BackingCubit(player: backingPlayer);
+    setlists = SetlistsCubit(
+      sessions: sessions,
+      looper: repository,
+      log: AppLog.sink,
+    );
+    backingView = BackingCubit(
+      player: backingPlayer,
+      sessionBlocked: () => fxPersistence.sessionTransitionActive,
+    );
     backingMixView = BackingMixCubit(settings: backingSettings);
+    _companion = companion == null
+        ? null
+        : (
+            repository: companion.repository,
+            bridge: CompanionBridge(
+              looper: repository,
+              mix: mix,
+              settings: settings,
+              fxPersistence: fxPersistence,
+              fxEdits: fxEdits,
+              fxCatalogue: companion.fxCatalogue,
+              tempo: tempo,
+              timing: timing,
+              control: control,
+              tracks: tracks,
+              inputs: inputs,
+              instruments: this.instruments,
+              session: session,
+              setlists: setlists,
+              sessionControls: sessions.controls,
+              performance: performance,
+              takeLocked: () => takeLocked,
+              shutsDown: () => shutsDown,
+              log: AppLog.sink,
+            ),
+          );
   }
 
   /// Shared durable mix owner supplied by bootstrap.
@@ -256,6 +310,9 @@ class AppRuntime {
   /// Application-owned FX save queue.
   late final FxChainPersistence fxPersistence;
 
+  /// The one owner of effect edits, borrowed by every page that makes them.
+  late final FxEdits fxEdits;
+
   /// Application transaction owners, borrowed by presentation adapters.
   late final TempoSettings tempo;
   late final PlaybackSettings playback;
@@ -266,6 +323,9 @@ class AppRuntime {
   /// The tuner's appliance preferences, read by the reading and the foot
   /// Tuner.
   late final TunerSettings tuner;
+
+  /// How tracks start and stop, read by every control that does either.
+  late final TrackTransportSettings transport;
 
   /// The backing mix and click pan owners, and the player's one owner
   /// (#1200), with the cubit that presents it.
@@ -294,6 +354,9 @@ class AppRuntime {
   late final ControlCubit control;
   late final SessionCubit session;
 
+  /// The setlists and the set being played.
+  late final SetlistsCubit setlists;
+
   /// The player's settings as a session keeps them.
   late final SessionSettingsCoordinator sessionSettings;
 
@@ -317,7 +380,13 @@ class AppRuntime {
   /// Volumes, capacity, eject, and whether a transfer is in flight.
   late final StorageCubit storage;
 
+  /// The phones and tablets, and what shows them this runtime; null without a
+  /// companion repository.
+  late final ({CompanionRepository repository, CompanionBridge bridge})?
+  _companion;
+
   final LooperRepository _looper;
+  late final SettingsRepository _settings;
   bool _closing = false;
   Future<void>? _startFuture;
   Future<void>? _closeFuture;
@@ -332,21 +401,48 @@ class AppRuntime {
       fxPersistence.sessionTransitionActive ||
       _looper.state.status.starting;
 
+  /// Whether the last save runs or is done: a change from now on would be
+  /// heard and never kept. It ends when the player stays on.
+  bool get shutsDown => _closing || power.state.isShuttingDown;
+
   /// Starts independent restores together; callers can observe load failures.
   Future<void> start() {
     if (_closing) return Future<void>.value();
-    return _startFuture ??= Future.wait<void>([
-      tempo.load(),
-      playback.load(),
-      record.load(),
-      timing.load(),
-      fade.load(),
-      tuner.load(),
-      backingSettings.load(),
-      backingPlayer.start(),
-      ?instruments?.load(),
-      control.load(),
-    ]).then((_) => session.recordBaseline());
+    return _startFuture ??=
+        Future.wait<void>([
+          tempo.load(),
+          playback.load(),
+          record.load(),
+          timing.load(),
+          fade.load(),
+          tuner.load(),
+          transport.load(),
+          backingSettings.load(),
+          backingPlayer.start(),
+          ?instruments?.load(),
+          control.load(),
+          setlists.load(),
+        ]).then((_) async {
+          await session.recordBaseline();
+          // The stage names the next song of a set that was being played.
+          if (setlists.state.playing != null) await session.refreshSessions();
+        });
+  }
+
+  /// Lets phones and tablets in, when the player turned them on. Nothing waits
+  /// for it, and it comes after [start] and the first frame.
+  void startCompanion() {
+    if (_closing) return;
+    if (_companion case (:final repository, :final bridge)?) {
+      bridge.start();
+      repository.attach(bridge);
+      unawaited(repository.load());
+    }
+  }
+
+  Future<void> _closeCompanion() async {
+    await _companion?.repository.close();
+    await _companion?.bridge.close();
   }
 
   /// Retires controls, recovers on explicit retry, and confirms durable writes.
@@ -381,20 +477,38 @@ class AppRuntime {
     if (await owners.flush() case final failure?) {
       throw StateError('${failure.key.name} was not confirmed');
     }
+    await _writeSettings();
+  }
+
+  /// How long the end of the app waits for the drive to take the settings. A
+  /// write takes a fraction of it; a full or dead drive takes none.
+  static const Duration settingsWriteLimit = Duration(seconds: 2);
+
+  /// Puts the last changes on the drive. One that does not take them never
+  /// keeps Segno on.
+  Future<void> _writeSettings() async {
+    try {
+      await _settings.flush().timeout(settingsWriteLimit);
+    } on Exception catch (error) {
+      AppLog.warn('shutdown: the last settings were not saved: $error');
+    }
   }
 
   /// Stops ingress immediately, then disposes owners in dependency order.
   Future<void> close() {
     if (_closeFuture != null) return _closeFuture!;
     _closing = true;
+    // Runs none of their commands from here on.
+    final companionClosed = _closeCompanion();
     control.retireInput();
     // Cancel delayed halt immediately; Session still needs the live controls.
     final powerClosed = power.close();
     final sessionClosed = session.close();
-    return _closeFuture = _close(powerClosed, sessionClosed);
+    return _closeFuture = _close(companionClosed, powerClosed, sessionClosed);
   }
 
   Future<void> _close(
+    Future<void> companionClosed,
     Future<void> powerClosed,
     Future<void> sessionClosed,
   ) async {
@@ -402,8 +516,11 @@ class AppRuntime {
     StackTrace? firstStack;
     // Always dispose the remaining owners even if one reports a failure.
     for (final dispose in [
+      // First: its commands and its view need every owner below.
+      () => companionClosed,
       () => powerClosed,
       () => sessionClosed,
+      setlists.close,
       control.close,
       looper.close,
       looperNotices.close,
@@ -420,13 +537,16 @@ class AppRuntime {
       backingSettings.close,
       fade.close,
       tuner.close,
+      transport.close,
       ?instruments?.close,
       timing.close,
       record.close,
       playback.close,
       tempo.close,
       mix.close,
+      fxEdits.close,
       fxPersistence.close,
+      _writeSettings,
     ]) {
       try {
         await dispose();

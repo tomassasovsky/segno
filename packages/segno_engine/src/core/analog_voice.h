@@ -246,7 +246,7 @@ typedef struct le_analog {
   float shared_env[2][LE_ANALOG_BLOCK_MAX], shared_acc[2];
   int32_t shared_on[2];
   /* the device's controls */
-  float bend_range, note_bend, cc1;
+  float bend_range, note_bend, cc1, slide;
   int32_t count, rr;
   /* each voice's start number, and the counter shared with the engine's
    * other instruments (le_analog_share_clock), or NULL: `serial` */
@@ -284,7 +284,7 @@ int32_t le_analog_init(le_analog* d, int32_t sample_rate);
  * pedal and events that came between are kept); later ones change what
  * differs. */
 void le_analog_set_values(le_analog* d, const float* values);
-int32_t le_analog_note_on(le_analog* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
+int32_t le_analog_note_on(le_analog* d, uint32_t origin, int32_t note, float velocity, int chord);
 void le_analog_note_off(le_analog* d, uint32_t origin);
 int32_t le_analog_sustain(le_analog* d, uint32_t origin, int on);
 void le_analog_expression(le_analog* d, int32_t kind, float value);

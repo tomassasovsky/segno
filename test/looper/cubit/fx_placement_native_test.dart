@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno_engine/segno_engine.dart'
@@ -49,6 +50,7 @@ void main() {
     settings = _Settings();
     persistence = _Persistence();
     when(() => persistence.inputRestoreFailed).thenReturn(false);
+    when(() => persistence.sessionTransitionActive).thenReturn(false);
     when(() => persistence.trialsAt(any())).thenReturn(const []);
     when(() => persistence.withoutTrials(any(), any()))
         .thenAnswer((call) => call.positionalArguments[1] as List<TrackEffect>);
@@ -109,8 +111,11 @@ void main() {
   FxCubit cubitAt(FxDestination destination) {
     final cubit = FxCubit(
       repository: repository,
-      settings: settings,
-      persistence: persistence,
+      edits: FxEdits(
+        looper: repository,
+        settings: settings,
+        persistence: persistence,
+      ),
       initial: destination,
     );
     addTearDown(cubit.close);

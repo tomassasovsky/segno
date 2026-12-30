@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/question_sheet.dart';
@@ -17,6 +16,7 @@ import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
@@ -243,7 +243,7 @@ class LibraryPreviewFacts extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final summary = preview.summary;
-    final bpm = libraryBpm(summary.tempoBpm);
+    final bpm = tempoFigure(summary.tempoBpm);
     final mode = looperModeLabels(l10n)[preview.looperMode]!.label;
     final count = preview.tracks.length;
     final facts = <(String, String)>[
@@ -734,29 +734,29 @@ Future<void> openWithConfirm(
 }) async {
   final session = context.read<SessionCubit>();
   final library = context.read<LibraryCubit>();
-  final l10n = context.l10n;
-  final interrupts = context.read<LooperBloc>().state.tracks.any(
-    (t) =>
-        t.state == TrackState.playing ||
-        t.isCapturing ||
-        t.pending ||
-        t.pendingLaunch != null,
-  );
-  if (interrupts) {
-    final confirmed = await showConfirmSheet(
-      context,
-      title: l10n.libraryOpenInterruptTitle(summary.name),
-      body: l10n.libraryOpenInterruptBody,
-      confirmLabel: l10n.libraryOpenConfirm,
-    );
-    if (!confirmed) {
-      if (copy != null) await session.discardCopy(copy.id);
-      return;
-    }
+  if (!await confirmOpenOver(context, summary.name)) {
+    if (copy != null) await session.discardCopy(copy.id);
+    return;
   }
   // An Open ends Listen (plan D10).
   library.stopListening();
   await (copy == null ? session.open(summary.id) : session.openCopy(copy));
+}
+
+/// Whether the session named [name] may open now: asks `Stop playback and open
+/// it?` when any track plays or captures, and is true when none does.
+Future<bool> confirmOpenOver(BuildContext context, String name) async {
+  final l10n = context.l10n;
+  final interrupts = context.read<LooperBloc>().state.tracks.any(
+    (t) => t.isActive || t.pending || t.pendingLaunch != null,
+  );
+  if (!interrupts) return true;
+  return await showConfirmSheet(
+    context,
+    title: l10n.libraryOpenInterruptTitle(name),
+    body: l10n.libraryOpenInterruptBody,
+    confirmLabel: l10n.libraryOpenConfirm,
+  );
 }
 
 /// `Listen` (160 x 64) for the selected session, `Stop` while its preview

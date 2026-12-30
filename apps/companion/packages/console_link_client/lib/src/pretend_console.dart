@@ -1,0 +1,728 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:console_link_client/src/pretend_pedals.dart';
+import 'package:console_link_client/src/pretend_rig.dart';
+import 'package:console_link_client/src/pretend_sounds.dart';
+
+/// The most pedals on one chain, and the most kits, that the pretend console
+/// has room for.
+const int _maxPedals = 10;
+const int _maxKits = 4;
+
+/// How many steps back it keeps.
+const int _maxChanges = 40;
+
+/// The input of the first kit.
+const int _firstKitInput = 32;
+
+const CommandAnswer _ok = .ok();
+const CommandAnswer _notFound = .refused(.notFound);
+const CommandAnswer _invalid = .refused(.invalid);
+
+/// The console that `PretendConsoleLinkClient` plays: its state, and what each
+/// command does to it. Nobody records on it, so nothing here is ever locked by
+/// a recording. It knows nothing of links and starts no timers.
+class PretendConsole {
+  /// Creates a [PretendConsole] that plays its first session since [startedAt]
+  /// and has [takes].
+  new({required int startedAt, required this.takes}) : _movedAt = startedAt;
+
+  /// Its takes.
+  final TakesInfo takes;
+
+  final List<PretendRig> _rigs = [for (final song in kPretendSongs) .of(song)];
+  final List<_Kit> _kits = [_Kit(slot: 0, sound: _kitSounds.first.id)];
+  final Map<String, _Change> _changes = {};
+  int _lastChange = 0;
+  int _lastPedal = 0;
+
+  int _open = 0;
+  int? _loading;
+  int _revision = 1;
+  ClickInfo _click = const ClickInfo(
+    mode: ClickMode.rec,
+    gain: 1,
+    timing: RecordTiming.loopStart,
+  );
+
+  // Where the loops were at [_movedAt].
+  bool _playing = true;
+  double _position = 0;
+  int _movedAt;
+
+  /// `LR.sessionRevision` of the real one: another one after each session.
+  int get revision => _revision;
+
+  /// Whether the loops run.
+  bool get playing => _playing;
+
+  /// Whether a session loads. [finishLoading] ends it.
+  bool get loading => _loading != null;
+
+  PretendRig get _rig => _rigs[_open];
+
+  /// Forgets what `UndoEdit` could take back, which a new link does.
+  void forgetChanges() => _changes.clear();
+
+  /// The session that was asked for is there.
+  void finishLoading() {
+    final next = _loading;
+    if (next == null) return;
+    _loading = null;
+    _open = next;
+    _playing = false;
+    _position = 0;
+    _revision++;
+    _changes.clear();
+  }
+
+  /// Does [command] at the time [now].
+  CommandAnswer run(Command command, {required int now}) {
+    if (loading) return const .refused(.sessionBusy);
+    return switch (command) {
+      SetTrackLevel(:final channel, :final gain) => _onTrack(
+        channel,
+        (track) => track.gain = gain,
+        valid: gain >= 0 && gain <= 2,
+      ),
+      SetTrackPan(:final channel, :final pan) => _onTrack(
+        channel,
+        (track) => track.pan = pan,
+        valid: pan.abs() <= 1,
+      ),
+      SetTrackMute(:final channel, :final muted) => _onTrack(
+        channel,
+        (track) => track
+          ..muted = muted
+          ..parked = false,
+      ),
+      SetInputLevel(:final input, :final gain) => _onInput(
+        input,
+        (values) => values.gain = gain,
+        valid: gain >= 0 && gain <= 1,
+      ),
+      SetInputPan(:final input, :final pan) => _onInput(
+        input,
+        (values) => values.pan = pan,
+        valid: pan.abs() <= 1,
+      ),
+      SetInputMute(:final input, :final muted) => _onInput(
+        input,
+        (values) => values.muted = muted,
+      ),
+      SetInputRecords(:final input) when _inputOf(input) == null => _notFound,
+      SetInputRecords(:final input, :final channel, :final on) => _onTrack(
+        channel,
+        (track) {
+          track.inputs.remove(input);
+          if (on) track.inputs.add(input);
+        },
+      ),
+      SetTempo(:final bpm) => _change(() {
+        // The loops go on from where they are, at another speed.
+        _moveTo(positionAt(now), now);
+        _rig.bpm = bpm;
+      }, valid: bpm >= 30 && bpm <= 300),
+      SetSignature() when _rig.hasLoops => const .refused(.locked),
+      SetSignature(:final numerator, :final denominator) => _change(
+        () => _rig.signature = (numerator, denominator),
+        valid:
+            (denominator == 4 && numerator >= 2 && numerator <= 7) ||
+            (denominator == 8 && numerator >= 5 && numerator <= 15),
+      ),
+      SetClickMode(:final mode) => _setClick(mode: mode),
+      SetClickLevel(:final gain) => _setClick(gain: gain),
+      SetRecordTiming(:final timing) => _setClick(timing: timing),
+      Play() => _play(now),
+      Stop() => _stop(now),
+      HitPad() => _hit(command, now),
+      AddKit(:final sound) => _addKit(sound),
+      SetKitSound(:final kit, :final sound) => _setKitSound(kit, sound),
+      SetPedalOn(:final chain, :final slot, :final on) => _onPedal(
+        chain,
+        slot,
+        (pedals, at) => pedals[at] = pedals[at].copyWith(on: on),
+      ),
+      RemovePedal(:final chain, :final slot) => _onPedal(
+        chain,
+        slot,
+        (pedals, at) => pedals.removeAt(at),
+      ),
+      SetKnob() => _turn(command),
+      AddPedal() => _addPedal(command),
+      LoadSound() => _loadSound(command),
+      SetEffectsOn(:final spot, :final on) => _setPedals(spot, {
+        for (final chain in _chainsOf(spot))
+          chain: [
+            for (final pedal in _rig.pedalsOf(chain)) pedal.copyWith(on: on),
+          ],
+      }),
+      UndoEdit(:final undo) => _undo(undo),
+      OpenSession() => _openSession(command),
+      UnknownCommand() => const .refused(.unsupported),
+    };
+  }
+
+  // Values.
+
+  static CommandAnswer _change(void Function() change, {bool valid = true}) {
+    if (!valid) return _invalid;
+    change();
+    return _ok;
+  }
+
+  CommandAnswer _onTrack(
+    int channel,
+    void Function(PretendTrackValues track) change, {
+    bool valid = true,
+  }) => channel < 0 || channel >= _rig.tracks.length
+      ? _notFound
+      : _change(() => change(_rig.tracks[channel]), valid: valid);
+
+  PretendInputValues? _inputOf(int id) =>
+      _rig.inputs[id] ??
+      _kits.where((kit) => kit.input == id).firstOrNull?.values;
+
+  CommandAnswer _onInput(
+    int id,
+    void Function(PretendInputValues input) change, {
+    bool valid = true,
+  }) => switch (_inputOf(id)) {
+    null => _notFound,
+    final input => _change(() => change(input), valid: valid),
+  };
+
+  CommandAnswer _setClick({
+    ClickMode? mode,
+    double? gain,
+    RecordTiming? timing,
+  }) => _change(
+    () => _click = ClickInfo(
+      mode: mode ?? _click.mode,
+      gain: gain ?? _click.gain,
+      timing: timing ?? _click.timing,
+    ),
+    valid: gain == null || (gain >= 0 && gain <= 2),
+  );
+
+  // Playing.
+
+  int get _lapMicros {
+    final (numerator, denominator) = _rig.signature;
+    final beats = kPretendBars * numerator * 4 / denominator;
+    return (beats * Duration.microsecondsPerMinute / _rig.bpm).round();
+  }
+
+  /// Where the loops are at [now], 0 to 1.
+  double positionAt(int now) => _anchor.positionAt(now);
+
+  LoopAnchor get _anchor => LoopAnchor(
+    at: _movedAt,
+    position: _position,
+    lapMicros: _lapMicros,
+    running: _playing,
+  );
+
+  void _moveTo(double position, int now) {
+    _position = position;
+    _movedAt = now;
+  }
+
+  CommandAnswer _play(int now) {
+    if (_playing || !_rig.hasLoops) return const .refused(.notReady);
+    _playing = true;
+    _moveTo(0, now);
+    for (final track in _rig.tracks.where((track) => track.parked)) {
+      track
+        ..muted = false
+        ..parked = false;
+    }
+    return _ok;
+  }
+
+  /// Like the console's: it mutes what is heard, and Play knows by that which
+  /// tracks the player muted.
+  CommandAnswer _stop(int now) {
+    if (!_playing) return _ok;
+    _playing = false;
+    _moveTo(0, now);
+    for (final track in _rig.tracks.where((t) => t.recorded && !t.muted)) {
+      track
+        ..muted = true
+        ..parked = true;
+    }
+    return _ok;
+  }
+
+  CommandAnswer _openSession(OpenSession command) {
+    final next = kPretendSongs.indexWhere((song) => song.id == command.session);
+    if (next < 0) return _notFound;
+    if (next == _open) return _ok;
+    if (_playing && !command.interrupt) return const .refused(.wouldInterrupt);
+    _loading = next;
+    return _ok;
+  }
+
+  // Kits.
+
+  CommandAnswer _hit(HitPad command, int now) {
+    final kit = _kits.where((kit) => kit.id == command.kit).firstOrNull;
+    if (kit == null) return _notFound;
+    if (command.velocity < 1 || command.velocity > 127) return _invalid;
+    if (_pads.any((pad) => pad.note == command.note)) {
+      kit
+        ..hitAt = now
+        ..hitLevel = command.velocity / 127;
+    }
+    return _ok;
+  }
+
+  static bool _isKitSound(String id) =>
+      _kitSounds.any((sound) => sound.id == id);
+
+  CommandAnswer _addKit(String sound) {
+    if (!_isKitSound(sound)) return _notFound;
+    if (_kits.length == _maxKits) return const .refused(.noRoom);
+    _kits.add(_Kit(slot: _kits.length, sound: sound));
+    return _ok;
+  }
+
+  CommandAnswer _setKitSound(String id, String sound) {
+    final kit = _kits.where((kit) => kit.id == id).firstOrNull;
+    if (kit == null || !_isKitSound(sound)) return _notFound;
+    kit.sound = sound;
+    return _ok;
+  }
+
+  // Pedals.
+
+  /// The chains of [spot], or none when the console does not have it.
+  List<String> _chainsOf(String spot) => switch (BoardPlace.tryParse(spot)) {
+    BoardPlace(stage: .track, :final index)
+        when index >= 0 && index < _rig.tracks.length =>
+      [
+        // A track that records no input still has its own cable.
+        for (final (lane, _) in _rig.tracks[index].inputs.indexed)
+          BoardPlace.loop(index, lane).text,
+        spot,
+      ],
+    BoardPlace(stage: .input, :final index) when _inputOf(index) != null => [
+      spot,
+    ],
+    _ => const [],
+  };
+
+  /// The spot that shows [chain].
+  static String _spotOf(String chain) => switch (BoardPlace.tryParse(chain)) {
+    BoardPlace(stage: .loop, :final index) => BoardPlace.track(index).text,
+    _ => chain,
+  };
+
+  bool _hasChain(String chain) => _chainsOf(_spotOf(chain)).contains(chain);
+
+  /// Puts [pedals] on the chains of [spot] they are for, as one step that
+  /// `UndoEdit` can take back. With [loaded] they are what a sound has.
+  CommandAnswer _setPedals(
+    String spot,
+    Map<String, List<PretendPedal>> pedals, {
+    ({PretendSound? sound})? loaded,
+  }) {
+    if (pedals.isEmpty) return _notFound;
+    final key = 'change-${++_lastChange}';
+    _changes[key] = _Change(
+      before: {for (final chain in pedals.keys) chain: _rig.pedalsOf(chain)},
+      after: pedals,
+      spot: spot,
+      sound: _rig.sounds[spot],
+    );
+    if (_changes.length > _maxChanges) _changes.remove(_changes.keys.first);
+    _rig.chains.addAll(pedals);
+    if (loaded != null) _rig.sounds[spot] = loaded.sound;
+    return .ok(undo: key);
+  }
+
+  CommandAnswer _onPedal(
+    String chain,
+    String slot,
+    void Function(List<PretendPedal> pedals, int at) change,
+  ) {
+    final (pedals, at) = _find(chain, slot);
+    if (at < 0) return _notFound;
+    change(pedals, at);
+    return _setPedals(_spotOf(chain), {chain: pedals});
+  }
+
+  /// A copy of the pedals on [chain], and where [slot] is in it, or -1.
+  (List<PretendPedal>, int) _find(String chain, String slot) {
+    final pedals = [if (_hasChain(chain)) ..._rig.pedalsOf(chain)];
+    return (pedals, pedals.indexWhere((pedal) => pedal.slot == slot));
+  }
+
+  CommandAnswer _undo(String key) {
+    final change = _changes.remove(key);
+    if (change == null ||
+        // Somebody changed the pedals since.
+        change.after.entries.any(
+          (entry) => !_same(_rig.pedalsOf(entry.key), entry.value),
+        )) {
+      return _notFound;
+    }
+    _rig.chains.addAll(change.before);
+    _rig.sounds[change.spot] = change.sound;
+    return _ok;
+  }
+
+  static bool _same(List<PretendPedal> a, List<PretendPedal> b) =>
+      a.length == b.length && a.indexed.every((at) => at.$2 == b[at.$1]);
+
+  /// The app knows the old setting, so there is no key to take this back.
+  CommandAnswer _turn(SetKnob command) {
+    final (pedals, at) = _find(command.chain, command.slot);
+    if (at < 0) return _notFound;
+    final pedal = pedals[at];
+    final control = pedal.controls
+        .where((control) => control.index == command.index)
+        .firstOrNull;
+    if (control == null) return _notFound;
+    return _change(() {
+      pedals[at] = pedal.copyWith(
+        settings: {
+          ...pedal.settings,
+          control.index: control.settle(command.setting),
+        },
+      );
+      _rig.chains[command.chain] = pedals;
+    }, valid: command.setting >= 0 && command.setting <= 1);
+  }
+
+  PretendPedal _newPedal(String kind) => .fresh('pedal-${++_lastPedal}', kind);
+
+  CommandAnswer _addPedal(AddPedal command) {
+    final AddPedal(:chain, :index, :look) = command;
+    final kind = kPretendPedals.keys
+        .where((kind) => kPretendPedals[kind]!.look == look)
+        .firstOrNull;
+    if (kind == null || !_hasChain(chain)) return _notFound;
+    final pedals = [..._rig.pedalsOf(chain)];
+    if (index < 0 || index > pedals.length) return _invalid;
+    if (pedals.length == _maxPedals) return const .refused(.noRoom);
+    return _setPedals(_spotOf(chain), {
+      chain: pedals..insert(index, _newPedal(kind)),
+    });
+  }
+
+  CommandAnswer _loadSound(LoadSound command) {
+    final LoadSound(:spot, sound: id) = command;
+    final choice = kPretendShelf.where((sound) => sound.id == id).firstOrNull;
+    if (id != null && choice == null) return _notFound;
+    final pedals = [...?choice?.kinds.map(_newPedal)];
+    return _setPedals(
+      spot,
+      {
+        // All of it goes on the spot's own chain.
+        for (final chain in _chainsOf(spot))
+          chain: chain == spot ? pedals : const [],
+      },
+      loaded: (
+        sound: choice == null
+            ? null
+            : PretendSound(id: choice.id, name: choice.name, pedals: pedals),
+      ),
+    );
+  }
+
+  // What the app is told.
+
+  /// The whole state, with the pedals of [board] when there is one, and with
+  /// the shelf, in [language].
+  Map<String, StateValue> state({
+    required String language,
+    required bool shelf,
+    String? board,
+  }) {
+    final (numerator, denominator) = _rig.signature;
+    final hasLoops = _rig.hasLoops;
+    return {
+      StateKeys.rig: RigInfo(
+        running: true,
+        starting: false,
+        mode: LooperMode.multi,
+        takeArmed: false,
+        busy: loading,
+        trackCount: _rig.tracks.length,
+      ),
+      StateKeys.transport: TransportInfo(
+        playing: _playing,
+        canPlay: !_playing && hasLoops && !loading,
+        canStop: _playing,
+        bpm: _rig.bpm,
+        numerator: numerator,
+        denominator: denominator,
+        loopBars: hasLoops ? kPretendBars : 0,
+        countingIn: false,
+        tempoLocked: false,
+        externalClock: false,
+        signatureLocked: hasLoops,
+      ),
+      StateKeys.click: _click,
+      for (final (channel, track) in _rig.tracks.indexed)
+        StateKeys.track(channel): TrackInfo(
+          name: track.name,
+          state: !track.recorded
+              ? TrackState.empty
+              : _playing
+              ? TrackState.playing
+              : TrackState.stopped,
+          gain: track.gain,
+          pan: track.pan,
+          muted: track.muted,
+          parked: track.parked,
+          inputs: [...track.inputs],
+          locked: false,
+          looks: _looksOf(BoardPlace.track(channel).text),
+        ),
+      for (final MapEntry(key: id, value: input) in _rig.inputs.entries)
+        StateKeys.input(id): _inputInfo(id, input),
+      for (final kit in _kits)
+        StateKeys.input(kit.input): _inputInfo(kit.input, kit.values),
+      StateKeys.instruments: InstrumentsInfo(
+        kits: [
+          for (final kit in _kits)
+            KitInfo(
+              id: kit.id,
+              input: kit.input,
+              name: kit.values.name,
+              sound: kit.sound,
+              pads: _pads,
+            ),
+        ],
+        sounds: _kitSounds,
+        canAdd: _kits.length < _maxKits,
+      ),
+      StateKeys.sessions: SessionsInfo(
+        current: kPretendSongs[_open].id,
+        currentName: kPretendSongs[_open].name,
+        status: loading ? .working : .idle,
+        items: [
+          for (final (index, song) in kPretendSongs.indexed)
+            SessionItem(
+              id: song.id,
+              name: song.name,
+              tracks: _rigs[index].tracks.where((t) => t.recorded).length,
+              bpm: _rigs[index].bpm,
+              numerator: _rigs[index].signature.$1,
+              denominator: _rigs[index].signature.$2,
+            ),
+        ],
+      ),
+      StateKeys.takes: takes,
+      if (shelf) StateKeys.shelf: _shelf(language),
+      if (board != null && _chainsOf(board).isNotEmpty) ...{
+        StateKeys.board(board): _board(board, language),
+        StateKeys.knobs(board): KnobsInfo({
+          for (final chain in _chainsOf(board))
+            for (final pedal in _rig.pedalsOf(chain))
+              pedal.slot: pedal.knobs(language),
+        }),
+      },
+    };
+  }
+
+  List<LookInfo> _looksOf(String spot) => [
+    for (final chain in _chainsOf(spot))
+      for (final pedal in _rig.pedalsOf(chain)) pedal.look,
+  ];
+
+  InputInfo _inputInfo(int id, PretendInputValues input) => InputInfo(
+    name: input.name,
+    source: input.source,
+    pair: false,
+    gain: input.gain,
+    pan: input.pan,
+    muted: input.muted,
+    heard: .on,
+    looks: _looksOf(BoardPlace.input(id).text),
+  );
+
+  BoardInfo _board(String spot, String language) {
+    final chains = _chainsOf(spot);
+    final place = BoardPlace.tryParse(spot)!;
+    final inputs = place.stage == .track
+        ? _rig.tracks[place.index].inputs
+        : [place.index];
+    BoardRun run(int? input, List<String> chains) => BoardRun(
+      input: input,
+      chains: chains,
+      pedals: [
+        for (final chain in chains)
+          for (final pedal in _rig.pedalsOf(chain)) pedal.info(chain, language),
+      ],
+    );
+
+    final sound = _rig.sounds[spot];
+    return BoardInfo(
+      sound: BoardSound(
+        id: sound?.id,
+        name: sound?.name,
+        changed:
+            sound != null &&
+            !_same(sound.pedals, [
+              for (final chain in chains) ..._rig.pedalsOf(chain),
+            ]),
+      ),
+      runs: [
+        if (inputs.length < 2)
+          run(inputs.firstOrNull, chains)
+        else ...[
+          for (final (lane, input) in inputs.indexed)
+            run(input, [chains[lane]]),
+          run(null, [chains.last]),
+        ],
+      ],
+    );
+  }
+
+  static ShelfInfo _shelf(String language) => ShelfInfo(
+    groups: [
+      for (final MapEntry(key: name, value: kinds) in kPretendGroups.entries)
+        PedalGroup(
+          name: pretendText(name, language),
+          pedals: [
+            for (final kind in kinds)
+              if (kPretendPedals[kind]!.look case final look)
+                PedalChoice(look: look, name: pretendText(look, language)),
+          ],
+        ),
+    ],
+    families: [
+      for (final family in kPretendSounds.keys)
+        SoundFamily(
+          name: pretendText(family, language),
+          sounds: _soundsOf(family),
+        ),
+    ],
+    saved: _soundsOf(null),
+  );
+
+  static List<SoundInfo> _soundsOf(String? family) => [
+    for (final sound in kPretendShelf)
+      if (sound.family == family)
+        SoundInfo(
+          id: sound.id,
+          name: sound.name,
+          looks: [
+            for (final kind in sound.kinds) PretendPedal.fresh('', kind).look,
+          ],
+        ),
+  ];
+
+  /// Where the loops are.
+  Anchors anchors(int now) {
+    final anchor = LoopAnchor(
+      at: now,
+      position: positionAt(now),
+      lapMicros: _lapMicros,
+      running: _playing,
+    );
+    return Anchors(
+      at: now,
+      loop: _rig.hasLoops ? anchor : null,
+      tracks: {
+        for (final (channel, track) in _rig.tracks.indexed)
+          if (track.recorded) channel: anchor,
+      },
+    );
+  }
+
+  /// The picture of each track that has a loop, by its channel.
+  Map<int, Uint8List> get pictures => {
+    for (final (channel, track) in _rig.tracks.indexed)
+      if (track.recorded) channel: _rig.pictureOf(channel),
+  };
+
+  /// How loud it all is at [now].
+  LiveLevels levels(int now) {
+    double loop(int channel) =>
+        _playing ? _rig.levelOf(channel, positionAt(now)) : 0;
+    int level(double value, double gain, {required bool muted}) =>
+        muted ? 0 : math.min(255, (255 * value * gain).round());
+
+    return LiveLevels(
+      tracks: [
+        for (final (channel, track) in _rig.tracks.indexed)
+          level(
+            track.recorded ? loop(channel) : 0,
+            track.gain,
+            muted: track.muted,
+          ),
+      ],
+      inputs: {
+        // Somebody plays along while the loops run.
+        for (final MapEntry(key: id, value: input) in _rig.inputs.entries)
+          id: level(loop(2 + 2 * id), input.gain, muted: input.muted),
+        for (final kit in _kits)
+          kit.input: level(
+            kit.levelAt(now),
+            kit.values.gain,
+            muted: kit.values.muted,
+          ),
+      },
+    );
+  }
+}
+
+const List<KitSound> _kitSounds = [
+  KitSound(id: 'drums', name: 'Drums'),
+  KitSound(id: 'electronic-drums', name: 'Electronic drums'),
+];
+
+/// What the console's own kits play.
+const List<PadInfo> _pads = [
+  PadInfo(note: 36, kind: PadKind.kick),
+  PadInfo(note: 38, kind: PadKind.snare),
+  PadInfo(note: 39, kind: PadKind.clap),
+  PadInfo(note: 42, kind: PadKind.hat),
+];
+
+/// A drum kit, and its last hit.
+class _Kit {
+  new({required this.slot, required this.sound});
+
+  final int slot;
+  String sound;
+  int? hitAt;
+  double hitLevel = 0;
+
+  late final PretendInputValues values = PretendInputValues(
+    slot == 0 ? 'Drum kit' : 'Drum kit ${slot + 1}',
+    InputSource.instrument,
+    gain: 0.8,
+  );
+
+  String get id => 'kit-${slot + 1}';
+
+  int get input => _firstKitInput + slot;
+
+  /// A hit dies away in a fifth of a second.
+  double levelAt(int now) => switch (hitAt) {
+    final at? when now >= at => hitLevel * math.exp(-(now - at) / 60000),
+    _ => 0,
+  };
+}
+
+/// What one step of `UndoEdit` puts back.
+class _Change {
+  const new({
+    required this.before,
+    required this.after,
+    required this.spot,
+    required this.sound,
+  });
+
+  final Map<String, List<PretendPedal>> before;
+  final Map<String, List<PretendPedal>> after;
+  final String spot;
+  final PretendSound? sound;
+}

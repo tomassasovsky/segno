@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:audio_values/audio_values.dart'
+    show mixerGainAt, mixerTravelFor;
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/owned_setting.dart';

@@ -26,6 +26,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_mixer.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -1549,8 +1550,7 @@ void main() {
       r.settle();
       final fx = FxCubit(
         repository: looper,
-        settings: r.settings,
-        persistence: r.fx,
+        edits: FxEdits(looper: looper, settings: r.settings, persistence: r.fx),
       );
       r
         ..clock.flushMicrotasks()

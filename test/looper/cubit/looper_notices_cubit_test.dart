@@ -32,6 +32,8 @@ void main() {
         .thenAnswer((_) => tracks[TrackNoticeKind.inputRequired]!.stream);
     when(() => looper.recordRefusals)
         .thenAnswer((_) => tracks[TrackNoticeKind.recordRefused]!.stream);
+    when(() => looper.memoryRefusals)
+        .thenAnswer((_) => tracks[TrackNoticeKind.memoryFull]!.stream);
     when(() => looper.overdubRefusals)
         .thenAnswer((_) => tracks[TrackNoticeKind.overdubRefused]!.stream);
     when(() => looper.speedRecordRefusals)

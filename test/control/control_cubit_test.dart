@@ -281,6 +281,7 @@ void main() {
       when(() => looper.mixSettingsSettled).thenReturn(true);
 
       when(() => looper.mixRecoveryRequired).thenReturn(false);
+      when(() => looper.recordingInputsLocked(any())).thenReturn(false);
 
       when(() => looper.mixSettingsFailures)
           .thenAnswer((_) => const Stream.empty());
@@ -2901,58 +2902,127 @@ void main() {
         },
       );
 
-      test('an assigned pedal with nothing to be on glows in the colour it '
-          'would light in, and an unassigned one is dark', () async {
-        // The default map: transport, modes and one-off commands.
-        var setup = PedalSetup.fresh;
-        setup = setup.withCustom(
-          PedalButton.track4,
-          bank: 0,
-          pair: ControlGesturePair.empty,
-        );
-        await cubit.setPedalSetup(setup);
-        setEngine(_emptyTracks());
-        cubit.setMode(InteractionMode.custom);
-        await pumpEventQueue();
-        final frame = transport.lastFrame!;
-        for (final button in [
-          PedalButton.recPlay,
-          PedalButton.stop,
-          PedalButton.undo,
-          PedalButton.clear,
-          PedalButton.bank,
-          PedalButton.track1,
-          PedalButton.track2,
-          PedalButton.track3,
-        ]) {
-          expect(frame.isDim(button), isTrue, reason: button.name);
-          // Rec/Play would start a take.
-          final on = button == PedalButton.recPlay
-              ? ledRed
-              : const PedalColours().of(button)!;
+      test('a pedal is on for something it does once, dim while what it '
+          'switches is off, and dark with nothing to switch', () async {
+        Future<PedalStateFrame> frameFor(
+          ControlGesturePair pair, [
+          Track track = const Track(
+            state: TrackState.playing,
+            lengthFrames: 48000,
+          ),
+        ]) async {
+          await assign(PedalButton.track1, pair);
+          setEngine(_tracksWith([track]));
+          await pumpEventQueue();
+          return transport.lastFrame!;
+        }
+
+        const scope = FixedTrackScope(0);
+        for (final operation in TrackOperation.values) {
+          final switches = const {
+            TrackOperation.mute,
+            TrackOperation.solo,
+            TrackOperation.fade,
+            TrackOperation.reverse,
+          }.contains(operation);
+          final pair = ControlGesturePair(
+            press: TrackOperationAction(operation: operation, scope: scope),
+          );
+          final recorded = await frameFor(pair);
           expect(
-            frame.colorFor(button),
-            PedalColor(on.r ~/ 2, on.g ~/ 2, on.b ~/ 2),
-            reason: button.name,
+            recorded.isDim(PedalButton.track1),
+            switches,
+            reason: operation.name,
+          );
+          expect(recorded.isOn(PedalButton.track1), !switches);
+          final empty = await frameFor(pair, const Track());
+          expect(
+            empty.isLit(PedalButton.track1),
+            !switches,
+            reason: '${operation.name} on an empty track',
           );
         }
-        expect(frame.isLit(PedalButton.track4), isFalse);
+        for (final (action, on) in const <(ControlAction, bool?)>[
+          (CommandAction(ControlCommand.stop), true),
+          (CommandAction(ControlCommand.undo), true),
+          (CommandAction(ControlCommand.tapTempo), true),
+          (CommandAction(ControlCommand.recordPerformance), false),
+          (ModeAction(InteractionMode.fade), true),
+          (SelectTrackAction(1), null),
+          (UnavailableAction('future:thing'), null),
+        ]) {
+          final frame = await frameFor(ControlGesturePair(press: action));
+          expect(
+            frame.isDim(PedalButton.track1),
+            on == false,
+            reason: action.key,
+          );
+          expect(
+            frame.isOn(PedalButton.track1),
+            on ?? false,
+            reason: action.key,
+          );
+        }
+        final half = await frameFor(
+          const ControlGesturePair(
+            press: SelectTrackAction(1),
+            hold: TrackOperationAction(
+              operation: TrackOperation.mute,
+              scope: scope,
+            ),
+          ),
+        );
+        final on = const PedalColours().of(PedalButton.track1)!;
+        expect(
+          half.colorFor(PedalButton.track1),
+          PedalColor(on.r ~/ 2, on.g ~/ 2, on.b ~/ 2),
+        );
+      });
+
+      test('Reverse on a pedal is dark while its track overdubs', () async {
+        await assign(
+          PedalButton.track1,
+          const ControlGesturePair(
+            press: TrackOperationAction(
+              operation: TrackOperation.reverse,
+              scope: FixedTrackScope(0),
+            ),
+          ),
+        );
+        Future<PedalStateFrame> at({required bool reversed}) async {
+          setEngine(
+            _tracksWith([
+              Track(
+                state: TrackState.overdubbing,
+                lengthFrames: 48000,
+                reversed: reversed,
+              ),
+            ]),
+          );
+          await pumpEventQueue();
+          return transport.lastFrame!;
+        }
+
+        expect((await at(reversed: false)).isLit(PedalButton.track1), isFalse);
+        expect((await at(reversed: true)).isOn(PedalButton.track1), isTrue);
       });
 
       test('Record/Play shows the loop on whichever pedal it is', () async {
+        const recordPlay = CommandAction(ControlCommand.recordPlay);
         await assign(
           PedalButton.track2,
-          const ControlGesturePair(
-            press: CommandAction(ControlCommand.recordPlay),
-          ),
+          const ControlGesturePair(press: recordPlay),
+        );
+        await assign(
+          PedalButton.track3,
+          const ControlGesturePair(hold: recordPlay),
         );
         for (final (state, colour) in [
           (TrackState.recording, ledRed),
           (TrackState.overdubbing, ledAmber),
           (TrackState.playing, ledGreen),
           (TrackState.stopped, ledGreen),
-          // Nothing recorded: a glow of the take it would start.
-          (TrackState.empty, const PedalColor(127, 0, 0)),
+          (TrackState.empty, const PedalColor(0, 0, 0)),
         ]) {
           setEngine(
             _tracksWith([
@@ -2967,6 +3037,11 @@ void main() {
             transport.lastFrame!.colorFor(PedalButton.track2),
             colour,
             reason: state.name,
+          );
+          expect(
+            transport.lastFrame!.colorFor(PedalButton.track3),
+            colour,
+            reason: '${state.name}, on the Hold alone',
           );
         }
       });
@@ -2994,7 +3069,8 @@ void main() {
         expect(transport.lastFrame!.isOn(PedalButton.track1), isFalse);
       });
 
-      test('a Press with no on and off leaves the light to the Hold', () async {
+      test('a Press that acts once keeps its light on whatever the Hold '
+          'switches', () async {
         await assign(
           PedalButton.track1,
           const ControlGesturePair(
@@ -3008,12 +3084,16 @@ void main() {
         setEngine(_tracksWith(const [Track(muted: true)]));
         await pumpEventQueue();
         expect(transport.lastFrame!.isOn(PedalButton.track1), isTrue);
-        setEngine(_tracksWith(const [Track()]));
+        setEngine(
+          _tracksWith(const [
+            Track(state: TrackState.playing, lengthFrames: 48000),
+          ]),
+        );
         await pumpEventQueue();
-        expect(transport.lastFrame!.isDim(PedalButton.track1), isTrue);
+        expect(transport.lastFrame!.isOn(PedalButton.track1), isTrue);
       });
 
-      test('a refused Custom Record/Play goes back to its glow', () async {
+      test('a refused Custom Record/Play goes dark again', () async {
         await assign(
           PedalButton.stop,
           const ControlGesturePair(
@@ -3031,10 +3111,10 @@ void main() {
         expect(transport.lastFrame?.colorFor(PedalButton.stop), ledWhite);
         transport.press(PedalButton.stop, down: false);
         await pumpEventQueue();
-        expect(transport.lastFrame?.isDim(PedalButton.stop), isTrue);
+        expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
       });
 
-      test('a refused Custom Clear All goes back to its glow', () async {
+      test('a refused Custom Clear All goes back to its own light', () async {
         await assign(
           PedalButton.stop,
           const ControlGesturePair(
@@ -3055,7 +3135,10 @@ void main() {
         expect(transport.lastFrame?.colorFor(PedalButton.stop), ledWhite);
         transport.press(PedalButton.stop, down: false);
         await pumpEventQueue();
-        expect(transport.lastFrame?.isDim(PedalButton.stop), isTrue);
+        expect(
+          transport.lastFrame?.colorFor(PedalButton.stop),
+          const PedalColours().of(PedalButton.stop),
+        );
       });
 
       test(
@@ -3145,8 +3228,7 @@ void main() {
         },
       );
 
-      test('a session load cancels a gesture in flight and forgets the last '
-          'Custom action (SEG-197)', () async {
+      test('a session load cancels a gesture in flight (SEG-197)', () async {
         await assign(
           PedalButton.track1,
           const ControlGesturePair(
@@ -3161,21 +3243,6 @@ void main() {
           ),
         );
         final bindings = cubit.state.bindings;
-        // The Hold fires and is the last action: the LED follows track 2.
-        transport.press(PedalButton.track1, down: true);
-        await pumpEventQueue();
-        await Future<void>.delayed(const Duration(milliseconds: 850));
-        setEngine(_tracksWith(const [Track(channel: 1, muted: true)]));
-        await pumpEventQueue();
-        transport.press(PedalButton.track1, down: false);
-        await pumpEventQueue();
-        expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.blue);
-
-        // A load forgets it: the LED reads the Press's track again.
-        sessions.sessionLoaded();
-        await pumpEventQueue();
-        expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
-
         // A press in flight when a session loads fires neither its Hold nor
         // its Press.
         clearInteractions(looper);
@@ -4277,6 +4344,97 @@ void main() {
           ..recPlay();
         verifyNever(() => looper.play(channel: any(named: 'channel')));
         verifyNever(() => looper.stopTrack(channel: any(named: 'channel')));
+      });
+    });
+
+    // What is heard after it, in every looper mode, is
+    // resume_all_native_test.dart.
+    group('resumeAll', () {
+      const stopped = [
+        Track(
+          state: TrackState.stopped,
+          muted: true,
+          lengthFrames: 48000,
+          lanes: [Lane(muted: true, mutedByStop: true), Lane(muted: true)],
+        ),
+        Track(
+          channel: 1,
+          state: TrackState.stopped,
+          muted: true,
+          lengthFrames: 48000,
+          lanes: [Lane(muted: true)],
+        ),
+      ];
+
+      setUp(() {
+        when(
+          () => looper.setLaneMute(
+            muted: any(named: 'muted'),
+            channel: any(named: 'channel'),
+            lane: any(named: 'lane'),
+          ),
+        ).thenReturn(EngineResult.ok);
+      });
+
+      test('unmutes only the lanes a Stop muted, then plays every take', () {
+        when(() => looper.laneCount(0)).thenReturn(2);
+        setEngine(_tracksWith(stopped));
+        cubit.resumeAll();
+        verifyInOrder([
+          () => looper.setLaneMute(muted: false, channel: 0, lane: 0),
+          () => looper.play(),
+          () => looper.play(channel: 1),
+        ]);
+        verifyNever(
+          () => looper.setLaneMute(
+            muted: any(named: 'muted'),
+            channel: any(named: 'channel'),
+            lane: any(named: 'lane'),
+          ),
+        );
+        verifyNever(
+          () => looper.setMute(
+            muted: any(named: 'muted'),
+            channel: any(named: 'channel'),
+          ),
+        );
+      });
+
+      test('starts nothing when a mute it must take back is refused', () {
+        setEngine(_tracksWith(stopped));
+        when(() => looper.setLaneMute(muted: false, channel: 0, lane: 0))
+            .thenReturn(EngineResult.notReady);
+        cubit.resumeAll();
+        verifyNever(() => looper.play(channel: any(named: 'channel')));
+      });
+
+      test('works whatever mode and track the console is on', () {
+        setEngine(_tracksWith(stopped));
+        cubit
+          ..selectTrack(5)
+          ..setMode(InteractionMode.custom)
+          ..resumeAll();
+        verify(() => looper.play()).called(1);
+        verify(() => looper.play(channel: 1)).called(1);
+        expect(cubit.state.cursor, 5);
+        expect(cubit.state.mode, InteractionMode.custom);
+      });
+
+      test('leaves a take being recorded beside stopped tracks alone', () {
+        setEngine(
+          _tracksWith([
+            ...stopped,
+            const Track(
+              channel: 2,
+              state: TrackState.recording,
+              lengthFrames: 512,
+            ),
+          ]),
+          looperMode: LooperMode.free,
+        );
+        cubit.resumeAll();
+        verify(() => looper.play(channel: 1)).called(1);
+        verifyNever(() => looper.play(channel: 2));
       });
     });
 
@@ -6015,7 +6173,7 @@ void main() {
           BuiltInEffect(type: TrackEffectType.drive, slotId: 'a'),
           BuiltInEffect(type: TrackEffectType.reverb, slotId: 'b'),
         ];
-        setEngine(_emptyTracks());
+        setEngine(_tracksWith([Track(channel: 3, effects: trackChains[3]!)]));
         cubit.setMode(InteractionMode.fx);
       });
 
@@ -6064,7 +6222,7 @@ void main() {
           await release(PedalButton.track1);
         });
 
-        test('while Held, LED follows fired Hold instead of Press', () async {
+        test('the light keeps to its Press after its Hold fired', () async {
           await assign(scope: BindingScope.selected);
           chainEnabled[0] = true;
           chainEnabled[3] = true;
@@ -6074,38 +6232,8 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 850));
           expect(chainEnabled[0], isFalse);
           expect(chainEnabled[3], isTrue);
-          expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
-          await release(PedalButton.track1);
-        });
-
-        test('a remembered Bank A Hold never lights Bank B binding', () async {
-          trackChains[0] = [BuiltInEffect(type: TrackEffectType.drive)];
-          chainEnabled[0] = false;
-          chainEnabled[3] = false;
-          await cubit.setGlobalBindings(
-            PedalBindingSet([
-              PedalBinding(
-                key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-                target: chain0.canonicalString(),
-                holdTarget: chain3.canonicalString(),
-              ),
-              PedalBinding(
-                key: const PedalBindingKey(button: PedalButton.track1, bank: 1),
-                target: chain0.canonicalString(),
-              ),
-            ]),
-          );
-          await press(PedalButton.track1);
-          await Future<void>.delayed(const Duration(milliseconds: 850));
-          await release(PedalButton.track1);
-          expect(chainEnabled[3], isTrue);
           expect(transport.lastFrame?.trackLeds[0], isNot(PedalTrackLed.off));
-          cubit.toggleBank();
-          expect(cubit.state.activeBank, 1);
-          expect(transport.lastFrame?.trackLeds[4], PedalTrackLed.off);
-          await stomp(PedalButton.track1);
-          expect(chainEnabled[0], isTrue);
-          expect(transport.lastFrame?.trackLeds[4], PedalTrackLed.blue);
+          await release(PedalButton.track1);
         });
 
         test('take lock after down cancels Hold and short release', () async {
@@ -6574,7 +6702,7 @@ void main() {
           );
           await pumpEventQueue();
           expect(cubit.state.fxSwitches[PedalButton.clear], (
-            lit: false,
+            lit: null,
             stale: true,
             press: null,
             hold: null,

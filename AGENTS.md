@@ -1,60 +1,74 @@
 # AGENTS.md
 
 Instructions for every agent session in this repo. Claude Code reads this file
-through `CLAUDE.md`. The repo is the only source of truth: build and status live
-in `docs/PROGRESS.md`, the tracking contract in `docs/TRACKING.md`, and work
-items in the Jira project `SEG` (see `docs/TRACKING.md`).
+through `CLAUDE.md`. Each rule is written in one place; this file says where.
 
-## Session bootstrap (mandatory)
+| Question | Place |
+|----------|-------|
+| What is open, who has it, what is next | Jira project `SEG`. Nothing else holds status |
+| Issue, label, column and merge rules | `docs/TRACKING.md` |
+| How to build and test, and the traps | `docs/BUILDING.md` |
+| Starting a task | `.claude/skills/start-task/SKILL.md` |
+| Finishing a task | `.claude/skills/finish-task/SKILL.md` |
+| Dart and Flutter code | `.claude/rules/very-good-standards.md`, `layered-dependencies.md`, `cubit-ownership.md` |
+| Firmware and the pedal link | `.claude/rules/firmware.md` |
+| What was built before 2026-12-30, and why | `docs/HISTORY.md`. Search it; do not read it whole or add to it |
 
-Do this at the start of every session, before brainstorming, planning, or
-editing anything substantive.
+Claude Code loads the files in `.claude/rules/` when a matching file is
+touched. Any other agent reads them before it edits such a file.
 
-1. Read `docs/PROGRESS.md`: **Active threads** and **How to build / test**,
-   plus the status section for the area you are about to touch.
-2. Read `docs/TRACKING.md`.
-3. List what is already open, through the Atlassian connector
-   (`searchJiraIssuesUsingJql`) and `gh`. With no Atlassian connector in
-   the session, stop here and tell the owner. Do not brainstorm, plan,
-   edit or open a PR until it is connected and the issue exists:
-   ```
-   JQL: project = SEG AND statusCategory != Done ORDER BY Rank
-   gh pr list --state open --limit 200
-   ```
-   When the request names a specific feature, bug, or area, also search for it:
-   ```
-   JQL: project = SEG AND text ~ "<keywords>"
-   gh pr list --state all --search "<keywords>"
-   ```
-   Also check `gh issue list --state open` for new public reports to triage
-   into Jira (`docs/TRACKING.md`, "Where the work lives").
-4. Find or open the issue:
-   - An open issue already covers the scope: work under it. Update its
-     `stage-*` label, move it to In Progress and comment with your branch. Do
-     not open another issue.
-   - An open issue covers part of the scope: comment there. Open a new issue
-     only for the part it does not cover, and link the two.
-   - A Done issue covers it and the work regressed or was never finished:
-     reopen it, or open a follow-up that links it.
-   - Nothing covers it: open one with exactly one `stage-*` and one gate
-     label (definitions in `docs/TRACKING.md`).
-   - A trivial one-line fix needs no issue. Go straight to a PR.
-5. Check that the thread is free. If an open PR already references the issue
-   (`gh pr list --state open --search "SEG-<N>"`),
-   continue that PR or ask the user. Do not start a parallel one.
+## The workflow
+
+The owner says what they want, approves screens, and tries finished work on
+the console. Agents do the rest. The owner does not read code.
+
+1. **Start with a task card.** Run the `start-task` skill before planning or
+   editing. It finds or opens the issue, writes the examples the owner
+   approves, and decides every situation the change can meet.
+2. **Ask the owner only what they would notice while playing**, one question at
+   a time, in plain words. Decide technical matters yourself and write the
+   decision on the issue.
+3. **Keep a change small.** One behaviour or one screen per PR. Split a change
+   that passes about 1,000 changed lines, not counting generated files,
+   recorded data and images.
+4. **Finish with proof.** Run the `finish-task` skill: tests, screenshots,
+   deliberate breaks for risky code, review, merge, and one closing message.
+5. **An approved example is a promise.** Never loosen it, or the test for it,
+   without telling the owner.
+
+A trivial one-line fix needs no issue and no card. It still goes through a PR.
+
+A question, or a look at something, needs none of this.
+
+## Sessions
+
+- One issue is one thread, in its own branch and its own git worktree. Never
+  run two threads in one checkout, or two sessions on one thread. Two sessions
+  never edit the same files at once.
+- At most 4 sessions build at the same time. At most 3 things wait for the
+  owner; all console checks together count as one. Above that, finish or
+  review what is open before starting work that will need them.
+- With no Atlassian connector in the session, stop and tell the owner. Do not
+  plan, edit or open a PR until it is connected.
+- Name a branch `<type>/<description>`, Conventional Commits, lowercase words
+  and hyphens: `fix/console-restart-spinner-notice-band`. The types are `feat`,
+  `fix`, `chore`, `docs`, `refactor`, `test`, `build`, `ci` and `perf`. No agent
+  name (`claude/`, `cursor/` and `codex/` are wrong) and no issue key. A stacked
+  part adds `-p<K>`.
+- A PR title ends with `(SEG-N)`. The PR that completes the issue says
+  `Closes SEG-N` in its body; a part that leaves work behind says `Refs SEG-N`.
+- Push with `git -c credential.helper='!gh auth git-credential' push`. A hook
+  refuses a bare `git push`, which hangs on the macOS keychain.
+- Ending with work unfinished: push the branch, and comment on the issue what
+  is done, what is next, and what the next session must know.
 
 ## Sibling repos
-
-The design's history and studies, and the hardware, have their own
-repositories:
 
 - [`tomassasovsky/segno-design`](https://github.com/tomassasovsky/segno-design)
   holds the design's history and studies. For UI work, clone it next to the
   main checkout, at `../segno-design` (worktrees find it there too), and run
-  its `tool/setup.sh` once. CI's `design` job checks the app against the
-  segno-design commit in `.github/segno-design.sha`; a change that needs a
-  newer study updates that file. Locally the same checks read whatever your
-  clone has checked out, so check out that commit to reproduce CI.
+  its `tool/setup.sh` once. CI's `design` job uses the commit in
+  `.github/segno-design.sha`; a change that needs a newer study updates it.
 - [`tomassasovsky/segno-hardware`](https://github.com/tomassasovsky/segno-hardware)
   holds the boards, the enclosure and the printed parts. The firmware and the
   pedal link contract stay here under `firmware/`. A change to a board's pin
@@ -63,101 +77,36 @@ repositories:
 ## Design source
 
 The app is the reference for what is built, and the PNGs its screenshot suites
-render show it. New designs are drawn in artifacts. Penpot is retired
-(2026-12-24, SEG-282).
+render show it.
 
 - **A new or changed screen is drawn in an artifact first**, and the owner
   approves it there before it is built. The built screen matches the approved
   drawing. Where something is not drawn, ask.
-- **A UI PR carries screenshots of the app**, and links the artifact when there
-  is one. It needs no design PR.
-- **The reasons behind a design** go in `docs/brainstorm/` or `docs/plan/`,
-  because an artifact is not part of the repo.
-- **The older designs are history.** The Penpot file **segno-ui**, its
-  snapshots and `segno-ui.pen` in segno-design cover the design up to
-  2026-11-30. Do not edit them, and do not use the Penpot or Pencil MCP tools.
-  Code comments, plans and reviews that cite pen frames (`segno-ui.pen`, "the
-  pen's", `AREA / name`) or Penpot pages mean those. Where they and the app
-  disagree, the app is right. A Penpot update that an older PR or issue lists
-  as owed is dropped.
-
-## Parallel work
-
-- One issue is one thread. Each thread gets its own branch in its own git
-  worktree. Never run two threads in one checkout, and never run two sessions
-  on one thread.
-- Name a branch `<type>/<description>`, Conventional Commits:
-  `fix/console-restart-spinner-notice-band`,
-  `chore/pin-ivi-homescreen-v310`. The type matches the change (`feat`,
-  `fix`, `chore`, `docs`, `refactor`, `test`, `build`, `ci`, `perf`).
-  Lowercase words, hyphens. No agent name in the branch. `cursor/`,
-  `claude/`, and `codex/` are wrong. The issue key stays in the PR title
-  `(SEG-N)` and the body, not in the branch name. A stacked part adds
-  `-p<K>` (`fix/library-rows-p6a`).
-- PRs name the issue: the title ends with `(SEG-N)`. The PR that completes it
-  says `Closes SEG-N` in its body; stacked part PRs that leave work behind say
-  `Refs SEG-N`. Do not write `Closes SEG-N` when another open PR already
-  closes it. Jira does not close the issue on merge: whoever merges moves it
-  to Done.
-- Keep the **Active threads** table in `docs/PROGRESS.md` current in your
-  branch: add a row when a thread starts, update it when its stage changes,
-  and remove it in the PR that closes the issue (or when the work is parked).
-  The Jira issue remains authoritative where the two disagree.
-- Ending a session with work unfinished: push the branch and leave a comment
-  on the issue saying what is done, what is next, and anything the next
-  session must know.
+- **A UI PR carries screenshots of the app**, and links the artifact.
+- **The reasons behind a design** go in `docs/brainstorm/` or `docs/plan/`.
+- **Penpot and Pencil are retired** (SEG-282). Do not use their tools.
+  Comments and plans that cite pen frames (`segno-ui.pen`, `AREA / name`) or
+  Penpot pages mean the design up to 2026-11-30, kept in segno-design. Where
+  they and the app disagree, the app is right.
 
 ## Verify loop
 
-Run the full suites once, before pushing. While iterating, run only the tests
-for the code you touched (`flutter test <paths>`), and leave the rest to CI,
-which runs everything on every push. Do not rerun the full Flutter suite after
-each small fix.
+While iterating, run only the tests for the code you touched. Run the full
+suites that apply once, before pushing; CI runs everything on every push.
 
-Run these before calling a change done:
-
-- Dart/Flutter tests: run `flutter test` through the absolute path in
-  `docs/PROGRESS.md` "How to build / test". Bare `flutter test` and
-  `dart test` are hook-blocked, and the very_good MCP test tool is broken
-  here.
-- Native engine tests: `bash packages/segno_engine/src/test/run_native_tests.sh`
-- Pedal link contract test, required when anything under `firmware/` or
-  `packages/pedal_repository` changes: `bash firmware/test/run_tests.sh`.
-  A firmware README example that shows a HELLO uses the sketch's `FW_MAJOR`
-  and `FW_MINOR`. The version bump check ignores Markdown, and it only diffs
-  `firmware/`. A change to the Arduino core or the LED library pin in
-  `.github/workflows/appliance-release.yml` rebuilds both images, so that PR
-  raises both boards' versions by hand. `firmware/ring_board/seal.py` is not
-  part of `firmware/test/run_tests.sh`.
-- `dart analyze` must be clean.
-- UI changes: delete `test/screenshots/goldens/` (ignored, so no stale PNG
-  survives), render the screenshot suites with
-  `flutter test --tags screenshots --update-goldens test/screenshots` (same
-  absolute `flutter` path), and look at the new PNGs, against the
-  approved artifact when there is one. CI renders them too and uploads the `screenshots` artifact.
-- `bloc lint lib test packages` must be clean. CI runs it as the analyze
-  job's `Bloc lint` step, and it enforces rules `dart analyze` does not (a
-  cubit method returning anything but void fails here and passes there).
-- `dart run tool/check_no_widget_methods.dart` must pass: no method,
-  function or getter returns a widget (Engineering principles).
-- Formatting is automatic: a PostToolUse hook runs `dart format` on every
-  edited `.dart` file that has a `.dart_tool/package_config.json` in its
-  directory or an ancestor (it skips unresolved checkouts). Do not
-  hand-format or commit format-only churn.
-- Push with `git -c credential.helper='!gh auth git-credential' push`. A
-  PreToolUse hook denies a bare `git push`, which hangs on the macOS keychain
-  credential helper in the agent sandbox.
-
-## Tracking
-
-The Jira board, pipeline stages, gate labels, the merge gate (CI green and no
-correctness findings from `/code-review`, run once at the end and at most
-twice), and auto-merge rules are defined in `docs/TRACKING.md`. Follow it as
-written. If an `agent-merges` item turns out to need a design call, relabel
-it `needs-plan-approval`, move it to Needs me and stop.
-
-Stale-issue triage is a separate procedure:
-`.claude/skills/stale-hygiene/SKILL.md`. It drafts and never closes on its own.
+- **Dart and Flutter tests:** the Very Good CLI MCP `test` tool, with the
+  package's absolute path in `directory` and the files in `paths`. A plugin
+  hook refuses any shell command that contains `flutter test` or `dart test`.
+- **Engine tests:** `bash packages/segno_engine/src/test/run_native_tests.sh`
+- **Always clean:** `dart analyze`, and
+  `dart run tool/check_no_widget_methods.dart`. `bloc lint .` finds no files
+  under `.claude/worktrees/`; CI runs it there.
+- **Screens:** delete `test/screenshots/goldens/`, render with the same `test`
+  tool (`paths: ["test/screenshots"]`, `tags: "screenshots"`,
+  `update_goldens: true`), and look at the new PNGs against the approved
+  artifact.
+- **Formatting:** a hook formats each edited Dart file. Do not format by hand
+  or commit format-only churn.
 
 ## Engineering principles
 
@@ -168,78 +117,18 @@ Stale-issue triage is a separate procedure:
   indirection.
 - Grow the system in layers. Start from the smallest version that works end
   to end, and add each new capability on top of a product that already
-  works. Never trade a working product for unfinished complexity.
+  works.
 - Keep components modular and concerns clearly separated.
 - Study how established products solve the problem before designing a
-  solution. Adopt their proven patterns and conventions rather than
-  inventing an approach from scratch.
-- Prefer established, well-maintained libraries when they reduce overall
-  complexity or improve reliability. Do not reimplement common
-  functionality without a clear reason.
-- Lean on the dependencies already in the project before writing your own
-  implementation or adding packages. Do not assume a library lacks a
-  capability without checking its documentation and types.
+  solution, and adopt their proven patterns.
+- Use the dependencies already in the project, then an established library,
+  before writing your own. Check a library's documentation and types before
+  deciding that it lacks something.
 - Make architectural decisions for the long term. Do not accept a stopgap
-  that only works for now and is meant to be replaced later.
-- No method, function or getter returns a widget: no `Widget _buildRow()`,
-  no `Widget get _header`, no `List<Widget> _items()`. Each piece of UI is a
-  `StatelessWidget` or `StatefulWidget` class that takes its data through its
-  constructor, so it rebuilds on its own and can be `const`. Map a list of
-  items inline in `build`, or make the list its own widget. Builder callbacks
-  passed as arguments and the framework's own `build` overrides are fine.
-  `tool/check_no_widget_methods.dart` enforces this in CI.
-- A cubit is created in `BlocProvider(create:)`, or in `AppRuntime` or
-  `_AppState` when it lives for the process (`BlocProvider.value`, and
-  `close()` in that state's `dispose`). Split a cubit only when it has two
-  reasons to change. Length is not a reason. A rule a view or a pure
-  function already owns stays there. A widget test of it is not a reason to
-  move it into a cubit. A widget field does not call a cubit
-  constructor. Assign a process-lifetime cubit in `initState`. A `State` may cache
-  `context.read` in a `late final` so `dispose` can stop work; that field
-  does not `close()` the cubit.
-- Dependencies flow view → cubit → repository → data client. Flavor mains and
-  `lib/app/run_segno.dart` construct data clients. A new file copies the
-  rules below, not the debt list. Copying a listed skip into code a diff
-  adds is a correctness finding for `/code-review` and blocks the merge. A
-  skip the diff does not touch is a follow-up. A cubit or view depends on
-  a repository. A repository takes its clients through its constructor: it
-  does not construct a client, open a device file, or import another
-  repository, the app, or `package:flutter/`. A data client wraps one external
-  source: it does not depend on a repository or on another data package, and
-  domain models and policies stay in the repository. A cubit does not import
-  `package:flutter/` or another cubit. A view calls a repository only inside
-  `BlocProvider(create:)`. Do not copy the existing skips
-  (`lib/` importing `brightness_client`, `console_facts_client`,
-  `touch_calibration_client`, `usb_storage_client`, and `spawn_process`; the
-  root `pubspec.yaml` depending on those packages; `App`'s constructor
-  defaults constructing repositories and `Unsupported*` clients;
-  `midi_client` depending on `controller_repository`;
-  `midi_device_repository` depending on `controller_repository` and
-  `settings_repository`; `lib/theme/looper_theme.dart` importing
-  `looper_repository`; `lib/common/pedal_color_display.dart` importing
-  `pedal_repository`; `storage_repository` constructing `NativeStorageIo`, `uart_pedal_link.dart`
-  constructing `NativeUartPedalIo`, and `native_midi_source.dart` defaulting to a
-  `MidiClient`;
-  `brightness_client`, `touch_calibration_client`, and `wifi_client` depending
-  on `spawn_process`; `console_facts_client` holding `StorageUsage`,
-  `ConsoleFacts`, and `deleteCapturesOlderThan`; `fitTouchMatrix` living in
-  `touch_calibration_client`; `midi_client` implementing `ControllerSource`;
-  views under `lib/looper/`, `lib/control/`, and `lib/library/` calling
-  repositories outside `BlocProvider.create`). A repository's public model is its own: it does
-  not re-export `segno_engine` types. A package that is not UI does not import
-  `package:flutter/`, and a barrel does not re-export `material_ui`. A cubit
-  file lives in the `cubit/` directory of the feature it belongs to
-  (`lib/<feature>/cubit/`, or `lib/<feature>/<name>/cubit/` when that
-  folder already exists). The audio repositories re-export
-  `segno_engine` types; `segno_engine` and `fx_catalogue` import Flutter.
-  Views under `lib/appliance/`, `lib/settings/`, and `lib/update/` call repositories
-  outside `BlocProvider.create`. `daw_export` and `operation_guards` are the
-  clean support packages. `lib/audio_setup/`, `lib/storage/`, and `lib/pedal/`
-  are clean features. `readBootId` opens `/proc/sys/kernel/random/boot_id`
-  unless the performance repository is given another reader.
-  `FakeWifiClient.changePassword` throws for a network that was never saved;
-  `SystemWifiClient` sends that change to the helper. A fake matches the
-  system client. A settings checkpoint test that expects a throw for a stored
-  string or bool is seeing the test store's cast.
-  `lib/theme/` and `lib/common/` do not import a
-  repository or a feature cubit.
+  meant to be replaced later.
+- Dart and Flutter code follows Very Good Ventures' architecture and style
+  (`.claude/rules/very-good-standards.md`).
+- No method, function or getter returns a widget. Each piece of UI is a
+  widget class that takes its data through its constructor. Map a list inline
+  in `build`, or make it its own widget. Builder callbacks passed as arguments
+  and the framework's `build` overrides are fine.

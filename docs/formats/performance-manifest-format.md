@@ -247,7 +247,9 @@ float WAV the length of the take:
 ```
 
 Each entry names a lane and the stems of it that rendered; a stem that
-failed is left out, and so is a lane with neither. A take with no looper
+failed is left out, and so is a lane with neither. When a stem failed the
+index also has `"partial": true`; a render before SEG-295 did not say so. A
+companion is lent the stems only from an index without it. A take with no looper
 track gets an index with no lanes, so a take with no index at all is one
 that was never rendered this way (it failed, or predates #1824): the DAW
 project and the DAW package render its stems before they write its set, and
@@ -269,6 +271,13 @@ with its own images: lane `l` of each layer and snapshot. A lane a snapshot
 does not list while lane 0 has a take held nothing, and reads as silence
 there. The Track stage chain the lanes sum
 into (`trackChains`) is not replayed; its commands are manifest-only.
+
+## Picture (`picture.bin`, SEG-295)
+
+`PerformanceRepository.takePicture` keeps the main output's peaks in the
+bundle: 512 bytes, one a column over the whole take, each 0 to 255. The file
+is there only once someone asked for the picture. It is in no export, and it
+can be deleted: the next ask makes it again.
 
 ## `armSnapshot`
 

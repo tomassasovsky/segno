@@ -49,6 +49,7 @@ SRC_URI = "file://segno.service \
            file://var-lib-NetworkManager.mount \
            file://segno-ssh-persist \
            file://segno-ssh-persist.service \
+           file://segno-ssh-approve \
            file://segno-mark-good \
            file://segno-mark-good.service \
            file://dropbear-segno.conf \
@@ -72,6 +73,9 @@ SRC_URI = "file://segno.service \
            file://segno-log-dirs.service \
            file://segno-log-check \
            file://segno-log-check.service \
+           file://eeprom.conf \
+           file://segno-eeprom-check \
+           file://segno-eeprom-check.service \
            file://var-volatile-log-journal.mount \
            file://var-lib-systemd-coredump.mount \
            file://var-lib-systemd-pstore.mount \
@@ -130,10 +134,12 @@ PACKAGE_ARCH = "${MACHINE_ARCH}"
 # dosfstools + util-linux-fsck: systemd-fsck checks the FAT /boot before
 # boot.mount mounts it (#1397). It runs the `fsck` wrapper, which runs
 # fsck.vfat, and it skips the check without an error when fsck.vfat is missing.
+# raspi-utils: vcgencmd, which segno-eeprom-check reads the board's bootloader
+# settings with (SEG-25).
 # dtc: fdtget, which segno-mark-good reads the firmware's tryboot flag with
 # (#976). rauc-rpi-backend also pulls it in, but a missing fdtget would read as
 # "not a trial boot" and silently disable the rollback reboot, so it is named.
-RDEPENDS:${PN} = "mesa alsa-lib libstdc++ dtc \
+RDEPENDS:${PN} = "mesa alsa-lib libstdc++ dtc raspi-utils \
                   curl jq ca-certificates rauc systemd \
                   parted e2fsprogs-resize2fs \
                   networkmanager-nmcli networkmanager-wifi \
@@ -151,7 +157,7 @@ inherit systemd
 # launch and the user triggers install/reboot from Settings (via segno-update-ctl).
 # So segno-ota-check.timer is installed but NOT auto-enabled — no background
 # auto-staging. (Re-enable the timer manually for a headless auto-update device.)
-SYSTEMD_SERVICE:${PN} = "segno.service segno-rtirq.service segno-data-grow.service segno-nm-persist.service var-lib-NetworkManager.mount segno-ssh-persist.service segno-touch-persist.service segno-mark-good.service segno-wifi-retry.service boot.mount data.mount segno-log-dirs.service segno-log-check.service var-volatile-log-journal.mount var-lib-systemd-coredump.mount var-lib-systemd-pstore.mount segno-usb-eject.path"
+SYSTEMD_SERVICE:${PN} = "segno.service segno-rtirq.service segno-data-grow.service segno-nm-persist.service var-lib-NetworkManager.mount segno-ssh-persist.service segno-touch-persist.service segno-mark-good.service segno-wifi-retry.service boot.mount data.mount segno-log-dirs.service segno-log-check.service segno-eeprom-check.service var-volatile-log-journal.mount var-lib-systemd-coredump.mount var-lib-systemd-pstore.mount segno-usb-eject.path"
 
 FILES:${PN} += "/opt/segno ${bindir}/segno-kiosk-launch ${bindir}/segno-rtirq \
                 ${sysconfdir}/segno/homescreen.toml \
@@ -164,8 +170,11 @@ FILES:${PN} += "/opt/segno ${bindir}/segno-kiosk-launch ${bindir}/segno-rtirq \
                 ${bindir}/segno-wifi-ctl \
                 ${bindir}/segno-wifi-retry \
                 ${bindir}/segno-ssh-persist \
+                ${bindir}/segno-ssh-approve \
                 ${bindir}/segno-mark-good \
                 ${bindir}/segno-log-check \
+                ${bindir}/segno-eeprom-check \
+                ${sysconfdir}/segno/eeprom.conf \
                 ${bindir}/segno-brightness-ctl \
                 ${bindir}/segno-touch-ctl \
                 ${bindir}/segno-capture \
@@ -200,6 +209,7 @@ FILES:${PN} += "/opt/segno ${bindir}/segno-kiosk-launch ${bindir}/segno-rtirq \
                 ${systemd_system_unitdir}/segno-ota-check.timer \
                 ${systemd_system_unitdir}/segno-log-dirs.service \
                 ${systemd_system_unitdir}/segno-log-check.service \
+                ${systemd_system_unitdir}/segno-eeprom-check.service \
                 ${systemd_system_unitdir}/var-volatile-log-journal.mount \
                 ${systemd_system_unitdir}/var-lib-systemd-coredump.mount \
                 ${systemd_system_unitdir}/var-lib-systemd-pstore.mount \
@@ -292,6 +302,12 @@ do_install() {
     install -m 0755 ${UNPACKDIR}/segno-pstore-keep ${D}${bindir}/segno-pstore-keep
     install -d ${D}${systemd_system_unitdir}/systemd-pstore.service.d
     install -m 0644 ${UNPACKDIR}/systemd-pstore-segno.conf ${D}${systemd_system_unitdir}/systemd-pstore.service.d/10-segno.conf
+
+    # EEPROM check (SEG-25): logs each bootloader setting on the board that
+    # differs from eeprom.conf. It never writes the EEPROM.
+    install -m 0644 ${UNPACKDIR}/eeprom.conf ${D}${sysconfdir}/segno/eeprom.conf
+    install -m 0755 ${UNPACKDIR}/segno-eeprom-check ${D}${bindir}/segno-eeprom-check
+    install -m 0644 ${UNPACKDIR}/segno-eeprom-check.service ${D}${systemd_system_unitdir}/segno-eeprom-check.service
 
     # OTA update client: timer-driven check that polls the channel manifest on
     # segno.aquiles.dev and rauc-installs newer signed bundles (deferred activation).
@@ -401,8 +417,11 @@ do_install() {
     install -m 0644 ${UNPACKDIR}/segno-mark-good.service \
         ${D}${systemd_system_unitdir}/segno-mark-good.service
 
-    # Dropbear host keys on /data so A/B OTA does not rotate SSH identity (#309).
+    # Dropbear host keys on /data so A/B OTA does not rotate SSH identity
+    # (#309), and the approved computers' keys, the only way in over SSH
+    # (SEG-304). segno-usb-ctl runs segno-ssh-approve on each drive it mounts.
     install -m 0755 ${UNPACKDIR}/segno-ssh-persist ${D}${bindir}/segno-ssh-persist
+    install -m 0755 ${UNPACKDIR}/segno-ssh-approve ${D}${bindir}/segno-ssh-approve
     install -m 0644 ${UNPACKDIR}/segno-ssh-persist.service \
         ${D}${systemd_system_unitdir}/segno-ssh-persist.service
     install -d ${D}${sysconfdir}/systemd/system/dropbear@.service.d

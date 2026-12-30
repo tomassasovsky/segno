@@ -69,7 +69,7 @@ void main() {
     expect(peak, closeTo(36.5 / 128, 1e-6));
     ticks.add(null);
     expect(repository.state.speed, SpeedFactor.half);
-    expect(engine.snapshot().tracks[0].headRate, 0.5);
+    expect(repository.state.tracks[0].headRate, 0.5);
     expect(repository.record(), EngineResult.transformed);
     expect(repository.record(channel: 1), EngineResult.transformed);
     expect(engine.snapshot().tracks[0].state, le.TrackState.playing);

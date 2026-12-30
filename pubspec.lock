@@ -56,7 +56,7 @@ packages:
     source: hosted
     version: "2.13.1"
   audio_values:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "packages/audio_values"
       relative: true
@@ -80,18 +80,18 @@ packages:
     dependency: "direct main"
     description:
       name: bloc
-      sha256: c3e0f19010c7a337d789b17993863563e6847f17871bcd0b96232cded59d675c
+      sha256: "067436778f1cda2ce859b4fbc640dddf008d3101c35daa7bbdee88725c9e8637"
       url: "https://pub.dev"
     source: hosted
-    version: "9.2.2"
+    version: "9.2.3"
   bloc_lint:
     dependency: "direct dev"
     description:
       name: bloc_lint
-      sha256: "59f63985a04031530f7575404fb48d2290889762de3f97eed52c0cd6e4f737b0"
+      sha256: "8949680987597ace9e3144dc3d00efdd4fa94ec822252bff6c6b66311900cf94"
       url: "https://pub.dev"
     source: hosted
-    version: "0.4.4"
+    version: "0.4.5"
   bloc_test:
     dependency: "direct dev"
     description:
@@ -104,10 +104,10 @@ packages:
     dependency: "direct dev"
     description:
       name: bloc_tools
-      sha256: "7de8a2053680b7e74bc6dec833fc8c328acc1b10c66e92dca03cc9705c60c66e"
+      sha256: f580948bde6055a0c9ce44dfc061243f08cef12ccecb080b479b4979f900ad8b
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.0-dev.26"
+    version: "0.1.0-dev.28"
   boolean_selector:
     dependency: transitive
     description:
@@ -186,6 +186,27 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.19.1"
+  companion_protocol:
+    dependency: "direct main"
+    description:
+      path: "packages/companion_protocol"
+      relative: true
+    source: path
+    version: "0.1.0"
+  companion_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/companion_repository"
+      relative: true
+    source: path
+    version: "0.1.0"
+  companion_server_client:
+    dependency: "direct dev"
+    description:
+      path: "packages/companion_server_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   console_facts_client:
     dependency: "direct dev"
     description:
@@ -333,10 +354,10 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_bloc
-      sha256: "340acf8bb63ac20b452b7f90c228d6136d112d1d0ede934055d24b90fc2a8511"
+      sha256: "6d1c497854adde9351259b908b00f65adcdce6d5cb67fa048d77bccfa962ae82"
       url: "https://pub.dev"
     source: hosted
-    version: "9.1.2"
+    version: "9.1.4"
   flutter_driver:
     dependency: transitive
     description: flutter
@@ -706,10 +727,10 @@ packages:
     dependency: "direct main"
     description:
       name: path_provider
-      sha256: a7f4874f987173da295a61c181b8ee71dab59b332a486b391babf26a1b884825
+      sha256: "0c96a414722bb63f2aa059adef62ff675bb019630b02d45813aedd09669fd413"
       url: "https://pub.dev"
     source: hosted
-    version: "2.1.6"
+    version: "2.1.7"
   path_provider_android:
     dependency: transitive
     description:
@@ -750,6 +771,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.3.0"
+  pedal_art:
+    dependency: "direct main"
+    description:
+      path: "packages/pedal_art"
+      relative: true
+    source: path
+    version: "0.1.0"
   pedal_repository:
     dependency: "direct main"
     description:

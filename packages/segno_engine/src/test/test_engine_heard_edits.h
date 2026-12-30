@@ -97,20 +97,28 @@ static void test_heard_render_reads_the_image(void) {
 }
 
 /* A track whose part plays its image gets a whole-track print over that
- * image; until then it plays live, and the print is published and engaged. */
+ * image; until then it plays live, and the print is published and engaged. It
+ * plays what the same track plays without prints, on both sides. */
 static void test_heard_track_print(void) {
   printf("test_heard_track_print\n");
   enum { N = 48000 }; /* the print lands within a lap (#939) */
+  static float printed[2 * N], live[2 * N];
   le_engine* e = heard_take_fixture(N, 23);
+  le_engine* twin = heard_take_fixture(N, 23);
+  CHECK(le_engine_set_fx_cache_cap(twin, 0) == LE_OK);
   CHECK(le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE) == LE_OK);
   CHECK(le_engine_set_track_fx_count(e, 0, 1, 1) == LE_OK);
+  CHECK(le_engine_set_track_fx(twin, 0, 0, LE_FX_DRIVE) == LE_OK);
+  CHECK(le_engine_set_track_fx_count(twin, 0, 1, 1) == LE_OK);
   heard_silence(e, 64, 64, NULL);
+  heard_silence(twin, 64, 64, NULL);
   CHECK(le_track_pre_printable(e, 0));
   for (int k = 0; k < 2000 &&
                   !atomic_load_explicit(&e->tracks[0].a_track_cache_active,
                                         memory_order_relaxed);
        ++k) {
     heard_silence(e, 64, 64, NULL);
+    heard_silence(twin, 64, 64, NULL);
     le_engine_drain_events(e);
     test_sleep_ms(1);
   }
@@ -118,7 +126,16 @@ static void test_heard_track_print(void) {
                              memory_order_acquire) != NULL);
   CHECK(atomic_load_explicit(&e->tracks[0].a_track_cache_active,
                              memory_order_relaxed));
+  heard_silence(e, N, 64, printed);
+  heard_silence(twin, N, 64, live);
+  CHECK(cache_max_diff(printed, live, 2 * N, 0) < CACHE_TOL);
+  float apart = 0.0f; /* the reverb's two sides */
+  for (int f = 0; f < N; ++f) {
+    apart = fmaxf(apart, fabsf(live[2 * f] - live[2 * f + 1]));
+  }
+  CHECK(apart > 100.0f * CACHE_TOL);
   le_engine_destroy(e);
+  le_engine_destroy(twin);
 }
 
 /* Every image's heard image survives a session round trip: export the

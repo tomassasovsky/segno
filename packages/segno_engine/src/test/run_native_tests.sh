@@ -41,7 +41,13 @@ EXTRA_CFLAGS="${EXTRA_CFLAGS:-}"
 # (clock_gettime / CLOCK_MONOTONIC; strict c11 also triggers ALSA's struct
 # timespec redefinition). Include path mirrors src/CMakeLists.txt: every src
 # subdir holding headers, so the sources' flat `#include "x.h"` resolves.
-STD="-std=gnu11 -I src/core -I src/midi -I src/miniaudio"
+# -O1 (SEG-331): unoptimised, the core suite takes about three times the
+# processor time, and on a slow runner CI's jobs reached their 30-minute
+# limit. EXTRA_CFLAGS comes after it, so -O0 there wins.
+# -U_FORTIFY_SOURCE: Ubuntu's GCC turns fortify on whenever it optimises, and
+# GCC's sanitizers do not see its checked copies (__memcpy_chk): a race or an
+# overrun in a memcpy could go unreported.
+STD="-std=gnu11 -O1 -U_FORTIFY_SOURCE -I src/core -I src/midi -I src/miniaudio"
 
 # The C++ runtime joins ENGINE_LIBS for the one C++ engine TU (src/stretch/
 # le_stretch.cpp, the Signalsmith Stretch shim, #1179).
@@ -134,12 +140,13 @@ fi
 if [ "$WANT_RACES" = 1 ]; then
   for t in test_engine_races test_plugin_runtime_races test_fx_tables_races \
       test_instrument_races test_midi_sink_races test_perf_drain_races \
-      test_backing_races test_fx_workers_races; do
+      test_backing_races test_fx_workers_races test_own_rate_races; do
     queue_compile "$OBJ/$t.o" $CC $F0 "src/test/$t.c"
   done
   queue_compile "$OBJ/races_midi.o" $CC $F0 src/midi/midi.c
   queue_compile "$OBJ/races_serial.o" $CC $F0 src/midi/midi_backend_serial.c
   queue_compile "$OBJ/test_fx_recipe_plugins.o" $CC $F1 src/test/test_fx_recipe_plugins.c
+  queue_compile "$OBJ/test_memory_races.o" $CC $F1 src/test/test_memory_races.c
 fi
 if [ "$WANT_CORE" = 1 ]; then
   queue_compile "$OBJ/test_engine_core.o" $CC $F1 src/test/test_engine_core.c
@@ -206,13 +213,18 @@ if [ "$WANT_RACES" = 1 ]; then
   for o in $E1; do [ "$o" = "$plugin_stub" ] || RECIPE_OBJS="$RECIPE_OBJS $o"; done
   lnk segno_fx_recipe_tests.exe $F1 "$OBJ/test_fx_recipe_plugins.o" $RECIPE_OBJS \
     "$STRETCH_OBJ" $ENGINE_LIBS
+  # Undo steps given up for want of memory while the callback runs (SEG-300).
+  # The test says how much memory is free, so it needs the hooks build.
+  lnk segno_memory_race_tests.exe $F1 "$OBJ/test_memory_races.o" $E1 \
+    "$STRETCH_OBJ" $ENGINE_LIBS
   # A control thread posting note pairs against a hot-looping drain (#1197);
   # the MIDI input sink against the real engine (#1228 Part 1; of the MIDI
   # backends it links the serial one alone, so the TSAN job's missing
   # libasound does not matter); the
   # drain thread rolling parts (#1198); the backing player's buffer handoff
-  # (#1200); the effects workers.
-  for t in instrument midi_sink perf_drain backing fx_workers; do
+  # (#1200); the effects workers; control swapping and freeing images kept at
+  # their own rate (SEG-288).
+  for t in instrument midi_sink perf_drain backing fx_workers own_rate; do
     midi_objs=""
     [ "$t" = midi_sink ] && midi_objs="$OBJ/races_midi.o $OBJ/races_serial.o"
     lnk "segno_${t}_race_tests.exe" $F0 "$OBJ/test_${t}_races.o" $midi_objs $E0 \
@@ -284,7 +296,8 @@ fi
 # The race binaries run in every configuration (their handshakes are
 # functional properties TSAN cannot check); the TSAN job runs only these.
 if [ "$WANT_RACES" = 1 ]; then
-  for t in fx_workers instrument midi_sink perf_drain backing fx_recipe; do
+  for t in fx_workers own_rate instrument midi_sink perf_drain backing memory \
+      fx_recipe; do
     case "$t" in
       fx_recipe) add_test "$t" "$OUT/segno_fx_recipe_tests.exe" ;;
       *) add_test "$t-races" "$OUT/segno_${t}_race_tests.exe" ;;

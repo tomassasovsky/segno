@@ -134,7 +134,10 @@ sudo rpi-eeprom-config --edit
 ```
 BOOT_ORDER=0xf416
 PSU_MAX_CURRENT=5000
+BOOT_UART=1
 ```
+
+and delete the `NET_INSTALL_AT_POWER_ON=1` line that a new board comes with.
 
 - **`BOOT_ORDER=0xf416`** — right-to-left: `6`=NVMe, `1`=SD, `4`=USB,
   `f`=restart the loop. Without it the firmware never looks at the NVMe, and a
@@ -144,6 +147,19 @@ PSU_MAX_CURRENT=5000
   through with a hub, a touch controller, the pedal and the Scarlett. See
   [#740](https://github.com/tomassasovsky/segno/issues/740). Only set this behind
   a real 5 V/5 A supply — on a 3 A brick a loaded bus browns the board out.
+- **`BOOT_UART=1`** — the bootloader's log on the debug UART, the only
+  diagnostics there are when nothing boots.
+- **`NET_INSTALL_AT_POWER_ON`** — `1` shows the "Configure this Raspberry Pi 5"
+  screen at every cold power-on, never at a warm reboot.
+
+The image reports a board that differs. `segno-eeprom-check` compares the
+board's settings with `/etc/segno/eeprom.conf` once per boot, logs one line for
+each that differs, and shows in `systemctl --failed`. It never writes the
+EEPROM and nothing in the boot waits for it (SEG-25):
+
+```bash
+journalctl -b -u segno-eeprom-check
+```
 
 The image side of the same two concerns is already baked into
 `kas-segno-rpi5.yml`: `usb_max_current_enable=1` (stops the firmware capping USB
@@ -176,6 +192,62 @@ After updating a unit from an old-name image: `known_hosts` entries keyed by
 the old name go stale (`ssh-keygen -R raspberrypi5`), but the dropbear host
 keys live on `/data` and do not move — expect a re-learn under the new name,
 never a key-change warning. IP-keyed entries are untouched.
+
+## Who gets in over SSH
+
+Only approved computers, with their SSH keys (SEG-304). No account has a
+password, and dropbear refuses password logins for all of them, so a computer
+that is not approved gets `Permission denied (publickey)` and is never asked
+for one. Root's password is locked, which also closes the login prompts on the
+debug UART (`ttyAMA10`) and on `tty1` with a USB keyboard. The DIN MIDI port
+(`ttyAMA0`) has no prompt at all.
+
+The list is `/data/ssh/authorized_keys`, one public key per line. It is on
+`/data`, so an update does not touch it. `segno-ssh-persist` links root's
+`~/.ssh` there at every boot and sets the owner and modes dropbear insists on
+(root, `0700`, `0600`). A change counts from the next connection.
+
+**Approve a computer** in one of two ways. Once is enough.
+
+- **With a USB drive.** Copy the computer's public key to the top of a drive as
+  `segno-approved-computers.txt`, then plug the drive into the console:
+
+  ```bash
+  cp ~/.ssh/id_ed25519.pub /Volumes/<drive>/segno-approved-computers.txt
+  ```
+
+  A computer without that file makes a key with `ssh-keygen -t ed25519` first.
+  The file takes one key per line and may hold several. Use only the `.pub`
+  file. The console shows nothing. A few seconds later
+  `ssh root@segno.local` works, and the file on the drive is called
+  `segno-approved-computers-done.txt`, so the drive approves nobody again.
+  `journalctl -t segno-usb-ctl` names what was approved.
+- **From a computer that is already approved:**
+
+  ```bash
+  ssh root@segno.local 'cat >> /data/ssh/authorized_keys' < new-computer.pub
+  ```
+
+**Remove a computer** by deleting its line from `/data/ssh/authorized_keys`
+from an approved one. A USB drive only adds, so delete
+`segno-approved-computers.txt` from any drive that still has it (a
+write-protected one keeps it).
+
+What to expect:
+
+| Situation | What happens |
+|-----------|--------------|
+| A fresh console | Nobody is approved, so SSH refuses everybody until a USB drive approves the first computer |
+| An update, with approved computers | They keep getting in |
+| An update from a build that took the empty password, with nobody approved | SSH refuses everybody. The app and updates from Settings work as before. A USB drive approves a computer |
+| Every approved computer is lost | A USB drive approves a new one. Then remove the lost ones |
+| `/data` does not mount | Nobody gets in, not even with a USB drive: the keys are on `/data`, as the SSH host key already was, and the login prompts are closed. Take the NVMe drive out and repair `/data` (`e2fsck` on the partition labelled `data`) on another computer |
+| A fallback to a build from before this change | That build takes the empty password again, until an update replaces it |
+
+Whoever can plug a drive into the console can approve a computer, and the
+console does not ask. Home Assistant OS takes keys from a USB drive too, but
+only at a restart or on a command. Do not plug in a drive from somebody you do
+not trust.
 
 ## After a crash or a freeze
 
@@ -235,7 +307,8 @@ kernel. The unit is back about a minute later, with a new directory under
 ## Iterating
 
 App-only changes don't need a reflash. Build the bundle, copy its three parts
-over the running unit's `/opt/segno`, and restart the app. The unit has no
+over the running unit's `/opt/segno`, and restart the app. This needs an
+approved computer ("Who gets in over SSH"). The unit has no
 `rsync` or sftp server (dropbear), so copy with `scp -O` or `ssh ... cat`:
 
 ```bash

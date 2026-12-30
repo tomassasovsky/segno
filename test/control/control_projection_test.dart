@@ -65,6 +65,77 @@ void main() {
     });
   });
 
+  group('canResume', () {
+    const stopped = Track(state: TrackState.stopped, lengthFrames: 48000);
+
+    LooperState state(
+      List<Track> tracks, {
+      LooperMode mode = LooperMode.multi,
+      bool countingIn = false,
+    }) => LooperState(
+      transport: TransportState(
+        deviceRunning: true,
+        looperMode: mode,
+        countingIn: countingIn,
+      ),
+      tracks: _tracksWith(tracks),
+    );
+
+    test('true for a stopped rig with a take', () {
+      expect(canResume(state(const [stopped]), takeLocked: false), isTrue);
+    });
+
+    test('false with no take, and while one runs', () {
+      expect(canResume(state(const []), takeLocked: false), isFalse);
+      expect(
+        canResume(
+          state(const [
+            stopped,
+            Track(channel: 1, state: TrackState.playing, lengthFrames: 48000),
+          ]),
+          takeLocked: false,
+        ),
+        isFalse,
+      );
+    });
+
+    test('false while takes are locked', () {
+      expect(canResume(state(const [stopped]), takeLocked: true), isFalse);
+    });
+
+    test('false while a count-in or a launch is on its way', () {
+      expect(
+        canResume(state(const [stopped], countingIn: true), takeLocked: false),
+        isFalse,
+      );
+      expect(
+        canResume(
+          state(const [
+            Track(
+              state: TrackState.stopped,
+              lengthFrames: 48000,
+              pendingLaunch: PendingLaunchAction.play,
+            ),
+          ]),
+          takeLocked: false,
+        ),
+        isFalse,
+      );
+    });
+
+    test('false while Song records a section, which only Song plays alone', () {
+      const tracks = [stopped, Track(channel: 1, state: TrackState.recording)];
+      expect(
+        canResume(state(tracks, mode: LooperMode.song), takeLocked: false),
+        isFalse,
+      );
+      expect(
+        canResume(state(tracks, mode: LooperMode.free), takeLocked: false),
+        isTrue,
+      );
+    });
+  });
+
   group('isSounding', () {
     test('requires content, unmuted, and a running playhead', () {
       expect(
@@ -511,6 +582,48 @@ void main() {
         projectFrame(looper, record, clearFilling: const {PedalButton.track1}),
         projectFrame(looper, record),
       );
+    });
+  });
+
+  group('a track waiting to start (SEG-201)', () {
+    LooperState rig({double progress = 0.5}) => _stateWith(
+      _tracksWith([
+        const Track(state: TrackState.playing, lengthFrames: 48000),
+        Track(
+          channel: 1,
+          state: TrackState.stopped,
+          lengthFrames: 48000,
+          wait: TrackWait.start,
+          waitProgress: progress,
+        ),
+      ]),
+    );
+
+    test('reads green with its pill filling, in Record and in Mute', () {
+      for (final mode in [InteractionMode.record, InteractionMode.mute]) {
+        final frame = projectFrame(rig(), ControlState(mode: mode, cursor: 1));
+        expect(frame.trackLeds[1], PedalTrackLed.green, reason: mode.name);
+        expect(frame.queuedButton, PedalButton.track2, reason: mode.name);
+        expect(frame.queuedProgress, 127, reason: mode.name);
+      }
+    });
+
+    test('does not count as parked, and shows no fill in other modes', () {
+      final waiting = _stateWith(
+        _tracksWith(const [
+          Track(
+            state: TrackState.stopped,
+            lengthFrames: 48000,
+            wait: TrackWait.start,
+          ),
+        ]),
+      );
+      expect(isParked(waiting), isFalse);
+      final frame = projectFrame(
+        waiting,
+        const ControlState(mode: InteractionMode.fade),
+      );
+      expect(frame.queuedButton, isNull);
     });
   });
 

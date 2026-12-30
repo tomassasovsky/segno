@@ -1,0 +1,229 @@
+{
+  "t": "snapshot",
+  "rev": 3,
+  "state": {
+    "rig": {
+      "running": true,
+      "starting": false,
+      "mode": "multi",
+      "takeArmed": false,
+      "busy": false,
+      "trackCount": 8
+    },
+    "transport": {
+      "playing": true,
+      "canPlay": false,
+      "canStop": true,
+      "bpm": 92.0,
+      "loopBpm": 92.03,
+      "num": 4,
+      "den": 4,
+      "loopBars": 4,
+      "countingIn": false,
+      "tempoLocked": true,
+      "externalClock": false,
+      "signatureLocked": true
+    },
+    "click": {
+      "mode": "rec",
+      "gain": 0.8,
+      "timing": "bar"
+    },
+    "track/0": {
+      "name": "Voz baja",
+      "state": "playing",
+      "gain": 1.0,
+      "pan": -0.25,
+      "muted": false,
+      "parked": false,
+      "inputs": [
+        0,
+        32
+      ],
+      "locked": false,
+      "looks": [
+        {
+          "look": "Reverb",
+          "on": true
+        },
+        {
+          "look": "Echo",
+          "on": false
+        }
+      ]
+    },
+    "input/1": {
+      "name": "Guitar",
+      "kind": "guitar",
+      "pair": false,
+      "gain": 0.5,
+      "pan": 0.5,
+      "muted": false,
+      "heard": "auto",
+      "looks": [
+        {
+          "look": "Overdrive",
+          "on": true
+        }
+      ]
+    },
+    "board/track:0": {
+      "sound": {
+        "id": "vocal-close-reverb",
+        "name": "Close Reverb",
+        "changed": true
+      },
+      "runs": [
+        {
+          "input": 0,
+          "chains": [
+            "loop:0:0",
+            "track:0"
+          ],
+          "pedals": [
+            {
+              "slot": "1f2e3d4c-1",
+              "chain": "loop:0:0",
+              "look": "Reverb",
+              "name": "Reverb",
+              "plugin": false,
+              "controls": [
+                {
+                  "i": 0,
+                  "label": "Length",
+                  "rest": 0.5,
+                  "face": true
+                },
+                {
+                  "i": 2,
+                  "label": "Room",
+                  "rest": 0.0,
+                  "face": false,
+                  "choices": [
+                    "Hall",
+                    "Plate"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "knobs/track:0": {
+      "1f2e3d4c-1": {
+        "on": true,
+        "values": {
+          "0": [
+            0.625,
+            "2.4 s"
+          ],
+          "2": [
+            1.0,
+            "Plate"
+          ]
+        }
+      }
+    },
+    "shelf": {
+      "groups": [
+        {
+          "name": "Drive",
+          "looks": [
+            {
+              "look": "Overdrive",
+              "name": "Overdrive"
+            }
+          ]
+        }
+      ],
+      "families": [
+        {
+          "name": "Vocal",
+          "sounds": [
+            {
+              "id": "vocal-close-reverb",
+              "name": "Close Reverb",
+              "looks": [
+                {
+                  "look": "Reverb",
+                  "on": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "id": "mine-1",
+          "name": "My voice",
+          "looks": []
+        }
+      ]
+    },
+    "instruments": {
+      "kits": [
+        {
+          "id": "kit-1",
+          "input": 32,
+          "name": "Drums",
+          "sound": "drum-808",
+          "pads": [
+            {
+              "note": 36,
+              "kind": "kick"
+            },
+            {
+              "note": 60,
+              "kind": "pad1"
+            }
+          ]
+        }
+      ],
+      "sounds": [
+        {
+          "id": "drum-808",
+          "name": "808"
+        }
+      ],
+      "canAdd": true
+    },
+    "sessions": {
+      "current": "paper-lanterns",
+      "currentName": "Paper Lanterns",
+      "status": "failed",
+      "error": "audioDamaged",
+      "failed": "harbour",
+      "items": [
+        {
+          "id": "paper-lanterns",
+          "name": "Paper Lanterns",
+          "tracks": 4,
+          "bpm": 92.0,
+          "num": 4,
+          "den": 4
+        }
+      ]
+    },
+    "takes": {
+      "items": [
+        {
+          "id": "take-7",
+          "name": "Friday",
+          "at": "2026-12-25T21:30:00.000Z",
+          "seconds": 754.5,
+          "stems": "coming",
+          "bytes": 434176000
+        },
+        {
+          "id": "take-6",
+          "name": "Old one",
+          "seconds": 12.0,
+          "stems": "none",
+          "bytes": 6912000
+        }
+      ]
+    }
+  }
+}

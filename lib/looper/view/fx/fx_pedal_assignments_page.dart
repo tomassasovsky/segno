@@ -56,6 +56,14 @@ class _FxPedalAssignmentsPageState extends State<FxPedalAssignmentsPage>
     reverseCurve: Curves.easeOut.flipped,
   );
 
+  late final ControlCubit _control;
+
+  @override
+  void initState() {
+    super.initState();
+    _control = context.read<ControlCubit>()..beginFxAssigning();
+  }
+
   void _open(PedalButton button) {
     setState(() {
       _picking = button;
@@ -74,6 +82,7 @@ class _FxPedalAssignmentsPageState extends State<FxPedalAssignmentsPage>
 
   @override
   void dispose() {
+    _control.endFxAssigning();
     _eased.dispose();
     _motion.dispose();
     super.dispose();

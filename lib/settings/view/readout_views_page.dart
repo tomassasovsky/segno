@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/reorder_grip.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/readout_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -305,18 +306,7 @@ class _ViewRow extends StatelessWidget {
       child: Row(
         spacing: 18,
         children: [
-          ReorderableDragStartListener(
-            index: index,
-            child: const SizedBox(
-              width: 40,
-              height: 64,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: 5,
-                children: [_GripLine(), _GripLine(), _GripLine()],
-              ),
-            ),
-          ),
+          ReorderGrip(index: index, color: context.readoutPalette.faint),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -346,20 +336,6 @@ class _ViewRow extends StatelessWidget {
       ),
     );
   }
-}
-
-class _GripLine extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 24,
-    height: 3,
-    decoration: BoxDecoration(
-      color: context.readoutPalette.faint,
-      borderRadius: BorderRadius.circular(2),
-    ),
-  );
 }
 
 /// The board's switch, 96 x 52: ink with a dark knob at the right when on,

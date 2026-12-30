@@ -1,8 +1,9 @@
 /*
  * engine_decode.c — the app's one audio-file decoder (#1200 Part 2, plan
  * review M2/M3): WAV and MP3 through miniaudio's built-in decoders, band-
- * limited rate conversion, a streaming probe, and the memory guard that
- * keeps a decode from pushing the appliance into the OOM killer.
+ * limited rate conversion and a streaming probe. A decode that would not leave
+ * LE_MEM_RESERVE_BYTES free, and a whole file the room for the sounds of the
+ * instruments too, is refused (engine_memory.h).
  *
  * Every function here runs on a control or worker thread (in practice a
  * Dart background isolate), never on the audio thread, and touches no
@@ -39,6 +40,7 @@
 #include <string.h>
 
 #include "engine_core.h"
+#include "engine_memory.h"
 #include "engine_private.h"
 #include "miniaudio.h"
 #include "halfband.h"
@@ -68,44 +70,8 @@ static int64_t le_file_bytes(const char* path) {
 }
 
 #ifdef LE_NATIVE_TESTS
-int64_t (*le_test_mem_available_hook)(void) = NULL;
 int64_t le_test_decode_budget = 0;
 #endif
-
-/* ---- the memory guard ---- */
-
-/* Bytes the kernel says can be allocated without swapping, or -1 when
- * unknown (not Linux, or /proc unreadable): unknown is not refused, as on a
- * desktop development build. */
-static int64_t le_mem_available(void) {
-#ifdef LE_NATIVE_TESTS
-  if (le_test_mem_available_hook != NULL) return le_test_mem_available_hook();
-#endif
-#if defined(__linux__)
-  FILE* f = fopen("/proc/meminfo", "r");
-  if (f == NULL) return -1;
-  char line[128];
-  int64_t kb = -1;
-  while (fgets(line, sizeof(line), f) != NULL) {
-    long long v = 0;
-    if (sscanf(line, "MemAvailable: %lld kB", &v) == 1) {
-      kb = (int64_t)v;
-      break;
-    }
-  }
-  fclose(f);
-  return kb < 0 ? -1 : kb * 1024;
-#else
-  return -1;
-#endif
-}
-
-/* Whether [bytes] more can be allocated and still leave LE_MEM_RESERVE_BYTES
- * for loops, capture and the system. */
-static int le_mem_allows(int64_t bytes) {
-  const int64_t avail = le_mem_available();
-  return avail < 0 || avail - bytes >= LE_MEM_RESERVE_BYTES;
-}
 
 /* ---- offline sample-rate conversion ----
  *
@@ -154,6 +120,25 @@ int64_t le_resample_frames(int64_t in_frames, int32_t in_rate,
   return in_frames * (int64_t)out_rate / (int64_t)in_rate;
 }
 
+void le_resample_row(double r, int32_t half, double frac, float* row) {
+  const double i0_beta = le_rs_bessel_i0(LE_RS_BETA);
+  const int32_t taps = 2 * half;
+  double sum = 0.0;
+  for (int32_t j = 0; j < taps; ++j) {
+    const double x = (double)(j - half + 1) - frac;
+    const double u = x / half;
+    double w = 0.0;
+    if (u > -1.0 && u < 1.0) {
+      const double px = M_PI * r * x;
+      const double sinc = x == 0.0 ? 1.0 : sin(px) / px;
+      w = r * sinc * le_rs_bessel_i0(LE_RS_BETA * sqrt(1.0 - u * u)) / i0_beta;
+    }
+    row[j] = (float)w;
+    sum += w;
+  }
+  for (int32_t j = 0; j < taps; ++j) row[j] = (float)(row[j] / sum);
+}
+
 /* Converts [out_frames] outputs starting at index [out_first] of the output
  * grid, from [in_frames] inputs whose first is frame [in_origin] of the
  * source (both grids start together at frame 0). The whole-file case is
@@ -182,25 +167,8 @@ static int32_t le_resample_span(const float* in, int32_t in_stride,
    * position is i + k / phases. */
   float* table = (float*)malloc((size_t)phases * (size_t)taps * sizeof(float));
   if (table == NULL) return LE_ERR_CAPACITY;
-  const double i0_beta = le_rs_bessel_i0(LE_RS_BETA);
   for (int64_t k = 0; k < phases; ++k) {
-    const double frac = (double)k / (double)phases;
-    double sum = 0.0;
-    float* row = table + k * taps;
-    for (int32_t j = 0; j < taps; ++j) {
-      const double x = (double)(j - half + 1) - frac;
-      const double u = x / half;
-      double w = 0.0;
-      if (u > -1.0 && u < 1.0) {
-        const double px = M_PI * r * x;
-        const double sinc = x == 0.0 ? 1.0 : sin(px) / px;
-        w = r * sinc * le_rs_bessel_i0(LE_RS_BETA * sqrt(1.0 - u * u)) /
-            i0_beta;
-      }
-      row[j] = (float)w;
-      sum += w;
-    }
-    for (int32_t j = 0; j < taps; ++j) row[j] = (float)(row[j] / sum);
+    le_resample_row(r, half, (double)k / (double)phases, table + k * taps);
   }
   for (int64_t t = 0; t < out_frames; ++t) {
     const int64_t num = (out_first + t) * (int64_t)in_rate;
@@ -797,7 +765,9 @@ int32_t le_backing_decode_file(const char* path, int32_t sample_rate,
   const int64_t out_estimate = size * (int64_t)sample_rate / s.rate + 1;
   int64_t peak = size * ch + 2 * out_estimate;
   if (k > 0 && size * ch + size / 2 + 1 > peak) peak = size * ch + size / 2 + 1;
-  if (!le_mem_allows(peak * (int64_t)sizeof(float))) {
+  /* A whole file is there to stay; a part of one is a preview, soon gone. */
+  if (!le_mem_wait(peak * (int64_t)sizeof(float),
+                   whole ? LE_MEM_FOR_SOUNDS : 0)) {
     rc = LE_ERR_CAPACITY;
     goto done;
   }

@@ -1,0 +1,257 @@
+import 'dart:async';
+
+import 'package:bloc_test/bloc_test.dart';
+import 'package:companion/connect/cubit/connect_cubit.dart';
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:console_repository/console_repository.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _MockConsole extends Mock implements ConsoleRepository;
+
+class _MockClock extends Mock implements ConsoleClock;
+
+const _address = ConsoleAddress('192.168.1.20', 7346);
+const _known = KnownConsole(id: 'a', name: 'Segno', address: _address);
+const _found = FoundConsole(name: 'segno', host: '192.168.1.20', port: 7346);
+const _pairing = ConsoleToPair(address: _address, name: 'Segno');
+const _online = ConsoleState(
+  link: ConsoleLinkStatus.online,
+  console: _known,
+  known: [_known],
+);
+
+void main() {
+  group(ConnectCubit, () {
+    late _MockConsole console;
+    late StreamController<ConsoleState> states;
+    late StreamController<List<FoundConsole>> found;
+
+    setUpAll(() => registerFallbackValue(_address));
+
+    setUp(() {
+      console = _MockConsole();
+      states = StreamController();
+      found = StreamController();
+      when(() => console.state).thenReturn(const ConsoleState());
+      when(() => console.states).thenAnswer((_) => states.stream);
+      when(() => console.found).thenAnswer((_) => found.stream);
+      when(() => console.connect(any())).thenAnswer((_) async {});
+      when(() => console.forget(any())).thenAnswer((_) async {});
+    });
+
+    ConnectCubit build() => ConnectCubit(console: console);
+
+    void answers({String id = 'a', int protocol = kCompanionProtocolVersion}) =>
+        when(() => console.hello(any())).thenAnswer(
+          (_) async => HelloReply(
+            consoleId: id,
+            consoleName: 'Segno',
+            pairing: true,
+            protocol: protocol,
+          ),
+        );
+
+    void pairs(Future<void> Function() answer) => when(
+      () => console.pair(
+        any(),
+        code: any(named: 'code'),
+        deviceName: any(named: 'deviceName'),
+      ),
+    ).thenAnswer((_) => answer());
+
+    Matcher at({ConsoleToPair? pairing, ConnectTrouble? trouble}) =>
+        isA<ConnectState>()
+            .having((state) => state.isBusy, 'isBusy', isFalse)
+            .having((state) => state.pairing, 'pairing', pairing)
+            .having((state) => state.trouble, 'trouble', trouble);
+
+    final busy = isA<ConnectState>().having(
+      (state) => state.isBusy,
+      'isBusy',
+      isTrue,
+    );
+
+    blocTest<ConnectCubit, ConnectState>(
+      'asks a new console for its code',
+      setUp: answers,
+      build: build,
+      act: (connect) => connect.choose(_address),
+      expect: () => [busy, at(pairing: _pairing)],
+      verify: (_) => verifyNever(() => console.connect(any())),
+    );
+
+    blocTest<ConnectCubit, ConnectState>(
+      'needs no code for a console it knows, and is done once that is online',
+      setUp: () {
+        answers();
+        when(() => console.state).thenReturn(
+          const ConsoleState(link: ConsoleLinkStatus.lost, known: [_known]),
+        );
+      },
+      build: build,
+      act: (connect) async {
+        await connect.choose(_address);
+        states.add(_online);
+      },
+      expect: () => [
+        busy,
+        at(),
+        const ConnectState(console: _online, isDone: true),
+      ],
+      verify: (_) => verify(() => console.connect(_address)).called(1),
+    );
+
+    blocTest<ConnectCubit, ConnectState>(
+      'is not done by a link that nobody asked for here',
+      build: build,
+      act: (_) => states.add(_online),
+      expect: () => [const ConnectState(console: _online)],
+    );
+
+    for (final (protocol, trouble) in const [
+      (kCompanionProtocolVersion + 1, ConnectTrouble.appTooOld),
+      (kCompanionProtocolVersion - 1, ConnectTrouble.consoleTooOld),
+    ]) {
+      blocTest<ConnectCubit, ConnectState>(
+        'says which side to update for version $protocol',
+        setUp: () => answers(protocol: protocol),
+        build: build,
+        act: (connect) => connect.choose(_address),
+        expect: () => [busy, at(trouble: trouble)],
+      );
+    }
+
+    for (final (exception, announces, trouble) in const [
+      (NoConsole(), false, ConnectTrouble.noAnswer),
+      (NoConsole(), true, ConnectTrouble.turnedOff),
+      (BadReply(), false, ConnectTrouble.notSegno),
+    ]) {
+      blocTest<ConnectCubit, ConnectState>(
+        'says $trouble for $exception, announced: $announces',
+        setUp: () => when(() => console.hello(any())).thenThrow(exception),
+        seed: () => ConnectState(found: [if (announces) _found]),
+        build: build,
+        act: (connect) => connect.choose(_address),
+        expect: () => [busy, at(trouble: trouble)],
+      );
+    }
+
+    blocTest<ConnectCubit, ConnectState>(
+      'asks nobody for what is no address',
+      build: build,
+      act: (connect) => connect.chooseTyped('my segno'),
+      expect: () => [at(trouble: ConnectTrouble.badAddress)],
+      verify: (_) => verifyNever(() => console.hello(any())),
+    );
+
+    blocTest<ConnectCubit, ConnectState>(
+      'drops the answer of a console that is not wanted any more',
+      setUp: () => when(() => console.hello(any())).thenAnswer(
+        (_) => Future.delayed(
+          const Duration(milliseconds: 5),
+          () => throw const NoConsole(),
+        ),
+      ),
+      build: build,
+      act: (connect) async {
+        final asked = connect.choose(_address);
+        await connect.tryPretend();
+        await asked;
+      },
+      expect: () => [busy, at()],
+      verify: (_) =>
+          verify(() => console.connect(ConsoleAddress.pretend)).called(1),
+    );
+
+    blocTest<ConnectCubit, ConnectState>(
+      'pairs with the code, as this device',
+      setUp: () => pairs(() async {}),
+      seed: () => const ConnectState(pairing: _pairing),
+      build: build,
+      act: (connect) async {
+        await connect.pair(code: '123456', deviceName: 'iPad');
+        states.add(_online);
+      },
+      expect: () => [
+        busy,
+        at(),
+        const ConnectState(console: _online, isDone: true),
+      ],
+      verify: (_) => verify(
+        () => console.pair(_address, code: '123456', deviceName: 'iPad'),
+      ).called(1),
+    );
+
+    for (final (exception, trouble) in const <(Exception, ConnectTrouble)>[
+      (WrongCode(), ConnectTrouble.wrongCode),
+      (PairingClosed(), ConnectTrouble.noCodeShown),
+      (SlowDown(), ConnectTrouble.tooFast),
+      (NoConsole(), ConnectTrouble.noAnswer),
+      (BadReply(), ConnectTrouble.notSegno),
+      (TokenStoreException(), ConnectTrouble.notKept),
+    ]) {
+      blocTest<ConnectCubit, ConnectState>(
+        'stays at the code and says $trouble for $exception',
+        setUp: () => pairs(() async => throw exception),
+        seed: () => const ConnectState(pairing: _pairing),
+        build: build,
+        act: (connect) => connect.pair(code: '123456', deviceName: 'iPad'),
+        expect: () => [busy, at(pairing: _pairing, trouble: trouble)],
+      );
+    }
+
+    test('starts at the code of a console that forgot this device', () async {
+      when(() => console.state).thenReturn(
+        const ConsoleState(
+          link: ConsoleLinkStatus.refused,
+          refusal: ConsoleRefusal.forgotten,
+          console: _known,
+        ),
+      );
+      final connect = build();
+      expect(connect.state.pairing, _pairing);
+
+      connect.back();
+      expect(connect.state.pairing, isNull);
+      connect.pairAgain();
+      expect(connect.state.pairing, _pairing);
+      await connect.close();
+    });
+
+    test('lists a console once that is known and on the network', () {
+      const other = FoundConsole(name: 'segno-2', host: '10.0.0.2', port: 7346);
+      const state = ConnectState(
+        console: ConsoleState(known: [_known]),
+        found: [_found, other],
+      );
+      expect(state.strangers, [other]);
+    });
+
+    testWidgets('has looked long after ten seconds', (tester) async {
+      final connect = build();
+      await tester.pump(const Duration(seconds: 9));
+      expect(connect.state.lookedLong, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+      expect(connect.state.lookedLong, isTrue);
+      await connect.close();
+    });
+
+    testWidgets('says how long the link takes only when asked', (tester) async {
+      final clock = _MockClock();
+      when(() => console.clock).thenReturn(clock);
+      when(() => clock.roundTrip).thenReturn(9000);
+      when(() => console.states).thenAnswer((_) => const Stream.empty());
+      when(() => console.found).thenAnswer((_) => const Stream.empty());
+      final silent = build();
+      final connect = ConnectCubit(console: console, measures: true);
+      expect(connect.state.roundTrip, 9000);
+      when(() => clock.roundTrip).thenReturn(4000);
+      await tester.pump(const Duration(seconds: 1));
+      expect(connect.state.roundTrip, 4000);
+      expect(silent.state.roundTrip, isNull);
+      await connect.close();
+      await silent.close();
+    });
+  });
+}

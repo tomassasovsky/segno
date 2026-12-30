@@ -7,18 +7,55 @@ import 'package:ableton_preset/ableton_preset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
+import 'package:instrument_repository/src/sample_warp.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
+import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
 
 import 'helpers/presets.dart';
+import 'helpers/warped_zone.dart';
+
+/// An engine that answers [refusal] to a rack that holds anything. While
+/// [refusesResponses], effects with an impulse response do not fit, and the
+/// slot plays without any.
+class _RefusingEngine extends MockAudioEngine {
+  le.EngineResult? refusal;
+  bool refusesResponses = false;
+
+  /// How many effects a slot played after each hand-over.
+  final playedEffects = <int>[];
+
+  @override
+  le.EngineResult setInstrumentEffects({
+    required int slot,
+    required List<InstrumentEffectValues> effects,
+  }) {
+    playedEffects.add(effects.length);
+    if (!refusesResponses || effects.every((effect) => effect.sound == null)) {
+      return super.setInstrumentEffects(slot: slot, effects: effects);
+    }
+    playedEffects.last = 0;
+    super.setInstrumentEffects(slot: slot, effects: const []);
+    return le.EngineResult.capacity;
+  }
+
+  @override
+  le.EngineResult setInstrumentRack({
+    required int slot,
+    required List<InstrumentRackChain> chains,
+  }) => switch (refusal) {
+    final refusal? when chains.isNotEmpty => refusal,
+    _ => super.setInstrumentRack(slot: slot, chains: chains),
+  };
+}
 
 /// Instruments that play a Live device's sound (SEG-109).
 void main() {
-  late MockAudioEngine engine;
+  late _RefusingEngine engine;
   late StreamController<EngineSnapshot> snapshots;
   late InstrumentRepository repository;
 
   setUp(() {
-    engine = MockAudioEngine()..start(MockAudioEngine().defaultConfig);
+    engine = _RefusingEngine()..start(MockAudioEngine().defaultConfig);
     snapshots = StreamController<EngineSnapshot>();
     repository = InstrumentRepository(
       engine: engine,
@@ -103,6 +140,13 @@ void main() {
       expect(repository.state.deviceDrafts, isEmpty);
     },
   );
+
+  test('a sound under another name plays the same', () {
+    final sound = driftSound();
+    final named = sound.named('Another');
+    expect(named.presetName, 'Another');
+    expect(named.named(sound.presetName), sound);
+  });
 
   test('several parameters drafted together are sent together', () async {
     final sound = driftSound();
@@ -570,6 +614,29 @@ void main() {
       expect(engine.simulatedSampleZones(2), isEmpty);
     });
 
+    test('hands the engine how a warped zone follows the tempo', () async {
+      final (player, ticks) = await start(
+        (place) async => LiveSample(
+          channels: 1,
+          sampleRate: 48000,
+          int16: Int16List(48000),
+          onsets: const [0, 12000],
+        ),
+      );
+      final plain = zone('Samples/A.wav');
+      final warped = SampleZone(
+        place: plain.place,
+        values: {...plain.values, ...warpSettings(warpStored())!},
+      );
+      player.apply(copyOf(sound([plain, warped])));
+      await settle(ticks);
+      final sent = engine.simulatedSampleZones(2);
+      expect(sent.first.warp, isNull);
+      expect(sent.last.warp!.frames, [0, 24000]);
+      expect(sent.last.warp!.onsets, [0, 12000]);
+      expect(sent.last.settings, sent.first.settings);
+    });
+
     test("Sampler plays each zone's own loop, over the whole sample", () async {
       final (player, ticks) = await start(
         (place) async =>
@@ -745,6 +812,45 @@ void main() {
         expect(handed()!.channels, 4);
       });
 
+      test('that does not fit leaves the slot without effects until it does, '
+          'also when it is read again each time', () async {
+        // Longer than the player keeps: each file pushes out the other.
+        final long = LiveSample(
+          channels: 2,
+          sampleRate: 44100,
+          float32: Float32List(9 << 20),
+        );
+        final (player, ticks) = await start((_) async => long);
+        engine.refusesResponses = true;
+        player.apply(copyOf(reverb(['Samples/L.wav', 'Samples/R.wav'])));
+        await settle(ticks);
+        engine.playedEffects.clear();
+        await settle(ticks);
+        await settle(ticks);
+        expect(engine.playedEffects, equals([0, 0]));
+        engine.refusesResponses = false;
+        await settle(ticks);
+        expect(handed()!.channels, equals(4));
+      });
+
+      test('that did not fit does not keep other effects from playing while '
+          'their file is read', () async {
+        final gate = Completer<void>();
+        final (player, ticks) = await start((place) async {
+          if (place == 'Samples/R.wav') await gate.future;
+          return stereo;
+        });
+        engine.refusesResponses = true;
+        player.apply(copyOf(reverb(['Samples/L.wav'])));
+        await settle(ticks);
+        expect(engine.simulatedEffects(2), isEmpty);
+        player.apply(copyOf(reverb(['Samples/R.wav'])));
+        await settle(ticks);
+        expect(engine.simulatedEffects(2), hasLength(1));
+        gate.complete();
+        await settle(ticks);
+      });
+
       test('read too late, the effects asked for since stand', () async {
         final gate = Completer<void>();
         final (player, ticks) = await start((place) async {
@@ -797,7 +903,7 @@ void main() {
     });
   });
 
-  group('a drum sampler', () {
+  group('a device with pads', () {
     final impulse = abletonDevices['InstrumentImpulse']!;
     final values = {
       for (final range in impulse.parameters) range.name: range.min,
@@ -852,7 +958,7 @@ void main() {
       await settle();
       expect(engine.simulatedDevice(2), InstrumentDevice.impulse);
       expect(engine.simulatedDeviceValues(2), impulse.engineValues(sound));
-      final sent = engine.simulatedImpulseSamples(2).single;
+      final sent = engine.simulatedPadSamples(2).single;
       expect(sent.pad, 3);
       expect(sent.start, 5);
       expect(sent.end, 900.5);
@@ -865,22 +971,266 @@ void main() {
       engine.instrumentCalls.clear();
       player.apply(copyOf(sound.withValues({...sound.values})));
       await settle();
-      expect(engine.instrumentCalls, isNot(contains('setImpulseSamples')));
+      expect(engine.instrumentCalls, isNot(contains('setPadSamples')));
       // An engine that starts over is handed them again.
       engine.resetSimulatedInstruments();
       await settle();
-      expect(engine.instrumentCalls, contains('setImpulseSamples'));
-      expect(engine.simulatedImpulseSamples(2), hasLength(1));
+      expect(engine.instrumentCalls, contains('setPadSamples'));
+      expect(engine.simulatedPadSamples(2), hasLength(1));
       // A slot sent without a sample it names is sent again once it can
       // be read.
       held.add('Samples/Lost.wav');
       await player.retryMissingSamples();
       await settle();
-      expect(engine.simulatedImpulseSamples(2), hasLength(2));
+      expect(engine.simulatedPadSamples(2), hasLength(2));
+      // A slot that plays another device with pads hands them to it.
+      final cell = abletonDevices['DrumCell']!;
+      player.apply(
+        copyOf(
+          AbletonSound(
+            device: 'DrumCell',
+            presetName: 'Kick',
+            values: {
+              for (final range in cell.parameters) range.name: range.min,
+            },
+            zones: const [
+              SampleZone(place: 'Samples/Kick.wav', values: {'Slot': 0}),
+            ],
+          ),
+        ),
+      );
+      await settle();
+      const drumSampler = InstrumentDevice.drumSampler;
+      expect(engine.simulatedDevice(2), drumSampler);
+      expect(engine.simulatedPadSamples(2), isEmpty);
+      final kick = engine.simulatedPadSamples(2, device: drumSampler).single;
+      expect(kick.pad, 0);
+      expect(kick.int16, hasLength(8));
       // A slot that plays another device lets its samples go.
       player.apply(copyOf(driftSound()));
       await settle();
-      expect(engine.simulatedImpulseSamples(2), isEmpty);
+      expect(engine.simulatedPadSamples(2, device: drumSampler), isEmpty);
+    });
+  });
+
+  group('a rack', () {
+    final held = <String>{};
+    final broken = <String>{};
+    LiveSample? sampleAt(String place) => held.contains(place)
+        ? LiveSample(
+            channels: 2,
+            // One with no rate is none the engine takes.
+            sampleRate: broken.contains(place) ? 0 : 44100,
+            int16: Int16List(8),
+          )
+        : null;
+    late InstrumentRepository player;
+    late StreamController<EngineSnapshot> ticks;
+
+    setUp(() {
+      held
+        ..clear()
+        ..addAll(['Samples/Kick.wav', 'Samples/Hall.wav']);
+      broken.clear();
+      ticks = StreamController<EngineSnapshot>();
+      player = InstrumentRepository(
+        engine: engine,
+        snapshots: ticks.stream,
+        midiCaptures: OpenMidiCaptures(),
+        samples: (place) async => sampleAt(place),
+        wavetables: (name) async => Float32List(kWavetableFrame),
+      );
+    });
+
+    tearDown(() async {
+      await player.dispose();
+      await ticks.close();
+    });
+
+    Future<void> settle() async {
+      ticks.add(engine.snapshot());
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    AbletonSound device(
+      String name, {
+      List<SampleZone> zones = const [],
+      List<String> wavetables = const [],
+    }) => AbletonSound(
+      device: name,
+      presetName: '',
+      values: {
+        for (final range in abletonDevices[name]!.parameters)
+          range.name: range.min,
+      },
+      zones: zones,
+      wavetables: wavetables,
+    );
+    SampleZone zone(String device, String place) => SampleZone(
+      place: place,
+      values: {
+        for (final range in abletonDevices[device]!.zoneParameters)
+          range.name: range.max,
+      },
+    );
+    AbletonSound kit() => AbletonSound(
+      device: 'DrumGroupDevice',
+      presetName: 'Kit',
+      values: const {},
+      chains: [
+        AbletonChain(
+          sound: device(
+            'MultiSampler',
+            zones: [zone('MultiSampler', 'Samples/Kick.wav')],
+          ),
+          pad: const ChainPad(note: 36, plays: 60),
+          output: 0,
+        ),
+        AbletonChain(
+          sound: device(
+            'InstrumentImpulse',
+            zones: [
+              zone('InstrumentImpulse', 'Samples/Kick.wav'),
+              zone('InstrumentImpulse', 'Samples/Lost.wav'),
+            ],
+          ),
+        ),
+        AbletonChain(
+          sound: device('InstrumentVector', wavetables: const ['', 'Saw']),
+        ),
+        AbletonChain(
+          sound: device(
+            'DrumCell',
+            zones: [zone('DrumCell', 'Samples/Kick.wav')],
+          ),
+        ),
+      ],
+      returns: [
+        AbletonReturn(
+          effects: [
+            AbletonEffect(
+              device: 'Hybrid',
+              values: effectOf('Hybrid').values,
+              samples: const ['Samples/Hall.wav'],
+            ),
+          ],
+        ),
+      ],
+      effects: [effectOf('Reverb')],
+    );
+
+    test('is handed over with all it plays, once', () async {
+      final sound = kit();
+      expect(player.plays(sound), isTrue);
+      expect(player.apply(copyOf(sound)), EngineResult.ok);
+      await settle();
+      expect(engine.simulatedDevice(2), InstrumentDevice.rack);
+      expect(engine.simulatedEffects(2), hasLength(1));
+      final [kick, pads, table, cell, hall] = engine.simulatedRack(2);
+      expect(kick.zones.single.int16, hasLength(8));
+      expect(kick.samples, isEmpty);
+      expect(kick.out, 0);
+      expect(pads.zones, isEmpty);
+      expect(pads.samples, hasLength(1));
+      expect(
+        [for (final table in table.wavetables) table.length],
+        [0, kWavetableFrame],
+      );
+      expect(cell.zones, isEmpty);
+      expect(cell.samples.single.pad, 0);
+      expect(hall.effects.single.sound!.frames, 4);
+      engine.instrumentCalls.clear();
+      await settle();
+      player.apply(copyOf(sound));
+      await settle();
+      expect(engine.instrumentCalls, isNot(contains('setInstrumentRack')));
+
+      // A sample copied in later.
+      await player.retryMissingSamples();
+      expect(engine.instrumentCalls, isNot(contains('setInstrumentRack')));
+      held.add('Samples/Lost.wav');
+      await player.retryMissingSamples();
+      await settle();
+      expect(engine.simulatedRack(2)[1].samples, hasLength(2));
+
+      // An engine that starts over is handed it again.
+      engine.resetSimulatedInstruments();
+      await settle();
+      expect(engine.instrumentCalls, contains('setInstrumentRack'));
+
+      // A slot that plays another device lets it go.
+      player.apply(copyOf(driftSound()));
+      await settle();
+      expect(engine.simulatedRack(2), isEmpty);
+    });
+
+    test('plays without a sample the engine does not take', () async {
+      held.add('Samples/Lost.wav');
+      broken.add('Samples/Kick.wav');
+      player.apply(copyOf(kit()));
+      await settle();
+      final [kick, pads, _, _, _] = engine.simulatedRack(2);
+      expect(kick.zones, isEmpty);
+      expect(pads.samples, hasLength(1));
+    });
+
+    test('the engine has no memory for stops the one before', () async {
+      player.apply(copyOf(kit()));
+      await settle();
+      expect(engine.simulatedRack(2), isNotEmpty);
+      engine.refusal = le.EngineResult.capacity;
+      final second = AbletonSound(
+        device: 'InstrumentGroupDevice',
+        presetName: 'Two',
+        values: const {},
+        chains: [AbletonChain(sound: driftSound())],
+      );
+      player.apply(copyOf(second));
+      await settle();
+      expect(engine.simulatedRack(2), isEmpty);
+      // It is not copied over again, but one an engine that was not running
+      // did not take is.
+      engine.refusal = null;
+      await settle();
+      expect(engine.simulatedRack(2), isEmpty);
+      engine.refusal = le.EngineResult.notRunning;
+      player.apply(copyOf(kit()));
+      await settle();
+      expect(engine.simulatedRack(2), isEmpty);
+      engine.refusal = null;
+      await settle();
+      expect(engine.simulatedRack(2), hasLength(5));
+    });
+
+    test('asked for while another is read, the last stands', () async {
+      await settle();
+      final first = kit();
+      final second = AbletonSound(
+        device: 'InstrumentGroupDevice',
+        presetName: 'Two',
+        values: const {},
+        chains: [AbletonChain(sound: driftSound())],
+      );
+      player
+        ..apply(copyOf(first))
+        ..apply(copyOf(second));
+      await settle();
+      expect(engine.simulatedRack(2), hasLength(1));
+    });
+
+    test('with a part this build does not play is silent', () async {
+      const wrong = AbletonSound(
+        device: 'DrumGroupDevice',
+        presetName: 'Kit',
+        values: {'On': 1},
+      );
+      expect(player.plays(wrong), isFalse);
+      player.apply(copyOf(wrong));
+      await settle();
+      expect(engine.simulatedDevice(2), isNull);
+      expect(player.state.unavailable, {'a'});
     });
   });
 

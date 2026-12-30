@@ -58,20 +58,28 @@ String? controlActionDetail(AppLocalizations l10n, ControlAction action) =>
         InteractionMode.reverse ||
         InteractionMode.speed ||
         InteractionMode.transpose ||
+        InteractionMode.quantize ||
         InteractionMode.backing ||
         InteractionMode.tuner ||
         InteractionMode.sessions => null,
       },
       CommandAction(:final command) => switch (command) {
+        ControlCommand.playAll => l10n.actionHelpPlayAll,
         ControlCommand.cutSound => l10n.actionHelpCutSound,
         ControlCommand.recordPerformance => l10n.actionHelpRecordPerformance,
         ControlCommand.nextBank => l10n.actionHelpNextBank,
         ControlCommand.newLoop => l10n.actionHelpNewSession,
         ControlCommand.backingEnd => l10n.actionHelpBackingEnd,
+        ControlCommand.songNext ||
+        ControlCommand.songPrevious => l10n.actionHelpSong,
+        ControlCommand.instrumentNext => l10n.actionHelpInstrumentNext,
+        ControlCommand.instrumentPrevious => l10n.actionHelpInstrumentPrevious,
         _ => null,
       },
       TrackPedalAction() => l10n.actionHelpTrackPedal,
       TrackOperationAction(:final operation) => switch (operation) {
+        TrackOperation.play => l10n.actionHelpPlayTrack,
+        TrackOperation.stop => l10n.actionHelpStopTrack,
         TrackOperation.fade => l10n.actionHelpFade,
         TrackOperation.peel => l10n.actionHelpPeel,
         TrackOperation.multiply => l10n.actionHelpMultiply,
@@ -145,6 +153,7 @@ String controlActionGroupLabel(
   ControlActionGroup.fx => l10n.actionGroupFx,
   ControlActionGroup.backing => l10n.actionGroupBacking,
   ControlActionGroup.sessions => l10n.actionGroupSessions,
+  ControlActionGroup.setlist => l10n.actionGroupSetlist,
   ControlActionGroup.instruments => l10n.actionGroupInstruments,
 };
 
@@ -176,6 +185,7 @@ String _modeLabel(AppLocalizations l10n, InteractionMode mode) =>
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.transpose => l10n.actionModeTranspose,
+      InteractionMode.quantize => l10n.loopQuantizeTitle,
       InteractionMode.tempo => l10n.actionModeTempo,
       InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.backing => l10n.actionModeBacking,
@@ -190,6 +200,7 @@ String _commandLabel(AppLocalizations l10n, ControlCommand command) =>
     switch (command) {
       ControlCommand.recordPlay => l10n.actionRecordPlay,
       ControlCommand.stop => l10n.actionStop,
+      ControlCommand.playAll => l10n.actionPlayAll,
       ControlCommand.undo => l10n.actionUndo,
       ControlCommand.redo => l10n.actionRedo,
       ControlCommand.clearAll => l10n.actionClearAll,
@@ -213,12 +224,18 @@ String _commandLabel(AppLocalizations l10n, ControlCommand command) =>
       ControlCommand.backingRewind => l10n.actionBackingRewind,
       ControlCommand.backingForward => l10n.actionBackingForward,
       ControlCommand.backingEnd => l10n.actionBackingEnd,
+      ControlCommand.songNext => l10n.actionSongNext,
+      ControlCommand.songPrevious => l10n.actionSongPrevious,
+      ControlCommand.instrumentNext => l10n.actionInstrumentNext,
+      ControlCommand.instrumentPrevious => l10n.actionInstrumentPrevious,
     };
 
 String _operationLabel(AppLocalizations l10n, TrackOperation operation) =>
     switch (operation) {
       TrackOperation.mute => l10n.actionOperationMute,
       TrackOperation.solo => l10n.actionOperationSolo,
+      TrackOperation.play => l10n.actionOperationPlay,
+      TrackOperation.stop => l10n.actionOperationStop,
       TrackOperation.clear => l10n.actionOperationClear,
       TrackOperation.undo => l10n.actionOperationUndo,
       TrackOperation.fade => l10n.actionOperationFade,

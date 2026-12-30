@@ -9,15 +9,20 @@ The values Segno's audio repositories share, so the app reads one
 - the looper's modes: `LooperMode`, `RecordTiming`, `GridDivision`,
   `ClickMode`, `PitchMode`, `SpeedFactor` and `TempoSource`;
 - `BackingEnd`, what the backing player does at the end of its file;
-- `AuditionStart`, a session audition's start.
+- `AuditionStart`, a session audition's start;
+- `mixerGainAt` and `mixerTravelFor`, the travel of a level fader.
+
+The companion app draws its faders with the same travel, so a level stands at
+the same height on both screens.
 
 The persisted codes (`ClickMode.code`, `LooperMode.code`, `RecordTiming.code`,
 `GridDivision.code`) are part of the values, because settings store them.
 
 ## Who re-exports them
 
-No app code imports this package. Each audio repository re-exports the values
-its own API uses, from its main library:
+App code imports this package for the fader's travel only, which no
+repository's API uses. Each audio repository re-exports the values its own API
+uses, from its main library:
 
 | Repository               | Re-exports                                                          |
 | ------------------------ | ------------------------------------------------------------------- |

@@ -70,6 +70,7 @@
 #include "engine_fx.h"       /* fx_apply_chain, le_fx_prepare, le_fx_entry_reset,
                               * le_fx_free_octaver — reused verbatim for the wet
                               * pass, not reimplemented */
+#include "engine_memory.h"  /* le_mem_wait: the images it reads (SEG-300) */
 #include "engine_private.h" /* le_engine, le_perf_capture, LE_MAX_TRACKS */
 #include "json_read.h"
 #include "segno_engine_api.h" /* le_command_code, le_command, LE_MAX_LANES */
@@ -181,6 +182,13 @@ struct le_perf_render {
  * only: a 44-byte header, format code 3 = IEEE float, fmt chunk size 16, no
  * extra chunks before `data` — see packages/wav_codec/lib/src/wav.dart. Not a
  * general WAV parser. ---- */
+/* Memory for [samples] of an image, old Undo steps given up for it when it is
+ * short (SEG-300). The render's own thread. */
+static float* le_pr_image_alloc(size_t samples) {
+  const size_t bytes = samples * sizeof(float);
+  return le_mem_wait((int64_t)bytes, 0) ? (float*)malloc(bytes) : NULL;
+}
+
 /* The frame count of a WAV in the fixed format le_pr_read_wav_channel
  * reads, from its header alone; -1 when it does not read. */
 static int32_t le_pr_wav_frames(const char* path) {
@@ -225,7 +233,7 @@ static float* le_pr_read_wav_channel(const char* path, int32_t channel,
   }
   const int32_t total_samples = (int32_t)(data_bytes / sizeof(float));
   const int32_t frames = total_samples / channels;
-  float* mono = (float*)malloc((size_t)frames * sizeof(float));
+  float* mono = le_pr_image_alloc((size_t)frames);
   if (mono == NULL) {
     fclose(f);
     return NULL;
@@ -276,13 +284,15 @@ static float* le_pr_read_layer_lane(const char* path, int32_t frame_count,
     return NULL;
   }
   if (lane >= lane_count) {
-    return (float*)calloc((size_t)frame_count, sizeof(float));
+    float* silent = le_pr_image_alloc((size_t)frame_count);
+    if (silent != NULL) memset(silent, 0, (size_t)frame_count * sizeof(float));
+    return silent;
   }
   const size_t width = (size_t)lane_count + 2 * (size_t)heard_n;
   if ((size_t)frame_count > SIZE_MAX / (sizeof(float) * width)) return NULL;
   FILE* f = fopen(path, "rb");
   if (f == NULL) return NULL;
-  float* all = (float*)malloc((size_t)frame_count * width * sizeof(float));
+  float* all = le_pr_image_alloc((size_t)frame_count * width);
   if (all == NULL) {
     fclose(f);
     return NULL;
@@ -295,7 +305,7 @@ static float* le_pr_read_layer_lane(const char* path, int32_t frame_count,
     free(all);
     return NULL;
   }
-  float* mono = (float*)malloc((size_t)frame_count * sizeof(float));
+  float* mono = le_pr_image_alloc((size_t)frame_count);
   if (mono == NULL) {
     free(all);
     return NULL;
@@ -927,8 +937,10 @@ static float le_pr_segment_sample(const le_pr_segment* seg, uint64_t f,
   const int32_t denom = (seg->bridge_bits >> 16) & 0xff;
   const double g = denom > 0 ? (double)numer / (double)denom : 1.0;
   const float* ob = seg->turn_src != NULL ? seg->turn_src : seg->image;
+  const le_bridge_src rs = le_bridge_buffer(rb);
+  const le_bridge_src os = le_bridge_buffer(ob);
   float bx = 0.0f, by = 0.0f;
-  le_bridge_frame(&br->lane, on, old_on, rb, ob, seg->image_len, &head, g,
+  le_bridge_frame(&br->lane, on, old_on, &rs, &os, seg->image_len, &head, g,
                   index, into, clock, br->offset, br->hop, br->sample_rate,
                   &bx, &by);
   float x =
@@ -976,8 +988,9 @@ static float le_pr_tail_sample(const le_pr_segment* seg, double* index,
   const int32_t numer = (seg->bridge_bits >> 8) & 0xff;
   const int32_t denom = (seg->bridge_bits >> 16) & 0xff;
   const double g = denom > 0 ? (double)numer / (double)denom : 1.0;
+  const le_bridge_src rs = le_bridge_buffer(rb);
   float x = 0.0f, y = 0.0f;
-  le_bridge_frame(&br->lane, 1, 0, rb, NULL, seg->image_len, &head, g, *index,
+  le_bridge_frame(&br->lane, 1, 0, &rs, NULL, seg->image_len, &head, g, *index,
                   0, clock, br->offset, br->hop, br->sample_rate, &x, &y);
   return x;
 }
@@ -1304,7 +1317,7 @@ static int le_pr_apply_transpose(le_pr_track_build* b, uint64_t frame,
   b->next_src_len = 0;
   b->next_bridge = 0;
   if (st != 0 || out_len != last->image_len) {
-    rendered = (float*)malloc((size_t)out_len * sizeof(float));
+    rendered = le_pr_image_alloc((size_t)out_len);
     if (rendered == NULL ||
         le_stretch_render_loop(last->image, last->image_len,
                                out_len, sample_rate,
@@ -3867,7 +3880,8 @@ static void le_pr_channel_seal(le_pr_channel_run* c) {
 
 /* Writes `stems/stems.json` (#1824, docs/formats/performance-manifest-
  * format.md): every lane stem this render published, by track and lane, so
- * a reader lists them rather than guessing which lanes a track had. Written
+ * a reader lists them rather than guessing which lanes a track had, and
+ * `partial` when a stem it should have is missing or wrong. Written
  * under `.part`, synced and published like a stem. Returns 0 when it could
  * not be written: then there is none, a reader finds no stems, and the
  * render reports every track failed. */
@@ -3884,8 +3898,10 @@ static int le_pr_write_stem_index(const char* capture_dir,
   }
   int ok = fprintf(f, "{\"version\":1,\"lanes\":[") > 0;
   int first = 1;
+  int partial = 0;
   for (int i = 0; i < count && ok; ++i) {
     const le_pr_channel_run* c = &runs[i];
+    partial |= !c->ok;
     if (!c->dry_file.published && !c->wet_file.published) continue;
     ok = fprintf(f, "%s{\"channel\":%d,\"lane\":%d", first ? "" : ",",
                  c->channel, c->lane) > 0;
@@ -3900,7 +3916,8 @@ static int le_pr_write_stem_index(const char* capture_dir,
     ok = ok && fputc('}', f) != EOF;
     first = 0;
   }
-  ok = ok && fprintf(f, "]}\n") > 0 && fflush(f) == 0;
+  ok = ok && fprintf(f, "]%s}\n", partial ? ",\"partial\":true" : "") > 0 &&
+       fflush(f) == 0;
 #if defined(_WIN32)
   ok = ok && _commit(_fileno(f)) == 0;
 #else

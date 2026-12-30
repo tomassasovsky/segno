@@ -24,6 +24,7 @@ import 'package:segno_engine/src/plugin_descriptor.dart';
 import 'package:segno_engine/src/selected_render.dart';
 import 'package:segno_engine/src/simulated_clock_sync.dart';
 import 'package:segno_engine/src/simulated_instruments.dart';
+import 'package:segno_engine/src/testing/copied_holds.dart';
 import 'package:segno_engine/src/track_effect.dart';
 import 'package:segno_engine/src/volume_space.dart';
 
@@ -35,7 +36,7 @@ import 'package:segno_engine/src/volume_space.dart';
 /// Instrument slots follow [SimulatedInstruments]: events are recorded and
 /// voices reported, no audio is made.
 class MockAudioEngine
-    with SimulatedInstruments, SimulatedClockSync
+    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
     implements AudioEngine {
   /// Creates a [MockAudioEngine].
   new({
@@ -283,10 +284,13 @@ class MockAudioEngine
     _transposeBypass = false;
     _followTempo = false;
     _pitchMode = PitchMode.unchanged;
+    _loopQuantize = LoopQuantize.off;
+    _loopQuantizeBypass = false;
     for (final track in _tracks) {
       track
         ..followTempoOverride = null
-        ..pitchModeOverride = null;
+        ..pitchModeOverride = null
+        ..loopQuantizeOverride = null;
     }
     _requestResults.clear();
     _perfFrames = 0;
@@ -432,6 +436,8 @@ class MockAudioEngine
       transposeBypass: _transposeBypass,
       followTempo: _followTempo,
       pitchMode: _pitchMode,
+      loopQuantize: _loopQuantize,
+      loopQuantizeBypass: _loopQuantizeBypass,
       mixRevision: _mixRevision,
       isRunning: _running,
       devicePresent: _running,
@@ -882,6 +888,15 @@ class MockAudioEngine
     request: 0,
   );
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) => (
+    result: _running ? EngineResult.invalid : EngineResult.notRunning,
+    request: 0,
+  );
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,
@@ -951,11 +966,14 @@ class MockAudioEngine
     return (result: EngineResult.ok, request: request);
   }
 
-  // Follow tempo and Pitch are settings, admitted whenever configured, so the
-  // mock models them with a receipt. It holds no material, so nothing
-  // retimes (its snapshot's tempoFollow stays free).
+  // Follow tempo, Pitch and Quantize are settings, admitted whenever
+  // configured, so the mock models them with a receipt. It holds no material,
+  // so nothing retimes (its snapshot's tempoFollow stays free) and no track
+  // is corrected.
   bool _followTempo = false;
   PitchMode _pitchMode = PitchMode.unchanged;
+  LoopQuantize _loopQuantize = LoopQuantize.off;
+  bool _loopQuantizeBypass = false;
 
   RequestAdmission _setting(int? channel, bool hasValue, void Function() set) {
     final result = _requireRunning();
@@ -989,6 +1007,24 @@ class MockAudioEngine
           _tracks[channel].pitchModeOverride = mode;
         }
       });
+
+  @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) {
+    if (value != null && (value.amount < 0 || value.amount > 100)) {
+      return (result: EngineResult.invalid, request: 0);
+    }
+    return _setting(channel, value != null, () {
+      if (channel == null) {
+        _loopQuantize = value!;
+      } else {
+        _tracks[channel].loopQuantizeOverride = value;
+      }
+    });
+  }
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) =>
+      _setting(null, true, () => _loopQuantizeBypass = bypassed);
 
   @override
   EngineResult? readRequestResult(int request) =>
@@ -1070,11 +1106,20 @@ class MockAudioEngine
   EngineResult stopTrack({int channel = 0}) => _requireRunning();
 
   @override
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool last = false,
+  }) => _requireRunning();
+
+  @override
   EngineResult spareTail({int channel = 0, int following = 0}) =>
       _requireRunning();
 
   @override
-  EngineResult play({int channel = 0}) => _requireRunning();
+  EngineResult play({int channel = 0, bool aligned = false}) =>
+      _requireRunning();
 
   @override
   EngineResult clear({int channel = 0}) => _requireRunning();
@@ -2035,6 +2080,9 @@ class MockAudioEngine
   Float32List readTrackVisual(int channel) => Float32List(0);
 
   @override
+  Float32List? readLoopNotes(int channel) => Float32List(0);
+
+  @override
   Float32List exportTrack(int channel) => Float32List(0);
 
   @override
@@ -2106,6 +2154,9 @@ class MockAudioEngine
 
   /// The target of the most recent [perfArm] call. `null` until the first.
   PerfTarget? lastPerfTarget;
+
+  @override
+  void perfNoteLoop(int channel, int rev) {}
 
   @override
   EngineResult perfArm(PerfTarget target) {
@@ -2591,6 +2642,7 @@ class _MockTrack {
   int imageRevision = 0;
   bool? followTempoOverride;
   PitchMode? pitchModeOverride;
+  LoopQuantize? loopQuantizeOverride;
 
   _MockLane laneAt(int lane) => _lanes[lane.clamp(0, kMaxLanes - 1)];
 
@@ -2630,6 +2682,7 @@ class _MockTrack {
       imageRevision: imageRevision,
       followTempoOverride: followTempoOverride,
       pitchModeOverride: pitchModeOverride,
+      loopQuantizeOverride: loopQuantizeOverride,
       lanes: lanes,
     );
   }

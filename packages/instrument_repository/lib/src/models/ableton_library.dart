@@ -52,6 +52,7 @@ final class DrivePresets extends PresetPlace {
 /// (`UltraAnalog` is Analog); the element's own name when it has no other.
 String abletonDeviceName(String device) => switch (device) {
   'AudioEffectGroupDevice' => 'Audio Effect Rack',
+  'DrumCell' => 'Drum Sampler',
   'DrumGroupDevice' => 'Drum Rack',
   'InstrumentGroupDevice' => 'Instrument Rack',
   'InstrumentImpulse' => 'Impulse',
@@ -72,8 +73,7 @@ enum PresetUnplayable {
   /// yet".
   deviceNotSupported,
 
-  /// It is a rack holding a device this build does not play, or playing
-  /// several side by side.
+  /// It is a rack holding a device this build does not play.
   rackNotSupported,
 
   /// Its device plays, but the preset uses a part of it this build does not

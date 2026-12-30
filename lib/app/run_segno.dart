@@ -7,6 +7,8 @@ import 'package:backing_repository/backing_repository.dart';
 import 'package:backing_repository/system.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:brightness_repository/system.dart';
+import 'package:companion_repository/companion_repository.dart';
+import 'package:companion_repository/system.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:console_facts_repository/system.dart';
 import 'package:console_services_repository/console_services_repository.dart';
@@ -22,6 +24,7 @@ import 'package:looper_repository/system.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:midi_device_repository/system.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/system.dart';
 import 'package:performance_repository/performance_repository.dart';
@@ -39,8 +42,9 @@ import 'package:segno/app/view/app.dart';
 import 'package:segno/appliance/boot_readiness.dart';
 import 'package:segno/appliance/screen_capture.dart';
 import 'package:segno/bootstrap.dart';
+import 'package:segno/companion/application/companion_console_name.dart';
+import 'package:segno/companion/application/companion_device_store.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_textures.dart';
 import 'package:segno/session_directory.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:session_repository/session_repository.dart';
@@ -122,7 +126,12 @@ Future<void> runSegno(
   // before they are ready draws plain and repaints when they are. After the
   // logfile, so a tile that fails to load leaves a line in it; the readout
   // screen draws no pedal, so it returned above.
-  unawaited(FxStompTextures.instance.load());
+  unawaited(
+    FxStompTextures.instance.load(
+      onError: (asset, error) =>
+          AppLog.error('stomp pedal tile $asset did not load: $error'),
+    ),
+  );
 
   // One engine instance, shared by the looper (which owns its lifecycle) and
   // the other audio repositories. This composition root builds the native
@@ -230,7 +239,7 @@ Future<void> runSegno(
     sources: [ConsoleCtrlSource(pedalRepository)],
   );
   final settings = SettingsRepository(
-    store: SharedPreferencesKeyValueStore(),
+    store: _settingsStore(),
     // The ALSA period count is part of the latency-calibration key: #809 made
     // it move the playback start threshold, so a record offset measured under
     // one period count is stale under another. Only the Linux engine reads
@@ -268,6 +277,15 @@ Future<void> runSegno(
     sessionsRoot: defaultSessionsRoot,
     capturesRoot: defaultExportDirectory,
     diskSpace: (path) async => volumes(path),
+  );
+  final facts = ConsoleFactsRepository(client: consoleFacts, log: AppLog.info);
+  // Phones and tablets over the network, off until the player turns them on.
+  // It opens no port here: the app starts it after its first frame.
+  final companion = CompanionRepository(
+    server: const HttpCompanionServerClient(log: AppLog.warn),
+    store: SettingsCompanionDeviceStore(settings),
+    consoleName: await companionConsoleName(facts: facts, settings: settings),
+    log: AppLog.warn,
   );
   // Where a write may go (#1177): Internal and the USB volumes the image's
   // helper mounts and describes. Capacity is the same engine statvfs; the
@@ -320,7 +338,12 @@ Future<void> runSegno(
   // the per-input routing graph. Runs before the engine-start branch (and so on
   // the mock path and a first launch too), independent of whether a saved audio
   // config exists.
-  await runMonitorMigration(settings);
+  // One whose settings cannot be read now runs again at the next start.
+  try {
+    await runMonitorMigration(settings);
+  } on KeyValueStoreException catch (error, stack) {
+    AppLog.error('monitor migration stopped', error: error, stack: stack);
+  }
 
   // Auto-start the engine and lands directly on the looper (no first-run gate).
   // The mock flavor opens a deterministic default config; the native flavor
@@ -331,12 +354,26 @@ Future<void> runSegno(
   if (startConfig != null) {
     looper.startEngine(startConfig);
   } else {
-    final result = await tryAutoStartEngine(
-      repository: looper,
-      settings: settings,
-      mixSettings: mixSettings,
-    );
-    audioRecoveryConfig = result.recoveryConfig;
+    try {
+      final result = await tryAutoStartEngine(
+        repository: looper,
+        settings: settings,
+        mixSettings: mixSettings,
+      );
+      audioRecoveryConfig = result.recoveryConfig;
+    } on KeyValueStoreException catch (error, stack) {
+      // The settings cannot be read now. The app opens without audio, which
+      // Setup can start.
+      AppLog.error('audio auto-start stopped', error: error, stack: stack);
+    }
+  }
+
+  // For Setup, after the start, which may have saved another one.
+  StoredAudioConfig? savedAudioConfig;
+  try {
+    savedAudioConfig = await settings.loadAudioConfig();
+  } on KeyValueStoreException catch (error, stack) {
+    AppLog.error('saved audio not read', error: error, stack: stack);
   }
 
   // The 7" readout's end of the screen link, on the appliance; the macOS dev
@@ -363,6 +400,7 @@ Future<void> runSegno(
         midiDeviceRepository: midiDeviceRepository,
         pedalRepository: pedalRepository,
         audioRecoveryConfig: audioRecoveryConfig,
+        savedAudioConfig: savedAudioConfig,
         settings: settings,
         mixSettings: mixSettings,
         readout: readout,
@@ -371,6 +409,7 @@ Future<void> runSegno(
         backingRepository: backing,
         instrumentRepository: instruments,
         abletonLibrary: abletonLibrary,
+        companionRepository: companion,
         updates: updates,
         wifi: wifi,
         brightness: BrightnessRepository(client: brightness),
@@ -378,10 +417,13 @@ Future<void> runSegno(
         touchCalibration: TouchCalibrationRepository(
           client: createTouchCalibrationClient(run: runProcess),
         ),
-        consoleFacts: ConsoleFactsRepository(client: consoleFacts),
+        consoleFacts: facts,
         guards: registry,
         storage: storage,
         appliance: appliance,
+        cardSharesTouchController: appliance
+            ? soundCardSharesTouchController
+            : null,
         console: console,
         // The factory effects catalogue, through the app's asset bundle.
         fxCatalogue: FxCatalogueRepository(
@@ -457,6 +499,19 @@ ConsoleServicesRepository consoleServicesFor(
     notify: main ? openNotify() : null,
   );
 }
+
+/// Where the settings are kept. On Linux a file that a full drive or a power
+/// cut leaves whole (SEG-303); elsewhere the platform's own preferences.
+KeyValueStore _settingsStore() => Platform.isLinux
+    ? JsonFileKeyValueStore(
+        syncDirectory: _syncSettingsDirectory,
+        log: AppLog.warn,
+      )
+    : SharedPreferencesKeyValueStore();
+
+/// Off the UI isolate: a dragged fader is saved several times a second.
+Future<void> _syncSettingsDirectory(String path) =>
+    Isolate.run(() => const NativeStorageIo().syncDirectory(path));
 
 /// Flushes the directory [path]'s own entries to disk, so a rename inside it
 /// is durable when this returns, not only once the filesystem next commits.

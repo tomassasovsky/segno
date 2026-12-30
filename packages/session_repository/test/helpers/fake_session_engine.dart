@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/testing.dart';
 
 class _FakeLane {
   int inputChannel = -1;
@@ -68,7 +69,7 @@ class _FakeTrack {
 /// and per-track PCM closely enough to exercise the session repository's
 /// save/load without the native engine.
 class FakeSessionEngine
-    with SimulatedInstruments, SimulatedClockSync
+    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
     implements AudioEngine {
   new({this.channels = 1, this.sampleRate = 48000});
 
@@ -147,6 +148,9 @@ class FakeSessionEngine
   LooperMode looperMode = LooperMode.multi;
   SpeedFactor speed = SpeedFactor.normal;
   bool transposeBypass = false;
+
+  /// Whether every track plays as recorded, its Quantize setting kept.
+  bool loopQuantizeBypass = false;
 
   /// The session-level crowned primary track reported by [snapshot] (B5c,
   /// D18); `-1` = none.
@@ -342,6 +346,7 @@ class FakeSessionEngine
     looperMode: looperMode,
     speed: speed,
     transposeBypass: transposeBypass,
+    loopQuantizeBypass: loopQuantizeBypass,
     primaryTrack: primaryTrack,
     quantize: quantize,
     overdubFeedback: overdubFeedback,
@@ -723,6 +728,13 @@ class FakeSessionEngine
   }) => (result: EngineResult.invalid, request: 0);
 
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) => (result: EngineResult.invalid, request: 0);
+
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,
@@ -771,6 +783,14 @@ class FakeSessionEngine
       (result: EngineResult.invalid, request: 0);
 
   @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
   EngineResult? readRequestResult(int request) => EngineResult.invalid;
 
   @override
@@ -785,11 +805,19 @@ class FakeSessionEngine
 
   @override
   EngineResult stopTrack({int channel = 0}) => EngineResult.ok;
+
+  @override
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool last = false,
+  }) => EngineResult.ok;
   @override
   EngineResult spareTail({int channel = 0, int following = 0}) =>
       EngineResult.ok;
   @override
-  EngineResult play({int channel = 0}) => EngineResult.ok;
+  EngineResult play({int channel = 0, bool aligned = false}) => EngineResult.ok;
   @override
   EngineResult undo({int channel = 0}) => EngineResult.ok;
   @override
@@ -1201,6 +1229,9 @@ class FakeSessionEngine
   EngineResult setOutputEnabled({required int output, required bool enabled}) =>
       EngineResult.ok;
   @override
+  void perfNoteLoop(int channel, int rev) {}
+
+  @override
   EngineResult perfArm(PerfTarget target) => EngineResult.ok;
   @override
   EngineResult perfDisarm() => EngineResult.ok;
@@ -1318,6 +1349,8 @@ class FakeSessionEngine
   Float32List readVisual() => Float32List(0);
   @override
   Float32List readTrackVisual(int channel) => Float32List(0);
+  @override
+  Float32List? readLoopNotes(int channel) => Float32List(0);
   @override
   void dispose() {}
 

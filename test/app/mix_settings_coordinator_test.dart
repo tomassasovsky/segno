@@ -26,6 +26,20 @@ class _Persistence implements MixSettingsPersistence {
   int restores = 0;
 
   @override
+  Future<InterfaceSetup> loadInterface(String device) async => (
+    inputs: const InputSetup.empty(),
+    outputs: const OutputSetup(),
+    disabledOutputs: const <int>{},
+  );
+
+  @override
+  Future<void> saveOutputEnabled(
+    String device, {
+    required int output,
+    required bool enabled,
+  }) async {}
+
+  @override
   Future<String?> read(String device) async => durable;
 
   @override
@@ -595,7 +609,8 @@ void main() {
       gate.complete();
       await replacement;
       expect((await oldMessage).status, MixSettingsStatus.superseded);
-      expect(audio.calls, isNot(contains('setMix')));
+      // Another device brings its own setup, and nothing of the message.
+      if (!switchDevice) expect(audio.calls, isNot(contains('setMix')));
       expect(persistence.candidates, isEmpty);
       expect(
         coordinator.durableSnapshot.trackLevels[0] ?? 1,
@@ -1630,7 +1645,8 @@ void main() {
       audio.calls.clear();
       persistence.writeGate!.complete();
       expect((await operation).status, MixSettingsStatus.superseded);
-      expect(audio.calls, isNot(contains('setMix')));
+      // What is sent is the setup of the new interface, without the edit.
+      expect(audio.lanePan[(0, 0)] ?? 0, 0);
       expect(repository.trackPan(0), 0);
       expect(persistence.durable, 'exact prior durable value');
     },
@@ -1655,4 +1671,46 @@ void main() {
       expect(entered, isTrue);
     },
   );
+
+  group('exclusiveSettled', () {
+    test('completes at once with no exclusive work', () async {
+      await expectLater(coordinator.exclusiveSettled, completes);
+      expect(coordinator.acceptingEdits, isTrue);
+    });
+
+    test('waits for controller work and for what was queued behind it, '
+        'then an edit is accepted', () async {
+      persistence.writeGate = Completer<void>();
+      final sweep = applyTrackLevel(coordinator, .5, channel: 0);
+      var settled = false;
+      final waiting = coordinator.exclusiveSettled.then((_) => settled = true);
+      expect(
+        (await coordinator.setTrackVolume(.7)).status,
+        MixSettingsStatus.superseded,
+      );
+      final gate = Completer<void>();
+      final behind = coordinator.runExclusive(() => gate.future);
+      persistence.writeGate!.complete();
+      expect((await sweep).isOk, isTrue);
+      await pumpEventQueue();
+      expect(settled, isFalse);
+
+      gate.complete();
+      await behind;
+      await waiting;
+      expect(coordinator.acceptingEdits, isTrue);
+      expect((await coordinator.setTrackVolume(.7)).isOk, isTrue);
+      expect(repository.state.tracks[0].volume, .7);
+    });
+
+    test('completes when the exclusive work failed', () async {
+      final failing = coordinator.runExclusive<void>(
+        () async => throw StateError('refused'),
+      );
+      final settled = coordinator.exclusiveSettled;
+      await expectLater(failing, throwsStateError);
+      await expectLater(settled, completes);
+      expect(coordinator.acceptingEdits, isTrue);
+    });
+  });
 }

@@ -48,6 +48,8 @@ design file in [segno-design](https://github.com/tomassasovsky/segno-design).
 - **Performance recording** to multitrack stems, with export to an Ableton
   Live set and a Mac companion app, [Segno Transfer](apps/segno_transfer/README.md),
   to download recordings over the network.
+- **A companion app** for tablets and phones, to mix, play pads, change effects
+  and edit recordings over Wi-Fi ([how to build and pair it](docs/COMPANION.md)).
 - **Control from anywhere on stage:** the built-in footswitches, external
   footswitches and expression pedals on two jacks, and MIDI over USB and DIN.
 - **An appliance that maintains itself:** A/B system updates that roll back on
@@ -115,6 +117,7 @@ flowchart LR
 | [`lib/`](lib) | The Flutter application |
 | [`packages/`](packages) | Repositories, data clients and the audio engine, each with its own README |
 | [`apps/segno_transfer/`](apps/segno_transfer/README.md) | Mac app for downloading performance recordings |
+| [`apps/companion/`](apps/companion/README.md) | The companion app for tablets and phones |
 | [`firmware/`](firmware/README.md) | Console board and LED ring firmware |
 | [`deploy/`](deploy/README.md) | Yocto layer and appliance image configuration |
 | [`docs/`](docs/README.md) | Status, design records and file-format specifications |
@@ -160,7 +163,7 @@ images are published as
 [pre-releases](https://github.com/tomassasovsky/segno/releases). The console
 enclosure is designed and awaiting fabrication. Work is tracked in
 [GitHub Issues](https://github.com/tomassasovsky/segno/issues), and
-[docs/PROGRESS.md](docs/PROGRESS.md) records what has been built.
+[docs/HISTORY.md](docs/HISTORY.md) records what was built before 2026-12-30.
 
 ## Contributing
 

@@ -578,22 +578,22 @@ static void test_peel_pool_eviction(void) {
     le_engine_destroy(e);
   }
   {
-    /* Leg 2: everything beneath a peel's insertion point is evicted, so the
-     * re-inserted LAYER clamps to the bottom. */
+    /* Leg 2: the oldest peel is evicted. The ones above it do not count it any
+     * more, so the overdubs they took come back in the order they were played
+     * in. */
     le_engine* e = make_configured_engine();
     le_track* t = &e->tracks[0];
     record_base_loop(e, 1.0f);
-    peel_pass(e, .5f);
-    peel_pass(e, .5f);
-    CHECK(le_engine_peel(e, 0) == LE_OK);
-    CHECK(le_engine_peel(e, 0) == LE_OK); /* [Pa(2.0, 0), Pb(1.5, 1)], live 1.0 */
+    for (int i = 0; i < 3; ++i) peel_pass(e, .5f);
+    for (int i = 0; i < 3; ++i) CHECK(le_engine_peel(e, 0) == LE_OK);
+    /* [Pa(2.5, 0), Pb(2.0, 1), Pc(1.5, 2)], live 1.0 */
     check_content(e, 1.0f);
-    CHECK(t->undo_count == 2 && t->undo_stack[1].skipped == 1);
+    CHECK(t->undo_count == 3 && t->undo_stack[1].skipped == 1 &&
+          t->undo_stack[2].skipped == 2);
+    const int32_t oldest = t->undo_stack[0].slot;
     CHECK(le_engine_record(e, 0) == LE_OK);
     int passes = 0;
-    while (passes < LE_POOL_SLOTS + 10 &&
-           !(t->undo_stack[0].kind == LE_HIST_PEEL &&
-             t->undo_stack[0].skipped == 1)) {
+    while (passes < LE_POOL_SLOTS + 10 && t->undo_stack[0].slot == oldest) {
       process_const(e, .5f, LOOP_N, out);
       le_engine_get_snapshot(e, &s);
       ++passes;
@@ -601,19 +601,20 @@ static void test_peel_pool_eviction(void) {
     le_engine_record(e, 0);
     drain(e);
     settle_layers(e);
-    CHECK(t->undo_stack[0].kind == LE_HIST_PEEL && t->undo_stack[0].skipped == 1);
     CHECK(peel_slots_unique(t));
     for (int i = 0; i < passes; ++i) {
-      if (t->undo_count <= 1) break;
+      if (t->undo_count <= 2) break;
       CHECK(le_engine_undo(e, 0) == LE_OK);
     }
-    check_content(e, 1.0f);
-    CHECK(t->undo_count == 1 && t->undo_stack[0].kind == LE_HIST_PEEL);
-    CHECK(le_engine_undo(e, 0) == LE_OK); /* Pb: insert clamps to 0 */
-    check_content(e, 1.5f);
-    CHECK(t->undo_count == 1 && t->undo_stack[0].kind == LE_HIST_LAYER);
-    CHECK(le_engine_undo(e, 0) == LE_OK);
-    check_content(e, 1.0f);
+    check_content(e, 1.0f); /* [Pb(2.0, 0), Pc(1.5, 1)] */
+    CHECK(t->undo_count == 2);
+    CHECK(t->undo_stack[0].kind == LE_HIST_PEEL && t->undo_stack[0].skipped == 0);
+    CHECK(t->undo_stack[1].kind == LE_HIST_PEEL && t->undo_stack[1].skipped == 1);
+    const float back[] = {1.5f, 2.0f, 1.5f, 1.0f}; /* Pc, Pb, L(1.5), L(1.0) */
+    for (int i = 0; i < 4; ++i) {
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      check_content(e, back[i]);
+    }
     CHECK(t->undo_count == 0);
     CHECK(peel_slots_unique(t));
     le_engine_destroy(e);
@@ -970,6 +971,42 @@ static void test_peel_history_session_round_trip(void) {
   le_engine_destroy(e);
 }
 
+/* A Session saved when an older Peel is gone opens, also after an Undo of the
+ * next one. One saved before the count was put right (SEG-300) may still count
+ * the Peel that is gone: it opens too, and its overdubs come back in order. */
+static void test_peel_history_session_after_eviction(void) {
+  printf("test_peel_history_session_after_eviction\n");
+  static const float back[] = {1.5f, 2.0f, 1.5f, 1.0f};
+  for (int leg = 0; leg < 3; ++leg) {
+    le_engine* live = make_configured_engine();
+    le_track* t = &live->tracks[0];
+    record_base_loop(live, 1.0f);
+    for (int i = 0; i < 3; ++i) peel_pass(live, .5f);
+    for (int i = 0; i < 3; ++i) CHECK(le_engine_peel(live, 0) == LE_OK);
+    /* [Pa(2.5, 0), Pb(2.0, 1), Pc(1.5, 2)], live 1.0 */
+    le_undo_remove(t, 0, 1);
+    le_publish_undo_depth(t);
+    CHECK(t->undo_stack[0].skipped == 0 && t->undo_stack[1].skipped == 1);
+    if (leg == 1) { /* as it was counted before */
+      t->undo_stack[0].skipped = 1;
+      t->undo_stack[1].skipped = 2;
+    } else if (leg == 2) { /* [L(1.0), Pb(2.0, 0)], live 1.5 */
+      CHECK(le_engine_undo(live, 0) == LE_OK);
+      check_content(live, back[0]);
+    }
+    static peel_saved_history h;
+    peel_save_history(live, &h);
+    le_engine_destroy(live);
+    le_engine* e = peel_recall_history(&h);
+    for (int i = leg == 2; i < 4; ++i) {
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      check_content(e, back[i]);
+    }
+    CHECK(e->tracks[0].undo_count == 0);
+    le_engine_destroy(e);
+  }
+}
+
 /* le_engine_finalize_history is strict: every malformed history is refused
  * before anything is published, and the track stays EMPTY and importable. A
  * redo-side CLEAR point is accepted and redoes as a re-clear. */
@@ -1193,6 +1230,7 @@ static void run_peel_tests(void) {
   test_peel_perf_fact();
   test_peel_stem_parity();
   test_peel_history_session_round_trip();
+  test_peel_history_session_after_eviction();
   test_peel_finalize_history_strict();
   test_peel_finalize_history_shapes();
   test_peel_export_history_raw_split();

@@ -3,15 +3,11 @@ import 'dart:math' as math;
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/model/board_control.dart';
 import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/view/loop_settings/loop_select.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
-
-/// Whether [param] is a choice: a few named positions ([FxParamUnit.choice],
-/// stepped), which its control offers by name rather than as a slider.
-bool fxParamIsChoice(FxParamInfo param) =>
-    param.unit == FxParamUnit.choice && param.isStepped;
 
 /// Built-in parameter [index] of [effect] as a control: its localized name,
 /// and, for a continuous parameter, an [FxParamControl] with its value in its

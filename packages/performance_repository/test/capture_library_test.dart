@@ -51,6 +51,7 @@ void main() {
     int captureFrames = 4800,
     List<int> capturedInputs = const [],
     Map<String, int> files = const {},
+    String? stoppedEarly,
   }) {
     final dir = under.isEmpty ? '$root/$name' : '$root/$under/$name';
     Directory(dir).createSync(recursive: true);
@@ -65,6 +66,7 @@ void main() {
         },
         'parts': ?parts,
         'finalized': finalized,
+        'stopped_early': ?stoppedEarly,
       }),
     );
     for (final entry in files.entries) {
@@ -89,6 +91,15 @@ void main() {
     'bytes': bytes,
     'overs': 0,
   };
+
+  test('stoppedEarlyAt gives the length of a take that stopped by itself '
+      'alone', () {
+    final full = take('perf-20261006-201500', stoppedEarly: 'disk_full');
+    final stopped = take('perf-20261006-201600');
+
+    expect(repo.stoppedEarlyAt(full), const Duration(milliseconds: 100));
+    expect(repo.stoppedEarlyAt(stopped), isNull);
+  });
 
   group('listCaptures', () {
     test('lists finished takes newest first, with the recovered ones kept '

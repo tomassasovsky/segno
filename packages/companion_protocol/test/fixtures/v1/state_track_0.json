@@ -1,0 +1,26 @@
+{
+  "key": "track/0",
+  "value": {
+    "name": "Voz baja",
+    "state": "playing",
+    "gain": 1.0,
+    "pan": -0.25,
+    "muted": false,
+    "parked": false,
+    "inputs": [
+      0,
+      32
+    ],
+    "locked": false,
+    "looks": [
+      {
+        "look": "Reverb",
+        "on": true
+      },
+      {
+        "look": "Echo",
+        "on": false
+      }
+    ]
+  }
+}

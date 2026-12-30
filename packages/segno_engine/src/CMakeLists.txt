@@ -38,9 +38,14 @@ add_library(segno_engine SHARED
   core/engine_heard.c        # the heard image: what a take was heard as (#1713)
   core/engine_heard_tail.c   # the heard image's rendered tails (#1713)
   core/engine_live.c         # the live input through a track's chain (SEG-125)
+  core/engine_own_rate.c     # images kept at the rate they were recorded at (SEG-288)
+  core/engine_own_copy.c     # the converted copies those play from (SEG-288)
   core/engine_mix_heard.c    # the mixer with the heard image compiled in (#1713)
   core/engine_mix_jobs.c     # the mixer whose track chains run as jobs (#1729)
+  core/engine_mix_own.c      # the heard one, reading images at a rate of their own (SEG-288)
+  core/engine_mix_own_jobs.c # the jobs one, reading them too (SEG-288)
   core/engine_render.c       # shared render recipe: Bounce + Save selected audio
+  core/engine_quantize.c     # Quantize: hits, moves and their render (SEG-306)
   core/engine_wav.c          # the one native streaming float WAV writer
   core/engine_backing.c      # backing player buffers + control API (#1200)
   core/engine_workers.c      # effects on more than one core (#1515)
@@ -48,6 +53,9 @@ add_library(segno_engine SHARED
   core/engine_audition.c     # Library audition voice control API (#1178)
   core/engine_instruments.c  # instrument slots, note rings, synth in the callback (#1197)
   core/engine_prefault.c    # background prefaulter ahead of the write head (#900)
+  core/engine_hold.c         # images a save reads while the player plays on (SEG-300)
+  core/engine_memory.c       # what may be taken, and what goes for it (SEG-300)
+  core/engine_take.c         # how long a take can get (SEG-300)
   core/engine_analysis.c     # beat analysis of a free first take (#1936)
   core/engine_clock_send.c   # MIDI clock out and its scheduler thread (#1228)
   core/engine_chords.c       # the chords the Harmonizer sings on (SEG-85)
@@ -77,26 +85,58 @@ add_library(segno_engine SHARED
   core/collision_voice.c     # the Collision device (collision_voice.h, SEG-109)
   core/wavetable_voice.c     # the Wavetable device (wavetable_voice.h, SEG-109)
   core/sampler_voice.c       # the sample player (sampler_voice.h, SEG-109)
-  core/impulse_voice.c       # the drum sampler (impulse_voice.h, SEG-109)
+  core/sampler_warp.c        # its samples stretched to the tempo (sampler_warp.h, SEG-109)
+  core/impulse_voice.c       # the drum pads (impulse_voice.h, SEG-109)
+  core/drum_sampler_voice.c  # Live's Drum Sampler (drum_sampler_voice.h, SEG-109)
+  core/pad_samples.c         # the samples both play (pad_samples.h, SEG-109)
   core/instrument_fx.c       # the effects after an instrument (SEG-109)
+  core/instrument_rack.c     # several instruments side by side (SEG-109)
+  core/instrument_note_fx.c  # the note effects of a rack's chain (SEG-109)
+  core/instrument_note_timed.c  # those that keep time (SEG-109)
+  core/instrument_fx_auto_filter.c
+  core/instrument_fx_auto_pan.c
+  core/instrument_fx_beat_repeat.c
   core/instrument_fx_channel_eq.c
   core/instrument_fx_chorus.c
+  core/instrument_fx_circuits.c
   core/instrument_fx_compressor.c
   core/instrument_fx_convolver.c
+  core/instrument_fx_corpus.c
   core/instrument_fx_delay.c
   core/instrument_fx_drum_buss.c
   core/instrument_fx_echo.c
   core/instrument_fx_eq_eight.c
   core/instrument_fx_eq_three.c
+  core/instrument_fx_erosion.c
+  core/instrument_fx_filter_delay.c
+  core/instrument_fx_gate.c
   core/instrument_fx_glue.c
+  core/instrument_fx_grain_delay.c
   core/instrument_fx_hybrid.c
   core/instrument_fx_hybrid_reverbs.c
   core/instrument_fx_limiter.c
+  core/instrument_fx_multiband.c
+  core/instrument_fx_old_auto_filter.c
+  core/instrument_fx_old_chorus.c
+  core/instrument_fx_old_flanger.c
+  core/instrument_fx_old_phaser.c
+  core/instrument_fx_old_redux.c
+  core/instrument_fx_overdrive.c
+  core/instrument_fx_pedal.c
   core/instrument_fx_phaser.c
   core/instrument_fx_redux.c
+  core/instrument_fx_resonators.c
   core/instrument_fx_reverb.c
+  core/instrument_fx_roar.c
+  core/instrument_fx_roar_shapers.c
   core/instrument_fx_saturator.c
+  core/instrument_fx_shifter.c
+  core/instrument_fx_spectral_resonator.c
+  core/instrument_fx_spectral_time.c
+  core/instrument_fx_tube.c
   core/instrument_fx_utility.c
+  core/instrument_fx_vinyl.c
+  core/instrument_fx_vocoder.c
   core/instrument_devices.c  # the device table (instrument_devices.h)
   core/meld_mix.c            # Meld's output stage (tone, gains)
   core/le_math.c             # the devices' math functions (le_math.h, SEG-109)
@@ -235,14 +275,27 @@ if(NOT MSVC)
   set_source_files_properties(core/collision_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/wavetable_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/sampler_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/sampler_warp.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/impulse_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
-  set_source_files_properties(core/instrument_fx.c core/instrument_fx_channel_eq.c
-    core/instrument_fx_chorus.c core/instrument_fx_compressor.c core/instrument_fx_delay.c
-    core/instrument_fx_drum_buss.c core/instrument_fx_echo.c core/instrument_fx_eq_eight.c
-    core/instrument_fx_eq_three.c core/instrument_fx_glue.c core/instrument_fx_hybrid.c
-    core/instrument_fx_hybrid_reverbs.c core/instrument_fx_limiter.c core/instrument_fx_phaser.c
-    core/instrument_fx_redux.c core/instrument_fx_reverb.c core/instrument_fx_saturator.c
-    core/instrument_fx_utility.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/drum_sampler_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/instrument_fx.c core/instrument_fx_auto_filter.c
+    core/instrument_fx_auto_pan.c core/instrument_fx_beat_repeat.c
+    core/instrument_fx_channel_eq.c core/instrument_fx_chorus.c core/instrument_fx_circuits.c
+    core/instrument_fx_compressor.c core/instrument_fx_corpus.c
+    core/instrument_fx_delay.c core/instrument_fx_drum_buss.c core/instrument_fx_echo.c
+    core/instrument_fx_eq_eight.c core/instrument_fx_eq_three.c core/instrument_fx_erosion.c
+    core/instrument_fx_filter_delay.c core/instrument_fx_gate.c core/instrument_fx_glue.c
+    core/instrument_fx_grain_delay.c core/instrument_fx_hybrid.c
+    core/instrument_fx_hybrid_reverbs.c core/instrument_fx_limiter.c
+    core/instrument_fx_multiband.c core/instrument_fx_old_auto_filter.c
+    core/instrument_fx_old_chorus.c core/instrument_fx_old_flanger.c
+    core/instrument_fx_old_phaser.c core/instrument_fx_old_redux.c
+    core/instrument_fx_overdrive.c core/instrument_fx_pedal.c core/instrument_fx_phaser.c
+    core/instrument_fx_redux.c core/instrument_fx_resonators.c core/instrument_fx_reverb.c
+    core/instrument_fx_roar.c core/instrument_fx_roar_shapers.c core/instrument_fx_saturator.c
+    core/instrument_fx_shifter.c core/instrument_fx_spectral_resonator.c
+    core/instrument_fx_spectral_time.c core/instrument_fx_tube.c core/instrument_fx_utility.c
+    core/instrument_fx_vinyl.c core/instrument_fx_vocoder.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/le_math.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/engine_fx_lx_chord.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()

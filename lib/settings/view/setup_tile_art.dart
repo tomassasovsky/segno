@@ -2,10 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/common/svg_path.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_face.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_pedal.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 import 'package:segno/settings/setup_destination.dart';
 import 'package:segno/theme/theme.dart';
 

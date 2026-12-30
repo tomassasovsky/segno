@@ -76,8 +76,11 @@ enum ControlActionGroup {
   /// Session commands: New session and Save.
   sessions,
 
-  /// Each instrument's button notes and sustain (#1197). Empty while the rig
-  /// has no instrument.
+  /// The songs of the set being played (SEG-309).
+  setlist,
+
+  /// The instrument the keyboard plays, and each instrument's button notes
+  /// and sustain (#1197).
   instruments,
 }
 
@@ -165,6 +168,12 @@ enum TrackOperation {
   /// Solo or unsolo the track.
   solo('solo'),
 
+  /// Play the track again if it is stopped (SEG-201).
+  play('play'),
+
+  /// Stop the track: now, at its end or faded out, as Track stop says.
+  stop('stop'),
+
   /// Erase the track's audio (recoverable through the clear restore point).
   clear('clear'),
 
@@ -226,8 +235,11 @@ enum TrackOperation {
   /// undo steps behind a single stomp. Peel may not for the same reason:
   /// eight edits with eight undo steps behind one stomp. Neither may Multiply
   /// and Divide: eight length edits behind one stomp leave eight undo steps
-  /// too, and most rigs would refuse several of them (#1168).
+  /// too, and most rigs would refuse several of them (#1168). Playing them
+  /// all is [ControlCommand.playAll], and Stop is one track's.
   bool get allowsAllTracks => switch (this) {
+    TrackOperation.play ||
+    TrackOperation.stop ||
     TrackOperation.clear ||
     TrackOperation.peel ||
     TrackOperation.multiply ||
@@ -244,6 +256,9 @@ enum ControlCommand {
 
   /// The Stop action for the current mode.
   stop('command:stop'),
+
+  /// Unmute and play every track that holds audio (SEG-201).
+  playAll('command:play-all'),
 
   /// Undo the latest audio edit on the selected track.
   undo('command:undo'),
@@ -315,7 +330,20 @@ enum ControlCommand {
   backingForward('backing:forward'),
 
   /// Change what happens at the end of the file: Stop, Repeat, Next.
-  backingEnd('backing:end');
+  backingEnd('backing:end'),
+
+  /// Open the next song of the set (SEG-309): once the loops stop, or at once
+  /// when none plays. The same press again takes a waiting song back.
+  songNext('song:next'),
+
+  /// Open the song before the one now, as [songNext] does.
+  songPrevious('song:previous'),
+
+  /// Have the keyboard play the instrument after the one it plays (SEG-308).
+  instrumentNext('instrument:next'),
+
+  /// Have the keyboard play the instrument before the one it plays.
+  instrumentPrevious('instrument:previous');
 
   new(this.key);
 
@@ -462,6 +490,7 @@ final class ModeAction extends ControlAction {
     InteractionMode.reverse => 'reverse',
     InteractionMode.speed => 'speed',
     InteractionMode.transpose => 'transpose',
+    InteractionMode.quantize => 'quantize',
     InteractionMode.tempo => 'tempo',
     InteractionMode.bounce => 'bounce',
     InteractionMode.backing => 'backing',
@@ -507,6 +536,10 @@ final class CommandAction extends ControlAction {
     ControlCommand.backingRewind ||
     ControlCommand.backingForward ||
     ControlCommand.backingEnd => ControlActionGroup.backing,
+    ControlCommand.songNext ||
+    ControlCommand.songPrevious => ControlActionGroup.setlist,
+    ControlCommand.instrumentNext ||
+    ControlCommand.instrumentPrevious => ControlActionGroup.instruments,
     // Speed applies to every recorded track at once.
     _ when command.speedFactor != null => ControlActionGroup.allTracks,
     _ => ControlActionGroup.transport,

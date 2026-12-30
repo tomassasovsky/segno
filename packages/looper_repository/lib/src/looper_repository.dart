@@ -27,6 +27,7 @@ import 'package:looper_repository/src/models/interface_inputs.dart';
 import 'package:looper_repository/src/models/lane.dart';
 import 'package:looper_repository/src/models/latency_result.dart';
 import 'package:looper_repository/src/models/live_source.dart';
+import 'package:looper_repository/src/models/loop_note.dart';
 import 'package:looper_repository/src/models/looper_mode_mismatch.dart';
 import 'package:looper_repository/src/models/looper_state.dart';
 import 'package:looper_repository/src/models/looper_values.dart';
@@ -69,6 +70,9 @@ import 'package:segno_engine/segno_engine.dart'
         LaneCacheState,
         LatencyState,
         LengthEdit,
+        LoopQuantize,
+        LoopQuantizeNote,
+        LoopQuantizeState,
         LoopbackInfo,
         LoopbackKind,
         LooperMode,
@@ -90,6 +94,8 @@ import 'package:segno_engine/segno_engine.dart'
         TrackEffectType,
         TrackHistory,
         TrackState,
+        TrackStop,
+        TrackWait,
         TransposePitch,
         encodeTrackEffects,
         fxPreCount,
@@ -643,6 +649,22 @@ class LooperRepository {
     publish: () => _reproject(forcePublication: true),
   );
 
+  /// Quantize (SEG-306), with the same grammar.
+  late final _loopQuantize = SettingsReceipt<_InheritIntent<LoopQuantize>>(
+    _InheritIntent(const {}, defaultValue: LoopQuantize.off),
+    send: (intent) => _sendInherit(
+      intent,
+      published: (s) => (
+        s.loopQuantize.toRepo,
+        [for (final t in s.tracks) t.loopQuantizeOverride?.toRepo],
+      ),
+      post: (channel, value) =>
+          _engine.setLoopQuantize(channel: channel, value: value?.toEngine),
+    ),
+    running: () => _intendRunning,
+    publish: () => _reproject(forcePublication: true),
+  );
+
   /// The global rec/dub and auto-record (sound-activated) flags. Both
   /// re-applied on every (re)start.
   bool _recDub = false;
@@ -675,6 +697,7 @@ class LooperRepository {
   bool _retryingRecord = false;
   bool _retrySuperseded = false;
   final _recordRefusals = StreamController<int>.broadcast();
+  final _memoryRefusals = StreamController<int>.broadcast();
   final _overdubRefusals = StreamController<int>.broadcast();
   final _speedRecordRefusals = StreamController<int>.broadcast();
   final _transposeRecordRefusals = StreamController<int>.broadcast();
@@ -997,7 +1020,14 @@ class LooperRepository {
   );
 
   /// Validates a detached candidate before durable storage is touched.
-  EngineResult validateMixSettings(MixSettingsSnapshot value) {
+  ///
+  /// An edit may not leave a track recording one input of a pair. With
+  /// [restoring] (a saved setup coming back) that is accepted: the pair and
+  /// the track's inputs were saved apart, and neither may be lost.
+  EngineResult validateMixSettings(
+    MixSettingsSnapshot value, {
+    bool restoring = false,
+  }) {
     if (!value.isValid) return EngineResult.invalid;
     for (var channel = 0; channel < 8; channel++) {
       final count = value.laneCounts[channel] ?? 1;
@@ -1011,13 +1041,14 @@ class LooperRepository {
       if (sourceChanged && recordingInputsLocked(channel)) {
         return EngineResult.invalid;
       }
+      if (restoring) continue;
+      final live = mixSettingsSnapshot;
       for (final lower in value.inputSetup.pairs.keys) {
-        if (!sourceChanged && _inputSetup.pairs.containsKey(lower)) continue;
-        final selected = {
-          for (var lane = 0; lane < count; lane++)
-            value.laneInputs[(channel, lane)] ?? lane,
-        };
-        if (selected.contains(lower) != selected.contains(lower + 1)) {
+        // A track may hold one side already: a take keeps its inputs.
+        final side = value.loneSideOf(channel, lower);
+        if (side != null &&
+            !(_inputSetup.pairs.containsKey(lower) &&
+                live.loneSideOf(channel, lower) == side)) {
           return EngineResult.invalid;
         }
       }
@@ -1037,8 +1068,12 @@ class LooperRepository {
 
   /// Publishes all live controls in one bounded native command. Recorded
   /// source images are retained from the current confirmed repository.
-  EngineResult applyMixSettings(MixSettingsSnapshot value) {
-    final valid = validateMixSettings(value);
+  /// [restoring] is [validateMixSettings]'s.
+  EngineResult applyMixSettings(
+    MixSettingsSnapshot value, {
+    bool restoring = false,
+  }) {
+    final valid = validateMixSettings(value, restoring: restoring);
     if (!valid.isOk) return _mixFailure(valid);
     return _requestMix(_mixIntentOf(value));
   }
@@ -1188,6 +1223,23 @@ class LooperRepository {
       ..addAll(value.counts);
     changedMonitors.forEach(_monitorChanged);
     if (!_mixChanges.isClosed) _mixChanges.add(null);
+  }
+
+  /// Has the right input of each pair in [lefts] heard live as the left one is
+  /// ([monitorsInPairs]), apart from its level, which goes with the mix
+  /// ([MixSettingsSnapshot.withPairLevels]).
+  void hearAsPairs(Iterable<int> lefts) {
+    final own = allMonitors();
+    final paired = monitorsInPairs(own, lefts);
+    for (final left in lefts) {
+      final heard = paired[left + 1];
+      if (heard == null || heard == own[left + 1]) continue;
+      // Silence before enabling; unmute only after the destination is ready.
+      if (heard.muted) setMonitorMute(input: heard.input, muted: true);
+      setMonitorOutput(input: heard.input, mask: heard.outputMask);
+      setMonitorInputMode(input: heard.input, mode: heard.mode);
+      if (!heard.muted) setMonitorMute(input: heard.input, muted: false);
+    }
   }
 
   EngineMixSettings _mixPayload(_MixIntent next, {bool replay = false}) {
@@ -1347,6 +1399,7 @@ class LooperRepository {
       _oneShot,
       _followTempo,
       _pitchMode,
+      _loopQuantize,
       _timing,
       _length,
       _mix,
@@ -1595,8 +1648,10 @@ class LooperRepository {
       }
       _drainHistoryFx();
       _pushOwedChains();
+      // Read first, as the callback may apply the last recipe in between.
+      final idle = _engine.commandsSettled;
       if (fxRecipesSettled) return EngineResult.ok;
-      if (_engine.commandsSettled) return EngineResult.invalid;
+      if (idle) return EngineResult.invalid;
       await Future<void>.delayed(pollInterval);
     }
     if (generation != _mixGeneration ||
@@ -2252,10 +2307,14 @@ class LooperRepository {
   Map<int, double> get trackLevels => Map.unmodifiable(_trackVolume);
   final Map<(int, int), bool> _laneMute = {};
 
-  /// The lanes whose mute is the one Stop sends in Record mode, as the engine
-  /// marks them (SEG-125): only a lane that was not muted already, and an
-  /// ordinary mute after a restart.
-  final Set<(int, int)> _stopMuted = {};
+  /// The lanes whose mute is the one Stop sent in Record mode (SEG-125): only
+  /// a lane that was not muted already. True while the engine marks it as
+  /// Stop's; a restart puts it back as an ordinary mute there.
+  final Map<(int, int), bool> _stopMuted = {};
+
+  /// The `(channel, lane)` pairs muted by Record mode's Stop and by nothing
+  /// since ([setLaneMute]'s `byStop`), also after a restart.
+  Set<(int, int)> get stopMutedLanes => Set.unmodifiable(_stopMuted.keys);
 
   /// The mix model (accepted design, slice 3). A lane's image is fixed at
   /// record time from its input's setup: [_laneBasePan] is where the input
@@ -2898,12 +2957,40 @@ class LooperRepository {
     return track.lengthFrames / framesPerSecond;
   }
 
+  /// The beats left, at least 1, before the stop at a pass's end that waits on
+  /// track [channel] lands (SEG-201). Counted on the loop's own beats where it
+  /// has them, else on the tempo. `0` with no such stop, or no beat to count.
+  int beatsToPassEnd(int channel) {
+    final snapshot = _engine.snapshot();
+    final track = snapshot.tracks.elementAtOrNull(channel);
+    final looper = state;
+    final bpm = looper.loopBpm ?? looper.transport.tempoBpm;
+    if (track?.wait?.toRepo != TrackWait.end ||
+        bpm <= 0 ||
+        snapshot.sampleRate <= 0) {
+      return 0;
+    }
+    final beats = track!.waitFrames * bpm / (60 * snapshot.sampleRate);
+    return math.max(1, (beats - 1e-6).ceil());
+  }
+
   /// Completes with the exact callback outcome, never queue acceptance alone.
   Future<EngineResult> toggleFade({
     required int channel,
     required double seconds,
   }) => _requestReceipt(
     () => _engine.toggleFade(channel: channel, seconds: seconds),
+  );
+
+  /// Fades track [channel] to full level ([fadeIn]) or to silence, however
+  /// often it is asked: one already there or on its way keeps its time.
+  /// Completes with the exact callback outcome.
+  Future<EngineResult> fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) => _requestReceipt(
+    () => _engine.fadeTo(channel: channel, fadeIn: fadeIn, seconds: seconds),
   );
 
   /// Restores one coherent image to its observed native material lifetime.
@@ -2984,6 +3071,12 @@ class LooperRepository {
   Future<EngineResult> setTransposeBypass({required bool bypassed}) =>
       _requestReceipt(() => _engine.setTransposeBypass(bypassed: bypassed));
 
+  /// Plays every track as recorded, its Quantize setting kept, or corrected
+  /// again (SEG-306). [LooperState.loopQuantizeBypass] follows the published
+  /// flag.
+  Future<EngineResult> setLoopQuantizeBypass({required bool bypassed}) =>
+      _requestReceipt(() => _engine.setLoopQuantizeBypass(bypassed: bypassed));
+
   void _watchReceipt(
     ReceiptObservation observation, {
     required bool Function() settle,
@@ -3002,6 +3095,7 @@ class LooperRepository {
       _oneShot.observation,
       _followTempo.observation,
       _pitchMode.observation,
+      _loopQuantize.observation,
       _clickVolume.observation,
       _clickMode.observation,
       _recordStart.observation,
@@ -3297,10 +3391,13 @@ class LooperRepository {
               state: s.tracks[i].state.toRepo,
               fade: s.tracks[i].fade.toRepo,
               reversed: s.tracks[i].reversed,
+              headRate: s.tracks[i].headRate,
               transpose: s.tracks[i].transpose,
               transposeRefused: _refusedTransposes.contains(i),
               followTempoOverride: _followTempo.live.overrides[i],
               pitchModeOverride: _pitchMode.live.overrides[i],
+              loopQuantizeOverride: _loopQuantize.live.overrides[i],
+              loopQuantizeState: s.tracks[i].loopQuantizeState.toRepo,
               pitchEffectiveCents: s.tracks[i].pitchEffectiveCents,
               // An untouched live fader is unity. Native volume already
               // includes
@@ -3319,6 +3416,8 @@ class LooperRepository {
               pending: s.tracks[i].pending,
               pendingLaunch: s.tracks[i].pendingLaunch?.toRepo,
               pendingTrigger: ArmTrigger.fromCode(s.tracks[i].pendingTrigger),
+              wait: s.tracks[i].wait?.toRepo,
+              waitProgress: s.tracks[i].waitProgress,
               lengthPresetBars: _effectiveLengthPreset(i),
               lengthPresetOverride: _trackLengthPreset[i],
               recordTimingOverride: _trackRecordTiming[i],
@@ -3347,7 +3446,7 @@ class LooperRepository {
                     muted: s.tracks[i].lanes[l].muted,
                     mutedByStop:
                         s.tracks[i].lanes[l].muted &&
-                        _stopMuted.contains((i, l)),
+                        (_stopMuted[(i, l)] ?? false),
                     lengthFrames: s.tracks[i].lanes[l].lengthFrames,
                     effects: _laneEffects[(i, l)] ?? const [],
                     chainEnabled: laneChainEnabled(i, l),
@@ -3397,6 +3496,8 @@ class LooperRepository {
     tempoFollow: s.tempoFollow.toRepo,
     defaultFollowTempo: _followTempo.live.defaultValue,
     defaultPitchMode: _pitchMode.live.defaultValue,
+    defaultLoopQuantize: _loopQuantize.live.defaultValue,
+    loopQuantizeBypass: s.loopQuantizeBypass,
     outputBusCount: s.outputBusCount,
     tailResetRev: s.tailResetRev,
     status: EngineStatus(
@@ -3846,17 +3947,23 @@ class LooperRepository {
         // output against driver clipping. No UI yet — the cache holds the
         // safety default.
         ..setLimiter(enabled: _limiterEnabled, ceiling: _limiterCeiling);
-      // A reopen keeps the Transpose bypass (#1179), which outlives the takes
-      // it plays: a rig emptied while the engine was stopped starts without.
+      // A reopen keeps the Transpose and Quantize bypasses (#1179, SEG-306),
+      // which outlive the takes they play: a rig emptied while the engine was
+      // stopped starts without.
       final opened = _engine.snapshot();
-      if (opened.transposeBypass &&
+      if ((opened.transposeBypass || opened.loopQuantizeBypass) &&
           opened.tracks.every(
             (t) =>
                 t.state == engine.TrackState.empty &&
                 t.undoDepth == 0 &&
                 t.redoDepth == 0,
           )) {
-        unawaited(setTransposeBypass(bypassed: false));
+        if (opened.transposeBypass) {
+          unawaited(setTransposeBypass(bypassed: false));
+        }
+        if (opened.loopQuantizeBypass) {
+          unawaited(setLoopQuantizeBypass(bypassed: false));
+        }
       }
       // Re-apply the remembered record offset, 0 included: the audio setup
       // sets the offset the new device, rate and buffer were measured at, or
@@ -3930,6 +4037,7 @@ class LooperRepository {
       for (final receipt in <SettingsReceipt<Object>>[
         _followTempo,
         _pitchMode,
+        _loopQuantize,
       ]) {
         final replayed = receipt.replay();
         if (!replayed.isOk) {
@@ -3968,7 +4076,7 @@ class LooperRepository {
       _mixReplay = false;
       // As before: observe the replay at once, so an edit right after start
       // is not refused behind an already published receipt.
-      _stopMuted.clear();
+      _stopMuted.updateAll((_, _) => false);
       if (mixResult.isOk) _reproject();
       if (!mixResult.isOk) {
         stopEngine();
@@ -4421,11 +4529,18 @@ class LooperRepository {
   /// unless the track is stopped: then it plays, as a track that takes no
   /// overdub can only be resumed. A press that asks for an overdub and
   /// nothing else passes [resume] false, and gets the refusal.
+  ///
+  /// One that finds the memory full of loops ([EngineResult.capacity]) is
+  /// reported on [memoryRefusals].
   EngineResult record({int channel = 0, bool resume = true}) {
     final result = _record(channel);
     if (result == EngineResult.reversed && !_overdubRefusals.isClosed) {
       _refusalNotices++;
       _overdubRefusals.add(channel);
+    }
+    if (result == EngineResult.capacity && !_memoryRefusals.isClosed) {
+      _refusalNotices++;
+      _memoryRefusals.add(channel);
     }
     if (result == EngineResult.transformed) {
       // A take a tempo change moved off its span is refused with the same
@@ -4737,6 +4852,8 @@ class LooperRepository {
           if (!_retryingRecord) _recordRetry = _RecordRetry(channel);
           return attached.toRepo;
         }
+        // Nor while there is no memory for it: the loops fill it all.
+        if (attached == engine.EngineResult.capacity) return attached.toRepo;
         if (attached.isOk) _lanePrinted.remove(key);
       }
     }
@@ -4831,7 +4948,7 @@ class LooperRepository {
         if (entry.key.$1 == channel && entry.value) entry.key.$2,
     ];
     _laneMute.removeWhere((key, _) => key.$1 == channel);
-    _stopMuted.removeWhere((key) => key.$1 == channel);
+    _stopMuted.removeWhere((key, _) => key.$1 == channel);
     if (notify) {
       for (final lane in mutedLanes) {
         onLaneChainChanged?.call(channel, lane);
@@ -4940,6 +5057,29 @@ class LooperRepository {
   EngineResult stopTrack({int channel = 0}) =>
       _engine.stopTrack(channel: channel).toRepo;
 
+  /// Stops track [channel] alone: now, at the end of its pass, or faded out
+  /// over [fadeSeconds], after which its own Fade is back. A second call
+  /// while the stop waits ([Track.wait]) stops it now; [play] calls it off.
+  ///
+  /// [last] says no other track is heard. A stop that lands at once then stops
+  /// everything, and one that waits stops [channel] alone. In Sync the running
+  /// primary track always takes along whatever runs when its stop lands, but
+  /// for the tracks a [play] or [record] called off. A track stopped alone
+  /// stays stopped when the rig later starts again from a full stop.
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool last = false,
+  }) => _engine
+      .stopTrackWhen(
+        when.toEngine,
+        channel: channel,
+        fadeSeconds: fadeSeconds,
+        last: last,
+      )
+      .toRepo;
+
   /// The Rec-mode Stop's mute (#1773, [AudioEngine.spareTail]): the next
   /// mute of track [channel], landing on it stopped, lets the Post tail its
   /// Stop set ringing drain. It reserves room for the [following] commands
@@ -4951,8 +5091,11 @@ class LooperRepository {
     return _engine.spareTail(channel: channel, following: following).toRepo;
   }
 
-  /// Resumes playback of track [channel].
-  EngineResult play({int channel = 0}) {
+  /// Resumes playback of track [channel], in phase with the loop. With
+  /// [aligned] it plays from its own beginning instead, and waits for the
+  /// loop's next top while the loop runs ([Track.wait]); a second call while
+  /// it waits calls the start off.
+  EngineResult play({int channel = 0, bool aligned = false}) {
     if (_transportReserved) return EngineResult.notReady;
     final tracks = _engine.snapshot().tracks;
     if (channel >= 0 &&
@@ -4964,7 +5107,7 @@ class LooperRepository {
     // Play waits for an admitted pair; an owed pair never blocks playback.
     return !recordStartSettingsSettled
         ? EngineResult.notReady
-        : _engine.play(channel: channel).toRepo;
+        : _engine.play(channel: channel, aligned: aligned).toRepo;
   }
 
   /// Erases track [channel] (resets the master if all tracks empty), leaving a
@@ -5914,6 +6057,8 @@ class LooperRepository {
   /// own (the re-apply cache is still correctly reset — see the inline doc
   /// above `_primaryTrack = null`).
   ///
+  /// The live trims and pairs stay: a session has none of its own (SEG-204).
+  ///
   /// Clears are applied asynchronously on the audio thread;
   /// [clearPollInterval] / [clearPollAttempts] bound how long the settle wait
   /// polls (tests can shrink them). Throws [StateError] when the engine fails
@@ -5932,7 +6077,7 @@ class LooperRepository {
     if (rig.outputChains.keys.any((bus) => bus < 0 || bus >= kMaxOutputBuses)) {
       throw StateError('session output chains cannot be restored');
     }
-    final mix = MixSettingsSnapshot.fromRig(rig);
+    final mix = MixSettingsSnapshot.fromRig(rig, consoleInputs: _inputSetup);
     if (!mix.isValid) throw StateError('session mix cannot be restored');
     if (rig.loopBars < 0 ||
         rig.loopBars > 0x7fffffff ~/ 15 ||
@@ -5948,8 +6093,7 @@ class LooperRepository {
                   rig.tempoBpm > 300)) {
       throw StateError('session tempo cannot be restored');
     }
-    if (!rig.inputSetup.isValid ||
-        rig.trackPans.entries.any(
+    if (rig.trackPans.entries.any(
           (e) =>
               e.key < 0 ||
               e.key >= 8 ||
@@ -6008,7 +6152,11 @@ class LooperRepository {
               t.transposeSemitones.abs() > 12,
         ) ||
         rig.trackFollowTempoOverrides.keys.any((c) => c < 0 || c >= 8) ||
-        rig.trackPitchModeOverrides.keys.any((c) => c < 0 || c >= 8)) {
+        rig.trackPitchModeOverrides.keys.any((c) => c < 0 || c >= 8) ||
+        !rig.defaultLoopQuantize.isValid ||
+        rig.trackLoopQuantizeOverrides.entries.any(
+          (e) => e.key < 0 || e.key >= 8 || !e.value.isValid,
+        )) {
       throw StateError('session audio and tempo cannot be restored');
     }
     final restoredMix = _MixIntent(
@@ -6019,7 +6167,7 @@ class LooperRepository {
       images: const {},
       balances: const {},
       monitorLevels: const {},
-      input: rig.inputSetup,
+      input: mix.inputSetup,
       output: rig.outputSetup.detached(),
       inputs: mix.laneInputs,
       routes: mix.laneOutputs,
@@ -6082,12 +6230,14 @@ class LooperRepository {
     _oneShot.reset();
     _followTempo.reset();
     _pitchMode.reset();
+    _loopQuantize.reset();
     // Own the settings before the first await. Callers may reuse their maps.
     final recordTimingOverrides = Map.of(rig.trackRecordTimingOverrides);
     final overdubDecayOverrides = Map.of(rig.trackOverdubDecayOverrides);
     final oneShotOverrides = Map.of(rig.trackOneShotOverrides);
     final followOverrides = Map.of(rig.trackFollowTempoOverrides);
     final pitchOverrides = Map.of(rig.trackPitchModeOverrides);
+    final quantizeOverrides = Map.of(rig.trackLoopQuantizeOverrides);
     final lengthPresetOverrides = Map.of(rig.trackLengthPresetOverrides);
     _requireSessionSetting(
       await settleFxRecipes(
@@ -6279,6 +6429,14 @@ class LooperRepository {
     _requireSessionSetting(await settlePitchMode());
     requireCurrent();
     _requireSessionSetting(
+      setLoopQuantizeSettings(
+        defaultValue: rig.defaultLoopQuantize,
+        trackOverrides: quantizeOverrides,
+      ),
+    );
+    _requireSessionSetting(await settleLoopQuantize());
+    requireCurrent();
+    _requireSessionSetting(
       rig.retimed
           ? setFollowTempoSettings(
               defaultFollow: true,
@@ -6338,11 +6496,15 @@ class LooperRepository {
       crownPrimary(channel: rig.primaryTrack);
     }
 
-    // The Transpose bypass outlives the takes it plays (#1179): the last
-    // session's goes with them here, and this one's comes last, so a load that
-    // fails leaves none.
+    // The Transpose and Quantize bypasses outlive the takes they play (#1179,
+    // SEG-306): the last session's go with them here, and this one's come
+    // last, so a load that fails leaves none.
     if (_intendRunning && _engine.snapshot().transposeBypass) {
       _requireSessionSetting(await setTransposeBypass(bypassed: false));
+      requireCurrent();
+    }
+    if (_intendRunning && _engine.snapshot().loopQuantizeBypass) {
+      _requireSessionSetting(await setLoopQuantizeBypass(bypassed: false));
       requireCurrent();
     }
 
@@ -6533,7 +6695,8 @@ class LooperRepository {
       // not just its chain but its enable / routing / mix too, or an input
       // enabled under session A would keep monitoring under session B (the F2
       // leftover class). Reset to the disabled defaults, then apply the rig's.
-      final definedMonitors = {for (final m in rig.monitors) m.input};
+      final monitors = rig.monitorsFor(restoredMix.input);
+      final definedMonitors = {for (final m in monitors) m.input};
       // Snapshot the configured inputs before the reset loop mutates the maps.
       // Resetting a monitor already at the disabled default is a no-op, so the
       // default-omitting `allMonitors()` covers every input that needs
@@ -6553,7 +6716,7 @@ class LooperRepository {
           ),
         );
       }
-      for (final monitor in rig.monitors) {
+      for (final monitor in monitors) {
         // Silence before enabling; unmute only after the destination is ready.
         if (monitor.muted) {
           _requireSessionSetting(
@@ -6582,7 +6745,7 @@ class LooperRepository {
       _fxRestoring = false;
       _admitRig(before: const {}, release: true);
     }
-    // The input setup (slice 3): trims to the engine, pans and balances onto
+    // The input setup: trims to the engine, pans and balances onto
     // the monitors. After the monitors above, so their gains compose with
     // the pairs' balance; before the tracks' lanes are seeded by a later
     // record, which reads it.
@@ -6606,6 +6769,10 @@ class LooperRepository {
     requireCurrent();
     if (rig.tracks.isNotEmpty && rig.transposeBypass) {
       _requireSessionSetting(await setTransposeBypass(bypassed: true));
+      requireCurrent();
+    }
+    if (rig.tracks.isNotEmpty && rig.loopQuantizeBypass) {
+      _requireSessionSetting(await setLoopQuantizeBypass(bypassed: true));
       requireCurrent();
     }
 
@@ -6932,7 +7099,7 @@ class LooperRepository {
 
   /// The default monitor output routing (the first stereo pair) an undefined
   /// monitor resets to on a session apply — matches [monitorOutput]'s default.
-  static const int _defaultMonitorOutputMask = 0x3;
+  static const int _defaultMonitorOutputMask = kDefaultMonitorOutputMask;
 
   /// The ceiling on how many times a session-import retries the posted-clear
   /// ack race (a few audio buffers). Bounds a genuinely-bad stem's failure so a
@@ -7327,39 +7494,20 @@ class LooperRepository {
     if (selected && members.any((input) => !isSource(input))) {
       return null;
     }
-    var count = snapshot.laneCounts[channel] ?? 1;
-    final inputs = Map<(int, int), int>.of(snapshot.laneInputs);
-    final levels = Map<(int, int), double>.of(snapshot.laneLevels);
-    for (final input in members) {
-      final assigned = [
-        for (var lane = 0; lane < count; lane++)
-          if ((inputs[(channel, lane)] ?? lane) == input) lane,
-      ];
-      if (!selected) {
-        for (final lane in assigned) {
-          inputs[(channel, lane)] = -1;
-        }
-        continue;
+    if (selected) {
+      MixSettingsSnapshot? next = snapshot;
+      for (final input in members) {
+        next = next?.withRecordingInput(channel, input);
       }
-      if (assigned.isNotEmpty) continue;
-      var free = -1;
-      for (var lane = 0; lane < count; lane++) {
-        if ((inputs[(channel, lane)] ?? lane) < 0) {
-          free = lane;
-          break;
-        }
-      }
-      if (free < 0) {
-        if (count >= kMaxLanes) return null;
-        free = count++;
-        levels.putIfAbsent((channel, free), () => 1);
-      }
-      inputs[(channel, free)] = input;
+      return next;
     }
     return snapshot.copyWith(
-      laneInputs: inputs,
-      laneLevels: levels,
-      laneCounts: {...snapshot.laneCounts, channel: count},
+      laneInputs: {
+        ...snapshot.laneInputs,
+        for (var lane = 0; lane < (snapshot.laneCounts[channel] ?? 1); lane++)
+          if (members.contains(snapshot.laneInputs[(channel, lane)] ?? lane))
+            (channel, lane): -1,
+      },
     );
   }
 
@@ -7924,7 +8072,7 @@ class LooperRepository {
     if (!muted || !byStop) {
       _stopMuted.remove((channel, lane));
     } else if (!_laneShownMuted(channel, lane)) {
-      _stopMuted.add((channel, lane));
+      _stopMuted[(channel, lane)] = true;
     }
     _laneMute[(channel, lane)] = muted;
     return EngineResult.ok;
@@ -8068,6 +8216,24 @@ class LooperRepository {
   /// Reads the loop waveform (peaks indexed by loop position, `0..1`) of the
   /// mixed output for the visualizer.
   Float32List readWaveform() => _engine.readVisual();
+
+  /// Reads where the notes of track [channel]'s loop were played and are heard
+  /// (SEG-306); empty for a track with no finished loop. Null while they are
+  /// being looked for, after a new layer or an Undo: ask again soon.
+  List<LoopNote>? readLoopNotes(int channel) {
+    final track = lastState.tracks.elementAtOrNull(channel);
+    if (track == null ||
+        !track.hasContent ||
+        track.state == TrackState.recording) {
+      return const [];
+    }
+    final read = _engine.readLoopNotes(channel);
+    if (read == null) return null;
+    return [
+      for (var i = 0; i + 1 < read.length; i += 2)
+        LoopNote(played: read[i], heard: read[i + 1]),
+    ];
+  }
 
   /// Reads track [channel]'s loop waveform for a per-track thumbnail.
   ///
@@ -9958,12 +10124,17 @@ class LooperRepository {
     final key = (owner, channel, lane);
     final pending = _fxPending[key];
     if (pending != null) {
+      // Once the engine has taken every command, a recipe that did not apply
+      // was dropped, and the chain takes the next one. Read before the
+      // revision: the callback may apply it in between.
+      final idle = _engine.commandsSettled;
       if (_engine.fxRecipeRevision(
-            owner: owner,
-            channel: channel,
-            lane: lane,
-          ) !=
-          pending) {
+                owner: owner,
+                channel: channel,
+                lane: lane,
+              ) !=
+              pending &&
+          !idle) {
         return (result: EngineResult.notReady, effects: effects, handles: {});
       }
       _fxPending.remove(key);
@@ -11941,9 +12112,9 @@ class LooperRepository {
   Stream<EngineResult> get recordStartSettingsFailures => _recordStart.failures;
 
   /// How many refusals this repository has announced on its own streams
-  /// ([recordingInputRequired], [overdubRefusals], [recordRefusals] and the
-  /// mix failures). A caller compares it across a call to know whether the
-  /// refusal it got already has a notice (#1229).
+  /// ([recordingInputRequired], [overdubRefusals], [recordRefusals],
+  /// [memoryRefusals] and the mix failures). A caller compares it across a
+  /// call to know whether the refusal it got already has a notice (#1229).
   int get refusalNotices => _refusalNotices;
 
   /// Empty Sound-start target needing a real selected recording input.
@@ -11952,6 +12123,10 @@ class LooperRepository {
   /// Fresh-capture Record presses the engine refused twice (the channel): the
   /// press is lost and the player should press again. Low stakes, so a toast.
   Stream<int> get recordRefusals => _recordRefusals.stream;
+
+  /// Record presses (the channel) refused because the loops fill the memory,
+  /// with no Undo step left to give up: a track has to be cleared first.
+  Stream<int> get memoryRefusals => _memoryRefusals.stream;
 
   /// Record presses on a reversed track (the channel): overdub is
   /// unavailable while a track plays reversed, from any surface.
@@ -12032,7 +12207,11 @@ class LooperRepository {
     } finally {
       _retryingRecord = false;
     }
-    if (!result.isOk && !_retrySuperseded && !_recordRefusals.isClosed) {
+    // [record] has said it when the memory is full.
+    if (!result.isOk &&
+        result != EngineResult.capacity &&
+        !_retrySuperseded &&
+        !_recordRefusals.isClosed) {
       _refusalNotices++;
       _recordRefusals.add(retry.channel);
     }
@@ -12572,7 +12751,7 @@ class LooperRepository {
 
   /// Stages a stopped Follow tempo vector or requests one callback-confirmed
   /// vector (#1179): [defaultFollow] every track inherits, [trackOverrides]
-  /// per track (absent inherits). With content on a bar grid and a
+  /// per track (absent inherits). With content on a beat grid and a
   /// following track, a song-tempo change retimes the recorded tracks
   /// ([LooperState.tempoFollow]).
   EngineResult setFollowTempoSettings({
@@ -12593,6 +12772,56 @@ class LooperRepository {
     _pitchMode,
     _InheritIntent(trackOverrides, defaultValue: defaultMode),
   );
+
+  /// The accepted Quantize default (SEG-306).
+  LoopQuantize get defaultLoopQuantize => _loopQuantize.live.defaultValue;
+
+  /// The accepted per-track Quantize settings; absent inherits.
+  Map<int, LoopQuantize> get trackLoopQuantizeOverrides =>
+      _loopQuantize.live.overrides;
+
+  /// Stages or requests the Quantize vector (SEG-306): [defaultValue]
+  /// inherited, [trackOverrides] per track. The takes are kept;
+  /// `Track.loopQuantizeState` says when a corrected copy sounds.
+  EngineResult setLoopQuantizeSettings({
+    required LoopQuantize defaultValue,
+    required Map<int, LoopQuantize> trackOverrides,
+  }) => defaultValue.isValid && trackOverrides.values.every((v) => v.isValid)
+      ? _requestInherit(
+          _loopQuantize,
+          _InheritIntent(trackOverrides, defaultValue: defaultValue),
+        )
+      : EngineResult.invalid;
+
+  /// No Quantize vector is awaiting its callback receipt (SEG-306).
+  bool get loopQuantizeSettingsSettled => _loopQuantize.settled;
+
+  /// An uncertain Quantize receipt owes its vector until Retry or a restart.
+  bool get loopQuantizeRecoveryRequired => _loopQuantize.recoveryRequired;
+
+  /// Quantize refusals and autonomous restart uncertainty.
+  Stream<EngineResult> get loopQuantizeFailures => _loopQuantize.failures;
+
+  /// The durable Quantize vector a restart replays and a session captures.
+  ({LoopQuantize defaultValue, Map<int, LoopQuantize> trackOverrides})
+  get loopQuantizeRestartIntent => (
+    defaultValue: _loopQuantize.restart.defaultValue,
+    trackOverrides: _loopQuantize.restart.overrides,
+  );
+
+  /// Waits for the Quantize callback receipt, with a lifetime-bound timeout.
+  Future<EngineResult> settleLoopQuantize({
+    Duration pollInterval = const Duration(milliseconds: 10),
+    int attempts = 50,
+  }) => _loopQuantize.settle(pollInterval: pollInterval, attempts: attempts);
+
+  /// Retry re-requests the owed Quantize vector while running and stages it
+  /// stopped.
+  EngineResult recoverLoopQuantizeSettings() {
+    final result = _loopQuantize.recover();
+    _reproject();
+    return result;
+  }
 
   EngineResult _requestInherit<V extends Object>(
     SettingsReceipt<_InheritIntent<V>> receipt,
@@ -12768,8 +12997,10 @@ class LooperRepository {
     await _recordStart.dispose();
     await _followTempo.dispose();
     await _pitchMode.dispose();
+    await _loopQuantize.dispose();
     await _recordingInputRequired.close();
     await _recordRefusals.close();
+    await _memoryRefusals.close();
     await _overdubRefusals.close();
     await _speedRecordRefusals.close();
     await _transposeRecordRefusals.close();
@@ -12965,7 +13196,7 @@ class _FxPreparationRefused implements Exception {
   final EngineResult result;
 }
 
-/// A Loop setting with the inherit grammar (#1179 Follow tempo and Pitch):
+/// A Loop setting with the inherit grammar (Follow tempo, Pitch, Quantize):
 /// the default every track inherits and per-track overrides.
 final class _InheritIntent<V extends Object> {
   new(Map<int, V> overrides, {required this.defaultValue})

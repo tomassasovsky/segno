@@ -81,6 +81,42 @@ void main() {
       );
     });
 
+    test("reads a zone's warp markers and onsets, each by its place", () {
+      final part = samplePart('Samples/A.wav').replaceFirst(
+        '</MultiSamplePart>',
+        [
+          '<SampleWarpProperties><WarpMarkers>',
+          '<WarpMarker Id="4" SecTime="0" BeatTime="-1" />',
+          '<WarpMarker Id="9" SecTime="0.5" />',
+          '</WarpMarkers><Onsets><UserOnsets>',
+          '<OnsetEvent Time="0.25" Energy="Invalid" IsVolatile="false" />',
+          '</UserOnsets>${leaf('HasUserOnsets', true)}</Onsets>',
+          '<TimeSignature><TimeSignatures><RemoteableTimeSignature Id="0">',
+          leaf('Numerator', 7),
+          '</RemoteableTimeSignature></TimeSignatures></TimeSignature>',
+          '</SampleWarpProperties></MultiSamplePart>',
+        ].join(),
+      );
+      final preset = _decode(samplerPreset('OriginalSimpler', [part]));
+      expect(
+        {
+          for (final MapEntry(:key, :value)
+              in preset.sampleParts.single.entries)
+            if (key.startsWith('SampleWarpProperties/'))
+              key.substring('SampleWarpProperties/'.length): value.raw,
+        },
+        {
+          'WarpMarkers/WarpMarker.0/SecTime': '0',
+          'WarpMarkers/WarpMarker.0/BeatTime': '-1',
+          'WarpMarkers/WarpMarker.1/SecTime': '0.5',
+          'Onsets/UserOnsets/OnsetEvent.0/Time': '0.25',
+          'Onsets/HasUserOnsets': 'true',
+          'TimeSignature/TimeSignatures/RemoteableTimeSignature/Numerator': '7',
+        },
+      );
+      expect(preset.unread, isEmpty);
+    });
+
     test('reads a Manual value and not its MIDI mapping range', () {
       final preset = _decode(
         devicePreset('Drift', [
@@ -193,6 +229,54 @@ void main() {
       expect(preset.values.keys, ['Volume']);
     });
 
+    test('reads a Max for Live device: its patch, its parameters by their '
+        'names, and the numbers it keeps beside them', () {
+      String parameter(String body) =>
+          '<MxDFloatParameter Id="0">$body</MxDFloatParameter>';
+      AbletonPreset read(String settings) => AbletonPresetReader.decode(
+        gzipped(
+          devicePreset('MxDeviceMidiEffect', [
+            manual('On', true),
+            '<PatchSlot><Value><FileRef>'
+                '${leaf('RelativePath', 'Max Devices/Slow Notes.amxd')}'
+                '</FileRef></Value></PatchSlot>',
+            '<ParameterList><ParameterList>',
+            parameter('${leaf('Name', 'Wait')}${manual('Timeable', 0.5)}'),
+            parameter(manual('Timeable', 1)),
+            parameter('${leaf('Name', 'Mode')}<Timeable />'),
+            '</ParameterList></ParameterList>',
+            '<BlobSlot><Value><MxDBlob><Blob>$settings</Blob></MxDBlob>'
+                '</Value></BlobSlot>',
+          ]),
+        ),
+        name: 'Slow',
+      );
+      String hex(String text) => [
+        for (final unit in text.codeUnits)
+          unit.toRadixString(16).padLeft(2, '0'),
+      ].join();
+      const own = {
+        'On': StoredValue('true'),
+        'Patch': StoredValue('Slow Notes.amxd'),
+        'Wait': StoredValue('0.5'),
+      };
+      final preset = read(
+        '\n${hex('{"Turns": [3], "Name": ["a"], ')}'
+        '${hex('"None": [], "Flat": 2}\x00')}\n',
+      );
+      expect(preset.device, 'MxDeviceMidiEffect');
+      expect(preset.values, {...own, 'Settings/Turns': const StoredValue('3')});
+      expect(preset.unread, isEmpty);
+      for (final damaged in ['', '7', 'xy', 'ff', hex('[1]'), hex('{')]) {
+        expect(read(damaged).values, own, reason: damaged);
+      }
+      final bare = AbletonPresetReader.decode(
+        gzipped(devicePreset('MxDeviceMidiEffect', const [])),
+        name: 'Bare',
+      );
+      expect(bare.values, isEmpty);
+    });
+
     test('reads a rack as its rack device, without parameters', () {
       final preset = _decode(rackPreset('InstrumentGroupDevice'));
       expect(preset.device, 'InstrumentGroupDevice');
@@ -289,6 +373,40 @@ void main() {
       expect(rack.chains.single.padNote, 36);
       expect(rack.chains.single.zone['ChokeGroup'], const StoredValue('1'));
       expect(rack.returns.single.devices.single.device, 'Reverb');
+      expect(rack.chains.single.output, isNull);
+      expect(rack.chains.single.returnOutput, isNull);
+      expect(rack.chains.single.sends, isEmpty);
+    });
+
+    test('reads where a chain plays, and what it sends the returns it is '
+        'connected to', () {
+      String send(Object gain, {required bool on}) =>
+          '<AudioBranchSendInfo Id="0">${manual('Send', gain)}'
+          '${leaf('EnabledByUser', on)}</AudioBranchSendInfo>';
+      RackChain chain(String target) => _decode(
+        document(
+          rackElement(
+            'DrumGroupDevice',
+            chains: [
+              rackChain(
+                const [],
+                mixer: [
+                  '<SendInfos>${send(0.5, on: true)}${send(1, on: false)}'
+                      '</SendInfos>',
+                  '<RoutingHelper><Routable>${leaf('Target', target)}'
+                      '</Routable></RoutingHelper>',
+                ],
+              ),
+            ],
+          ),
+        ),
+      ).rack!.chains.single;
+      const second = 'AudioOut/RELATIVE/DeviceIn.PARENT.R1,ChainIn';
+      expect(chain(second).sends, [0.5, null]);
+      expect(chain(second).output, second);
+      expect(chain(second).returnOutput, 1);
+      expect(chain('AudioOut/None').output, 'AudioOut/None');
+      expect(chain('AudioOut/None').returnOutput, isNull);
     });
 
     test('names a chain device it cannot read by its preset, and takes a '

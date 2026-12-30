@@ -1,4 +1,5 @@
 import 'package:looper_repository/looper_repository.dart' show AudioDevice;
+import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 
 /// An interface that has just appeared, by the name the host gives it, with
 /// the ids of its playback and capture halves.
@@ -44,4 +45,15 @@ PluggedInterface? pluggedInterface(
     );
   }
   return null;
+}
+
+/// The capture id to draft with [plugged]. A box with no input of its own
+/// keeps the one [state] pins, but only while audio runs or that input is
+/// there: an absent one would keep the box from opening (SEG-315).
+String pluggedCaptureId(PluggedInterface plugged, AudioSetupState state) {
+  if (plugged.captureDeviceId.isNotEmpty) return plugged.captureDeviceId;
+  final usable =
+      state.status == AudioSetupStatus.running ||
+      state.captureDevices.any((device) => device.id == state.captureDeviceId);
+  return usable ? state.captureDeviceId : '';
 }

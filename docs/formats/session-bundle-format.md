@@ -4,7 +4,7 @@
 
 A saved session is a directory (a `.segno` **bundle**) holding a JSON manifest,
 one WAV per audio layer, and a flattened mixdown. This document describes the
-current **v29** schema. Decode accepts the current schema only (see
+current **v33** schema. Decode accepts the current schema only (see
 [Versioning](#versioning)).
 
 Related: the performance-capture path stores retiring layers with its own
@@ -24,6 +24,7 @@ sessions/
       <hex>.wav           # a layer: mono 32-bit-float WAV
       <hex>_stereo.wav    # v19: a layer's heard image, stereo 32-bit float
       ...
+  setlists.json           # the setlists, and the set being played
   <folder>/               # a directory with no manifest: one level of folders
     <id>/                 # a filed bundle, same shape
 ```
@@ -53,6 +54,13 @@ level deep; bundles directly under the root are "Unfiled". Moving a bundle is
 a directory rename. A manifest-less directory that holds `audio/`, layer WAVs
 or a `mixdown.wav` is an interrupted save, not a folder: the catalog lists it
 nowhere and leaves it alone, and a folder holding one cannot be deleted.
+
+**Setlists.** `setlists.json` sits beside the bundles and is not part of any
+of them: `{"version": 1, "setlists": [{"id", "name", "songs": [{"session",
+"savedLoops"}]}], "playing": {"setlist", "song"}}`. `session` is a bundle's
+id. `savedLoops` opens the song with the loops it holds; otherwise it opens
+with every track empty. `playing` is there while a set is played. A song whose
+bundle is gone is left out as the file is read.
 
 **Saving.** A new session is written in its own directory: an empty
 `mixdown.wav` first, then the audio, then the manifest, every file and
@@ -272,7 +280,7 @@ Note what is *not* here: there are no per-flag manifest fields, and no per-flag
 settings keys either. Every enable bit and every slot id lives inside the one
 string per chain.
 
-## Manifest schema (v29)
+## Manifest schema (v33)
 
 ```jsonc
 {
@@ -363,6 +371,7 @@ string per chain.
   "trackLengthPresetOverrides": {},
   // "trackPans", "trackLevels", "laneInputs", "laneOutputs", "laneCounts",
   // "inputSetup" and "outputSetup" are written only when non-empty.
+  // "inputSetup" holds only "pan" (see "Input trims and pairs").
   "syncTempo": false,
   "recDub": false,
   "autoRecord": false,
@@ -393,7 +402,12 @@ string per chain.
 
   // --- v26: how the takes play (#1179) ---
   "speed": "normal",                // or "half", "twice", "fourfold", "eightfold"
-  "transposeBypass": false
+  "transposeBypass": false,
+
+  // --- v31: Quantize (SEG-306) ---
+  "defaultLoopQuantize": { "note": "off", "amount": 100 },
+  "trackLoopQuantizeOverrides": {}, // channel -> the same pair
+  "loopQuantizeBypass": false
 }
 ```
 
@@ -459,6 +473,17 @@ same holds in reverse for state that has no audio to hang on —
 `oneShotChannels` is session-level precisely so a flag armed on an empty
 channel survives a save.
 
+### Quantize (v31)
+
+Quantize moves a recorded loop's notes onto the beat. A setting is a `note`
+(`off`, `quarter`, `eighth`, `eighthTriplet`, `sixteenth` or
+`sixteenthTriplet`) and an `amount` in percent, 0 to 100. A track without an
+entry in `trackLoopQuantizeOverrides` follows `defaultLoopQuantize`, and
+`loopQuantizeBypass` plays every track as recorded with the settings kept. The
+layer WAVs are always the takes as recorded; the engine makes the corrected
+copies again after a recall. Recall turns the bypass on last, and a session
+without takes saves it off.
+
 ### Speed and Transpose (v26)
 
 `speed` plays every take at one factor. `transposeSemitones` is the pitch the
@@ -471,9 +496,20 @@ recorded pitch until its render is ready. New session drops all three
 with the takes. The mixdown is the takes as recorded: it leaves Speed and
 Transpose out, as it does Reverse.
 
+### Input trims and pairs
+
+`inputSetup.pan` is the pan of each mono input's live monitor. Until SEG-204 the
+object also held `trimDb` and `pairs`. Those describe what is plugged into the
+console, so the console keeps them, per interface, and a session does not. They
+are no longer written, and an open ignores them. Each lane's own `pan` and
+`balance` say how its take was recorded, so a take from a pair plays the same
+without it. The schema version did not change: every key of `inputSetup` was
+already optional. An older build reads a newer bundle as one saved with no trims
+and no pairs, and applies that.
+
 ## Versioning
 
-Writing is always the current version (v29). `Session.fromJson` accepts the
+Writing is always the current version (v33). `Session.fromJson` accepts the
 current version only: any other `version` fails with
 `SessionUnsupportedVersion`, and a non-integer `version` with a
 `FormatException`. Inside the current schema, fields that `toJson` omits at
@@ -631,4 +667,25 @@ envelope):
   and samples it plays, by their places in Live's Core Library (`wavetables`,
   `zones`), and the effects of the rack it was read from (`effects`, SEG-109).
   Each is left out when the sound has none. An older bundle never held them,
-  so its sound opens without.
+  so its sound opens without. A zone whose sample is warped keeps its warp
+  among its `values`, by the names the preset gives them
+  (`SampleWarpProperties/…`).
+- **v30** — That sound keeps the chains of a rack that plays several sounds
+  side by side, a drum rack's pads among them (`chains`: each its own `sound`,
+  its `pad` as `[note, plays, choke]` or its `keys` and `velocities` as
+  `[low, high, fadeLow, fadeHigh]`, its `output` and `sends`), the rack's
+  `returns`, and the samples of an effect's impulse response (`samples`,
+  SEG-109). Each is left out when there is none. An older bundle never held
+  them.
+- **v31** — Quantize (SEG-306): `defaultLoopQuantize`,
+  `trackLoopQuantizeOverrides` and `loopQuantizeBypass`. An older bundle was
+  heard as it was recorded, so it opens with Quantize off on every track,
+  whatever the console's setting is.
+- **v32** — A chain of that sound keeps what its notes pass before its
+  instrument (`noteEffects`, as `effects`), and where the expression of that
+  instrument rests (`rests`: `modulation`, `pressure` and `slide`, 0 to 1,
+  SEG-109). Each is left out when there is none. An older bundle never held
+  them.
+- **v33** — An instrument's `midi` block says whether it is a `layer`: played
+  whichever instrument the keyboard plays (SEG-308). In an older bundle none
+  is, so the keyboard plays its instruments one at a time.

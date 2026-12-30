@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_textures.dart';
+import 'package:pedal_art/pedal_art.dart';
 
 import 'text_fit.dart';
 
@@ -67,5 +67,7 @@ Future<void> loadScreenshotFonts() async {
 /// place of [loadScreenshotFonts].
 Future<void> loadFxStompArt() async {
   await loadScreenshotFonts();
-  await FxStompTextures.instance.load();
+  await FxStompTextures.instance.load(
+    onError: (asset, error) => throw StateError('$asset: $error'),
+  );
 }

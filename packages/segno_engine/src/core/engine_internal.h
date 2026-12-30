@@ -7,7 +7,9 @@
 #ifndef SEGNO_ENGINE_INTERNAL_H
 #define SEGNO_ENGINE_INTERNAL_H
 
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h> /* FILE */
 
 #include "le_device_backend.h"  /* le_device_backend (le_select_backend return) */
 #include "segno_engine_api.h"
@@ -149,6 +151,19 @@ int le_capture_source_is_loopback(const char* source);
  * 1 and USB). Returns 1, or 0 for a NULL id, an id with no card, or a name that
  * does not fit. Pure and unit-testable. */
 int le_alsa_ctl_name_from_uid(const char* uid, char* out, size_t cap);
+
+/* Reads one line of /proc/asound/cards. For a card's header line
+ * (" 2 [USB    ]: USB-Audio - Scarlett 4i4 USB") writes its index and its name,
+ * trimmed, and returns 1; returns 0 for the indented second line, a line with
+ * no name, or NULL. Pure and unit-testable. */
+int le_alsa_card_from_line(const char* line, int* card, char* name, size_t cap);
+
+/* Writes the name `cards` (an open /proc/asound/cards) gives the card behind
+ * device id `uid` (":1,0"), the one the device list shows. Returns 1, or 0,
+ * leaving `out` alone, for an id with no card number or a card that is not
+ * listed. */
+int le_alsa_card_name_for_uid(FILE* cards, const char* uid, char* out,
+                              size_t cap);
 
 /* ---- The interface's own routing (#1046, engine_interface.c) ---- */
 
@@ -341,6 +356,12 @@ void le_engine_set_lane_count_unsafe_for_test(le_engine* engine,
 void le_engine_lane_fx_chain_for_test(le_engine* engine, int32_t channel,
                                       int32_t lane, float* l, float* r);
 
+/* Whether the wet cache's worker has a render to make or is making one.
+ * LE_CACHE_RENDERING also covers the copy of the loop that control makes for it
+ * first, a piece per poll. Does not poll. Control thread; not part of the FFI
+ * surface. */
+int le_engine_cache_worker_busy_for_test(le_engine* engine);
+
 /* ---- performance-recording capture test seams ----
  * Part 1 has no drain thread (that lands in part 2), so these are the only way
  * to read back what le_perf_arm's rings actually captured — draining the
@@ -516,11 +537,6 @@ struct le_prepared_fx* le_fx_prepare_chains(le_engine* e, int owner,
 void le_fx_recipe_apply(le_engine* e, struct le_prepared_fx* edit, uint64_t frame);
 struct le_command;
 void le_plog_push(le_engine* e, uint64_t frame, struct le_command command);
-/* #730: fades the tail of a rec/dub session's first undo layer as it is filed
- * from `slot`, once (engine_process.c; the reopen filer shares it). */
-struct le_track;
-void le_dub_fade_image_tail(const le_engine* e, struct le_track* t,
-                            int32_t slot);
 void le_fx_recipe_collect(le_engine* e, int quiescent);
 
 #ifdef __cplusplus

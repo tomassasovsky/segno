@@ -267,6 +267,8 @@ class AudioSetupState extends Equatable {
     this.captureDeviceId = '',
     this.deviceConnectivity = DeviceConnectivity.none,
     this.connectivityDeviceName = '',
+    this.sharedPortDevice = '',
+    this.sharedPortDismissed = false,
     this.phase = ConfigPhase.settled,
     this.requestedRate = 0,
     this.requestedBuffer = 0,
@@ -349,6 +351,15 @@ class AudioSetupState extends Equatable {
   /// Name of the device involved in the latest [deviceConnectivity] transition.
   final String connectivityDeviceName;
 
+  /// The interface that is on the USB port it should not use, the one whose
+  /// controller the touch screens share, by name (SEG-302). Empty when it is
+  /// on the right one, when that cannot be told, and off the console.
+  final String sharedPortDevice;
+
+  /// Whether the player dismissed the message about [sharedPortDevice]. It
+  /// stays dismissed until the interface is plugged in again.
+  final bool sharedPortDismissed;
+
   /// The categorized error when [status] is [AudioSetupStatus.error].
   final AudioSetupError? error;
 
@@ -416,9 +427,6 @@ class AudioSetupState extends Equatable {
   /// about half the CPU (#1529).
   static const defaultBufferFrames = 32;
 
-  /// Selectable max-loop-length options, in minutes. `0` is the engine default.
-  static const maxLoopMinuteOptions = [0, 1, 2, 5, 10];
-
   /// Returns a copy with the given fields replaced.
   AudioSetupState copyWith({
     int? sampleRate,
@@ -432,6 +440,8 @@ class AudioSetupState extends Equatable {
     String? captureDeviceId,
     DeviceConnectivity? deviceConnectivity,
     String? connectivityDeviceName,
+    String? sharedPortDevice,
+    bool? sharedPortDismissed,
     ConfigPhase? phase,
     int? requestedRate,
     int? requestedBuffer,
@@ -465,6 +475,8 @@ class AudioSetupState extends Equatable {
       deviceConnectivity: deviceConnectivity ?? this.deviceConnectivity,
       connectivityDeviceName:
           connectivityDeviceName ?? this.connectivityDeviceName,
+      sharedPortDevice: sharedPortDevice ?? this.sharedPortDevice,
+      sharedPortDismissed: sharedPortDismissed ?? this.sharedPortDismissed,
       phase: phase ?? this.phase,
       requestedRate: requestedRate ?? this.requestedRate,
       requestedBuffer: requestedBuffer ?? this.requestedBuffer,
@@ -499,6 +511,8 @@ class AudioSetupState extends Equatable {
     captureDeviceId,
     deviceConnectivity,
     connectivityDeviceName,
+    sharedPortDevice,
+    sharedPortDismissed,
     phase,
     requestedRate,
     requestedBuffer,

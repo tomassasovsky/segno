@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:backing_repository/backing_repository.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:clock/clock.dart';
+import 'package:companion_repository/companion_repository.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:console_services_repository/console_services_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
@@ -22,6 +23,7 @@ import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/app_runtime.dart';
 import 'package:segno/app/backup_notices.dart';
 import 'package:segno/app/cubit/bluetooth_retired_cubit.dart';
+import 'package:segno/app/cubit/low_power_cubit.dart';
 import 'package:segno/app/cubit/settings_recovery_cubit.dart';
 import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/foot_session_catalogue.dart';
@@ -29,6 +31,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/output_fault_notice.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/app/setlists_sessions.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
 import 'package:segno/app/view/offscreen_pass_warmup.dart';
 import 'package:segno/app/view/standing_notices.dart';
@@ -49,6 +52,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/motion_first.dart';
+import 'package:segno/companion/application/companion_console_name.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
@@ -63,10 +67,10 @@ import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
+import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
-import 'package:segno/looper/view/loop_settings/loop_tempo_blocks.dart';
 import 'package:segno/looper/view/sound/sound_warm_up.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/notices/notices.dart';
@@ -74,6 +78,7 @@ import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/setlists/setlists.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
@@ -126,8 +131,11 @@ class App extends StatefulWidget {
     required this.fxCatalogue,
     this.instrumentRepository,
     this.abletonLibrary,
+    this.companionRepository,
     this.audioRecoveryConfig,
+    this.savedAudioConfig,
     this.appliance = false,
+    this.cardSharesTouchController,
     super.key,
   });
 
@@ -169,6 +177,10 @@ class App extends StatefulWidget {
   /// Settings shows Power only there.
   final bool appliance;
 
+  /// Whether a sound card is on the USB controller the touch screens use,
+  /// which makes its port the wrong one (SEG-302). Null off the console.
+  final bool Function(int card)? cardSharesTouchController;
+
   /// The app's one guard table (accepted behaviour 6.12), shared with the
   /// session and performance repositories it was built with. Required: an
   /// owner checking a private table would refuse nothing.
@@ -193,6 +205,11 @@ class App extends StatefulWidget {
   /// [AudioRecoveryCubit] so the engine auto-starts when that device reappears.
   /// `null` (the default) when the engine started or there is no pinned device.
   final EngineConfig? audioRecoveryConfig;
+
+  /// The audio config saved at the start, handed to the [AudioSetupCubit],
+  /// whose page shows it while nothing has opened. `null` (the default) when
+  /// none is saved.
+  final StoredAudioConfig? savedAudioConfig;
 
   /// The shared settings repository (persists latency calibration + config).
   final SettingsRepository settings;
@@ -221,6 +238,10 @@ class App extends StatefulWidget {
   /// null runs the app without them (tests that do not need them).
   final AbletonLibraryRepository? abletonLibrary;
 
+  /// The phones and tablets that control the console (SEG-295); null runs the
+  /// app without them (tests that do not need them).
+  final CompanionRepository? companionRepository;
+
   @override
   State<App> createState() => _AppState();
 }
@@ -246,6 +267,7 @@ class _AppState extends State<App> {
   late final ExternalFeedbackNotices _externalFeedback;
   late final BackupNotices _backupNotices;
   late final PlaybackOptionsCubit _playbackView;
+  late final TrackTransportCubit _transportView;
   late final RecordTimingCubit _timingView;
   late final FadeDurationsCubit _fadeView;
 
@@ -273,6 +295,13 @@ class _AppState extends State<App> {
       instruments: widget.instrumentRepository,
       updates: widget.updates,
       guards: widget.guards,
+      companion: switch (widget.companionRepository) {
+        final repository? => (
+          repository: repository,
+          fxCatalogue: widget.fxCatalogue,
+        ),
+        null => null,
+      },
     );
     _powerNoticeSubscription = _runtime.power.stream.listen(
       (state) => _notices.setHeld(held: state.isUiUp),
@@ -303,15 +332,31 @@ class _AppState extends State<App> {
       notices: _notices,
     );
     _playbackView = PlaybackOptionsCubit(settings: _runtime.playback);
+    _transportView = TrackTransportCubit(settings: _runtime.transport);
     _recordView = RecordOptionsCubit(settings: _runtime.record);
     _timingView = RecordTimingCubit(settings: _runtime.timing);
     _fadeView = FadeDurationsCubit(settings: _runtime.fade);
     _stageEdit = StageEditCubit();
-    unawaited(
-      _runtime.start().catchError((Object error, StackTrace stack) {
-        AppLog.error('settings startup failed', error: error, stack: stack);
-      }),
+    final started = _runtime.start().catchError((
+      Object error,
+      StackTrace stack,
+    ) {
+      AppLog.error('settings startup failed', error: error, stack: stack);
+    });
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_startCompanion(after: started)),
     );
+  }
+
+  /// Lets phones and tablets in [after] the console itself has started. What
+  /// breaks here leaves the console without them.
+  Future<void> _startCompanion({required Future<void> after}) async {
+    await after;
+    try {
+      _runtime.startCompanion();
+    } on Object catch (error, stack) {
+      AppLog.error('companion startup failed', error: error, stack: stack);
+    }
   }
 
   /// Loads the MIDI clock settings after the saved tempo: the engine refuses
@@ -352,6 +397,7 @@ class _AppState extends State<App> {
       _stageEdit.close(),
       _recordView.close(),
       _playbackView.close(),
+      _transportView.close(),
       _tempoView.close(),
       closed,
     ]);
@@ -491,6 +537,11 @@ class _AppState extends State<App> {
       recovery: (l10n) => l10n.pitchModeSettingsRecoveryTitle,
       refused: (l10n) => l10n.pitchModeSettingsRefusedTitle,
     ),
+    OwnedSetting.loopQuantize => (
+      id: AppNoticeId.loopQuantizeSettings,
+      recovery: (l10n) => l10n.loopQuantizeSettingsRecoveryTitle,
+      refused: (l10n) => l10n.loopQuantizeSettingsRefusedTitle,
+    ),
     OwnedSetting.instruments => (
       id: AppNoticeId.instrumentsSettings,
       recovery: (l10n) => l10n.instrumentsSettingsRecoveryTitle,
@@ -520,6 +571,8 @@ class _AppState extends State<App> {
             _showRecordingInputRequired(channel);
           case TrackNoticeKind.recordRefused:
             _showTrackRefused(channel, _recordRefused);
+          case TrackNoticeKind.memoryFull:
+            _showTrackRefused(channel, _memoryFull);
           case TrackNoticeKind.overdubRefused:
             _showTrackRefused(channel, _overdubRefused);
           case TrackNoticeKind.speedRecordRefused:
@@ -609,6 +662,14 @@ class _AppState extends State<App> {
     body: (l10n) => l10n.recordRefusedBody,
   );
 
+  static final Notice _memoryFull = Notice(
+    id: AppNoticeId.memoryFull,
+    tone: NoticeTone.warning,
+    overline: (l10n) => l10n.noticeRecRefused,
+    title: (l10n) => l10n.recordRefusedTitle,
+    body: (l10n) => l10n.recordMemoryFullBody,
+  );
+
   static final Notice _overdubRefused = Notice(
     id: AppNoticeId.overdubRefused,
     tone: NoticeTone.warning,
@@ -658,6 +719,7 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.settings),
         RepositoryProvider.value(value: _runtime.mix),
         RepositoryProvider.value(value: _runtime.fxPersistence),
+        RepositoryProvider.value(value: _runtime.fxEdits),
         RepositoryProvider.value(value: _runtime.sessionSettings),
         RepositoryProvider.value(value: _runtime.tempo),
         RepositoryProvider.value(value: widget.sessionRepository),
@@ -683,6 +745,9 @@ class _AppState extends State<App> {
           RepositoryProvider.value(value: repository),
         if (widget.abletonLibrary case final library?)
           RepositoryProvider.value(value: library),
+        // The paired phones and tablets, for Setup › Network.
+        if (widget.companionRepository case final companion?)
+          RepositoryProvider.value(value: companion),
         // The one guard table (#1198), for the owners the views build: the
         // Library's exports and backups enter transfer guards on what
         // they read, and touch calibration holds its own guard.
@@ -766,6 +831,7 @@ class _AppState extends State<App> {
           BlocProvider<LooperBloc>.value(value: _runtime.looper),
           BlocProvider<LooperNoticesCubit>.value(value: _runtime.looperNotices),
           BlocProvider<SessionCubit>.value(value: _runtime.session),
+          BlocProvider<SetlistsCubit>.value(value: _runtime.setlists),
           BlocProvider<BackingCubit>.value(value: _runtime.backingView),
           // The Library's Use as backing, which goes on when it closes.
           BlocProvider(
@@ -861,9 +927,19 @@ class _AppState extends State<App> {
           BlocProvider(
             lazy: false,
             create: (context) {
+              final facts = context.read<ConsoleFactsRepository>();
+              final settings = context.read<SettingsRepository>();
+              final companion = widget.companionRepository;
               final cubit = ConsoleFactsCubit(
-                facts: context.read<ConsoleFactsRepository>(),
-                settings: context.read<SettingsRepository>(),
+                facts: facts,
+                settings: settings,
+                onNamed: companion == null
+                    ? null
+                    : () async =>
+                          companion.consoleName = await companionConsoleName(
+                            facts: facts,
+                            settings: settings,
+                          ),
               );
               unawaited(cubit.load());
               return cubit;
@@ -913,6 +989,7 @@ class _AppState extends State<App> {
           BlocProvider<FadeDurationsCubit>.value(value: _fadeView),
           BlocProvider<TempoCubit>.value(value: _tempoView),
           BlocProvider<PlaybackOptionsCubit>.value(value: _playbackView),
+          BlocProvider<TrackTransportCubit>.value(value: _transportView),
           BlocProvider(
             // Not lazy: the monitor graph page is the only widget that reads
             // this cubit, but the saved per-input monitors must be applied to
@@ -942,8 +1019,10 @@ class _AppState extends State<App> {
               log: AppLog.sink,
               repository: context.read<LooperRepository>(),
               settings: context.read<SettingsRepository>(),
+              savedConfig: widget.savedAudioConfig,
               guards: widget.guards,
               backing: widget.backingRepository,
+              cardSharesTouchController: widget.cardSharesTouchController,
             ),
           ),
           // Eager (not lazy): the MIDI-setup cubit performs the launch
@@ -1079,6 +1158,10 @@ class _AppState extends State<App> {
               facts: context.read<ConsoleFactsRepository>(),
             ),
           ),
+          BlocProvider(
+            create: (context) =>
+                LowPowerCubit(facts: context.read<ConsoleFactsRepository>()),
+          ),
         ],
         child: const _AppView(),
       ),
@@ -1101,13 +1184,18 @@ class _AppViewState extends State<_AppView> {
   /// "Not now" on the power-cycle message holds until the next boot.
   bool _powerCycleDismissed = false;
 
+  /// Dismissing the low-power message holds until the supply recovers.
+  bool _lowPowerDismissed = false;
+
   /// A build landed staged and the player has not been told yet.
   bool _updateReadyWaiting = false;
 
   /// Whether a USB update's failure still has to be said.
   bool _usbUpdateFailedWaiting = false;
 
-  /// What the charger offered in the last contract reported, in watts.
+  /// What the charger offered, in watts, in the last contract judged: not one
+  /// whose message low power or the Power screen held back, or low power cut
+  /// short, so that is said later.
   double? _chargerWatts;
 
   /// An audio interface takes its own MIDI ports with it, and the two
@@ -1339,10 +1427,7 @@ class _AppViewState extends State<_AppView> {
           onPressed: () {
             audio.editDevice(
               playbackDeviceId: plugged.playbackDeviceId,
-              // A box with no input of its own keeps the input in use.
-              captureDeviceId: plugged.captureDeviceId.isEmpty
-                  ? audio.state.captureDeviceId
-                  : plugged.captureDeviceId,
+              captureDeviceId: pluggedCaptureId(plugged, audio.state),
             );
             unawaited(openDeviceSettings());
           },
@@ -1645,8 +1730,41 @@ class _AppViewState extends State<_AppView> {
           onPressed: () {
             _powerCycleDismissed = true;
             _notices.clear(AppNoticeId.powerCycle);
+            _showLowPower();
           },
         ),
+      ),
+    );
+  }
+
+  /// The Pi measures too little voltage, which has made the recordings' disk
+  /// reset (SEG-102). It blocks nothing, and clears itself once the supply
+  /// recovers.
+  ///
+  /// One message for one cause: while the power-cycle message stands, that
+  /// names the exact fix and this waits behind it; the weak charger's passing
+  /// message gives way to this one, which is measured, not judged by watts,
+  /// and is said once the voltage recovers if the charger is still weak.
+  void _showLowPower() {
+    final low = context.read<LowPowerCubit>().state;
+    if (!low) _lowPowerDismissed = false;
+    if (low && _notices.state.message?.notice.id == AppNoticeId.weakCharger) {
+      _chargerWatts = null;
+      _notices.clear(AppNoticeId.weakCharger);
+    }
+    final supply = context.read<PedalCubit>().state.powerSupply;
+    final cycleSaysIt =
+        (supply?.needsPowerCycle ?? false) && !_powerCycleDismissed;
+    if (!low || _lowPowerDismissed || cycleSaysIt) {
+      _notices.clear(AppNoticeId.lowPower);
+      return;
+    }
+    _notices.raise(
+      lowPowerNotice(
+        onDismiss: () {
+          _lowPowerDismissed = true;
+          _notices.clear(AppNoticeId.lowPower);
+        },
       ),
     );
   }
@@ -1660,9 +1778,15 @@ class _AppViewState extends State<_AppView> {
   void _showWeakCharger(PedalPowerSupply? supply) {
     if (supply == null || !supply.contracted) return;
     final before = _chargerWatts;
+    final dropped = before == null || supply.offeredWatts < before;
+    final due = chargerIsWeak(supply) && dropped;
+    // Not said now, so not recorded: it is judged again once the voltage
+    // recovers and once the Power screen, which drops passing messages, goes.
+    if (due && (context.read<LowPowerCubit>().state || _notices.state.held)) {
+      return;
+    }
     _chargerWatts = supply.offeredWatts;
-    if (!chargerIsWeak(supply)) return;
-    if (before != null && supply.offeredWatts >= before) return;
+    if (!due) return;
     final offered = wattsText(supply.offeredWatts);
     _notices.show(
       Notice(
@@ -2021,10 +2145,25 @@ class _AppViewState extends State<_AppView> {
         ),
         // The Sessions face draws the session layer's catalogue, and a
         // cubit never reads a cubit: the app hands each change over (#1910).
+        // The setlists follow it the same way, and the face shows the songs of
+        // the set being played (SEG-309).
         BlocListener<SessionCubit, SessionState>(
-          listener: (context, state) => context
-              .read<ControlCubit>()
-              .setSessionCatalogue(footSessionCatalogueOf(state)),
+          listener: (context, state) {
+            final setlists = context.read<SetlistsCubit>();
+            handSessionsToSetlists(setlists, state);
+            context.read<ControlCubit>().setSessionCatalogue(
+              footSessionCatalogueOf(state, setlists.state),
+            );
+          },
+        ),
+        BlocListener<SetlistsCubit, SetlistsState>(
+          listener: (context, state) =>
+              context.read<ControlCubit>().setSessionCatalogue(
+                footSessionCatalogueOf(
+                  context.read<SessionCubit>().state,
+                  state,
+                ),
+              ),
         ),
         BlocListener<MonitorCubit, MonitorState>(
           listenWhen: (previous, current) =>
@@ -2037,22 +2176,10 @@ class _AppViewState extends State<_AppView> {
             _updateDisplayContext();
           },
         ),
-        // In FX mode the readout words each track pedal by its chain.
+        // The readout names tracks, inputs and instruments as the rig has them
+        // now, and says what a pedal would switch. Its controller leaves out a
+        // context that reads the same.
         BlocListener<LooperBloc, LooperState>(
-          listenWhen: (previous, current) =>
-              context.read<ControlCubit>().state.mode == InteractionMode.fx &&
-              !sameTrackChains(previous, current),
-          listener: (_, _) => _updateDisplayContext(),
-        ),
-        // In Custom mode Undo and Redo name the selected track, or no track
-        // while they would change others (SEG-167).
-        BlocListener<LooperBloc, LooperState>(
-          listenWhen: (previous, current) {
-            final control = context.read<ControlCubit>().state;
-            return control.mode == InteractionMode.custom &&
-                selectedTrackOf(previous, control.cursor) !=
-                    selectedTrackOf(current, control.cursor);
-          },
           listener: (_, _) => _updateDisplayContext(),
         ),
         BlocListener<ReadoutViewsCubit, ReadoutViewSetup>(
@@ -2224,6 +2351,15 @@ class _AppViewState extends State<_AppView> {
           listener: (_, state) {
             _showPowerCycle(state.powerSupply);
             _showWeakCharger(state.powerSupply);
+            _showLowPower();
+          },
+        ),
+        BlocListener<LowPowerCubit, bool>(
+          listener: (context, low) {
+            _showLowPower();
+            if (!low) {
+              _showWeakCharger(context.read<PedalCubit>().state.powerSupply);
+            }
           },
         ),
         BlocListener<ReadoutDisplayCubit, ReadoutDisplayState>(
@@ -2264,6 +2400,11 @@ class _AppViewState extends State<_AppView> {
           listenWhen: (previous, current) =>
               previous.message != null && current.message == null,
           listener: (_, _) => _sayWaiting(),
+        ),
+        BlocListener<NoticesCubit, NoticesState>(
+          listenWhen: (previous, current) => previous.held && !current.held,
+          listener: (context, _) =>
+              _showWeakCharger(context.read<PedalCubit>().state.powerSupply),
         ),
         // A build that lands staged is said. One an earlier run staged, which
         // the check finds, is said unless its version was put off.
@@ -2306,6 +2447,9 @@ WaveformDisplayContext _readoutDisplayContext(
   final power = context.read<PowerCubit>().state;
   final tracks = context.read<TracksCubit>().state;
   final name = tracks.nameOf(control.cursor);
+  final inputNames = context.read<InputsCubit>().state.names;
+  String inputName(int input) =>
+      l10n.inputName(inputNames, input, sources: looper.liveSources);
   return WaveformDisplayContext(
     cursor: control.cursor,
     name: name,
@@ -2358,14 +2502,11 @@ WaveformDisplayContext _readoutDisplayContext(
       mixerInput: (slot) =>
           switch (footMixerSlotChannel(looper, control.footMixer, slot)) {
             null => null,
-            final channel => l10n.inputName(
-              context.read<InputsCubit>().state.names,
-              channel,
-              sources: looper.liveSources,
-            ),
+            final channel => inputName(channel),
           },
+      inputName: inputName,
     ),
-    inputNames: context.read<InputsCubit>().state.names,
+    inputNames: inputNames,
     outputNames: context.read<OutputsCubit>().state.names,
   );
 }

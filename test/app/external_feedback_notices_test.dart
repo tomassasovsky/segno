@@ -74,6 +74,46 @@ void main() {
       });
     });
 
+    for (final command in [
+      ControlCommand.instrumentNext,
+      ControlCommand.instrumentPrevious,
+    ]) {
+      ExternalFeedback press({
+        Map<ControlValueTarget, double> values = const {},
+      }) => ExternalFeedback(
+        actions: [ExternalActionResult(CommandAction(command), const [])],
+        values: values,
+      );
+
+      test('a press of ${command.name} has an id of its own, for the stage to '
+          'leave out', () {
+        run((clock, feedback, notices, _) {
+          feedback.add(press());
+          clock.flushMicrotasks();
+          expect(
+            notices.state.message!.notice.id,
+            AppNoticeId.externalInstrument,
+          );
+        });
+      });
+
+      test('a press of ${command.name} that also changed two values is said '
+          'on the stage', () {
+        run((clock, feedback, notices, _) {
+          feedback.add(
+            press(
+              values: {
+                const TrackVolumeTarget(0): 0.5,
+                const TrackPanTarget(0): 0.25,
+              },
+            ),
+          );
+          clock.flushMicrotasks();
+          expect(notices.state.message!.notice.id, AppNoticeId.externalControl);
+        });
+      });
+    }
+
     test('a multi-target press says the action and a row per target, each '
         'with its track', () {
       run((clock, feedback, notices, _) {

@@ -97,15 +97,6 @@ static const float kVintageLevels[5] = {0.0f, 2048.0f, 512.0f, 256.0f, 128.0f};
 static const float kVintageLow[8] = {0.19603428f, 0.5805693f, 0.942794f,  1.2687873f,
                                      1.5454101f,  1.7638577f, 1.9138806f, 1.9903694f};
 
-static double bessel(double x) {
-  double sum = 1.0, term = 1.0;
-  for (int k = 1; k < 40; ++k) {
-    term *= (x / (2.0 * k)) * (x / (2.0 * k));
-    sum += term;
-  }
-  return sum;
-}
-
 /* A windowed sinc, scaled in each of its places to pass a steady level, and
  * the step it makes of an edge. */
 static void vintage_kernels(vt_clock* c) {
@@ -114,8 +105,8 @@ static void vintage_kernels(vt_clock* c) {
   for (int i = 0; i < VT_LENGTH; ++i) {
     const double x = (double)(i - VT_CENTRE) / VT_POINTS;
     const double w = (double)(i - VT_CENTRE) / VT_CENTRE;
-    h[i] = (i == VT_CENTRE ? 1.0 : le_sin(pi * x) / (pi * x)) * bessel(beta * sqrt(1.0 - w * w)) /
-           bessel(beta);
+    h[i] = (i == VT_CENTRE ? 1.0 : le_sin(pi * x) / (pi * x)) * fx_bessel(beta * sqrt(1.0 - w * w)) /
+           fx_bessel(beta);
   }
   for (int p = 0; p < VT_POINTS; ++p) {
     double sum = 0.0;
@@ -583,20 +574,35 @@ static float decay_less_one(float x) {
          power * f * (((0.009600587f * f + 0.055952948f) * f + 0.24024054f) * f + 0.6931186f);
 }
 
+/* What the settings make of a sound, before it is made. */
+typedef struct hy_shape {
+  int shaped;
+  float size, by;
+  int32_t attack, decay, frames;
+} hy_shape;
+
+static hy_shape shape_of(int32_t sample_rate, const float* v, const le_inst_fx_sound* sound) {
+  hy_shape p = {.shaped = v[LE_IFX_HYBRID_IR_SHAPED] != 0.0f};
+  p.size = p.shaped ? v[LE_IFX_HYBRID_IR_SIZE] : 1.0f;
+  p.by = (float)sample_rate / (float)sound->sample_rate * p.size;
+  float length = truncf((float)sound->frames * p.by);
+  if (length < 1.0f) length = 1.0f;
+  p.attack = (int32_t)((float)sample_rate * v[LE_IFX_HYBRID_IR_ATTACK] + 0.5f);
+  p.decay = (int32_t)((float)sample_rate * v[LE_IFX_HYBRID_IR_DECAY] + 0.5f);
+  const float most = p.shaped ? (float)(p.attack + p.decay) : 30.0f * (float)sample_rate;
+  if (length > most) length = most;
+  p.frames = (int32_t)length;
+  return p;
+}
+
 /* `sound` as the settings shape it, at the engine's rate: one channel after
  * another, for the caller to free. */
 static float* shape_response(int32_t sample_rate, const float* v, const le_inst_fx_sound* sound,
                              int32_t* frames) {
-  const int shaped = v[LE_IFX_HYBRID_IR_SHAPED] != 0.0f;
-  const float size = shaped ? v[LE_IFX_HYBRID_IR_SIZE] : 1.0f;
-  const float by = (float)sample_rate / (float)sound->sample_rate * size;
-  float length = truncf((float)sound->frames * by);
-  if (length < 1.0f) length = 1.0f;
-  const int32_t attack = (int32_t)((float)sample_rate * v[LE_IFX_HYBRID_IR_ATTACK] + 0.5f);
-  const int32_t decay = (int32_t)((float)sample_rate * v[LE_IFX_HYBRID_IR_DECAY] + 0.5f);
-  const float most = shaped ? (float)(attack + decay) : 30.0f * (float)sample_rate;
-  if (length > most) length = most;
-  const int32_t n = (int32_t)length, channels = sound->channels;
+  const hy_shape p = shape_of(sample_rate, v, sound);
+  const int shaped = p.shaped;
+  const float size = p.size, by = p.by;
+  const int32_t attack = p.attack, decay = p.decay, n = p.frames, channels = sound->channels;
   float* out = (float*)malloc(sizeof(float) * (size_t)n * (size_t)channels);
   if (out == NULL) return NULL;
   float loudest = 0.0f;
@@ -648,6 +654,13 @@ static float* shape_response(int32_t sample_rate, const float* v, const le_inst_
   for (size_t i = 0; i < (size_t)n * (size_t)channels; ++i) out[i] *= gain;
   *frames = n;
   return out;
+}
+
+static size_t hybrid_load_bytes(int32_t sample_rate, const float* v,
+                                const le_inst_fx_sound* sound) {
+  const int32_t frames = shape_of(sample_rate, v, sound).frames;
+  return le_fx_convolver_bytes(frames, sound->channels) +
+         (size_t)frames * (size_t)sound->channels * sizeof(float);
 }
 
 static void* hybrid_load(int32_t sample_rate, const float* v, const le_inst_fx_sound* sound) {
@@ -800,6 +813,7 @@ const le_inst_fx le_ifx_hybrid = {
     .clamp = hybrid_clamp,
     .init = hybrid_init,
     .load = hybrid_load,
+    .load_bytes = hybrid_load_bytes,
     .give = hybrid_give,
     .set_values = hybrid_set_values,
     .set_tempo = hybrid_set_tempo,

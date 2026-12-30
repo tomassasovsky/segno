@@ -97,8 +97,14 @@ void main() {
       }
       final file = File('${dir.path}/window.bin')..writeAsBytesSync(bytes);
       expect(FileDigested(io.digestBytes(bytes)), io.digestFile(file.path));
-      expect(await io.digestBytesInSteps(bytes), io.digestBytes(bytes));
-      expect(await io.digestBytesInSteps(Uint8List(0)), _empty);
+      // In parts, however they are cut.
+      final parts = io.beginDigest();
+      addTearDown(parts.dispose);
+      parts
+        ..add(Uint8List.sublistView(bytes, 0, 5))
+        ..add(Uint8List(0))
+        ..add(Uint8List.sublistView(bytes, 5));
+      expect(parts.finish(), io.digestBytes(bytes));
       // And a window-sized buffer exactly.
       final exact = Uint8List.sublistView(
         bytes,

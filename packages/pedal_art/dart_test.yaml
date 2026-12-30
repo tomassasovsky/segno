@@ -1,0 +1,4 @@
+tags:
+  # A suite that changes process-wide state: `very_good test --optimization`
+  # runs it in an isolate of its own instead of the shared bundle.
+  skip_very_good_optimization:
