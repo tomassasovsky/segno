@@ -500,6 +500,13 @@ external int le_engine_begin_pad_samples(
 /// so does a device lost before the callback applied it. The history entries
 /// are filed when the outcome is collected (the next le_engine_drain_events
 /// after the callback applied).
+///
+/// An import also returns LE_ERR_NOT_READY (its track is not empty, or another
+/// one is recording or waiting to record the take that defines the loop),
+/// LE_ERR_TOO_LONG (the file is longer than length_frames: it is never cut),
+/// LE_ERR_TRACKS_CHANGED (`bars` beside another take), LE_ERR_EXTERNAL_CLOCK
+/// (`bars` under an external clock) and LE_ERR_INVALID (another sample rate, or
+/// bars at a tempo outside 30..300 BPM).
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
@@ -6259,8 +6266,15 @@ final class le_bounce_recover_request extends ffi.Struct {
 /// on: le_engine_bounce_recover brings them all back, or takes them all away
 /// again, in one drain. Nothing is erased: every cleared source keeps its take
 /// and its layers behind a Clear restore point.
+///
+/// An import (SEG-225) puts the audio of a decoded file on an EMPTY track the
+/// same way, from `buffer` in place of a render. Its topology's levels, pans and
+/// chains stay as given: only the stereo pair's image pans are set. A mute ends,
+/// as for a recording. Where the
+/// shared loop is free to be defined, as for a first recording, the import
+/// defines it. Undoing it empties the track, through the same call as a Bounce.
 final class le_bounce_request extends ffi.Struct {
-  /// a DONE memory render
+  /// a DONE memory render; 0 for an import
   @ffi.Uint32()
   external int job;
 
@@ -6284,6 +6298,21 @@ final class le_bounce_request extends ffi.Struct {
   /// NULL: an empty track chain
   external ffi.Pointer<le_fx_recipe> track_fx;
 
+  /// stereo at the engine rate; copied before
+  /// the call returns, so the caller keeps it
+  external ffi.Pointer<le_backing_buffer> buffer;
+
+  /// the take's length: silence follows a shorter file.
+  /// 0: the file's own
+  @ffi.Int32()
+  external int length_frames;
+
+  /// > 0: the take is this many bars, which sets the tempo; only
+  /// where no other track holds or needs the loop. 0 leaves the
+  /// tempo to the rule a first recording follows
+  @ffi.Int32()
+  external int bars;
+
   static ffi.Pointer<le_bounce_request> $allocate(
     ffi.Allocator $allocator, {
     required int job,
@@ -6293,6 +6322,9 @@ final class le_bounce_request extends ffi.Struct {
     required ffi.Pointer<le_fx_recipe> lane_fx,
     required int lane_fx_count,
     required ffi.Pointer<le_fx_recipe> track_fx,
+    required ffi.Pointer<le_backing_buffer> buffer,
+    required int length_frames,
+    required int bars,
   }) => $allocator<le_bounce_request>()
     ..ref.job = job
     ..ref.destination = destination
@@ -6300,7 +6332,10 @@ final class le_bounce_request extends ffi.Struct {
     ..ref.topology = topology
     ..ref.lane_fx = lane_fx
     ..ref.lane_fx_count = lane_fx_count
-    ..ref.track_fx = track_fx;
+    ..ref.track_fx = track_fx
+    ..ref.buffer = buffer
+    ..ref.length_frames = length_frames
+    ..ref.bars = bars;
 }
 
 /// Why a lane's cache gave up (le_lane_cache_info.reason; NONE otherwise).

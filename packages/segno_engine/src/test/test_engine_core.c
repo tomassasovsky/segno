@@ -42798,6 +42798,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_bounce_group.h"
+#include "test_engine_import_take.h"
 #include "test_engine_memory.h"
 #include "test_engine_hold.h"
 #include "test_engine_image_keys.h"
@@ -43204,6 +43205,7 @@ int main(void) {
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
   SHARD(run_bounce_group_tests);
+  SHARD(run_import_take_tests);
   SHARD(run_memory_tests);
   SHARD(run_hold_tests);
   SHARD(run_take_tests);
