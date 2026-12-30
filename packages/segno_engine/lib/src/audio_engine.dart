@@ -2240,6 +2240,12 @@ abstract interface class InstrumentHost {
   /// (`1..kMaxVoiceLimit`); lowering it fades the excess. 32 after configure.
   EngineResult setVoiceLimit(int limit);
 
+  /// Gives the notes of all instruments together, with the instruments' own
+  /// effects, [nsPerFrame] nanoseconds a frame: the engine keeps as many notes
+  /// as fit, and the oldest fade for a new one. 0, the default after every
+  /// configure, sets no limit. [EngineResult.invalid] below 0.
+  EngineResult setNotesRoom(int nsPerFrame);
+
   /// Fades every voice of [slot] out: its definition was removed.
   EngineResult resetInstrument(int slot);
 

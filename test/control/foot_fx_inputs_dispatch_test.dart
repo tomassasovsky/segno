@@ -344,7 +344,7 @@ void main() {
       )
       ..setMonitorThrough(channel: 0, mode: MonitorThrough.recording);
     await looper.settleFxRecipes();
-    looper.setMonitorEffects(input: 2, effects: chain(2, 6));
+    looper.setMonitorEffects(input: 2, effects: chain(2, 4));
     await looper.settleFxRecipes();
     await rig.settle();
     expect(looper.state.fxHeld, isEmpty);

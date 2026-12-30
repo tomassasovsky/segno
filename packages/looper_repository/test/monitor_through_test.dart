@@ -6,8 +6,8 @@ import 'package:segno_engine/segno_engine.dart' as le;
 
 import 'helpers/fake_audio_engine.dart';
 
-/// Ed's Rack (fx_holds_test.dart): 2,440 ns a frame at 96 kHz / 64 frames,
-/// where the budget is 6,834.
+/// Ed's Rack (fx_holds_test.dart) without its Room reverb: 1,888 ns a frame at
+/// 96 kHz / 64 frames, where the budget is 5,271.
 List<TrackEffect> _rack({FxPlacement placement = FxPlacement.pre}) => [
   for (final type in [
     TrackEffectType.dualOctaver,
@@ -16,7 +16,6 @@ List<TrackEffect> _rack({FxPlacement placement = FxPlacement.pre}) => [
     TrackEffectType.overdrive,
     TrackEffectType.ampCab,
     TrackEffectType.chorus,
-    TrackEffectType.roomVerb,
     TrackEffectType.modeDelay,
     TrackEffectType.eq,
   ])
@@ -253,7 +252,7 @@ void main() {
         ..setMonitorEffects(
           input: 2,
           effects: [
-            for (var i = 0; i < 16; i++)
+            for (var i = 0; i < 13; i++)
               BuiltInEffect(type: TrackEffectType.reverb),
           ],
         )

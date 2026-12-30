@@ -1244,6 +1244,15 @@ void main() {
 
     testLive('Monitor through track is set and saved, ends no take, and undo '
         'takes it back', (tester, sound) async {
+      // Room for it beside the third and fourth tracks' effects.
+      for (final lane in [0, 1]) {
+        sound.repository.setLaneEffects(
+          channel: 1,
+          lane: lane,
+          effects: const [],
+        );
+      }
+      sound.repository.setTrackEffects(channel: 1, effects: const []);
       await sound.monitors.setMode(0, MonitorMode.on);
       final records = sound.engine.recordCalls;
       await tap(tester, key('board_through'));
@@ -1926,7 +1935,7 @@ void main() {
       sound.repository.setLaneEffects(
         channel: 1,
         lane: 1,
-        effects: [for (var i = 0; i < 7; i++) soundPedal('long $i', 'Delay')],
+        effects: [for (var i = 0; i < 7; i++) soundPedal('long $i', 'Tremolo')],
       );
       await tap(tester, trackTile(1));
       await sound.settle(tester);

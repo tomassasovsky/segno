@@ -188,7 +188,8 @@ void main() {
       );
     });
 
-    test("the budget is the share of a frame less the engine's own cost", () {
+    test("the budget is the share of a frame less the engine's own cost and "
+        'the time set aside for notes (SEG-341)', () {
       final i32 = fxCostSetting(48000, 32);
       final i64 = fxCostSetting(48000, 64);
       expect(fxBaseNs(48000, period: 32), (kFxBaseUs[i32] * 1000 / 32).ceil());
@@ -206,7 +207,10 @@ void main() {
       expect(fxBaseNs(96000, period: 256), fxBaseNs(96000));
       expect(
         fxBudgetNs(48000, period: 32),
-        (kFxBudgetShare * 1e9 / 48000).floor() - fxBaseNs(48000, period: 32),
+        (kFxBudgetShare * 1e9 / 48000).floor() -
+            fxBaseNs(48000, period: 32) -
+            // 40 us of 32 frames, times the callback's factor.
+            1250 * kFxSerialFactor,
       );
       // One instance of the heaviest kind fits with room to spare.
       for (final (:rate, :period) in kFxCostSettings) {
@@ -215,6 +219,39 @@ void main() {
             .reduce((a, b) => a > b ? a : b);
         expect(heaviest, lessThan(fxBudgetNs(rate, period: period)));
       }
+    });
+
+    group('the time for notes (SEG-341)', () {
+      int us(int nsPerFrame) => (nsPerFrame * 32 / 1000).round();
+
+      test('is what the effects leave, over the callback factor', () {
+        expect(us(notesRoomNs(0, sampleRate: 48000, period: 32)), 187);
+        final budget = fxBudgetNs(48000, period: 32);
+        final half = notesRoomNs(budget ~/ 2, sampleRate: 48000, period: 32);
+        expect(us(half), 114);
+      });
+
+      test('is 40 us of a 667 us block at the limit and over it', () {
+        final budget = fxBudgetNs(48000, period: 32);
+        for (final load in [budget, budget + 1, 3 * budget]) {
+          expect(
+            notesRoomNs(load, sampleRate: 48000, period: 32),
+            1250,
+            reason: '$load',
+          );
+        }
+      });
+
+      test('is the same share of every block', () {
+        for (final (:rate, :period) in kFxCostSettings) {
+          final reserve = notesRoomNs(
+            fxBudgetNs(rate, period: period),
+            sampleRate: rate,
+            period: period,
+          );
+          expect(reserve * rate / 1e9, closeTo(0.06, 0.0001));
+        }
+      });
     });
   });
 
@@ -986,7 +1023,7 @@ void main() {
 
     test("Ed's Rack charges what the console's table makes it", () {
       expect(rackNs, 2440);
-      expect(fxBudgetNs(96000), 6834);
+      expect(fxBudgetNs(96000), 5271);
     });
 
     // Master charged the EQ 71 ns a frame at every setting, with every
@@ -1039,22 +1076,17 @@ void main() {
         }
       });
 
-      test('at 44.1 kHz two rigs are lost at 32 frames and thirteen at 64', () {
-        expect(lost(44100, 32), ['w1 i0 t3 o1', 'w2 i1 t3 o1']);
+      test('at 44.1 kHz one rig is lost at 32 frames and eight at 64', () {
+        expect(lost(44100, 32), ['w3 i1 t8 o0']);
         expect(lost(44100, 64), [
-          'w0 i0 t0 o2',
-          'w0 i0 t5 o0',
-          'w0 i1 t4 o0',
-          'w0 i2 t3 o0',
-          'w0 i3 t2 o0',
-          'w0 i4 t1 o0',
-          'w1 i0 t0 o2',
-          'w1 i4 t0 o1',
-          'w2 i0 t0 o2',
-          'w2 i3 t2 o1',
-          'w2 i4 t7 o0',
-          'w3 i0 t0 o2',
-          'w3 i3 t3 o1',
+          'w0 i0 t4 o0',
+          'w0 i1 t3 o0',
+          'w0 i2 t2 o0',
+          'w0 i3 t1 o0',
+          'w0 i4 t0 o0',
+          'w1 i1 t5 o0',
+          'w2 i1 t1 o1',
+          'w3 i0 t2 o1',
         ]);
       });
 
@@ -1079,24 +1111,23 @@ void main() {
       });
     });
 
-    test("at the owner's 48 kHz / 32, five of Ed's Racks fit the callback "
-        'alone and thirteen fit the inputs with two workers (#1755: three '
-        'and seven before it; fourteen before SEG-130 raised the Wah '
-        'charge)', () {
+    test("at the owner's 48 kHz / 32, four of Ed's Racks fit the callback "
+        'alone and ten fit the inputs with two workers (five and thirteen '
+        'before SEG-341 set time aside for notes)', () {
       final ns = fxChainCostNs(rack, period: 32, sampleRate: 48000);
       final budget = fxBudgetNs(48000, period: 32);
       expect(ns, 2733);
-      expect(budget, 14622);
-      expect(5 * ns, lessThanOrEqualTo(budget));
-      expect(6 * ns, greaterThan(budget));
+      expect(budget, 11497);
+      expect(4 * ns, lessThanOrEqualTo(budget));
+      expect(5 * ns, greaterThan(budget));
       int load(int racks) => fxLoadNs(
         serial: 0,
         jobs: List.filled(racks, ns),
         workers: 2,
         period: 32,
       );
-      expect(load(13), lessThanOrEqualTo(budget));
-      expect(load(14), greaterThan(budget));
+      expect(load(10), lessThanOrEqualTo(budget));
+      expect(load(11), greaterThan(budget));
     });
 
     // In the app on the console (build 279, 48 kHz / 32, two workers, ten
@@ -1104,15 +1135,10 @@ void main() {
     // #1724): with a rack on each of the four inputs, racks on 7 and on 8
     // tracks ran with no dropout; three racks in series on output pair 0
     // dropped out once, and so did six tracks beside one there; two there
-    // ran clean. The budget admits one rig fewer than the heaviest that ran
-    // clean on each: 7 tracks, not 8; one rack on the output, not two.
-    test("at 48 kHz / 32 with two workers, beside Ed's Racks on all four "
-        'inputs, racks on seven tracks fit and on eight do not; one on the '
-        'output fits and two do not (#1724)', () {
-      // Those runs charged Ed's Rack 2624 ns a frame. SEG-129's EQ and
-      // SEG-130's Wah bring the charge to 2733, which still admits those
-      // rigs, and beside the four inputs and one on the output it now admits
-      // one track, not two.
+    // ran clean. SEG-341 set 40 us aside for notes, so the budget admits
+    // less than ran clean without them: the owner approved this table.
+    test("at 48 kHz / 32 with two workers, Ed's Racks fit as the owner "
+        'approved for SEG-341', () {
       final ns = fxChainCostNs(rack, period: 32, sampleRate: 48000);
       expect(ns, 2733);
       final budget = fxBudgetNs(48000, period: 32);
@@ -1123,20 +1149,30 @@ void main() {
         period: 32,
         trackJobs: tracks,
       );
-      expect(load(0, 8), lessThanOrEqualTo(budget));
-      expect(load(4, 7), lessThanOrEqualTo(budget));
-      expect(load(4, 8), greaterThan(budget));
-      expect(load(4, 0, outputs: 1), lessThanOrEqualTo(budget));
-      expect(load(4, 0, outputs: 2), greaterThan(budget));
-      // Beside the four and one on the output: one track, not two.
-      expect(load(4, 1, outputs: 1), lessThanOrEqualTo(budget));
-      expect(load(4, 2, outputs: 1), greaterThan(budget));
+      for (final (:inputs, :outputs, :tracks) in [
+        (inputs: 0, outputs: 0, tracks: 7),
+        (inputs: 2, outputs: 0, tracks: 6),
+        (inputs: 4, outputs: 0, tracks: 4),
+        (inputs: 0, outputs: 1, tracks: 2),
+        (inputs: 2, outputs: 1, tracks: 0),
+      ]) {
+        final rig = '$inputs inputs, $outputs outputs, $tracks tracks';
+        expect(
+          load(inputs, tracks, outputs: outputs),
+          lessThanOrEqualTo(budget),
+          reason: rig,
+        );
+        expect(
+          load(inputs, tracks + 1, outputs: outputs),
+          greaterThan(budget),
+          reason: '$rig and one more',
+        );
+      }
       // The rigs that dropped out are refused too.
       expect(load(4, 0, outputs: 3), greaterThan(budget));
       expect(load(4, 6, outputs: 1), greaterThan(budget));
-      // On the output with nothing on the workers: two, not three.
-      expect(load(0, 0, outputs: 2), lessThanOrEqualTo(budget));
-      expect(load(0, 0, outputs: 3), greaterThan(budget));
+      // On the output one fits, and not two.
+      expect(load(0, 0, outputs: 2), greaterThan(budget));
     });
 
     test('a chain on the callback charges kFxSerialFactor times its cost, '
@@ -1160,8 +1196,8 @@ void main() {
     // periods and 3 xruns on 3 tracks were on build 238, where a rack
     // charged 4640 ns and three filled 95 % of the budget; #1755 made the
     // racks cheaper.
-    test("at 48 kHz / 32 with no workers, five of Ed's Racks on tracks fit "
-        'and six do not: summed on the callback, with no job charge '
+    test("at 48 kHz / 32 with no workers, four of Ed's Racks on tracks fit "
+        'and five do not: summed on the callback, with no job charge '
         '(#1746)', () {
       final ns = fxChainCostNs(rack, period: 32, sampleRate: 48000);
       final budget = fxBudgetNs(48000, period: 32);
@@ -1175,9 +1211,8 @@ void main() {
       for (var tracks = 1; tracks <= 6; tracks++) {
         expect(load(tracks), tracks * ns);
       }
-      expect(load(3), lessThanOrEqualTo(budget));
-      expect(load(5), lessThanOrEqualTo(budget));
-      expect(load(6), greaterThan(budget));
+      expect(load(4), lessThanOrEqualTo(budget));
+      expect(load(5), greaterThan(budget));
       // One track's chains with workers run on the callback too: one job
       // alone is not handed off.
       expect(load(1, workers: 2), ns);
@@ -1255,11 +1290,11 @@ void main() {
 
     // The plan's table admitted 2, 4, 6 and 7 at its 2,665 ns; the worst of
     // eight at 80 % admitted 2, 3, 4 and 5; #1724's table 2, 2, 3 and 4.
-    test('admits 2, 4, 6 and 8 racks with 0 to 3 workers at 96 kHz', () {
+    test('admits 2, 3, 4 and 5 racks with 0 to 3 workers at 96 kHz', () {
       expect(racksAdmitted(0), 2);
-      expect(racksAdmitted(1), 4);
-      expect(racksAdmitted(2), 6);
-      expect(racksAdmitted(3), 8);
+      expect(racksAdmitted(1), 3);
+      expect(racksAdmitted(2), 4);
+      expect(racksAdmitted(3), 5);
     });
 
     group('LooperRepository', () {
@@ -1283,19 +1318,19 @@ void main() {
         addTearDown(repo.dispose);
       });
 
-      test('six racks on the inputs fit two workers, seven do not', () {
-        putRacks(6);
+      test('four racks on the inputs fit two workers, five do not', () {
+        putRacks(4);
         expect(repo.fxRoomNs, greaterThanOrEqualTo(0));
         expect(repo.state.fxHeld, isEmpty);
-        // A seventh is weighed by what it adds to the critical path.
-        final seventh = repo.fxGrowthNs({
-          const FxAddress(stage: FxStage.input, index: 6): rack,
+        // A fifth is weighed by what it adds to the critical path.
+        final fifth = repo.fxGrowthNs({
+          const FxAddress(stage: FxStage.input, index: 4): rack,
         });
-        expect(seventh, greaterThan(repo.fxRoomNs));
+        expect(fifth, greaterThan(repo.fxRoomNs));
         // Restored anyway, it comes up switched off (the owner's R2).
-        putRacks(7);
+        putRacks(5);
         expect(
-          repo.fxChainHeld(const FxAddress(stage: FxStage.input, index: 6)),
+          repo.fxChainHeld(const FxAddress(stage: FxStage.input, index: 4)),
           isTrue,
         );
         expect(repo.fxRoomNs, greaterThanOrEqualTo(0));
@@ -1394,8 +1429,8 @@ void main() {
         expect(repo.fxRoomNs, greaterThanOrEqualTo(0));
       });
 
-      test("without workers, at 48 kHz / 32, Ed's Racks on five tracks run "
-          'on the callback and a sixth is refused (#1746)', () {
+      test("without workers, at 48 kHz / 32, Ed's Racks on four tracks run "
+          'on the callback and a fifth is refused (#1746)', () {
         repo.stopEngine();
         engine.setFxWorkers(count: 0);
         repo.startEngine(
@@ -1406,7 +1441,7 @@ void main() {
           ),
         );
         final ns = fxChainCostNs(rack, period: 32, sampleRate: 48000);
-        for (var track = 0; track < 5; track++) {
+        for (var track = 0; track < 4; track++) {
           // Each track's rack charges itself alone: no handoff, no job.
           expect(
             repo.fxGrowthNs({
@@ -1419,29 +1454,29 @@ void main() {
             EngineResult.ok,
           );
         }
-        expect(repo.fxCostNs, 5 * ns);
+        expect(repo.fxCostNs, 4 * ns);
         expect(repo.state.fxHeld, isEmpty);
         expect(repo.fxRoomNs, greaterThanOrEqualTo(0));
-        // A sixth, on a track or on a track's lane, does not fit.
+        // A fifth, on a track or on a track's lane, does not fit.
         expect(
           repo.fxGrowthNs({
-            const FxAddress(stage: FxStage.track, index: 5): rack,
+            const FxAddress(stage: FxStage.track, index: 4): rack,
           }),
           greaterThan(repo.fxRoomNs),
         );
         expect(
           repo.fxGrowthNs({
-            const FxAddress(stage: FxStage.loop, index: 5, lane: 1): rack,
+            const FxAddress(stage: FxStage.loop, index: 4, lane: 1): rack,
           }),
           greaterThan(repo.fxRoomNs),
         );
         // Restored anyway, it comes up switched off.
         expect(
-          repo.setTrackEffects(channel: 5, effects: rack),
+          repo.setTrackEffects(channel: 4, effects: rack),
           EngineResult.ok,
         );
         expect(
-          repo.fxChainHeld(const FxAddress(stage: FxStage.track, index: 5)),
+          repo.fxChainHeld(const FxAddress(stage: FxStage.track, index: 4)),
           isTrue,
         );
         expect(repo.fxRoomNs, greaterThanOrEqualTo(0));

@@ -46,6 +46,7 @@ import 'package:looper_repository/src/models/tuner_reading.dart';
 import 'package:looper_repository/src/plugin_catalog.dart';
 import 'package:looper_repository/src/render_job.dart';
 import 'package:looper_repository/src/settings_receipt.dart';
+import 'package:meta/meta.dart';
 import 'package:segno_engine/segno_engine.dart'
     hide
         AudioDevice,
@@ -1794,6 +1795,9 @@ class LooperRepository {
           final effects = inherited.value;
           final key = (ch, lane);
           _fxHeld.remove(FxAddress(stage: FxStage.loop, index: ch, lane: lane));
+          // The take brought its chain without a recipe revision, over one
+          // edited while the track counted in.
+          _fxPending.remove((FxOwner.lane, ch, lane));
           // The take plays what it was heard as while the lane keeps the
           // chain it was recorded through.
           if (effects.isEmpty) {
@@ -3138,7 +3142,7 @@ class LooperRepository {
     final next = _project(snapshot);
     _rememberLooperMode(next, snapshot.looperMode.toRepo);
     // Before the return: a tail that ends makes room and changes no state.
-    _fitThrough();
+    _fitThrough(settled: fxRecipesSettled, snapshot: snapshot);
     // Settlement also reaches persistence when the visible state is unchanged.
     if (next == _last && !receiptsSettled) {
       _publishPlayhead(snapshot);
@@ -3163,7 +3167,7 @@ class LooperRepository {
   void _reproject({bool forcePublication = false}) {
     final receiptsSettled = _observeSettingsReceipts();
     final snapshot = _snapshotAndSettleImages();
-    _fitThrough();
+    _fitThrough(snapshot: snapshot);
     _sendEmptyLaneImages(snapshot);
     final next = _project(snapshot);
     _rememberLooperMode(next, snapshot.looperMode.toRepo);
@@ -3918,6 +3922,8 @@ class LooperRepository {
       // So is what a track's effects heard on its inputs need (SEG-125): a
       // (re)start reset it. [_admitRig] sends the settings themselves.
       _throughSent.clear();
+      // And the time the notes have (SEG-341).
+      _notesRoomSent = null;
       if (_armedTrack != null) _engine.setArmedTrack(_armedTrack);
       // R2 (#1515): what the rig cannot run comes up held off, before any
       // chain is replayed.
@@ -8567,7 +8573,14 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final writes = fxEntryWrites(fx, param, value);
+    final next = List<TrackEffect>.of(effects)
+      ..[index] = fxEntryWithSettings(fx, writes);
     if (_intendRunning) {
+      _fitSetting(
+        FxAddress(stage: FxStage.loop, index: channel, lane: lane),
+        next,
+        index,
+      );
       for (final MapEntry(key: param, :value) in writes.entries) {
         final result = _engine.setLaneFxParam(
           channel: channel,
@@ -8583,8 +8596,7 @@ class LooperRepository {
     // place: `_project` puts this list into the emitted `LooperState` by
     // reference, so an in-place edit would also mutate the last-emitted state,
     // and the poll's `next == _last` check would then suppress the update.
-    _laneEffects[(channel, lane)] = List<TrackEffect>.of(effects)
-      ..[index] = fxEntryWithSettings(fx, writes);
+    _laneEffects[(channel, lane)] = next;
     _reproject();
     return EngineResult.ok;
   }
@@ -9143,7 +9155,10 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final writes = fxEntryWrites(fx, param, value);
+    final next = List<TrackEffect>.of(effects)
+      ..[index] = fxEntryWithSettings(fx, writes);
     if (_intendRunning) {
+      _fitSetting(FxAddress(stage: FxStage.track, index: channel), next, index);
       for (final MapEntry(key: param, :value) in writes.entries) {
         final result = _engine.setTrackFxParam(
           channel: channel,
@@ -9155,8 +9170,7 @@ class LooperRepository {
       }
     }
     // A fresh list instance, not an in-place edit — see [setLaneEffectParam].
-    _trackEffects[channel] = List<TrackEffect>.of(effects)
-      ..[index] = fxEntryWithSettings(fx, writes);
+    _trackEffects[channel] = next;
     _reproject();
     return EngineResult.ok;
   }
@@ -9220,7 +9234,10 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final writes = fxEntryWrites(fx, param, value);
+    final next = List<TrackEffect>.of(effects)
+      ..[index] = fxEntryWithSettings(fx, writes);
     if (_intendRunning) {
+      _fitSetting(FxAddress(stage: FxStage.output, index: bus), next, index);
       for (final MapEntry(key: param, :value) in writes.entries) {
         final result = _engine.setOutputFxParam(
           bus: bus,
@@ -9231,8 +9248,7 @@ class LooperRepository {
         if (!result.isOk) return result.toRepo;
       }
     }
-    _outputEffects[bus] = List<TrackEffect>.of(effects)
-      ..[index] = fxEntryWithSettings(fx, writes);
+    _outputEffects[bus] = next;
     _reproject();
     return EngineResult.ok;
   }
@@ -9346,7 +9362,10 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final writes = fxEntryWrites(fx, param, value);
+    final next = List<TrackEffect>.of(_allTracksEffects)
+      ..[index] = fxEntryWithSettings(fx, writes);
     if (_intendRunning) {
+      _fitSetting(const FxAddress(stage: FxStage.allTracks), next, index);
       for (final MapEntry(key: param, :value) in writes.entries) {
         final result = _engine.setAllTracksFxParam(
           index: index,
@@ -9356,8 +9375,6 @@ class LooperRepository {
         if (!result.isOk) return result.toRepo;
       }
     }
-    final next = List<TrackEffect>.of(_allTracksEffects)
-      ..[index] = fxEntryWithSettings(fx, writes);
     _allTracksEffects = next;
     return EngineResult.ok;
   }
@@ -9371,14 +9388,16 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final next = _withEnabled(_allTracksEffects[index], enabled);
+    final chain = List<TrackEffect>.of(_allTracksEffects)..[index] = next;
     if (_intendRunning) {
+      _fitNotes(replaced: {const FxAddress(stage: FxStage.allTracks): chain});
       final result = _engine.setAllTracksFxEnabled(
         index: index,
         enabled: next.effectiveEnabled,
       );
       if (!result.isOk) return result.toRepo;
     }
-    _allTracksEffects = List<TrackEffect>.of(_allTracksEffects)..[index] = next;
+    _allTracksEffects = chain;
     return EngineResult.ok;
   }
 
@@ -9484,7 +9503,13 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final next = _withEnabled(effects[index], enabled);
+    final chain = List<TrackEffect>.of(effects)..[index] = next;
     if (_intendRunning) {
+      _fitNotes(
+        replaced: {
+          FxAddress(stage: FxStage.loop, index: channel, lane: lane): chain,
+        },
+      );
       final result = _engine.setLaneFxEnabled(
         channel: channel,
         lane: lane,
@@ -9493,8 +9518,7 @@ class LooperRepository {
       );
       if (!result.isOk) return result.toRepo;
     }
-    _laneEffects[(channel, lane)] = List<TrackEffect>.of(effects)
-      ..[index] = next;
+    _laneEffects[(channel, lane)] = chain;
     _reproject();
     return EngineResult.ok;
   }
@@ -9593,7 +9617,11 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final next = _withEnabled(effects[index], enabled);
+    final chain = List<TrackEffect>.of(effects)..[index] = next;
     if (_intendRunning) {
+      _fitNotes(
+        replaced: {FxAddress(stage: FxStage.input, index: input): chain},
+      );
       final result = _onPlayers(
         input,
         (player) => _engine.setMonitorInputFxEnabled(
@@ -9604,7 +9632,7 @@ class LooperRepository {
       );
       if (!result.isOk) return result;
     }
-    _monitorEffects[input] = List<TrackEffect>.of(effects)..[index] = next;
+    _monitorEffects[input] = chain;
     _monitorChanged(input);
     return EngineResult.ok;
   }
@@ -9620,7 +9648,11 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final next = _withEnabled(effects[index], enabled);
+    final chain = List<TrackEffect>.of(effects)..[index] = next;
     if (_intendRunning) {
+      _fitNotes(
+        replaced: {FxAddress(stage: FxStage.track, index: channel): chain},
+      );
       final result = _engine.setTrackFxEnabled(
         channel: channel,
         index: index,
@@ -9628,7 +9660,7 @@ class LooperRepository {
       );
       if (!result.isOk) return result.toRepo;
     }
-    _trackEffects[channel] = List<TrackEffect>.of(effects)..[index] = next;
+    _trackEffects[channel] = chain;
     _reproject();
     return EngineResult.ok;
   }
@@ -9644,7 +9676,11 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final next = _withEnabled(effects[index], enabled);
+    final chain = List<TrackEffect>.of(effects)..[index] = next;
     if (_intendRunning) {
+      _fitNotes(
+        replaced: {FxAddress(stage: FxStage.output, index: bus): chain},
+      );
       final result = _engine.setOutputFxEnabled(
         bus: bus,
         index: index,
@@ -9652,7 +9688,7 @@ class LooperRepository {
       );
       if (!result.isOk) return result.toRepo;
     }
-    _outputEffects[bus] = List<TrackEffect>.of(effects)..[index] = next;
+    _outputEffects[bus] = chain;
     _reproject();
     return EngineResult.ok;
   }
@@ -9686,6 +9722,7 @@ class LooperRepository {
     final next = fxWithRackEnabled(current, rackId, enabled: enabled);
     if (next == null) return EngineResult.invalid;
     if (_intendRunning) {
+      _fitNotes(replaced: {address: next});
       final written = <int>[];
       for (var i = 0; i < next.length; i++) {
         final on = next[i].effectiveEnabled;
@@ -10542,7 +10579,10 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final writes = fxEntryWrites(fx, param, value);
+    final next = List<TrackEffect>.of(effects)
+      ..[index] = fxEntryWithSettings(fx, writes);
     if (_intendRunning) {
+      _fitSetting(FxAddress(stage: FxStage.input, index: input), next, index);
       for (final MapEntry(key: param, :value) in writes.entries) {
         final result = _onPlayers(
           input,
@@ -10560,8 +10600,7 @@ class LooperRepository {
     // invariant as `setLaneEffectParam`. No `_reproject()` here: monitor
     // chains are not part of the projected `LooperState` (the MonitorCubit
     // owns them and emits optimistically), so there is nothing to re-emit.
-    _monitorEffects[input] = List<TrackEffect>.of(effects)
-      ..[index] = fxEntryWithSettings(fx, writes);
+    _monitorEffects[input] = next;
     // The throttled param announce, not [_monitorChanged]: this is the write
     // that arrives at controller rate, and the structural stream's listeners
     // persist what they read (#605).
@@ -10680,19 +10719,23 @@ class LooperRepository {
   /// none (a device lost, an apply), so the rig's verdict does not move with
   /// the device, or 96 kHz before any: the setting the charges
   /// ([fxCostSetting]) and the budget are taken at.
-  int get _fxRate {
-    final rate = _engine.snapshot().sampleRate;
+  int get _fxRate => _fxRateOf(_engine.snapshot());
+
+  int _fxRateOf(EngineSnapshot snapshot) {
+    final rate = snapshot.sampleRate;
     if (rate > 0) return rate;
     final last = _lastEngineConfig?.sampleRate ?? 0;
     return last > 0 ? last : kFxBenchRate;
   }
 
   /// The running block length, or the bench's when the engine is stopped.
-  int get _fxPeriod {
+  int get _fxPeriod => _fxPeriodOf(_engine.snapshot());
+
+  int _fxPeriodOf(EngineSnapshot snapshot) {
     // A warm-up's budget is its target's (#1533): what is held off then is
     // what the player's own buffer will hold off.
     final target = _warmUpTarget?.bufferFrames ?? 0;
-    final frames = target > 0 ? target : _engine.snapshot().bufferFrames;
+    final frames = target > 0 ? target : snapshot.bufferFrames;
     if (frames > 0) return frames;
     final last = _lastEngineConfig?.bufferFrames ?? 0;
     return last > 0 ? last : kFxBenchPeriod;
@@ -10801,10 +10844,11 @@ class LooperRepository {
   /// dropping any effect. While the engine is stopped (a device lost, an
   /// audio-settings apply) the count it asked for, so the rig's verdict does
   /// not flip with the device.
-  int get _fxWorkers {
+  int _fxWorkers([EngineSnapshot? snapshot]) {
     final workers = _engine.fxWorkersTelemetry();
     final live =
-        workers.running > 0 || (_intendRunning && _engine.snapshot().isRunning);
+        workers.running > 0 ||
+        (_intendRunning && (snapshot ?? _engine.snapshot()).isRunning);
     return live ? workers.running : workers.requested;
   }
 
@@ -10827,6 +10871,8 @@ class LooperRepository {
   /// room for it): the track's job waits for its inputs' jobs, so the two are
   /// one path ([fxLoadNs]). Only a track whose own chain runs an effect, or
   /// can be made to, makes its inputs wait.
+  ///
+  /// [workers] is by default what [_fxWorkers] reads now.
   int _fxLoadAt(
     int rate,
     int period, {
@@ -10837,7 +10883,10 @@ class LooperRepository {
     Set<int>? pairs,
     Set<int> leaving = const {},
     Set<int>? through,
+    int? workers,
   }) {
+    fxWeighings++;
+    final helpers = workers ?? _fxWorkers();
     final linked = pairs ?? _chainPairs;
     bool rests(FxAddress at) =>
         at.stage == FxStage.input && linked.contains(at.index - 1);
@@ -10868,80 +10917,81 @@ class LooperRepository {
       return chainOn(key.address);
     }
 
-    // A held chain runs only the tails it still drains (#1733).
-    int costAt(FxAddress at, Set<FxSwitchKey> state) => _fxChainChargeNs(
-      at,
-      chains[at]!,
-      rate: rate,
-      period: period,
-      chainOn: chainOn(at),
-      state: state,
-      reach: controls,
-      // A hold the engine has not taken yet still runs the chain.
-      held: off.contains(at) && _fxHoldUnpushed[at] != false,
-    );
-
-    // Only the chains an alternation has a switch in change from state to
-    // state.
-    final alternated = controls.alternatedChains;
-    final fixed = {
-      for (final at in chains.keys)
-        if (!alternated.contains(at)) at: costAt(at, const {}),
-    };
-    var worst = 0;
-    for (final state in controls.states(isOn)) {
-      int cost(FxAddress at) => fixed[at] ?? costAt(at, state);
-      // An input's chain is a job (#1515), and so are a track's lanes'
-      // chains and its own chain together (#1729): every one with an effect
-      // in it. A held chain is still part of a job (the engine releases one
-      // for any chain with an effect in it), one that runs nothing, and so
-      // is a chain whose effects are all off. All tracks and the outputs run
-      // on the callback.
-      var serial = 0;
-      final inputJobs = <int, int>{};
-      final trackJobs = <int, int>{};
-      for (final MapEntry(key: at, :value) in chains.entries) {
-        switch (at.stage) {
-          case FxStage.input:
-            if (value.isEmpty) continue;
-            inputJobs[at.index] = cost(at);
-            // Both of a linked pair run it, each as a job of its own.
-            if (linked.contains(at.index)) inputJobs[at.index + 1] = cost(at);
-          case FxStage.loop || FxStage.track:
-            if (value.isNotEmpty) {
-              trackJobs[at.index] = (trackJobs[at.index] ?? 0) + cost(at);
-            }
-          case FxStage.allTracks || FxStage.output:
-            serial += cost(at);
-        }
+    final (:states, on: sidesOn) = controls.states(isOn);
+    List<_FxCharge> chargesOf(FxAddress at, List<TrackEffect> chain) =>
+        _fxCharges(
+          at,
+          chain,
+          rate: rate,
+          period: period,
+          chainOn: chainOn(at),
+          sidesOn: sidesOn,
+          reach: controls,
+          // A hold the engine has not taken yet still runs the chain.
+          held: off.contains(at) && _fxHoldUnpushed[at] != false,
+        );
+    // An input's chain is a job (#1515), and so are a track's lanes' chains
+    // and its own chain together (#1729): every one with an effect in it. A
+    // held chain is still part of a job (the engine releases one for any
+    // chain with an effect in it), one that runs nothing, and so is a chain
+    // whose effects are all off. All tracks and the outputs run on the
+    // callback.
+    final serial = _FxCost();
+    final inputJobs = <int, _FxCost>{};
+    final trackJobs = <int, _FxCost>{};
+    final paths =
+        <({_FxCost track, List<_FxCharge> own, List<_FxCost> inputs})>[];
+    final ownCharges = <int, List<_FxCharge>>{};
+    for (final MapEntry(key: at, value: chain) in chains.entries) {
+      if (chain.isEmpty) continue;
+      final charges = chargesOf(at, chain);
+      switch (at.stage) {
+        case FxStage.input:
+          final cost = _FxCost()..add(charges);
+          inputJobs[at.index] = cost;
+          // Both of a linked pair run it, each as a job of its own.
+          if (linked.contains(at.index)) inputJobs[at.index + 1] = cost;
+        case FxStage.loop:
+          (trackJobs[at.index] ??= _FxCost()).add(charges);
+        case FxStage.track:
+          (trackJobs[at.index] ??= _FxCost()).add(charges);
+          if (!off.contains(at)) ownCharges[at.index] = charges;
+        case FxStage.allTracks || FxStage.output:
+          serial.add(charges);
       }
+    }
+    for (final channel in heardThrough) {
+      final own = ownCharges[channel];
+      if (own == null || own.isEmpty) continue;
+      paths.add((
+        track: trackJobs[channel]!,
+        own: own,
+        inputs: [
+          for (var lane = 0; lane < laneCount(channel); lane++)
+            ?inputJobs[_laneInput[(channel, lane)] ?? lane],
+        ],
+      ));
+    }
+    var worst = 0;
+    for (final state in states) {
       int? throughPath;
-      for (final channel in heardThrough) {
-        final at = FxAddress(stage: FxStage.track, index: channel);
-        final chain = chains[at];
-        if (chain == null ||
-            off.contains(at) ||
-            _fxChargedEntries(
-              at,
-              chain,
-              chainOn: chainOn(at),
-              state: state,
-              reach: controls,
-            ).isEmpty) {
-          continue;
-        }
-        var input = 0;
-        for (var lane = 0; lane < laneCount(channel); lane++) {
-          final job = inputJobs[_laneInput[(channel, lane)] ?? lane] ?? 0;
-          if (job > input) input = job;
-        }
-        final path = trackJobs[channel]! + input;
-        if (path > (throughPath ?? -1)) throughPath = path;
+      for (final (:track, :own, :inputs) in paths) {
+        if (!own.any((charge) => charge.runsIn(state))) continue;
+        final path =
+            track.at(state) +
+            inputs.fold<int>(
+              0,
+              (most, input) => math.max(most, input.at(state)),
+            );
+        throughPath = math.max(throughPath ?? path, path);
       }
       final load = fxLoadNs(
-        serial: serial,
-        jobs: [...inputJobs.values, ...trackJobs.values],
-        workers: _fxWorkers,
+        serial: serial.at(state),
+        jobs: [
+          for (final job in inputJobs.values) job.at(state),
+          for (final job in trackJobs.values) job.at(state),
+        ],
+        workers: helpers,
         period: period,
         trackJobs: trackJobs.length,
         throughPath: throughPath,
@@ -10951,59 +11001,99 @@ class LooperRepository {
     return worst;
   }
 
-  /// What the chain [entries] at [address] charges ([fxChainCostNs]), its
-  /// switch [chainOn]: each effect whose own switch, rack's and chain's are
-  /// each on or reached by a control of [reach] (by default the rig's), the
-  /// switches [reach] alternates on exactly when [state] has them, each with
-  /// the settings a control of [reach] moves at their costliest.
-  int _fxChainChargeNs(
+  /// How many times the effects were weighed ([_fxLoadAt]).
+  @visibleForTesting
+  int fxWeighings = 0;
+
+  /// What the chain [entries] at [address] charges, its switch [chainOn]:
+  /// each effect whose own switch, rack's and chain's are each on or reached
+  /// by a control of [reach], with the settings [reach] moves at their
+  /// costliest. A switch in [sidesOn] ([FxStates]) alternates: the effect
+  /// charges in the states that have it on.
+  List<_FxCharge> _fxCharges(
     FxAddress address,
     List<TrackEffect> entries, {
     required int rate,
     required int period,
     required bool chainOn,
-    required Set<FxSwitchKey> state,
-    FxReach? reach,
-    bool held = false,
+    required Map<FxSwitchKey, int> sidesOn,
+    required FxReach reach,
+    required bool held,
   }) {
-    final controls = reach ?? _fxReach;
+    final live = _liveEntries(address, entries, chainOn: chainOn);
     if (held) {
-      final chain = _liveEntries(address, entries, chainOn: chainOn);
       // Held, its effects stop: what still runs are the tails already
       // draining, not the effects it was running (#1733).
       final draining = _fxDrainingHeld[address] ?? const <String?>{};
-      return fxChainCostNs(
-        [
-          for (final fx in chain)
-            if (fxDrains(fx) && draining.contains(fx.slotId)) fx,
-        ],
-        period: period,
-        sampleRate: rate,
+      return [
+        for (final fx in live)
+          if (fxDrains(fx) && draining.contains(fx.slotId))
+            _FxCharge(fxEntryCostNs(fx, period: period, sampleRate: rate)),
+      ];
+    }
+    final reached = reach.reaches(address);
+    final draining = _fxDrainingCharged[address] ?? const <String?>{};
+    final charges = <_FxCharge>[];
+    for (final fx in live) {
+      final drains = fxDrains(fx);
+      final when = <int>[];
+      // An effect that drains its tail keeps running after its side goes
+      // off (le_fx_type_drains): it is charged in every state, as a press
+      // can leave it draining beside the side going on.
+      bool runs(FxSwitchKey Function() key, {required bool now}) {
+        if (!reached) return now;
+        final at = key();
+        final sides = sidesOn[at];
+        if (sides == null) return now || reach.free.contains(at);
+        if (!drains) when.add(sides);
+        return true;
+      }
+
+      if (!(runs(() => FxSwitchKey.chain(address), now: chainOn) &&
+          (fx.rack == null ||
+              runs(
+                () => FxSwitchKey.rack(address, fx.rack!.id),
+                now: !fx.rack!.bypassed,
+              )) &&
+          (fx.slotId == null
+              ? fx.enabled
+              : runs(
+                  () => FxSwitchKey.slot(address, fx.slotId!),
+                  now: fx.enabled,
+                )))) {
+        // Switched off, and its tail still running (#1733).
+        if (!drains || !draining.contains(fx.slotId)) continue;
+        when.clear();
+      }
+      charges.add(
+        _FxCharge(
+          fxEntryCostNs(
+            fx,
+            period: period,
+            sampleRate: rate,
+            bound: reached ? _fxMoved(address, fx, reach) : const {},
+          ),
+          when,
+        ),
       );
     }
-    return fxChainCostNs(
-      _fxChargedEntries(
-        address,
-        entries,
-        chainOn: chainOn,
-        state: state,
-        reach: controls,
-      ),
-      period: period,
-      sampleRate: rate,
-      // A binding saved on a row the entry no longer shows (a Para EQ's old
-      // bell rows) moves nothing.
-      // A row that is moved moves the one its variant ties to it too.
-      bound: (fx) => fx is BuiltInEffect
-          ? {
-              for (final param
-                  in controls
-                      .moved(address, fx.slotId)
-                      .intersection(fxEntryControls(fx).params.toSet()))
-                ...fxEntryWrites(fx, param, 0).keys,
-            }
-          : const {},
-    );
+    return charges;
+  }
+
+  /// The rows of [fx], in the chain at [address], that a control of [reach]
+  /// moves. A binding saved on a row the entry no longer shows (a Para EQ's
+  /// old bell rows) moves nothing. A row that is moved moves the one its
+  /// variant ties to it too.
+  Set<int> _fxMoved(FxAddress address, TrackEffect fx, FxReach reach) {
+    if (fx is! BuiltInEffect) return const {};
+    final moved = reach.moved(address, fx.slotId);
+    if (moved.isEmpty) return const {};
+    return {
+      for (final param in moved.intersection(
+        fxEntryControls(fx).params.toSet(),
+      ))
+        ...fxEntryWrites(fx, param, 0).keys,
+    };
   }
 
   /// The entries of the chain [entries] at [address] that play. A take
@@ -11016,41 +11106,6 @@ class LooperRepository {
   }) => _playsImage(address, entries, chainOn: chainOn)
       ? entries.sublist(fxPreCount(entries))
       : entries;
-
-  /// The effects of the chain [entries] at [address] that [_fxChainChargeNs]
-  /// charges while the chain is not held.
-  List<TrackEffect> _fxChargedEntries(
-    FxAddress address,
-    List<TrackEffect> entries, {
-    required bool chainOn,
-    required Set<FxSwitchKey> state,
-    required FxReach reach,
-  }) {
-    final draining = _fxDrainingCharged[address] ?? const <String?>{};
-    // A switch an alternation sets is on in the states that have it, but an
-    // effect that drains its tail keeps running after its side goes off
-    // (le_fx_type_drains): it is charged in every state, as a press can
-    // leave it draining beside the side going on.
-    bool runs(FxSwitchKey key, {required bool now, required bool drains}) =>
-        reach.alternates(key)
-        ? drains || state.contains(key)
-        : now || reach.free.contains(key);
-    final chainKey = FxSwitchKey.chain(address);
-    return [
-      for (final fx in _liveEntries(address, entries, chainOn: chainOn))
-        if (_fxCharged(
-              fx,
-              address,
-              (key, {required now}) =>
-                  runs(key, now: now, drains: fxDrains(fx)),
-              chainKey: chainKey,
-              chainOn: chainOn,
-            ) ||
-            // Switched off, and its tail still running (#1733).
-            (fxDrains(fx) && draining.contains(fx.slotId)))
-          fx,
-    ];
-  }
 
   /// Every chain the rig holds, by address, those at rest included.
   Map<FxAddress, List<TrackEffect>> _fxChains() => {
@@ -11197,25 +11252,6 @@ class LooperRepository {
     return _laneHeard.contains(key) &&
         _printMatches(key, chain, chainOn: chainOn);
   }
-
-  /// Whether [fx] in the chain at [address] is charged: its chain's switch,
-  /// its rack's and its own each [runs].
-  static bool _fxCharged(
-    TrackEffect fx,
-    FxAddress address,
-    bool Function(FxSwitchKey key, {required bool now}) runs, {
-    required FxSwitchKey chainKey,
-    required bool chainOn,
-  }) =>
-      runs(chainKey, now: chainOn) &&
-      (fx.rack == null ||
-          runs(
-            FxSwitchKey.rack(address, fx.rack!.id),
-            now: !fx.rack!.bypassed,
-          )) &&
-      (fx.slotId == null
-          ? fx.enabled
-          : runs(FxSwitchKey.slot(address, fx.slotId!), now: fx.enabled));
 
   // ---- Chains that do not fit (#1515, the owner's R1 and R2) ----
 
@@ -11369,8 +11405,10 @@ class LooperRepository {
   /// stays held when switched off). The hold itself is released by
   /// [_fxReleaseAfter], once the engine took the switch.
   EngineResult? _fxReleaseFor(FxAddress address, {required bool enabled}) {
-    if (!enabled || !_fxHeld.contains(address)) return null;
-    return fxHeldChainFits(address) ? null : EngineResult.capacity;
+    if (!enabled) return null;
+    if (!fxHeldChainFits(address)) return EngineResult.capacity;
+    _fitNotes(switches: {address: true}, held: {..._fxHeld}..remove(address));
+    return null;
   }
 
   /// Releases the hold on the chain at [address] after a switch on landed.
@@ -11475,12 +11513,11 @@ class LooperRepository {
       if (!_fxHeld.add(incoming)) return nothing;
       return (held: {incoming}, dropped: false);
     }
-    // The tracks' effects heard on their inputs give way before any chain
-    // does (SEG-125), so the chains are weighed without them.
-    _fitThrough(replaced: replaced, switches: switches);
     final rate = _fxRate;
     final period = _fxPeriod;
     final budget = fxBudgetNs(rate, period: period);
+    // The tracks' effects heard on their inputs give way before any chain
+    // does (SEG-125), so the chains are weighed without them.
     int load() => _fxLoadAt(
       rate,
       period,
@@ -11490,6 +11527,7 @@ class LooperRepository {
     );
     if (load() <= budget) {
       _pruneFxHoldNotice();
+      _fitThrough(replaced: replaced, switches: switches);
       return (held: <FxAddress>{}, dropped: dropped);
     }
     List<TrackEffect> chainOf(FxAddress at) => replaced[at] ?? _chainAt(at);
@@ -11524,6 +11562,7 @@ class LooperRepository {
       for (final at in stages)
         if (switchOf(at)) at,
     ];
+    final sidesOn = _fxReach.states((_) => true).on;
     final previously = before ?? {..._fxHeld};
     final named = <FxAddress>[];
     final held = <FxAddress>{};
@@ -11536,15 +11575,16 @@ class LooperRepository {
       // A chain whose hold frees nothing in any state stays as it is: one
       // that charges nothing (off, and no control reaches it, #1723), or
       // only for tails that drain whether it is held or not (#1733).
-      int chargeOf({required bool held}) => _fxChainChargeNs(
+      int chargeOf({required bool held}) => _fxCharges(
         at,
         chainOf(at),
         rate: rate,
         period: period,
         chainOn: switches[at] ?? _chainSwitchAt(at),
-        state: _fxReach.alternated,
+        sidesOn: sidesOn,
+        reach: _fxReach,
         held: held,
-      );
+      ).fold(0, (sum, charge) => sum + charge.ns);
       if (chargeOf(held: false) <= chargeOf(held: true)) continue;
       _fxHeld.add(at);
       held.add(at);
@@ -11557,6 +11597,8 @@ class LooperRepository {
       for (final at in named)
         if (!_fxHoldNotice.contains(at)) at,
     ];
+    // Once the holds are final (SEG-341): weighed with a chain that is held
+    // after all, the notes would lose time they need not.
     _fitThrough(replaced: replaced, switches: switches);
     // A held re-amped take plays what was heard instead.
     _syncLaneSources();
@@ -11631,13 +11673,14 @@ class LooperRepository {
     int channel, {
     Map<FxAddress, List<TrackEffect>> replaced = const {},
     Map<FxAddress, bool> switches = const {},
+    _FxSetting? at,
   }) {
     if (_fxHeld.any(fxChainHeld)) return false;
-    final rate = _fxRate;
-    final period = _fxPeriod;
+    final (:rate, :period, :workers) = at ?? _fxSettingOf(_engine.snapshot());
     return _fxLoadAt(
           rate,
           period,
+          workers: workers,
           replaced: {
             for (final MapEntry(:key, :value) in _fxPress.entries)
               key: value.entries,
@@ -11653,24 +11696,253 @@ class LooperRepository {
         fxBudgetNs(rate, period: period);
   }
 
-  /// Works out again which tracks' [monitorThrough] the budget has room for,
-  /// and tells the engine what changed.
+  /// The time the engine was last told the notes have, in nanoseconds per
+  /// frame, since it started (SEG-341).
+  int? _notesRoomSent;
+
+  /// The chains and chain switches a Bounce's Undo or Redo puts on its track,
+  /// from before the engine has them until it answers.
+  ({Map<FxAddress, List<TrackEffect>> chains, Map<FxAddress, bool> switches})?
+  _bounceFx;
+
+  /// The time the effects leave the notes of the instruments
+  /// ([notesRoomNs]), with the edit in [replaced], [switches] and [held] as
+  /// [_fxLoadAt] takes them.
+  int _notesRoomWith({
+    required _FxSetting at,
+    Map<FxAddress, List<TrackEffect>> replaced = const {},
+    Map<FxAddress, bool> switches = const {},
+    Set<FxAddress>? held,
+  }) {
+    final (:rate, :period, :workers) = at;
+    var chains = replaced;
+    int load({Set<int>? through}) => _fxLoadAt(
+      rate,
+      period,
+      replaced: chains,
+      switches: switches,
+      held: held,
+      through: through,
+      workers: workers,
+    );
+    var most = load();
+    // A take whose image the edit no longer matches plays it on when its
+    // effects do not fit live ([_syncLaneSources]).
+    final reamped = [
+      for (final MapEntry(key: lane, value: chain) in replaced.entries)
+        if (_playsImage(lane, _chainAt(lane)) && !_playsImage(lane, chain))
+          lane,
+    ];
+    final budget = fxBudgetNs(rate, period: period);
+    if (reamped.isNotEmpty &&
+        most > budget &&
+        load(through: const {}) > budget) {
+      chains = {...replaced}..removeWhere((lane, _) => reamped.contains(lane));
+      most = load();
+    }
+    if (_bounceFx case final coming?) {
+      // Either side of the Bounce can be the one running.
+      most = math.max(
+        most,
+        _fxLoadAt(
+          rate,
+          period,
+          replaced: {...coming.chains, ...replaced},
+          switches: {...coming.switches, ...switches},
+          held: held,
+          workers: workers,
+        ),
+      );
+    }
+    return notesRoomNs(most, sampleRate: rate, period: period);
+  }
+
+  /// Gives the notes [room]. More time waits for the poll, which passes
+  /// [settled] once the engine has every chain: until then an effect that
+  /// leaves still runs. Refused, it is sent again from the poll.
+  void _sendNotesRoom(int room, {required bool settled}) {
+    final sent = _notesRoomSent;
+    if (room == sent || (sent != null && !settled && room > sent)) return;
+    if (_engine.setNotesRoom(room).isOk) _notesRoomSent = room;
+  }
+
+  /// Gives the notes of the instruments the time the effects leave with an
+  /// edit ([_notesRoomWith]), before the edit reaches the engine, so the
+  /// notes give way first.
+  void _fitNotes({
+    Map<FxAddress, List<TrackEffect>> replaced = const {},
+    Map<FxAddress, bool> switches = const {},
+    Set<FxAddress>? held,
+  }) {
+    if (!_intendRunning) return;
+    final room = _notesRoomWith(
+      at: _fxSettingOf(_engine.snapshot()),
+      replaced: replaced,
+      switches: switches,
+      held: held,
+    );
+    _sendNotesRoom(room, settled: false);
+  }
+
+  /// [_fitNotes] before a setting of entry [index] of the chain at [address]
+  /// moves, which makes the chain [next]. Only a setting that makes the entry
+  /// dearer needs it, or one that makes a take run its chain live instead of
+  /// playing its image: a knob being turned moves its setting many times a
+  /// second. Compared at 44.1 kHz, where every step dearer shows: from 48 kHz
+  /// up the EQ's first section costs what none does.
+  void _fitSetting(FxAddress address, List<TrackEffect> next, int index) {
+    final now = _chainAt(address);
+    int cost(TrackEffect fx) => fxEntryCostNs(
+      fx,
+      sampleRate: 44100,
+      bound: _fxMoved(address, fx, _fxReach),
+    );
+    if (cost(next[index]) <= cost(now[index]) &&
+        (!_playsImage(address, now) || _playsImage(address, next))) {
+      return;
+    }
+    _fitNotes(replaced: {address: next});
+  }
+
+  /// What the effects are weighed at, read from the engine once.
+  _FxSetting _fxSettingOf(EngineSnapshot snapshot) => (
+    rate: _fxRateOf(snapshot),
+    period: _fxPeriodOf(snapshot),
+    workers: _fxWorkers(snapshot),
+  );
+
+  /// The time for the notes [_fitThrough] last worked out, and everything it
+  /// worked from. While that is unchanged there is nothing to weigh: it runs
+  /// at every poll, and the weighing is most of what a poll costs.
+  ({List<Object?> inputs, int room})? _fitted;
+
+  /// What [_fitThrough] works from, at [at], the chains each with its address
+  /// ([_sameInputs]).
+  List<Object?> _fitInputs(_FxSetting at) => [
+    at,
+    _bounceFx,
+    _fxReach,
+    _chainPairs,
+    _allTracksChainEnabled,
+    (const FxAddress(stage: FxStage.allTracks), _allTracksEffects),
+    for (final MapEntry(:key, :value) in _monitorEffects.entries)
+      (FxAddress(stage: FxStage.input, index: key), value),
+    for (final MapEntry(:key, :value) in _laneEffects.entries)
+      (FxAddress(stage: FxStage.loop, index: key.$1, lane: key.$2), value),
+    for (final MapEntry(:key, :value) in _trackEffects.entries)
+      (FxAddress(stage: FxStage.track, index: key), value),
+    for (final MapEntry(:key, :value) in _outputEffects.entries)
+      (FxAddress(stage: FxStage.output, index: key), value),
+    for (final (channel, lane) in _laneHeard)
+      _playsImage(
+        FxAddress(stage: FxStage.loop, index: channel, lane: lane),
+        _laneEffects[(channel, lane)] ?? const [],
+      ),
+    for (final set in <Set<Object>>[_fxHeld, _throughHeld, _laneHeard]) ...[
+      set.length,
+      ...set,
+    ],
+    for (final map in <Map<Object, Object>>[
+      _monitorChainEnabled,
+      _laneChainEnabled,
+      _lanePrinted,
+      _laneInput,
+      _laneCount,
+      _trackChainEnabled,
+      _outputChainEnabled,
+      _pendingImages,
+      _fxHoldUnpushed,
+      _monitorThrough,
+    ]) ...[
+      map.length,
+      for (final MapEntry(:key, :value) in map.entries) ...[key, value],
+    ],
+    for (final draining in [_fxDrainingHeld, _fxDrainingCharged]) ...[
+      draining.length,
+      for (final MapEntry(key: at, value: ids) in draining.entries) ...[
+        at,
+        ids.length,
+        ...ids,
+      ],
+    ],
+  ];
+
+  /// Whether [b] weighs what [a] did, both from [_fitInputs]. Two chains are
+  /// the same when every effect in them is charged alike: a knob being turned
+  /// replaces its chain many times a second, and rarely changes what it costs.
+  bool _sameInputs(List<Object?>? a, List<Object?> b) {
+    if (a == null || a.length != b.length) return false;
+    for (var i = 0; i < b.length; i++) {
+      if (identical(a[i], b[i]) || a[i] == b[i]) continue;
+      if ((a[i], b[i])
+          case (
+            (final FxAddress was, final List<TrackEffect> before),
+            (final FxAddress at, final List<TrackEffect> now),
+          )
+          when was == at && before.length == now.length) {
+        final setting = b.first! as _FxSetting;
+        Object charged(TrackEffect fx) => (
+          fx.slotId,
+          fx.enabled,
+          fx.rack?.id,
+          fx.rack?.bypassed,
+          fx.placement,
+          fxDrains(fx),
+          fxEntryCostNs(
+            fx,
+            period: setting.period,
+            sampleRate: setting.rate,
+            bound: _fxMoved(at, fx, _fxReach),
+          ),
+        );
+        if (now.indexed.every(
+          (entry) =>
+              identical(before[entry.$1], entry.$2) ||
+              charged(before[entry.$1]) == charged(entry.$2),
+        )) {
+          continue;
+        }
+      }
+      return false;
+    }
+    return true;
+  }
+
+  /// Works out again which tracks' [monitorThrough] the budget has room for
+  /// and the time the notes have ([_fitNotes]), and tells the engine what
+  /// changed.
   /// [replaced] and [switches] are the edit on its way in, as [_fxLoadAt]
-  /// takes them.
+  /// takes them. [snapshot] is the engine's state, when it was just read.
   void _fitThrough({
     Map<FxAddress, List<TrackEffect>> replaced = const {},
     Map<FxAddress, bool> switches = const {},
+    bool settled = false,
+    EngineSnapshot? snapshot,
   }) {
     if (!_intendRunning || _fxRestoring) return;
-    if (_monitorThrough.isEmpty && _throughSent.isEmpty) return;
-    final held = {
-      for (final channel in _monitorThrough.keys)
-        if (!_throughFits(channel, replaced: replaced, switches: switches))
-          channel,
-    };
-    _throughHeld
-      ..clear()
-      ..addAll(held);
+    final at = _fxSettingOf(snapshot ?? _engine.snapshot());
+    final asItIs = replaced.isEmpty && switches.isEmpty && _fxPress.isEmpty;
+    var room = asItIs && _sameInputs(_fitted?.inputs, _fitInputs(at))
+        ? _fitted?.room
+        : null;
+    if (room == null) {
+      final held = {
+        for (final channel in _monitorThrough.keys)
+          if (!_throughFits(
+            channel,
+            replaced: replaced,
+            switches: switches,
+            at: at,
+          ))
+            channel,
+      };
+      _throughHeld
+        ..clear()
+        ..addAll(held);
+      room = _notesRoomWith(at: at, replaced: replaced, switches: switches);
+      if (asItIs) _fitted = (inputs: _fitInputs(at), room: room);
+    }
+    _sendNotesRoom(room, settled: settled);
     for (final channel in {..._throughSent.keys, ..._monitorThrough.keys}) {
       final mode = _throughHeld.contains(channel)
           ? MonitorThrough.off
@@ -13171,6 +13443,47 @@ class _PendingImage {
   /// they did not fit live (#1713).
   final Set<int> printed;
 }
+
+/// What one effect charges, in nanoseconds a frame.
+class _FxCharge {
+  const new(this.ns, [this.when = const []]);
+
+  final int ns;
+
+  /// For each switch it needs that alternates, the sides that have it on
+  /// ([FxStates]).
+  final List<int> when;
+
+  bool runsIn(int state) => when.every((sides) => sides & state != 0);
+}
+
+/// What the effects of one job charge together, by state ([FxStates]).
+class _FxCost {
+  int _always = 0;
+  final List<_FxCharge> _sometimes = [];
+
+  void add(Iterable<_FxCharge> charges) {
+    for (final charge in charges) {
+      if (charge.when.isEmpty) {
+        _always += charge.ns;
+      } else {
+        _sometimes.add(charge);
+      }
+    }
+  }
+
+  int at(int state) {
+    var ns = _always;
+    for (final charge in _sometimes) {
+      if (charge.runsIn(state)) ns += charge.ns;
+    }
+    return ns;
+  }
+}
+
+/// What the effects are weighed at: the rate, the block length and the
+/// effects workers beside the callback.
+typedef _FxSetting = ({int rate, int period, int workers});
 
 /// One refused fresh-capture press waiting for its retry (#1146).
 class _RecordRetry {

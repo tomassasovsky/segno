@@ -506,6 +506,7 @@ class FakeAudioEngine
     }
     for (final e in image.laneFx.entries) {
       recipes[(FxOwner.lane, channel, e.key)] = e.value;
+      recipeRevisions.remove((FxOwner.lane, channel, e.key));
     }
     if (!refuseHeardImages) {
       for (final lane in image.heardLanes) {

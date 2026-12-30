@@ -285,6 +285,9 @@ const int kFxBenchPeriod = 64;
 /// (#1724, build 279): ten minutes on the stage with four takes playing, a
 /// take recorded and a screen change, against the bar of no dropout. Those
 /// runs set [kFxTrackJobNs] and [kFxSerialFactor]; the share is unchanged.
+/// Without either, one factor does not describe the app (SEG-341, build 340,
+/// 48 kHz / 32, three rigs of Ed's Racks): the p99.9 was 158 us and 0.72 of
+/// what this file charges, its own base included, within 5 us.
 const double kFxBudgetShare = 0.77;
 
 /// The rate the charges default to.
@@ -372,12 +375,46 @@ int fxChainCostNs(
       ),
 );
 
-/// What the effects may charge in all, in nanoseconds per frame, at
-/// [sampleRate] and [period]-frame blocks: the budget's share of a frame
-/// less the engine's own cost.
-int fxBudgetNs(int sampleRate, {int period = kFxBenchPeriod}) =>
+/// The time set aside for the notes of the instruments (SEG-341), in
+/// microseconds of a 667 us block, 32 frames at 48 kHz: 6 % of every block.
+/// The effects may never take it, so a rig that fills their budget still
+/// plays notes. It is set aside with or without an instrument, so adding one
+/// never changes which effects fit.
+const int kNotesReserveUs = 40;
+
+/// [kNotesReserveUs] in nanoseconds per frame at [sampleRate].
+double _notesReserveNs(int sampleRate) =>
+    kNotesReserveUs * 1000 / 32 * 48000 / sampleRate;
+
+/// What the effects and the notes may charge together, in nanoseconds per
+/// frame at [sampleRate] and [period]-frame blocks: the budget's share of a
+/// frame less the engine's own cost.
+int _sharedBudgetNs(int sampleRate, int period) =>
     (kFxBudgetShare * 1e9 / sampleRate).floor() -
     fxBaseNs(sampleRate, period: period);
+
+/// What the effects may charge in all, in nanoseconds per frame, at
+/// [sampleRate] and [period]-frame blocks: what they share with the notes
+/// less the time set aside for these ([kNotesReserveUs]). The notes run on
+/// the callback, so that time counts [kFxSerialFactor] times.
+int fxBudgetNs(int sampleRate, {int period = kFxBenchPeriod}) =>
+    _sharedBudgetNs(sampleRate, period) -
+    (_notesReserveNs(sampleRate) * kFxSerialFactor).ceil();
+
+/// The time the notes of all instruments have, with the instruments' own
+/// effects, in nanoseconds per frame, while the rig's effects charge
+/// [fxLoad]: what those leave, which counts [kFxSerialFactor] times because
+/// the notes run on the callback. Never less than [kNotesReserveUs], also
+/// while the effects are over their budget.
+int notesRoomNs(
+  int fxLoad, {
+  required int sampleRate,
+  int period = kFxBenchPeriod,
+}) {
+  final left = (_sharedBudgetNs(sampleRate, period) - fxLoad) / kFxSerialFactor;
+  final reserve = _notesReserveNs(sampleRate);
+  return (left > reserve ? left : reserve).floor();
+}
 
 /// What the engine itself charges the worst block, in nanoseconds per frame
 /// at [sampleRate] and [period]-frame blocks: the line through the rate's
