@@ -384,6 +384,162 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('a press on a Setup button does what a tap does', (
+      tester,
+    ) async {
+      final activated = <String>[];
+      await pump(tester);
+      await openPage(
+        tester,
+        Column(
+          children: [
+            for (final name in ['a', 'b'])
+              SetupButton(label: name, onTap: () => activated.add(name)),
+            const SetupButton(label: 'off', onTap: null),
+          ],
+        ),
+      );
+      await turn(tester, 2);
+      await press(tester);
+      expect(activated, ['b']);
+      // Past the disabled one, round to the first.
+      await turn(tester, 1);
+      await press(tester);
+      expect(activated, ['b', 'a']);
+      expect(stagePresses, 0);
+      await finish(tester);
+    });
+
+    group('a Setup slider', () {
+      late double value;
+      late List<String> told;
+      late int taps;
+      late ValueNotifier<bool> enabled;
+
+      Future<void> openSlider(WidgetTester tester, {bool steps = false}) async {
+        value = 0.5;
+        told = [];
+        taps = 0;
+        enabled = ValueNotifier(true);
+        addTearDown(enabled.dispose);
+        await pump(tester);
+        await openPage(
+          tester,
+          ValueListenableBuilder(
+            valueListenable: enabled,
+            builder: (context, on, _) => StatefulBuilder(
+              builder: (context, setState) => Column(
+                children: [
+                  SetupSlider(
+                    value: value,
+                    label: 'level',
+                    step: 0.1,
+                    onChanged: on ? (to) => setState(() => value = to) : null,
+                    onStep: steps ? (by) => told.add('step $by') : null,
+                    onChangeEnd: (to) => told.add(to.toStringAsFixed(1)),
+                    onChangeCancel: () => told.add('cancel'),
+                  ),
+                  SetupButton(label: 'next', onTap: () => taps++),
+                ],
+              ),
+            ),
+          ),
+        );
+        await turn(tester, 1);
+      }
+
+      testWidgets('takes the turns between two presses, then lets go', (
+        tester,
+      ) async {
+        await openSlider(tester);
+        await press(tester);
+        // Two clicks before the next frame count as two.
+        link
+          ..turn(1)
+          ..turn(1);
+        await tester.pump();
+        expect(value, closeTo(0.7, 0.001));
+        await turn(tester, -1);
+        expect(value, closeTo(0.6, 0.001));
+        expect(told, isEmpty);
+        await press(tester);
+        expect(told, ['0.6']);
+        await turn(tester, 1);
+        expect(value, closeTo(0.6, 0.001));
+        await press(tester);
+        expect(taps, 1);
+        verifyNever(() => control.encoderTurned(any()));
+        await finish(tester);
+      });
+
+      testWidgets('stops at its ends', (tester) async {
+        await openSlider(tester);
+        await press(tester);
+        await turn(tester, 9);
+        expect(value, 1);
+        await turn(tester, -1);
+        expect(value, closeTo(0.9, 0.001));
+        await finish(tester);
+      });
+
+      testWidgets('two presses with no turn change nothing', (tester) async {
+        await openSlider(tester);
+        await press(tester);
+        await press(tester);
+        expect(told, isEmpty);
+        expect(value, 0.5);
+        await finish(tester);
+      });
+
+      testWidgets('keeps the value when the focus leaves it', (tester) async {
+        await openSlider(tester);
+        await press(tester);
+        await turn(tester, 1);
+        FocusManager.instance.primaryFocus!.nextFocus();
+        await tester.pump();
+        expect(told, ['0.6']);
+        await finish(tester);
+      });
+
+      testWidgets('turned off while held says cancel', (tester) async {
+        await openSlider(tester);
+        await press(tester);
+        await turn(tester, 1);
+        enabled.value = false;
+        await tester.pump();
+        await tester.pump();
+        expect(told, ['cancel']);
+        await finish(tester);
+      });
+
+      testWidgets('a finger takes it from the encoder', (tester) async {
+        await openSlider(tester);
+        await press(tester);
+        await turn(tester, 1);
+        await tester.tap(find.byType(SetupSliderTrack));
+        await tester.pump();
+        expect(value, closeTo(0.5, 0.01));
+        // Any tap says cancel first, for the drag it could have been.
+        expect(told, ['cancel', '0.5']);
+        await turn(tester, 1);
+        await press(tester);
+        expect(taps, 1);
+        await finish(tester);
+      });
+
+      testWidgets('with steps of its own takes one for each click', (
+        tester,
+      ) async {
+        await openSlider(tester, steps: true);
+        await press(tester);
+        await turn(tester, -2);
+        await press(tester);
+        expect(told, ['step -1', 'step -1']);
+        expect(value, 0.5);
+        await finish(tester);
+      });
+    });
+
     testWidgets('a slider: press drafts, turn adjusts, press commits', (
       tester,
     ) async {
