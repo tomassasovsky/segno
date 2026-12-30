@@ -635,6 +635,7 @@ typedef enum le_command_code {
    * commands: they ride the ordered note ring (le_engine_set_instrument). */
   LE_CMD_SET_VOICE_LIMIT = 96, /* arg_i = sounding-voice limit */
   LE_CMD_INSTRUMENT_RESET = 97, /* arg_i = slot: fade its voices out */
+  LE_CMD_SET_NOTES_ROOM = 98, /* arg_i = the notes' time, ns a frame */
 } le_command_code;
 
 /* Per-lane / per-monitor-input effects: each lane (and each live monitor input)
@@ -5861,6 +5862,16 @@ LE_EXPORT int32_t le_engine_set_instrument_param(le_engine* engine, int32_t slot
  * control. The default after configure is 32. Returns LE_OK, LE_ERR_INVALID
  * or LE_ERR_NOT_RUNNING. */
 LE_EXPORT int32_t le_engine_set_voice_limit(le_engine* engine, int32_t limit);
+
+/* Gives the notes of all instruments together, with the instruments' own
+ * effects, `ns_per_frame` nanoseconds of the audio thread's time for each frame
+ * (SEG-341). The engine measures what they take and keeps as many as fit: when
+ * one more does not, the oldest fades and the new one starts a few milliseconds
+ * later. One note always plays. In force, it replaces the voice limit across
+ * instruments. 0, the default after configure, gives none: every note starts at
+ * once and the voice limit holds. Returns LE_OK, LE_ERR_INVALID (below 0) or
+ * LE_ERR_NOT_RUNNING. */
+LE_EXPORT int32_t le_engine_set_notes_room(le_engine* engine, int32_t ns_per_frame);
 
 /* Fades every voice of `slot` out (its definition was removed). Returns
  * LE_OK, LE_ERR_INVALID or LE_ERR_NOT_RUNNING. */

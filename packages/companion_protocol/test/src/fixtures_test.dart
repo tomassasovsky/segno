@@ -13,8 +13,8 @@ const _kinds = {
   'inputLevel', 'inputPan', 'inputMute', 'inputRecords',
   'tempo', 'signature', 'clickMode', 'clickLevel', 'recordTiming',
   'play', 'stop',
-  'pedalOn', 'knob', 'pedalAdd', 'pedalRemove', 'soundLoad', 'effectsOn',
-  'undoEdit',
+  'pedalOn', 'knob', 'pedalAdd', 'pedalRemove', 'pedalMove', 'soundLoad',
+  'effectsOn', 'undoEdit',
   'hit', 'kitAdd', 'kitSound',
   'sessionOpen',
 };

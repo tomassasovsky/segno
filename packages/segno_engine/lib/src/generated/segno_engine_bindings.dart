@@ -3213,6 +3213,20 @@ external int le_engine_set_monitor_while_recording(
   int on,
 );
 
+/// Gives the notes of all instruments together, with the instruments' own
+/// effects, `ns_per_frame` nanoseconds of the audio thread's time for each frame
+/// (SEG-341). The engine measures what they take and keeps as many as fit: when
+/// one more does not, the oldest fades and the new one starts a few milliseconds
+/// later. One note always plays. In force, it replaces the voice limit across
+/// instruments. 0, the default after configure, gives none: every note starts at
+/// once and the voice limit holds. Returns LE_OK, LE_ERR_INVALID (below 0) or
+/// LE_ERR_NOT_RUNNING.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_set_notes_room(
+  ffi.Pointer<le_engine> engine,
+  int ns_per_frame,
+);
+
 /// Sets track [channel]'s One Shot flag (0/1). Rejects only an out-of-range
 /// channel; accepted and live in every looper mode (see the class doc
 /// above). A SETTING, not content: like
@@ -7197,7 +7211,10 @@ enum le_command_code {
   LE_CMD_SET_VOICE_LIMIT(96),
 
   /// arg_i = slot: fade its voices out
-  LE_CMD_INSTRUMENT_RESET(97);
+  LE_CMD_INSTRUMENT_RESET(97),
+
+  /// arg_i = the notes' time, ns a frame
+  LE_CMD_SET_NOTES_ROOM(98);
 
   final int value;
   const le_command_code(this.value);
@@ -7311,6 +7328,7 @@ enum le_command_code {
     121 => LE_CMD_SET_PITCH_MODE,
     96 => LE_CMD_SET_VOICE_LIMIT,
     97 => LE_CMD_INSTRUMENT_RESET,
+    98 => LE_CMD_SET_NOTES_ROOM,
     _ => throw ArgumentError('Unknown value for le_command_code: $value'),
   };
 }

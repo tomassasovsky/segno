@@ -150,6 +150,7 @@ class PretendConsole {
         slot,
         (pedals, at) => pedals.removeAt(at),
       ),
+      MovePedal() => _movePedal(command),
       SetKnob() => _turn(command),
       AddPedal() => _addPedal(command),
       LoadSound() => _loadSound(command),
@@ -411,6 +412,18 @@ class PretendConsole {
     return _setPedals(_spotOf(chain), {
       chain: pedals..insert(index, _newPedal(kind)),
     });
+  }
+
+  CommandAnswer _movePedal(MovePedal command) {
+    final MovePedal(:chain, :slot, :to, :index) = command;
+    final (left, at) = _find(chain, slot);
+    if (at < 0 || !_chainsOf(_spotOf(chain)).contains(to)) return _notFound;
+    final pedal = left.removeAt(at);
+    final joined = to == chain ? left : [..._rig.pedalsOf(to)];
+    if (index < 0 || index > joined.length) return _invalid;
+    if (joined.length == _maxPedals) return const .refused(.noRoom);
+    joined.insert(index, pedal);
+    return _setPedals(_spotOf(chain), {chain: left, to: joined});
   }
 
   CommandAnswer _loadSound(LoadSound command) {

@@ -568,6 +568,137 @@ void main() {
       return rig;
     }
 
+    group('moves a pedal', () {
+      List<String> looks(CompanionRig rig, String spot) => [
+        for (final pedal in rig.pedals(spot)) pedal.look,
+      ];
+
+      test('so that as many stand before it as was asked, one step to take '
+          'back', () async {
+        final rig = await boot();
+        final first = await rig.add('Overdrive');
+        await rig.add('Wah');
+        await rig.add('Reverb');
+
+        final moved = await rig.run(
+          MovePedal(chain: _voice, slot: first.slot, to: _voice, index: 2),
+        );
+        expect(moved, _isDone);
+        expect(looks(rig, _voice), ['Wah', 'Reverb', 'Overdrive']);
+        expect(rig.pedals(_voice).last.slot, first.slot);
+        final saved = decodeFxChain(await rig.settings.loadMonitorEffects(0));
+        expect(saved.entries.last.slotId, first.slot);
+
+        await rig.undo(moved);
+        expect(looks(rig, _voice), ['Overdrive', 'Wah', 'Reverb']);
+      });
+
+      test('to where it is, and has nothing to take back', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Overdrive');
+        expect(
+          await rig.run(
+            MovePedal(chain: _voice, slot: pedal.slot, to: _voice, index: 0),
+          ),
+          _ok,
+        );
+      });
+
+      test('alone out of a rack, as the console does', () async {
+        final rig = await boot();
+        final sound = (await rig.shelf()).families
+            .expand((family) => family.sounds)
+            .firstWhere((sound) => sound.looks.length > 3);
+        await rig.run(LoadSound(spot: _voice, sound: sound.id));
+        final before = rig.looper.monitorEffects(0);
+        final [first, ...] = rig.pedals(_voice);
+        final to = before.length - 1;
+
+        await rig.run(
+          MovePedal(chain: _voice, slot: first.slot, to: _voice, index: to),
+        );
+
+        final byConsole = fxMoveEntry(before, first.slot, to);
+        expect(
+          [
+            for (final entry in rig.looper.monitorEffects(0))
+              (entry.slotId, entry.rack?.id),
+          ],
+          [for (final entry in byConsole) (entry.slotId, entry.rack?.id)],
+        );
+      });
+
+      test('from what an input recorded to what the track adds, and '
+          'back', () async {
+        final rig = await twoInputs();
+        final echo = await rig.add('Echo', chain: 'loop:0:0');
+        final before = rig.lit('track:0');
+
+        final moved = await rig.run(
+          MovePedal(
+            chain: 'loop:0:0',
+            slot: echo.slot,
+            to: 'track:0',
+            index: 1,
+          ),
+        );
+        expect(moved, _isDone);
+        expect(
+          [
+            for (final run in rig.board('track:0').runs)
+              [for (final pedal in run.pedals) pedal.look],
+          ],
+          [
+            ['Reverb'],
+            ['Reverb'],
+            ['Overdrive', 'Echo'],
+          ],
+        );
+
+        await rig.undo(moved);
+        expect(rig.lit('track:0'), before);
+      });
+
+      test('that is changed, moved on and taken off before the console '
+          'answered', () async {
+        final rig = await twoInputs();
+        final slot = (await rig.add('Echo', chain: 'loop:0:0')).slot;
+        final before = rig.lit('track:0');
+        const loop = 'loop:0:0';
+        const track = 'track:0';
+        final setting = rig
+            .shown<KnobsInfo>(StateKeys.knobs(track), boards: {track})
+            .pedals[slot]!
+            .values[0]!
+            .setting;
+
+        final answers = await Future.wait([
+          for (final command in [
+            MovePedal(chain: loop, slot: slot, to: track, index: 1),
+            SetPedalOn(chain: track, slot: slot, on: false),
+            SetKnob(chain: track, slot: slot, index: 0, setting: .25),
+            MovePedal(chain: track, slot: slot, to: loop, index: 0),
+            RemovePedal(chain: loop, slot: slot),
+          ])
+            rig.run(command),
+        ]);
+
+        expect(
+          [for (final answer in answers) answer.status],
+          [for (final _ in answers) ResultStatus.ok],
+        );
+        await rig.undo(answers[4]);
+        await rig.undo(answers[3]);
+        // The app puts a knob back itself.
+        await rig.run(
+          SetKnob(chain: track, slot: slot, index: 0, setting: setting),
+        );
+        await rig.undo(answers[1]);
+        await rig.undo(answers[0]);
+        expect(rig.lit('track:0'), before);
+      });
+    });
+
     test('a session that opens meanwhile does not split a sound', () async {
       final rig = await twoInputs();
       final loading = rig.run(const LoadSound(spot: 'track:0', sound: null));
@@ -801,6 +932,23 @@ void main() {
           CommandReason.notFound,
         ),
         (
+          const MovePedal(chain: _voice, slot: 'gone', to: _voice, index: 0),
+          CommandReason.notFound,
+        ),
+        // A chain of another board.
+        (
+          MovePedal(chain: _voice, slot: slot, to: 'input:1', index: 0),
+          CommandReason.notFound,
+        ),
+        (
+          MovePedal(chain: _voice, slot: slot, to: _voice, index: 1),
+          CommandReason.invalid,
+        ),
+        (
+          MovePedal(chain: _voice, slot: slot, to: _voice, index: -1),
+          CommandReason.invalid,
+        ),
+        (
           const SetPedalOn(chain: 'track:0', slot: 'gone', on: true),
           CommandReason.notFound,
         ),
@@ -849,6 +997,7 @@ void main() {
         SetKnob(chain: _voice, slot: slot, index: 0, setting: .5),
         const AddPedal(chain: _voice, index: 0, look: 'Wah'),
         RemovePedal(chain: _voice, slot: slot),
+        MovePedal(chain: _voice, slot: slot, to: _voice, index: 0),
         const LoadSound(spot: _voice, sound: null),
         const SetEffectsOn(spot: _voice, on: false),
         UndoEdit(off.undo!),

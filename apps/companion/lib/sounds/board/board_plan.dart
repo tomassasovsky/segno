@@ -13,6 +13,12 @@ typedef CableRun = ({CableEnd from, CableEnd to});
 /// A plug in the side of something.
 typedef CablePlug = ({Offset at, bool isRight});
 
+typedef _Wires = ({
+  List<CablePlug> plugs,
+  List<Rect> sockets,
+  List<CableRun> cables,
+});
+
 /// Where everything on a board is: what comes in, the pedals, the button that
 /// adds one, and the speaker, from left to right with cables between them.
 ///
@@ -101,40 +107,23 @@ class BoardPlan extends Equatable {
       ),
     );
 
-    final plugs = <CablePlug>[];
-    final cables = <CableRun>[];
-    var from = _sideways(Offset(source + 8, middle), gap * .8);
-    CableEnd plugged(Offset at, {required bool isRight}) {
-      plugs.add((at: at, isRight: isRight));
-      final end = plugEnd(at, isRight: isRight, scale: plugScale);
-      return (at: end, toward: end.translate(0, 46 * plugScale + 14));
-    }
-
-    for (final pedal in pedals) {
-      cables.add((
-        from: from,
-        to: plugged(Offset(pedal.left + 6 * u, jack), isRight: false),
-      ));
-      from = plugged(Offset(pedal.right - 6 * u, jack), isRight: true);
-    }
-    if (hasAdd) {
-      cables.add((from: from, to: _sideways(add.centerLeft, -gap * .5)));
-      from = _sideways(add.centerRight, gap * .5);
-    }
-    cables.add((
-      from: from,
-      to: plugged(
-        speaker.translate(
-          (speakerWidth - cabinet) / 2 + cabinet * .07,
-          cabinet * .3,
-        ),
-        isRight: false,
+    final sourceAt = Offset(0, middle - source / 2) & Size.square(source);
+    final wiring = _Wiring(
+      kinds: kinds,
+      unit: u,
+      jack: jack,
+      gap: gap,
+      plugScale: plugScale,
+      speakerJack: speaker.translate(
+        (speakerWidth - cabinet) / 2 + cabinet * .07,
+        cabinet * .3,
       ),
-    ));
-
+      source: sourceAt,
+      add: hasAdd ? add : null,
+    );
     return BoardPlan._(
       width: math.max(width, speaker.dx + speakerWidth),
-      source: Offset(0, middle - source / 2) & Size.square(source),
+      source: sourceAt,
       pedals: pedals,
       sliders: middle + tall * u / 2 + 10,
       beside: [
@@ -148,19 +137,8 @@ class BoardPlan extends Equatable {
       add: add,
       speaker: speaker,
       plugScale: plugScale,
-      plugs: plugs,
-      sockets: [
-        for (final (index, kind) in kinds.indexed)
-          // The treadles have theirs in the picture.
-          if (kind != FxStompFaceKind.treadle)
-            ..._socketsOf(
-              pedals[index].left + 6 * u,
-              pedals[index].right - 6 * u,
-              jack,
-              u * _shareOf(kind),
-            ),
-      ],
-      cables: cables,
+      wires: wiring.through(pedals),
+      wiring: wiring,
     );
   }
 
@@ -173,9 +151,8 @@ class BoardPlan extends Equatable {
     required this.add,
     required this.speaker,
     required this.plugScale,
-    required this.plugs,
-    required this.sockets,
-    required this.cables,
+    required this._wires,
+    required this._wiring,
   });
 
   /// How wide the speaker is. The drawing has it a little narrower on a phone,
@@ -203,27 +180,33 @@ class BoardPlan extends Equatable {
     FxStompFaceKind.treadle || FxStompFaceKind.box || FxStompFaceKind.dial => 1,
   };
 
-  static CableEnd _sideways(Offset at, double by) =>
-      (at: at, toward: at.translate(by, 0));
-
-  /// The two of a pedal whose body reaches from [left] to [right].
-  static List<Rect> _socketsOf(
-    double left,
-    double right,
-    double jack,
-    double scale,
-  ) {
-    final size = const Size(26, 56) * scale;
-    final top = jack - size.height / 2;
-    return [Offset(left, top) & size, Offset(right - size.width, top) & size];
-  }
-
   /// Where the cable leaves a plug that is in the side of something at [at].
   static Offset plugEnd(
     Offset at, {
     required bool isRight,
     required double scale,
   }) => at.translate((isRight ? 16.5 : -16.5) * scale, 39 * scale);
+
+  /// The same board while its pedals slide to their places: the left side of
+  /// each is at [lefts] now, and the cables go along.
+  BoardPlan sliding(List<double> lefts) {
+    final now = [
+      for (final (index, rect) in pedals.indexed)
+        Rect.fromLTWH(lefts[index], rect.top, rect.width, rect.height),
+    ];
+    return BoardPlan._(
+      width: width,
+      source: source,
+      pedals: now,
+      sliders: sliders,
+      beside: beside,
+      add: add,
+      speaker: speaker,
+      plugScale: plugScale,
+      wires: _wiring.through(now),
+      wiring: _wiring,
+    );
+  }
 
   /// The width of it all. It scrolls when that is more than the board has.
   final double width;
@@ -250,13 +233,16 @@ class BoardPlan extends Equatable {
   final double plugScale;
 
   /// The plugs, in the order of the cables.
-  final List<CablePlug> plugs;
+  List<CablePlug> get plugs => _wires.plugs;
 
   /// The sockets to draw over the pedals.
-  final List<Rect> sockets;
+  List<Rect> get sockets => _wires.sockets;
 
   /// The cables, from the left.
-  final List<CableRun> cables;
+  List<CableRun> get cables => _wires.cables;
+
+  final _Wires _wires;
+  final _Wiring _wiring;
 
   @override
   List<Object?> get props => [
@@ -272,4 +258,71 @@ class BoardPlan extends Equatable {
     sockets,
     cables,
   ];
+}
+
+/// What a board's cables need to know beside where its pedals are.
+class const _Wiring({
+  required final List<FxStompFaceKind> kinds,
+
+  /// The size of the pedals against their own.
+  required final double unit,
+
+  /// The height of the sockets.
+  required final double jack,
+  required final double gap,
+  required final double plugScale,
+  required final Offset speakerJack,
+  required final Rect source,
+
+  /// The button that adds a pedal, or null without one.
+  required final Rect? add,
+}) {
+  /// The cables through [pedals], from left to right.
+  _Wires through(List<Rect> pedals) {
+    final plugs = <CablePlug>[];
+    final cables = <CableRun>[];
+    var from = _sideways(source.centerRight.translate(8, 0), gap * .8);
+    CableEnd plugged(Offset at, {required bool isRight}) {
+      plugs.add((at: at, isRight: isRight));
+      final end = BoardPlan.plugEnd(at, isRight: isRight, scale: plugScale);
+      return (at: end, toward: end.translate(0, 46 * plugScale + 14));
+    }
+
+    for (final pedal in pedals) {
+      cables.add((
+        from: from,
+        to: plugged(Offset(pedal.left + 6 * unit, jack), isRight: false),
+      ));
+      from = plugged(Offset(pedal.right - 6 * unit, jack), isRight: true);
+    }
+    if (add case final add?) {
+      cables.add((from: from, to: _sideways(add.centerLeft, -gap * .5)));
+      from = _sideways(add.centerRight, gap * .5);
+    }
+    cables.add((from: from, to: plugged(speakerJack, isRight: false)));
+    return (
+      plugs: plugs,
+      sockets: [
+        for (final (index, kind) in kinds.indexed)
+          // The treadles have theirs in the picture.
+          if (kind != FxStompFaceKind.treadle)
+            ..._socketsOf(
+              pedals[index].left + 6 * unit,
+              pedals[index].right - 6 * unit,
+              unit * BoardPlan._shareOf(kind),
+            ),
+      ],
+      cables: cables,
+    );
+  }
+
+  static CableEnd _sideways(Offset at, double by) =>
+      (at: at, toward: at.translate(by, 0));
+
+  /// The two of a pedal whose body reaches from [left] to [right].
+  List<Rect> _socketsOf(double left, double right, double scale) {
+    final size = const Size(26, 56) * scale;
+    final top = jack - size.height / 2;
+    return [Offset(left, top) & size, Offset(right - size.width, top) & size];
+  }
 }

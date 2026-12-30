@@ -131,6 +131,25 @@ void main() {
       expect(await rig.bridge.takeFiles('../sessions'), isNull);
     });
 
+    test('a take gets its listening copy, and a phone is told', () async {
+      final made = await take();
+      final before = (await listed([made.name])).items.single.bytes;
+
+      rig.performance.makeListeningCopies();
+      await rig.until(
+        () => shown()?.items.single.bytes != before,
+        what: 'news of the listening copy',
+      );
+
+      final main = made.masterParts.single;
+      final served = (await rig.bridge.takeFiles(made.takeId))!.files
+          .firstWhere((file) => file.name == main.file);
+      expect(served.path, '${made.path}/listening/${main.file}');
+      // A header, and 24 bits for each sample of two channels.
+      expect(served.bytes, 44 + main.frames * 6);
+      expect(File('${made.path}/${main.file}').lengthSync(), main.bytes);
+    });
+
     test('serves the listening copy as the main recording', () async {
       final made = await take();
       final main = made.masterParts.single;

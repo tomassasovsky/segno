@@ -45,6 +45,8 @@ void main() {
       final at = '$name-${size.width.toInt()}x${size.height.toInt()}';
       testWidgets(at, (tester) async {
         tester.useScreen(size);
+        // A test draws them without their blur.
+        debugDisableShadows = false;
         if (locale != null) {
           tester.platformDispatcher.localesTestValue = [Locale(locale)];
           addTearDown(tester.platformDispatcher.clearLocalesTestValue);
@@ -60,6 +62,7 @@ void main() {
           find.byType(App),
           matchesGoldenFile('goldens/sounds-$at.png'),
         );
+        debugDisableShadows = true;
         await console.close(tester);
       }, skip: !rendersScreenshots);
     }
@@ -73,6 +76,33 @@ void main() {
     'track',
     sizes: _all,
     act: (tester, _) async => cubit(tester).choose(const BoardPlace.track(0)),
+  );
+
+  /// Holds the first pedal of the first input and takes it to the second place.
+  Future<TestGesture> move(WidgetTester tester) async {
+    Finder at(int index) =>
+        find.byKey(ValueKey(('pedal', cubit(tester).state.pedals[index].slot)));
+    final second = tester.getCenter(at(1));
+    final finger = await tester.startGesture(tester.getCenter(at(0)));
+    await tester.pump(const Duration(milliseconds: 350));
+    await finger.moveTo(second - const Offset(30, 0));
+    return finger;
+  }
+
+  shows(
+    'moving',
+    act: (tester, _) async {
+      final finger = await move(tester);
+      addTearDown(finger.up);
+    },
+  );
+  shows(
+    'moved',
+    act: (tester, _) async {
+      final finger = await move(tester);
+      await tester.pumpASecond();
+      await finger.up();
+    },
   );
   shows(
     'plugin',

@@ -170,6 +170,10 @@ typedef struct le_synth {
    * whose bucket is empty skips the voice scan (the routing cost, #1197
    * Part 2c review H1). Never below the truth, so nothing is ever missed. */
   uint8_t held_hint[LE_SYNTH_HELD_BUCKETS];
+  /* 0: no instrument has a sustain contributor. Set with each one, cleared by
+   * the le_synth_sustain_off that finds none left: every controller that goes
+   * low asks. */
+  uint8_t sustain_hint;
 } le_synth;
 
 /* Prepares `s` for `sample_rate` with a pool of `voices` (1..64). No

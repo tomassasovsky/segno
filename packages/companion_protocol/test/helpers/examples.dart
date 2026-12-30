@@ -40,6 +40,7 @@ const List<Command> commandExamples = [
   SetKnob(chain: 'track:0', slot: '1f2e3d4c-2', index: 4, setting: 0.625),
   AddPedal(chain: 'input:0', index: 2, look: 'Spring reverb'),
   RemovePedal(chain: 'input:0', slot: '1f2e3d4c-3'),
+  MovePedal(chain: 'loop:0:0', slot: '1f2e3d4c-4', to: 'track:0', index: 1),
   LoadSound(spot: 'track:0', sound: 'vocal-close-reverb'),
   SetEffectsOn(spot: 'input:0', on: false),
   UndoEdit('u7'),

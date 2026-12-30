@@ -739,8 +739,8 @@ int32_t le_rack_voices_added(const le_rack* r, int32_t more, int32_t note, float
 int32_t le_rack_voices_kept(const le_rack* r) {
   int32_t n = 0;
   if (r == NULL) return 0;
-  EACH_INSTRUMENT(r->live, n += c->dv->voices_kept(c->d) - (holds_voice(c) ? 0 : c->dv->active(c->d));)
-  return n > 0 ? n : 0;
+  EACH_INSTRUMENT(r->live, n += c->dv->voices_kept(c->d);)
+  return n;
 }
 
 uint32_t le_rack_stolen(const le_rack* r) {

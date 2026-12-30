@@ -2410,5 +2410,5 @@ int32_t le_collision_voices_kept(const le_collision* d) {
   for (int32_t i = 0; i < LE_COLLISION_VOICE_SLOTS; ++i) n += d->voices[i].active && d->voices[i].fade_left == 0;
   for (int32_t i = 0; i < d->queue_n; ++i) n += d->queue[i].kind == 1;
   if (n > LE_COLLISION_VOICE_SLOTS) n = LE_COLLISION_VOICE_SLOTS;
-  return n > 0 || le_collision_fading(d) > 0 ? n : le_collision_active(d);
+  return n;
 }
