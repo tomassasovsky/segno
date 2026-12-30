@@ -34,6 +34,7 @@
 #include "engine_core.h" /* le_push, valid_channel, le_lanes_active, le_*_reset */
 #include "engine_fx.h"   /* LE_PV_N / LE_PV_BINS */
 #include "engine_heard.h" /* the heard image (#1713) */
+#include "engine_own_copy.h" /* le_own_copy_tick */
 #include "engine_own_rate.h" /* images at a rate of their own (SEG-288) */
 #include "engine_instruments.h" /* le_instrument_requested (SEG-109) */
 #include "engine_private.h"
@@ -560,6 +561,16 @@ static void le_prefault_shadow(le_engine* e, int32_t channel, int slot,
   }
 }
 
+/* Faults the buffers of image [slot] of [ch] in for a pass; the memory was asked
+ * for. Not where a converted copy brought it all: the callback may be reading
+ * that. */
+static void le_fill_own(le_engine* e, int32_t ch, int32_t slot) {
+  if (!le_own_at(e, ch, slot)->resident) {
+    le_prefault_shadow(e, ch, slot, 1, 0, 0, 0);
+  }
+  le_own_filled(e, ch, slot);
+}
+
 /* Readies image [slot] of [ch] for the track to play it next, where it is one
  * at a rate of its own (SEG-288): gives it the buffers a pass writes. The loop
  * plays without them, so the press that starts a pass asks for the memory and
@@ -576,8 +587,7 @@ static int le_ready_own(le_engine* e, int32_t ch, int32_t slot) {
       load_i32(&t->a_pending_launch) || !le_commands_applied(e)) {
     const int64_t bytes = le_own_unfilled_bytes(e, ch, slot);
     if (bytes == 0 || le_mem_ask_copy(e, ch, bytes) == LE_OK) {
-      le_prefault_shadow(e, ch, slot, 1, 0, 0, 0);
-      le_own_filled(e, ch, slot);
+      le_fill_own(e, ch, slot);
     }
   }
   return 1;
@@ -592,6 +602,11 @@ static void le_prefault_image(le_engine* e, le_track* t, int32_t slot,
                               int32_t len) {
   const int32_t ch = (int32_t)(t - e->tracks);
   if (le_ready_own(e, ch, slot)) return;
+  const struct le_own_slot* own = le_own_at(e, ch, slot);
+  if (own != NULL && own->resident) { /* a copy, which may still play */
+    le_own_filled(e, ch, slot);
+    return;
+  }
   const int32_t lanes = le_lanes_to_prepare(e, ch);
   for (int32_t l = 0; l < lanes; ++l) {
     le_lane_prefault_slot(&t->lanes[l], slot, len);
@@ -785,7 +800,7 @@ static int64_t le_shadow_bytes(le_engine* e, int32_t ch, int32_t slot,
   const le_track* t = &e->tracks[ch];
   /* Buffers it was given for an image at a rate of its own (SEG-288) that no
    * pass has written: no memory is in them yet. */
-  const uint32_t unfilled = le_own_unfilled(le_own_at(e, ch, slot));
+  const uint32_t unfilled = le_own_owed(le_own_at(e, ch, slot));
   int64_t bytes = 0;
   for (int32_t l = 0; l < le_lanes_active(t); ++l) {
     const le_lane* ln = &t->lanes[l];
@@ -1474,11 +1489,7 @@ static int le_stage_own(le_engine* engine, int32_t channel, int32_t slot,
     if (heard) entry->heard_mask |= 1u << l;
     sides += heard ? 1 + LE_HEARD_PLANES : 1;
   }
-  if (own->map == NULL ||
-      atomic_load_explicit(&((struct le_own_slot*)own)->a_made,
-                           memory_order_acquire) == 0) {
-    return 1;
-  }
+  if (le_own_untouched(own)) return 1;
   const size_t bytes =
       (size_t)sides * (size_t)frame_count * sizeof(float);
   if (le_mem_ask_copy(engine, channel, (int64_t)bytes) != LE_OK) return 0;
@@ -1562,7 +1573,8 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
   entry.generation = generation;
   entry.frame = frame;
 
-  const int copied = le_own_needs(le_own_at(engine, channel, slot)) != NULL
+  const struct le_own_slot* own = le_own_at(engine, channel, slot);
+  const int copied = le_own_needs(own) != NULL || le_own_untouched(own)
                          ? le_stage_own(engine, channel, slot, &entry)
                          : le_stage_copy_lanes(engine, channel, slot, &entry);
   if (!copied) {
@@ -1994,6 +2006,7 @@ void le_engine_drain_events(le_engine* engine) {
    * either keep polling or grow a dedicated pump seam here first. Per-call
    * cost is bounded: the copy step is chunked and every scan is fixed-size
    * with an under-budget early-out. */
+  le_own_copy_tick(engine); /* SEG-288 */
   le_cache_tick(engine);
 }
 
@@ -2344,16 +2357,15 @@ static int32_t le_punch_in_shadows(le_engine* e, le_track* t) {
  * (le_capture_may_overdub), of which only the part that take reached is, or the
  * spare of a dub session whose last layer is still on its way out, which was
  * meant for a loop from then. And the live slot of a take at a rate of its own
- * (SEG-288), which was played from its image so far (le_ready_own): the memory
+ * (SEG-288), which was played from its image so far (le_fill_own): the memory
  * for it was asked for (le_admit_punch_in). */
 static void le_prefault_punch_in(le_engine* e, int32_t channel) {
   le_track* t = &e->tracks[channel];
   if (t->clear_restore_pending) return;
   const int32_t live = load_i32(&t->lanes[0].a_live);
   const struct le_own_slot* own = le_own_at(e, channel, live);
-  if (le_own_needs(own) != NULL || le_own_unfilled(own) != 0u) {
-    le_prefault_shadow(e, channel, live, 1, 0, 0, 0);
-    le_own_filled(e, channel, live);
+  if (le_own_needs(own) != NULL || le_own_owed(own) != 0u) {
+    le_fill_own(e, channel, live);
   }
   for (int k = 0; k < t->outstanding_count; ++k) {
     le_prefault_shadow(e, channel, t->outstanding_slots[k], 1, 0, 0, 0);
@@ -2624,7 +2636,8 @@ static int32_t le_admit_punch_in(le_engine* e, int32_t channel,
                                  const le_record_image* image) {
   if (image) return le_prepare_image_punch_in(e, channel);
   const int32_t live = load_i32(&e->tracks[channel].lanes[0].a_live);
-  return !le_own_unwritable(e, channel, live) ||
+  return !(le_own_unwritable(e, channel, live) ||
+           le_own_owed(le_own_at(e, channel, live)) != 0u) ||
                  le_shadow_room(e, channel, 0, 0, 0, 1)
              ? LE_OK
              : LE_ERR_CAPACITY;

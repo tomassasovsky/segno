@@ -132,6 +132,12 @@ size_t le_rt_size(const void* p);
  * the range given back. */
 void le_rt_shrink(void* p, size_t bytes);
 
+/* Gives the memory of the first [bytes] of allocation [p] back and keeps the
+ * allocation: it reads as zeros and costs nothing until it is written again.
+ * The first and last page stay. Nothing may read or write it meanwhile. Linux;
+ * elsewhere it does nothing, and what was in it stays. */
+void le_rt_discard(void* p, size_t bytes);
+
 /* Touches `bytes` of the CALLING thread's stack below the current frame, so
  * the deepest call the audio callback makes never faults in a stack page.
  * The audio thread calls this itself, once, on its first callback. */
