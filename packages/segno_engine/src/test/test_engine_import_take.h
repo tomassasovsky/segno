@@ -437,6 +437,42 @@ static void test_import_yields_to_a_first_recording(void) {
   le_engine_destroy(e);
 }
 
+/* A tempo the player tapped comes back with the Undo, as a typed one does. */
+static void test_import_over_a_tapped_tempo(void) {
+  printf("test_import_over_a_tapped_tempo\n");
+  le_engine* e = rr_engine();
+  CHECK(le_engine_tap_tempo(e) == LE_OK);
+  drain(e);
+  rr_pump(e, NULL, 32000, 256); /* 90 BPM */
+  CHECK(le_engine_tap_tempo(e) == LE_OK);
+  drain(e);
+  const float tapped = it_rig(e).tempo_bpm;
+  CHECK(it_rig(e).tempo_source == LE_TEMPO_SOURCE_TAPPED);
+  CHECK(it_import(e, 0, IT_LEN, 0, 2) == LE_OK);
+  CHECK(it_rig(e).tempo_bpm == 200.0f);
+  CHECK(bb_recover(e, 0, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(it_rig(e).tempo_bpm == tapped);
+  le_engine_destroy(e);
+}
+
+/* The callback moves the loop itself, as an external clock does, between
+ * admission and the install: the import no longer fits, and changes nothing. */
+static void test_import_after_the_loop_moved(void) {
+  printf("test_import_after_the_loop_moved\n");
+  le_engine* e = it_rig_with(LE_LOOPER_MODE_MULTI, 4800);
+  uint64_t receipt = 0;
+  CHECK(it_post(e, 2, 4800, 0, 0, &receipt) == LE_OK);
+  le_loop_clock_set_length(&e->clock, 6000);
+  store_i32(&e->a_master_len, 6000);
+  drain(e);
+  le_engine_drain_events(e);
+  int32_t result = LE_OK;
+  CHECK(le_engine_read_request_result(e, receipt, &result) == LE_OK);
+  CHECK(result == LE_ERR_NOT_READY);
+  CHECK(it_track(e, 2).state == LE_TRACK_EMPTY);
+  le_engine_destroy(e);
+}
+
 /* Undo gives back the lane count, and a take cleared before the import. */
 static void test_import_undo_gives_the_track_back(void) {
   printf("test_import_undo_gives_the_track_back\n");
@@ -502,6 +538,8 @@ static void run_import_take_tests(void) {
   test_import_after_an_undone_take();
   test_import_retires_other_cleared_takes();
   test_import_yields_to_a_first_recording();
+  test_import_over_a_tapped_tempo();
+  test_import_after_the_loop_moved();
   test_import_undo_gives_the_track_back();
   test_import_survives_a_reopen();
 }
