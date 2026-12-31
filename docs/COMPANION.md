@@ -263,8 +263,12 @@ CI uploads both sets as the `companion-screenshots` artifact.
 
 ## Checks still to do on the hardware
 
-None of this has run on a real device or against a real console. The tests use
-a scripted one. These are the checks to do, in this order.
+These are the checks to do on a real device and a real console, in this order.
+The tests use a scripted one. Done so far, on 31 December 2026 with an Android
+tablet: pairing, and copies of about 1 GB while four loops played at 32 frames.
+There were no dropouts (`xruns`) and 5 and 0 late callbacks, so
+`kDownloadBytesPerSecond` stays at 16 MB/s; the tablet took 8 to 11. The numbers
+are on SEG-324.
 
 1. **Install and pair.** Follow this page from the top on an Android tablet.
 2. **Delay.** Tap the connection in the corner: it shows the usual delay there
