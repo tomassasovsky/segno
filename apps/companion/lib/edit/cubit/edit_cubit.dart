@@ -412,6 +412,8 @@ class EditCubit extends Cubit<EditState> {
     if (ready.held != null) return;
     _playOn();
     _pedals.follow(named.edit, isHeld: false);
+    // A sound can be whole here already.
+    unawaited(_draw());
   }
 
   /// More of a new sound is here.

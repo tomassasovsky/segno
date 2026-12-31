@@ -211,6 +211,9 @@ class ScriptedTakes extends Fake implements TakesRepository {
   /// have the take.
   Map<String, TakeBoard>? boards;
 
+  /// What that answer waits for.
+  Future<void> Function()? onPedals;
+
   /// What it says to other pedals. Null is that it cannot be asked.
   TakeBoard? Function(String track, Map<String, List<TakePedal>> chains)
   answer = answeredBoard;
@@ -235,7 +238,11 @@ class ScriptedTakes extends Fake implements TakesRepository {
     String takeId, {
     required ConsoleAccess access,
     required String language,
-  }) async => boards;
+  }) async {
+    final said = boards;
+    await onPedals?.call();
+    return said;
+  }
 
   @override
   Future<TakeBoard?> changePedals(

@@ -66,6 +66,10 @@ class PedalSounds {
   /// What this device keeps of them.
   KnownPedals? _kept;
   bool _isLinked = false;
+
+  /// Counts the links, for what was asked over one that is gone says nothing
+  /// about the one that is there now.
+  int _link = 0;
   bool _isReady = false;
   bool _isLoading = false;
   bool _isTelling = false;
@@ -111,6 +115,8 @@ class PedalSounds {
     if (_isClosed) return;
     _known = _kept = known;
     _show();
+    // An older take sounds as it did without the console too.
+    _onAnswered();
     _shelves = _console.watchValue<ShelfInfo>(StateKeys.shelf).listen((shelf) {
       _shelf = shelf;
       _show();
@@ -129,9 +135,16 @@ class PedalSounds {
     };
     if (isLinked == _isLinked) return;
     _isLinked = isLinked;
+    _link++;
     if (isLinked) return unawaited(_load());
     _retry?.cancel();
-    _isReady = _isLoading = false;
+    _fetchDelay?.cancel();
+    _next = const {};
+    for (final fetch in _fetches.values) {
+      fetch.stop();
+    }
+    _fetches.clear();
+    _isReady = _isLoading = _isTelling = false;
     _show();
   }
 
@@ -139,6 +152,7 @@ class PedalSounds {
   Future<void> _load({bool isAgain = false}) async {
     final access = _console.access;
     if (access == null) return;
+    final link = _link;
     _isLoading = !isAgain;
     _show();
     final taken = await _takes.pedals(
@@ -146,14 +160,9 @@ class PedalSounds {
       access: access,
       language: _language,
     );
-    if (_isClosed || !_isLinked) return;
+    if (_isClosed || link != _link) return;
     _isLoading = false;
-    if (taken == null) {
-      // It does not have the take now, or its drive is out.
-      _isReady = false;
-      _tryAgain();
-      return _show();
-    }
+    if (taken == null) return _lock();
     _isReady = true;
     _told.clear();
     _refused.clear();
@@ -170,6 +179,13 @@ class PedalSounds {
     _onAnswered();
     unawaited(_tell());
     unawaited(_lookForMissing());
+  }
+
+  /// The console does not have the take now, or its drive is out.
+  void _lock() {
+    _isReady = false;
+    _tryAgain();
+    _show();
   }
 
   /// What the pedals of [track] are called here, or null when it has none of
@@ -259,7 +275,8 @@ class PedalSounds {
   Future<void> _tell() async {
     if (_isTelling) return;
     _isTelling = true;
-    while (_isReady && !_isClosed) {
+    final link = _link;
+    while (_isReady) {
       final asked = _edit.tracks
           .map(_askedOf)
           .nonNulls
@@ -278,20 +295,37 @@ class PedalSounds {
           language: _language,
         );
       } on PedalsRefusedException {
-        if (_isClosed) return;
+        if (_isClosed || link != _link) return;
         _refused.add(asked);
-        if (_isReady && !_isHeld) {
-          _onTrouble(
-            RemadeStep.failed,
-            _edit.tracks.indexWhere((track) => track.place == place),
+        if (_isHeld) {
+          await Future<void>.delayed(_between);
+        } else {
+          // It says the same of a take that it does not have any more.
+          final taken = await _takes.pedals(
+            _takeId,
+            access: access,
+            language: _language,
           );
+          if (_isClosed || link != _link) return;
+          if (taken == null) {
+            _refused.remove(asked);
+            _lock();
+            break;
+          }
+          if (!_isHeld && _refused.contains(asked)) {
+            _onTrouble(
+              RemadeStep.failed,
+              _edit.tracks.indexWhere((track) => track.place == place),
+            );
+          }
+          _show();
         }
+        if (_isClosed || link != _link) return;
         continue;
       }
-      if (_isClosed) return;
+      if (_isClosed || link != _link) return;
       if (board == null) {
-        // On a new link everything is told again.
-        if (_isLinked) _tryAgain();
+        _tryAgain();
         break;
       }
       _told.add(asked);
@@ -304,6 +338,7 @@ class PedalSounds {
       _show();
       if (_isHeld) {
         await Future<void>.delayed(_between);
+        if (_isClosed || link != _link) return;
       } else {
         _keep();
         _onAnswered();
@@ -322,7 +357,8 @@ class PedalSounds {
   }
 
   void _keep() {
-    if (_known == _kept) return;
+    // What it kept before is not read yet.
+    if (_kept == null || _known == _kept) return;
     _kept = _known;
     unawaited(_takes.keepPedals(_takeId, _known));
   }
@@ -389,7 +425,10 @@ class PedalSounds {
     switch (step) {
       case RemadeStep.unknown when _resent.add(name):
         // The console started again, or had too many others since.
-        _told.remove(_askedOf(_edit.tracks[track]));
+        _told.removeWhere(
+          (asked) =>
+              _answers[asked]?.sound?.sound.names.contains(name) ?? false,
+        );
         return unawaited(_tell());
       case RemadeStep.unknown ||
           RemadeStep.failed ||
@@ -402,10 +441,10 @@ class PedalSounds {
         if (isKnown != true) _onTrouble(step, track);
       case RemadeStep.notConnected:
         if (_isLinked) _tryAgain();
-      case RemadeStep.waiting ||
-          RemadeStep.coming ||
-          RemadeStep.recording ||
-          RemadeStep.whole:
+      case RemadeStep.coming || RemadeStep.whole:
+        // It can forget this one another time.
+        _resent.remove(name);
+      case RemadeStep.waiting || RemadeStep.recording:
     }
     _show();
     if (hasMore || step.isLast && step != RemadeStep.notConnected) {
@@ -432,12 +471,15 @@ class PedalSounds {
   };
 
   ComingSound? _missingOf(int track, TrackPedals? pedals) {
-    if (pedals == null) return null;
+    if (pedals == null || _refused.contains(_askedOf(_edit.tracks[track]))) {
+      return null;
+    }
     final needsUnmuted = _edit.needsUnmuted(track);
     Set<int> piecesOf(String? name) => {
       for (final missing in _missing)
+        // A sound that just got its name was missed without one.
         if (missing.track == track &&
-            missing.name == name &&
+            (missing.name == null || missing.name == name) &&
             !_failed.contains(name))
           ...missing.pieces,
     };

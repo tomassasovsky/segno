@@ -20,6 +20,18 @@ class _MockConsoleRepository extends Mock implements ConsoleRepository;
 
 const _place = 'track:$guitar';
 
+/// The boards of an older take, whose files leave out what some pedals of the
+/// guitar do.
+final Map<String, TakeBoard> _olderBoards = {
+  ...drawnBoards,
+  _place: TakeBoard(
+    board: drawnBoards[_place]!.board,
+    knobs: drawnBoards[_place]!.knobs,
+    presses: drawnBoards[_place]!.presses,
+    sound: const RemadeNames(played: 'old', unmuted: 'old-un'),
+  ),
+};
+
 /// The sounds of the pedals of an edit, with everything they talk to. It names
 /// the sounds in the edit as the app does.
 class _Rig {
@@ -47,6 +59,9 @@ class _Rig {
 
   EditHistory history = EditHistory(drawnEdit());
   EditPedals shown = const EditPedals();
+
+  /// Everything it showed, in order.
+  final List<EditPedals> shows = [];
   int pieces = 0;
   final List<(RemadeStep, int)> troubles = [];
   bool _isHeld = false;
@@ -57,7 +72,7 @@ class _Rig {
     edits: edits,
     console: console,
     language: 'en',
-    onShown: (pedals) => shown = pedals,
+    onShown: (pedals) => shows.add(shown = pedals),
     onAnswered: _name,
     onPiece: () => pieces++,
     onTrouble: (why, track) => troubles.add((why, track)),
@@ -192,17 +207,8 @@ void main() {
 
       test('gives an older take the sound that its files leave out', () {
         inFakeTime((rig) {
-          final own = drawnBoards[_place]!;
           rig
-            ..takes.boards = {
-              ...drawnBoards,
-              _place: TakeBoard(
-                board: own.board,
-                knobs: own.knobs,
-                presses: own.presses,
-                sound: const RemadeNames(played: 'old', unmuted: 'old-un'),
-              ),
-            }
+            ..takes.boards = _olderBoards
             ..open();
           expect(rig.sound?.played, 'old');
           expect(rig.history.canUndo, isFalse);
@@ -210,6 +216,30 @@ void main() {
           expect(rig.takes.told, isEmpty);
           expect(rig.takes.fetches.single.name, 'old');
         });
+      });
+    });
+
+    test('an older take sounds as it did without the console too', () {
+      inFakeTime((rig) {
+        rig
+          ..link = ConsoleLinkStatus.searching
+          ..takes.known = KnownPedals(taken: _olderBoards)
+          ..open();
+        expect(rig.sound?.played, 'old');
+        expect(rig.history.canUndo, isFalse);
+      });
+    });
+
+    test('a step while it still opens leaves what the device keeps', () {
+      inFakeTime((rig) {
+        rig.takes.known = KnownPedals(taken: drawnBoards);
+        rig.link = ConsoleLinkStatus.searching;
+        unawaited(rig.sounds.open(rig.history.edit));
+        rig.step(
+          rig.history.change(rig.history.edit.mixTrack(guitar, muted: true)),
+        );
+        expect(rig.takes.known.taken, drawnBoards);
+        expect(rig.shown.known.taken, drawnBoards);
       });
     });
 
@@ -385,6 +415,62 @@ void main() {
         });
       });
 
+      test('is asked for again each time the console forgot it on the way', () {
+        inFakeTime((rig) {
+          begin(rig);
+          for (var time = 1; time <= 3; time++) {
+            rig.takes.fetches.last
+              ..at(RemadeStep.coming)
+              ..at(RemadeStep.unknown);
+            rig.wait();
+            expect(rig.takes.fetches, hasLength(1 + time));
+          }
+          expect(rig.troubles, isEmpty);
+        });
+      });
+
+      test('is asked for again when the console forgot it while a finger '
+          'turned', () {
+        inFakeTime((rig) {
+          begin(rig);
+          final step = rig.history;
+          rig.turn(.8);
+          rig.takes.fetches.single.at(RemadeStep.unknown);
+          rig
+            ..wait(1000)
+            ..change((chains) => chains.turned(chorus, 2, .8))
+            ..step(rig.history.undo())
+            ..wait();
+          expect(rig.history.edit, step.edit);
+          final told = rig.takes.told;
+          expect(told, hasLength(3));
+          expect(told.last.chains, told.first.chains);
+          expect(rig.takes.fetches.last.name, rig.sound!.played);
+          expect(rig.takes.fetches.last.isStopped, isFalse);
+          expect(rig.troubles, isEmpty);
+        });
+      });
+
+      test('is on its way without a break from the change on', () {
+        inFakeTime((rig) {
+          rig.open();
+          final late = Completer<void>();
+          rig
+            ..takes.onAsked = (() => late.future)
+            ..change((chains) => chains.switched(delay, on: false));
+          expect(rig.shown.coming.keys, [guitar]);
+          rig.shows.clear();
+          late.complete();
+          rig.wait();
+          expect(rig.sound, isNotNull);
+          expect(rig.shows, isNotEmpty);
+          expect(
+            rig.shows.map((shown) => shown.coming.keys.toList()),
+            everyElement([guitar]),
+          );
+        });
+      });
+
       for (final step in [
         RemadeStep.failed,
         RemadeStep.noRoomOnConsole,
@@ -412,8 +498,8 @@ void main() {
       test('goes on when the link comes back', () {
         inFakeTime((rig) {
           begin(rig);
-          rig.takes.fetches.single.at(RemadeStep.notConnected);
           rig.linkIs(ConsoleLinkStatus.lost);
+          expect(rig.takes.fetches.single.isStopped, isTrue);
           expect(rig.shown.isConnected, isFalse);
           expect(rig.shown.coming[guitar]!.isWaiting, isTrue);
           rig.wait(10000);
@@ -548,6 +634,64 @@ void main() {
       });
     });
 
+    test('locks the pedals when the console refuses them because the take is '
+        'gone', () {
+      inFakeTime((rig) {
+        rig
+          ..open()
+          ..takes.boards = null
+          ..takes.answer = ((_, _) => throw const PedalsRefusedException())
+          ..change((chains) => chains.switched(delay, on: false));
+        expect(rig.shown.isConnected, isFalse);
+        expect(rig.shown.coming[guitar]!.isWaiting, isTrue);
+        rig
+          ..takes.boards = drawnBoards
+          ..takes.answer = answeredBoard
+          ..wait(6000);
+        expect(rig.shown.isConnected, isTrue);
+        expect(rig.takes.fetches.single.name, rig.sound!.played);
+        expect(rig.troubles, isEmpty);
+      });
+    });
+
+    test('an answer about the take from before a lost link says nothing', () {
+      inFakeTime((rig) {
+        final late = Completer<void>();
+        rig
+          ..takes.boards = null
+          ..takes.onPedals = (() => late.future)
+          ..open()
+          ..linkIs(ConsoleLinkStatus.lost)
+          ..takes.boards = drawnBoards
+          ..takes.onPedals = null
+          ..linkIs(ConsoleLinkStatus.online);
+        expect(rig.shown.isConnected, isTrue);
+        late.complete();
+        rig.async.flushMicrotasks();
+        expect(rig.shown.isConnected, isTrue);
+      });
+    });
+
+    test('tells a new link at once what an old one never answered', () {
+      inFakeTime((rig) {
+        final late = Completer<void>();
+        rig
+          ..open()
+          ..takes.onAsked = (() => late.future)
+          ..change((chains) => chains.switched(delay, on: false))
+          ..linkIs(ConsoleLinkStatus.lost)
+          ..takes.onAsked = null
+          ..linkIs(ConsoleLinkStatus.online);
+        expect(rig.takes.told, hasLength(2));
+        expect(rig.sound, isNotNull);
+        rig.takes.answer = (_, _) => null;
+        late.complete();
+        rig.wait(6000);
+        expect(rig.takes.told, hasLength(2));
+        expect(rig.takes.fetches, hasLength(1));
+      });
+    });
+
     test('says so when the console refuses the pedals, and asks once', () {
       inFakeTime((rig) {
         rig
@@ -557,6 +701,8 @@ void main() {
           ..wait(10000);
         expect(rig.troubles, [(RemadeStep.failed, guitar)]);
         expect(rig.takes.told, hasLength(1));
+        expect(rig.shown.isConnected, isTrue);
+        expect(rig.shown.coming, isEmpty);
       });
     });
 
