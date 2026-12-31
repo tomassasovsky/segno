@@ -235,6 +235,30 @@ void main() {
       expect(logged, isEmpty);
     });
 
+    test('tells how far the next one is after one was stopped', () async {
+      final song = await take(10);
+      ask(song, 'a');
+      await settle();
+      ask(song, 'b');
+      await settle();
+
+      engine.remakeReady = 1024;
+      final part = ask(song, 'b');
+      expect((part.state, part.frames), (RemadeSoundState.making, 1024));
+      expect(part.file, isNotNull);
+    });
+
+    test('is as long as the file that was made', () async {
+      final song = await take(10);
+      ask(song, 'a');
+      await settle();
+      engine.end(EngineResult.ok, 44 + 5990 * 8);
+      await settle();
+
+      final whole = ask(song, 'a');
+      expect((whole.frames, whole.total), (5990, 5990));
+    });
+
     test('makes one at a time, in the order they were asked for', () async {
       final song = await take(10);
       final other = await take(20);
@@ -415,6 +439,28 @@ void main() {
       expect(engine.begun, hasLength(2));
     });
 
+    test('begins nothing while a take is finalized', () async {
+      final song = await take(10);
+      await repo.arm();
+      final dir = repo.armedDirectory!;
+      writeNativeSidecar(dir);
+      writeOpenPart('$dir/master-001.wav', Float32List(4));
+      engine.renderProgressAfterBegin = rendering;
+      clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+
+      final ending = repo.disarm();
+      while (engine.renderProgress != rendering) {
+        ask(song, 'a');
+        await Future<void>.delayed(Duration.zero);
+      }
+      await ending;
+      expect(engine.begun, isEmpty);
+
+      engine.renderProgress = PerformanceRenderProgress.empty;
+      await settle();
+      expect(engine.begun, ['a']);
+    });
+
     test('does not make the recorder busy', () async {
       ask(await take(10), 'a');
       await settle();
@@ -455,6 +501,34 @@ void main() {
       expect(engine.running!.dir, after.path);
       expect(engine.running!.name, 'c');
       expect(ask(after, 'a'), whole);
+    });
+
+    test('begins nothing on a take whose rename began just before', () async {
+      final song = await take(10);
+      final looked = Completer<void>();
+      var looks = 0;
+      repo.dispose();
+      repo = build(
+        cacheRoot: () async {
+          // The first look is for what the last start left.
+          if (++looks == 2) await looked.future;
+          return cache;
+        },
+      );
+      ask(song, 'a');
+      await settle();
+      expect(looks, 2);
+
+      lookup = Completer<void>();
+      final renaming = repo.renameCapture(song, 'Evening loop');
+      looked.complete();
+      await settle();
+      expect(engine.begun, isEmpty);
+
+      lookup!.complete();
+      final after = await renaming;
+      await settle();
+      expect(engine.running!.dir, after.path);
     });
 
     test('begins nothing while a take is renamed', () async {
@@ -736,6 +810,21 @@ void main() {
 
         expect(kept(), unorderedEquals([a, ask(song, 'c').file]));
         expect(ask(song, 'b'), waiting);
+      });
+
+      test('keeps one that is asked for again and again', () async {
+        final song = await take(10);
+        await make(song, 'a', gigabyte);
+        for (var i = 0; i < 2; i++) {
+          clock = clock.add(const Duration(seconds: 50));
+          ask(song, 'a');
+        }
+        engine.freeBytes = 0;
+
+        ask(song, 'b', channel: 1);
+        await settle();
+        expect(ask(song, 'b', channel: 1).state, RemadeSoundState.noRoom);
+        expect(ask(song, 'a').state, RemadeSoundState.ready);
       });
 
       test('keeps those that were asked for in the last minute', () async {
