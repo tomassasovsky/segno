@@ -1,12 +1,14 @@
 // Measures what plain and encrypted traffic cost the console, next to its
-// playing app (SEG-324). It is a program of its own and shares nothing with
-// the app. docs/COMPANION.md says how to run it.
+// playing app (SEG-324). It is a program of its own and shares only how
+// it sends with the app. docs/COMPANION.md says how to run it.
 // ignore_for_file: avoid_print
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+
+import 'package:companion_server_client/src/guarded_server_socket.dart';
 
 /// As in `take_downloads.dart`.
 const int _chunkBytes = 64 * 1024;
@@ -65,11 +67,15 @@ Future<void> _serve(int port, String certificate, String key, File file) async {
     ..usePrivateKey(key)
     ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3;
   final any = InternetAddress.anyIPv4;
-  final plain = await HttpServer.bind(any, port);
-  final tls = await HttpServer.bindSecure(any, port + 1, context);
+  final plain = await ServerSocket.bind(any, port);
+  final tls = await SecureServerSocket.bind(any, port + 1, context);
   print('plain at $port, TLS at ${port + 1}');
-  for (final server in [plain, tls]) {
-    server.listen((request) => unawaited(_answer(request, file)));
+  for (final socket in [
+    _EvenServerSocket(plain, plain.address, plain.port),
+    _EvenServerSocket(tls, tls.address, tls.port),
+  ]) {
+    HttpServer.listenOn(socket)
+        .listen((request) => unawaited(_answer(request, file)));
   }
 }
 
@@ -130,6 +136,27 @@ int _processorTicks() {
   // After the name, which may have spaces: the state, and ten fields more.
   final fields = stat.substring(stat.lastIndexOf(')') + 2).split(' ');
   return int.parse(fields[11]) + int.parse(fields[12]);
+}
+
+/// Sends evenly on each connection, as the console's server does.
+class _EvenServerSocket extends StreamView<Socket> implements ServerSocket {
+  new(Stream<Socket> socket, this.address, this.port)
+    : super(
+        socket.map((connection) {
+          if (Platform.isLinux) connection.setRawOption(evenSending);
+          return connection;
+        }),
+      );
+
+  @override
+  final InternetAddress address;
+
+  @override
+  final int port;
+
+  // The program serves until it is ended.
+  @override
+  Future<ServerSocket> close() async => this;
 }
 
 class _Client {
