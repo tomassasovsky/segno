@@ -3,7 +3,7 @@ title: "feat: encrypt the link between the companion app and the console"
 type: feat
 date: 2026-12-31
 issue: SEG-324
-status: waiting for the owner's yes
+status: approved by the owner 2026-12-31
 ---
 
 <!-- cspell:words SPAKE HomeKit Syncthing dsrp keepalive libbssl HMAC APPREPO Scarlett código afuera teléfonos otros envía cifrado -->
@@ -191,10 +191,10 @@ They must pair again. The old record has no key, and the repository keeps no mig
 record is not read. An app that is updated without a reinstall keeps its old entry until it pairs
 again, as for an erased console.
 
-SEG-367 changes the app's signing key. Android then asks to remove the test app before the new one
-can be installed, and removing it deletes the songs, takes and edits kept in it. That comes from
-SEG-367, not from this work; the owner has to know it before either is installed. Do both at the same
-time, before the owner's trial, and one new pairing covers both.
+SEG-367 changes the app's signing key. The songs, takes and edits in the test app stay: an
+in-between app signed with both keys goes over it first, and the store app over that. The steps are
+in `docs/COMPANION_STORES.md` (PR 2494), tried there on an Android emulator, not on the tablet.
+Install both changes at the same time, before the owner's trial, and one new pairing covers both.
 
 ## Cost
 
