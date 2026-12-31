@@ -2,8 +2,13 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:companion/edit/beat/beat_taps.dart';
+import 'package:companion/edit/cubit/pedal_sounds.dart';
 import 'package:companion/edit/edit_places.dart';
 import 'package:companion/edit/grid/edit_wave.dart';
+import 'package:companion/edit/pedals/edit_pedals.dart';
+import 'package:companion/edit/pedals/pedal_changes.dart';
+import 'package:companion/edit/pedals/track_boards.dart';
+import 'package:companion/pedals/board/board_cable.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:edit_repository/edit_repository.dart';
@@ -20,18 +25,35 @@ class EditCubit extends Cubit<EditState> {
     required this._takes,
     required this._edits,
     required this._console,
-  }) : super(const EditOpening());
+    required String language,
+  }) : super(const EditOpening()) {
+    _pedals = PedalSounds(
+      takeId: _takeId,
+      takes: _takes,
+      edits: _edits,
+      console: _console,
+      language: language,
+      onShown: _onShown,
+      onAnswered: _onAnswered,
+      onPiece: _onPiece,
+      onTrouble: _onTrouble,
+    );
+  }
 
   final String _takeId;
   final TakesRepository _takes;
   final EditRepository _edits;
   final ConsoleRepository _console;
 
+  late final PedalSounds _pedals;
   StreamSubscription<void>? _local;
   StreamSubscription<void>? _downloads;
   StreamSubscription<void>? _column;
 
   bool _isOpening = false;
+
+  /// Whether the take has an edit: one was there, or the player made a step.
+  bool _isEdited = false;
   bool _isDrawing = false;
 
   /// The channels whose sound without pedals is on this device.
@@ -41,6 +63,9 @@ class EditCubit extends Cubit<EditState> {
   /// The change that waits for such a sound, and the edit it is of.
   ({TakeEdit edit, int channel, TakeEdit Function(TakeEdit edit) move})?
   _waiting;
+
+  /// Which sound of the pedals of a track its pictures show.
+  final Map<EditPictureKey, RemadeSound?> _drawn = {};
 
   final BeatTaps _taps = BeatTaps();
 
@@ -54,7 +79,7 @@ class EditCubit extends Cubit<EditState> {
     await _takes.pause();
     if (isClosed) return;
     _column = _edits.column.listen((column) {
-      if (column != null) return;
+      if (column != null) return _pedals.hear(column);
       _emitReady(
         (ready) => ready.copyWith(isPlaying: false, clicked: () => null),
       );
@@ -95,6 +120,7 @@ class EditCubit extends Cubit<EditState> {
     EditNotice? notice;
     try {
       edit = await _edits.open(source);
+      _isEdited = edit != null;
     } on EditDocumentException {
       notice = EditNotice(EditNoticeKind.unread);
     }
@@ -114,6 +140,7 @@ class EditCubit extends Cubit<EditState> {
     emit(
       EditReady(name: folder.name, history: EditHistory(edit), notice: notice),
     );
+    unawaited(_pedals.open(edit));
     try {
       await _edits.prepare(edit);
     } on EditSourceException {
@@ -142,11 +169,16 @@ class EditCubit extends Cubit<EditState> {
     if (_isDrawing) return;
     _isDrawing = true;
     while (!isClosed) {
-      final EditReady(:edit, :pictures) = state as EditReady;
-      final key = _picturesOf(edit)
-          .where((key) => !pictures.containsKey(key))
-          .firstOrNull;
+      final EditReady(:edit, :pictures, :pedals) = state as EditReady;
+      bool isDrawn(EditPictureKey key) =>
+          pictures.containsKey(key) &&
+          // The old sound is heard until all of the new one is here.
+          (pedals.coming.containsKey(key.track) ||
+              _drawn.containsKey(key) &&
+                  _drawn[key] == edit.tracks[key.track].pedals?.sound);
+      final key = _picturesOf(edit).where((key) => !isDrawn(key)).firstOrNull;
       if (key == null) break;
+      _drawn[key] = edit.tracks[key.track].pedals?.sound;
       EditPicture picture;
       try {
         picture = await _edits.picture(edit, track: key.track, dry: key.dry);
@@ -199,6 +231,9 @@ class EditCubit extends Cubit<EditState> {
   void turn(TakeEdit Function(TakeEdit edit) move) {
     _emitReady((ready) => ready.copyWith(held: () => move(ready.edit)));
     _playOn();
+    if (state case EditReady(:final held?)) {
+      _pedals.follow(held, isHeld: true);
+    }
   }
 
   /// The finger is lifted.
@@ -220,16 +255,19 @@ class EditCubit extends Cubit<EditState> {
   }
 
   void _step(EditReady ready, EditHistory history) {
-    final edit = history.edit;
+    final named = _pedals.named(history);
+    final edit = named.edit;
     emit(
       ready.copyWith(
-        history: history,
+        history: named,
         held: () => null,
         pick: () => _stillIn(edit, ready.pick, before: ready.edit),
       ),
     );
+    _isEdited = true;
     unawaited(_save(edit));
     _playOn();
+    _pedals.follow(edit, isHeld: false);
     unawaited(_draw());
   }
 
@@ -275,6 +313,120 @@ class EditCubit extends Cubit<EditState> {
       ),
     ),
   );
+
+  // The pedals.
+
+  /// The player will hear [column] next. New sounds come from there on.
+  void hearNext(double column) => _pedals.hear(column);
+
+  /// Shows the pedals of the picked track, or its levels again.
+  void togglePedals() {
+    release();
+    _emitReady((ready) => ready.copyWith(isPedalsOpen: !ready.isPedalsOpen));
+  }
+
+  /// Switches the pedal in [slot] of [track] from what it is at [column], for
+  /// the whole track.
+  void switchPedal(int track, String slot, {required double column}) {
+    release();
+    if (state case EditReady(:final edit, :final pedals)) {
+      final board = pedals.known.boardOf(edit.tracks[track]);
+      if (board == null) return;
+      final isOn = board.isOnAt(edit.heardFrame(column, track), slot);
+      _changePedals(track, (chains) => chains.switched(slot, on: !isOn));
+    }
+  }
+
+  /// The finger turns the control at [index] of the pedal in [slot].
+  void turnKnob(int track, String slot, int index, double setting) =>
+      turn(_withPedals(track, (chains) => chains.turned(slot, index, setting)));
+
+  /// Puts a new pedal that looks as [look] at the end of the cable of [track].
+  void addPedal(int track, String look) {
+    if (_cableOf(track)?.end case final end?) {
+      _changePedals(track, (chains) => chains.added(look, end));
+    }
+  }
+
+  /// Takes the pedal in [slot] off [track].
+  void removePedal(int track, String slot) =>
+      _changePedals(track, (chains) => chains.without(slot));
+
+  /// Moves [pedal] along the cable of [track], so that [to] of its other pedals
+  /// stand before it. [input] is that of the cable that shows.
+  void movePedal(int track, PedalInfo pedal, int to, {int? input}) {
+    if (_cableOf(track, input: input)?.placeOf(pedal, to) case final place?) {
+      _changePedals(track, (chains) => chains.moved(pedal.slot, place));
+    }
+  }
+
+  /// Gives [track] the pedals back that it was played with.
+  void playAsPlayed(int track) => change((edit) => edit.resetPedals(track));
+
+  BoardCable? _cableOf(int track, {int? input}) => switch (state) {
+    EditReady(:final edit, :final pedals) => BoardCable(
+      board: pedals.known.boardOf(edit.tracks[track])?.board,
+      picked: input,
+    ),
+    _ => null,
+  };
+
+  void _changePedals(int track, PedalChains Function(PedalChains chains) to) =>
+      change(_withPedals(track, to));
+
+  /// What gives [track] the pedals that [to] makes of those it has. Before the
+  /// console said those it changes nothing.
+  TakeEdit Function(TakeEdit edit) _withPedals(
+    int track,
+    PedalChains Function(PedalChains chains) to,
+  ) => (edit) {
+    final chains = switch (state) {
+      EditReady(:final pedals) => pedals.known.chainsOf(edit.tracks[track]),
+      _ => null,
+    };
+    return chains == null ? edit : edit.setPedals(track, to(chains));
+  };
+
+  void _onShown(EditPedals pedals) {
+    final before = state;
+    _emitReady((ready) => ready.copyWith(pedals: pedals));
+    if (before is! EditReady) return;
+    final done = before.pedals.coming.keys.where(
+      (track) => !pedals.coming.containsKey(track),
+    );
+    if (done.isEmpty) return;
+    // Their pictures are of the sound from before.
+    _drawn.removeWhere((key, _) => done.contains(key.track));
+    unawaited(_draw());
+  }
+
+  /// The console said what changed pedals sound like. That is no step.
+  void _onAnswered() {
+    final ready = state;
+    if (ready is! EditReady || isClosed) return;
+    final named = _pedals.named(ready.history);
+    if (named == ready.history) return;
+    emit(ready.copyWith(history: named));
+    // An older take gets the sound of its own pedals. That is no edit.
+    if (_isEdited) unawaited(_save(named.edit));
+    if (ready.held != null) return;
+    _playOn();
+    _pedals.follow(named.edit, isHeld: false);
+  }
+
+  /// More of a new sound is here.
+  void _onPiece() {
+    _edits
+        .piecesChanged()
+        .onError<EditSourceException>((_, _) => _tell(EditNoticeKind.noFile))
+        .ignore();
+  }
+
+  void _onTrouble(RemadeStep why, int track) => _tell(switch (why) {
+    RemadeStep.noRoomOnConsole => EditNoticeKind.pedalsConsoleSpace,
+    RemadeStep.noRoomHere => EditNoticeKind.drySpace,
+    _ => EditNoticeKind.pedalsFailed,
+  }, track: track);
 
   // What was muted in the take.
 
@@ -426,7 +578,14 @@ class EditCubit extends Cubit<EditState> {
 
   void _pick(EditReady ready, EditPick? pick, {EditScope? scope}) {
     _before = null;
-    emit(ready.copyWith(pick: () => pick, scope: scope));
+    emit(
+      ready.copyWith(
+        pick: () => pick,
+        scope: scope,
+        // They stay open from one track to the next.
+        isPedalsOpen: ready.isPedalsOpen && pick is TrackPick,
+      ),
+    );
     if (ready.isLooping) _playOn();
   }
 
@@ -540,6 +699,7 @@ class EditCubit extends Cubit<EditState> {
   Future<void> close() async {
     // A finger that is still down made a change too.
     release();
+    unawaited(_pedals.close());
     unawaited(_local?.cancel());
     unawaited(_downloads?.cancel());
     unawaited(_column?.cancel());

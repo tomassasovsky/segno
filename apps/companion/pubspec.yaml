@@ -12,6 +12,7 @@ dependencies:
   audio_values:
     path: ../../packages/audio_values
   bloc: ^9.2.2
+  collection: ^1.19.0
   companion_protocol:
     path: ../../packages/companion_protocol
   companion_ui:
