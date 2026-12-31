@@ -7,7 +7,7 @@ import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
 /// A connection from [_host], as the server sees it.
-class _FakeSocket extends Fake implements Socket {
+class _FakeSocket extends Fake implements RawSocket {
   new(this._host);
 
   final String _host;
@@ -24,16 +24,33 @@ class _FakeSocket extends Fake implements Socket {
   }
 
   @override
-  void destroy() => isClosed = true;
+  bool readEventsEnabled = true;
+
+  @override
+  bool writeEventsEnabled = true;
+
+  @override
+  StreamSubscription<RawSocketEvent> listen(
+    void Function(RawSocketEvent event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => const Stream<RawSocketEvent>.empty().listen(onData);
+
+  @override
+  Future<RawSocket> close() async {
+    isClosed = true;
+    return this;
+  }
 }
 
-class _FakeServerSocket extends Stream<Socket> implements ServerSocket {
-  final StreamController<Socket> arriving = StreamController(sync: true);
+class _FakeServerSocket extends Stream<RawSocket> implements RawServerSocket {
+  final StreamController<RawSocket> arriving = StreamController(sync: true);
   bool isClosed = false;
 
   @override
-  StreamSubscription<Socket> listen(
-    void Function(Socket event)? onData, {
+  StreamSubscription<RawSocket> listen(
+    void Function(RawSocket event)? onData, {
     Function? onError,
     void Function()? onDone,
     bool? cancelOnError,
@@ -51,7 +68,7 @@ class _FakeServerSocket extends Stream<Socket> implements ServerSocket {
   InternetAddress get address => InternetAddress.anyIPv4;
 
   @override
-  Future<ServerSocket> close() async {
+  Future<RawServerSocket> close() async {
     isClosed = true;
     return this;
   }
@@ -61,12 +78,12 @@ class _FakeServerSocket extends Stream<Socket> implements ServerSocket {
 class _SeenServerSocket extends _FakeServerSocket {
   new(this._socket, this._seen);
 
-  final ServerSocket _socket;
-  final List<Socket> _seen;
+  final RawServerSocket _socket;
+  final List<RawSocket> _seen;
 
   @override
-  StreamSubscription<Socket> listen(
-    void Function(Socket event)? onData, {
+  StreamSubscription<RawSocket> listen(
+    void Function(RawSocket event)? onData, {
     Function? onError,
     void Function()? onDone,
     bool? cancelOnError,
@@ -93,7 +110,7 @@ final _resetOnClose = RawSocketOption(
 /// Whether the file of [socket] is still open. One that the device reset is,
 /// until it is closed here: the system then knows no address and gives an
 /// [OSError], where a closed one gives a [SocketException].
-bool _isFileOpen(Socket socket) {
+bool _isFileOpen(RawSocket socket) {
   try {
     socket.remoteAddress;
     return true;
@@ -129,7 +146,7 @@ void main() {
     });
 
     test('has room again when a connection ended', () {
-      arrive('10.0.0.9', kMaxConnectionsPerAddress).first.destroy();
+      arrive('10.0.0.9', kMaxConnectionsPerAddress).first.isClosed = true;
 
       expect(arrive('10.0.0.9', 2), hasLength(1));
     });
@@ -186,8 +203,11 @@ void main() {
     });
 
     test('leaves no file open of connections that devices reset', () async {
-      final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-      final seen = <Socket>[];
+      final socket = await RawServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final seen = <RawSocket>[];
       final http = HttpServer.listenOn(
         GuardedServerSocket(_SeenServerSocket(socket, seen)),
       );
