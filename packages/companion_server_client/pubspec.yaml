@@ -15,5 +15,7 @@ dependencies:
   equatable: ^3.0.0
 
 dev_dependencies:
+  pairing_crypto:
+    path: ../pairing_crypto
   test: ^1.25.0
   very_good_analysis: ^11.0.0

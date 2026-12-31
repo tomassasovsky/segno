@@ -75,9 +75,8 @@ void main() {
       folder = Directory.systemTemp.createTempSync('take');
       requests = FakeRequests();
       log = [];
-      server = await HttpCompanionServerClient(log: log.add)
-          .bind(port: 0, requests: requests);
-      http = HttpClient();
+      server = await openServer(requests, log: log.add);
+      http = tlsClient();
     });
 
     tearDown(() async {
@@ -308,9 +307,7 @@ void main() {
         handle = _BreakingHandle(count);
         await server.close();
         server = await IOOverrides.runZoned(
-          () =>
-              HttpCompanionServerClient(log: log.add)
-                  .bind(port: 0, requests: requests),
+          () => openServer(requests, log: log.add),
           createFile: (path) => _BreakingFile(path, handle),
         );
         client = (await stall())..resumeReading();
@@ -324,9 +321,17 @@ void main() {
         await pumpEventQueue();
       }
 
+      /// An encrypted connection takes a moment to end.
+      Future<void> untilLogged() async {
+        while (log.isEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+      }
+
       test('when the device waits for it', () async {
         await breakIt();
         await client.ended;
+        await untilLogged();
         expect(log, hasLength(1));
       });
 
@@ -335,6 +340,7 @@ void main() {
         // Until the server sees it.
         await Future<void>.delayed(const Duration(milliseconds: 100));
         await breakIt();
+        await untilLogged();
         expect(log, hasLength(1));
       });
 
@@ -367,10 +373,7 @@ void main() {
         serve(1000);
         requests.pauseDownloads(paused: true);
         await server.close();
-        server = await const HttpCompanionServerClient().bind(
-          port: 0,
-          requests: requests,
-        );
+        server = await openServer(requests);
 
         expect((await get()).statusCode, HttpStatus.serviceUnavailable);
       });

@@ -53,9 +53,9 @@ class ConnectCubit extends Cubit<ConnectState> {
   Future<void> choose(ConsoleAddress address) async {
     final question = ++_question;
     emit(state._at(isBusy: true));
-    final HelloReply hello;
+    final FromConsole<HelloReply> met;
     try {
-      hello = await _console.hello(address);
+      met = await _console.hello(address);
     } on LinkException catch (exception) {
       if (question != _question || isClosed) return;
       final announces = state.found.any(
@@ -72,6 +72,7 @@ class ConnectCubit extends Cubit<ConnectState> {
       );
     }
     if (question != _question || isClosed) return;
+    final (:consoleId, reply: hello) = met;
     if (hello.protocol != kCompanionProtocolVersion) {
       return emit(
         state._at(
@@ -81,7 +82,7 @@ class ConnectCubit extends Cubit<ConnectState> {
         ),
       );
     }
-    if (state.console.known.any((known) => known.id == hello.consoleId)) {
+    if (state.console.known.any((known) => known.id == consoleId)) {
       await _connect(address);
     } else {
       _askCode(address, hello.consoleName);

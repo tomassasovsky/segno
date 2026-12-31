@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
 
-/// Every message of version 1, by the name of its file in `fixtures/v1`.
+/// Every message of version 2, by the name of its file in `fixtures/v2`.
 final Map<String, ClientMessage> clientExamples = {
   'client_hello': const ClientHello(app: '1.0.0', language: 'es'),
   'client_watch': const Watch(CompanionPage.sounds, board: 'track:0'),
@@ -49,11 +49,7 @@ const List<Command> commandExamples = [
 
 /// Every message of the console.
 final Map<String, ServerMessage> serverExamples = {
-  'server_welcome': const Welcome(
-    consoleId: '9f8e7d6c5b4a39281706f5e4d3c2b1a0',
-    consoleName: 'Segno',
-    boot: 'b7c1',
-  ),
+  'server_welcome': const Welcome(consoleName: 'Segno', boot: 'b7c1'),
   'server_snapshot': Snapshot(revision: 3, state: stateExamples),
   'server_patch': Patch(
     revision: 3,
@@ -263,18 +259,13 @@ final Map<String, StateValue> stateExamples = {
 
 /// The body of every route.
 final Map<String, WireValue> bodyExamples = {
-  'http_hello': const HelloReply(
-    consoleId: '9f8e7d6c5b4a39281706f5e4d3c2b1a0',
-    consoleName: 'Segno',
-    pairing: true,
-  ),
+  'http_hello': const HelloReply(consoleName: 'Segno', pairing: true),
   'http_pair_ask': const PairAsk(
     code: '042917',
     deviceName: "Ana's tablet",
     installId: 'install-1',
   ),
   'http_pair_accepted': const PairAccepted(
-    consoleId: '9f8e7d6c5b4a39281706f5e4d3c2b1a0',
     consoleName: 'Segno',
     deviceId: 'device-1',
     token: 'not-a-real-token',

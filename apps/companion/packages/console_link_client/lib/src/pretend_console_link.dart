@@ -182,13 +182,7 @@ class PretendConsoleLink implements ConsoleLink {
   }
 
   void _greet() {
-    _say(
-      Welcome(
-        consoleId: kPretendConsoleId,
-        consoleName: kPretendConsoleName,
-        boot: _boot,
-      ),
-    );
+    _say(Welcome(consoleName: kPretendConsoleName, boot: _boot));
     _known = _state;
     _knownRevision = _console.revision;
     _say(Snapshot(revision: _console.revision, state: _known));
@@ -280,7 +274,7 @@ class PretendConsoleLink implements ConsoleLink {
   }
 }
 
-/// `HelloReply.consoleId` of the pretend console.
+/// The id of the pretend console, which has no certificate.
 const String kPretendConsoleId = 'pretend';
 
 /// Its name.

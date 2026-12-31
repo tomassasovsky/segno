@@ -33,7 +33,11 @@ void main() {
       when(() => console.watchValue<ShelfInfo>(StateKeys.shelf))
           .thenAnswer((_) => const Stream.empty());
       when(() => console.access).thenReturn(
-        const ConsoleAccess(address: ConsoleAddress.pretend, token: 'token'),
+        const ConsoleAccess(
+          address: ConsoleAddress.pretend,
+          consoleId: 'pretend',
+          token: 'token',
+        ),
       );
     });
 

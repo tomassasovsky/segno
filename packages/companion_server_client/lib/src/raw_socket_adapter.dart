@@ -2,6 +2,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+/// How long a device may take for the last bytes of a connection that the
+/// console ends. As for a chunk of a take.
+const Duration _lastBytesLimit = Duration(seconds: 10);
+
 /// The [Socket] that an HTTP server needs, over a [RawSocket].
 ///
 /// `dart:io` has its own, but gives it only for a connection that it accepts
@@ -10,9 +14,13 @@ import 'dart:typed_data';
 ///
 /// It reads and sends no more than the other side takes: while a device is
 /// slow, the stream of [addStream] is paused.
+///
+/// A connection that ends goes on until the device has its last encrypted
+/// bytes, or for 10 s at most.
 class RawSocketAdapter extends Stream<Uint8List> implements Socket {
   /// Creates a [RawSocketAdapter] over [_raw], which nobody listens to yet.
-  new(this._raw) {
+  /// For an encrypted one, [under] is the connection that was accepted.
+  new(this._raw, {RawSocket? under}) : _under = under ?? _raw {
     _incoming
       ..onListen = _read
       ..onResume = _read
@@ -25,8 +33,9 @@ class RawSocketAdapter extends Stream<Uint8List> implements Socket {
   }
 
   final RawSocket _raw;
+  final RawSocket _under;
   final StreamController<Uint8List> _incoming = StreamController(sync: true);
-  late final _Outgoing _outgoing = _Outgoing(_raw);
+  late final _Outgoing _outgoing = _Outgoing(_raw, cut: _cut);
   late final IOSink _sink = IOSink(_outgoing);
 
   void _read() => _raw.readEventsEnabled = true;
@@ -51,14 +60,23 @@ class RawSocketAdapter extends Stream<Uint8List> implements Socket {
   }
 
   void _fail(Object error, StackTrace stackTrace) {
+    _outgoing.stop(error, stackTrace);
     if (!_incoming.isClosed) _incoming.addError(error, stackTrace);
     unawaited(_incoming.close());
-    _outgoing.stop(error, stackTrace);
   }
 
+  /// Closes the connection. An encrypted one waits until the device takes what
+  /// it still has to send, which one that reads nothing never does.
+  void _cut() {
+    final limit = Timer(_lastBytesLimit, () => unawaited(_under.close()));
+    unawaited(_raw.close().whenComplete(limit.cancel));
+  }
+
+  // It sends nothing more before anybody hears of the end: who then says a last
+  // word to an encrypted connection would make it throw.
   void _end() {
-    unawaited(_incoming.close());
     _outgoing.stop();
+    unawaited(_incoming.close());
   }
 
   @override
@@ -91,8 +109,8 @@ class RawSocketAdapter extends Stream<Uint8List> implements Socket {
 
   @override
   void destroy() {
-    unawaited(_raw.close());
     _end();
+    _cut();
   }
 
   @override
@@ -118,9 +136,10 @@ class RawSocketAdapter extends Stream<Uint8List> implements Socket {
 
 /// Sends one stream after another into [_raw], as fast as it takes them.
 class _Outgoing implements StreamConsumer<List<int>> {
-  new(this._raw);
+  new(this._raw, {required this._cut});
 
   final RawSocket _raw;
+  final void Function() _cut;
   StreamSubscription<List<int>>? _source;
   Completer<void>? _sending;
   List<int> _chunk = const [];
@@ -139,8 +158,8 @@ class _Outgoing implements StreamConsumer<List<int>> {
       },
       onError: (Object error, StackTrace stackTrace) {
         // Half of something was sent, so nothing can follow it.
-        unawaited(_raw.close());
         stop(error, stackTrace);
+        _cut();
       },
       onDone: _finish,
       cancelOnError: true,

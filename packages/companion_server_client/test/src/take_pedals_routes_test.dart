@@ -32,9 +32,8 @@ void main() {
       folder = Directory.systemTemp.createTempSync('remade');
       requests = FakeRequests();
       log = [];
-      server = await HttpCompanionServerClient(log: log.add)
-          .bind(port: 0, requests: requests);
-      http = HttpClient();
+      server = await openServer(requests, log: log.add);
+      http = tlsClient();
     });
 
     tearDown(() async {

@@ -13,7 +13,7 @@ import '../helpers/helpers.dart';
 void main() {
   group(SocketCompanionConnection, () {
     const hello = ClientHello(app: '1.0.0', language: 'en');
-    const welcome = Welcome(consoleId: 'c0', consoleName: 'Segno', boot: 'b');
+    const welcome = Welcome(consoleName: 'Segno', boot: 'b');
     late FakeRequests requests;
     late List<String> log;
     late CompanionServer server;
@@ -21,8 +21,7 @@ void main() {
     setUp(() async {
       requests = FakeRequests();
       log = [];
-      server = await HttpCompanionServerClient(log: log.add)
-          .bind(port: 0, requests: requests);
+      server = await openServer(requests, log: log.add);
     });
 
     tearDown(() => server.close());
@@ -31,6 +30,7 @@ void main() {
       final socket = await WebSocket.connect(
         'ws://127.0.0.1:${server.port}/ws',
         headers: {'authorization': 'Bearer $token'},
+        customClient: tlsClient(),
       );
       addTearDown(socket.close);
       return socket;
@@ -109,7 +109,7 @@ void main() {
       });
 
       test('needs the question for it', () async {
-        final http = HttpClient();
+        final http = tlsClient();
         addTearDown(http.close);
         final request = await http.get('127.0.0.1', server.port, '/ws');
         request.headers.set('authorization', 'Bearer ${FakeRequests.token}');
@@ -137,7 +137,7 @@ void main() {
         final heard = link.messages.toList();
         final said = [
           for (final file in Directory(
-            '../companion_protocol/test/fixtures/v1',
+            '../companion_protocol/test/fixtures/v2',
           ).listSync().whereType<File>())
             if (file.uri.pathSegments.last case final name
                 when name.startsWith('do_') ||
@@ -311,7 +311,7 @@ void main() {
         link.messages.listen(null);
         final frames = [
           for (final file in Directory(
-            '../companion_protocol/test/fixtures/v1',
+            '../companion_protocol/test/fixtures/v2',
           ).listSync().whereType<File>())
             if (file.uri.pathSegments.last.startsWith('server_'))
               file.readAsStringSync(),
@@ -337,11 +337,7 @@ void main() {
           ..stopReading();
         final link = await requests.nextLink();
         final messages = link.messages.toList();
-        final big = Welcome(
-          consoleId: 'c0',
-          consoleName: 'x' * 100000,
-          boot: 'b',
-        );
+        final big = Welcome(consoleName: 'x' * 100000, boot: 'b');
         var asked = 0;
         var isOver = false;
         Stream<ServerMessage> states() async* {
@@ -386,11 +382,7 @@ void main() {
           ..stopReading();
         final link = await requests.nextLink();
         link.messages.listen(null);
-        final big = Welcome(
-          consoleId: 'c0',
-          consoleName: 'x' * 100000,
-          boot: 'b',
-        );
+        final big = Welcome(consoleName: 'x' * 100000, boot: 'b');
         const count = 200;
         final sending = link.sendAll(
           Stream.fromIterable([for (var i = 0; i < count; i++) big]),
@@ -499,11 +491,7 @@ void main() {
             .sendAll(
               Stream.fromIterable([
                 for (var i = 0; i < 200; i++)
-                  Welcome(
-                    consoleId: 'c0',
-                    consoleName: 'x' * 100000,
-                    boot: 'b',
-                  ),
+                  Welcome(consoleName: 'x' * 100000, boot: 'b'),
               ]),
             )
             .ignore();

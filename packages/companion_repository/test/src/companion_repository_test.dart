@@ -10,12 +10,8 @@ import '../helpers/rig.dart';
 void main() {
   group('$CompanionRepository server', () {
     late ConsoleCertificate certificate;
-    late String id;
 
-    setUp(() {
-      certificate = ConsoleCertificate.generate();
-      id = consoleIdOf(certificate.der);
-    });
+    setUp(() => certificate = ConsoleCertificate.generate());
 
     test('opens no port until the player turns it on', () {
       inFakeTime((rig) {
@@ -54,30 +50,25 @@ void main() {
               rig.settle();
             }
             expect(rig.state.status, CompanionStatus.on);
-            expect(rig.requests.hello().consoleId, id);
+            expect(rig.server.certificate, certificate.pem);
           });
         }
       },
     );
 
-    test('makes its certificate once and goes by its fingerprint', () {
-      late String id;
+    test('makes its certificate once and shows it from then on', () {
       late CompanionSettings saved;
       inFakeTime((rig) {
         rig.start();
-        id = rig.requests.hello().consoleId;
         saved = rig.store.saved;
-        expect(id, consoleIdOf(saved.certificate!.der));
+        expect(rig.server.certificate, saved.certificate!.pem);
+        expect(rig.server.privateKey, saved.certificate!.privateKeyPem);
         expect(rig.requests.hello().consoleName, 'Segno');
-        expect((rig.online().got.first as Welcome).consoleId, id);
-        rig.repository.openPairing();
-        rig.wait(1000);
-        expect((rig.pair(installId: 'phone') as PairAccepted).consoleId, id);
       });
       inFakeTime((rig) {
         rig.store.saved = saved;
         rig.start();
-        expect(rig.requests.hello().consoleId, id);
+        expect(rig.server.certificate, saved.certificate!.pem);
       });
     });
 
@@ -248,7 +239,7 @@ void main() {
         unawaited(rig.repository.setEnabled(enabled: true));
         rig.settle();
         expect(rig.state.status, CompanionStatus.on);
-        expect(rig.requests.hello().consoleId, id);
+        expect(rig.server.certificate, certificate.pem);
         final tablet = rig.paired();
         expect(rig.store.saved.certificate, certificate);
         expect(

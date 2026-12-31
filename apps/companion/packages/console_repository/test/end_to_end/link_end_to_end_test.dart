@@ -120,6 +120,20 @@ void main() {
       await ends.expectSame([tablet]);
     });
 
+    test('find each other again when the next connection breaks in the '
+        'handshake', () async {
+      ends.network
+        ..cut()
+        // The console's first answer in a handshake is longer.
+        ..cutAfter = 100;
+      await tablet.reaches(ConsoleLinkStatus.connecting);
+      await tablet.online();
+
+      expect(ends.network.cutAfter, isNull);
+      expect(tablet.statuses, isNot(contains(ConsoleLinkStatus.refused)));
+      await ends.expectSame([tablet]);
+    });
+
     test('part for good when the console forgets the device, which can pair '
         'again', () async {
       final device = ends.repository.state.devices.single;

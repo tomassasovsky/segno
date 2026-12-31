@@ -18,19 +18,26 @@ class ConsoleAddress extends Equatable {
   List<Object?> get props => [host, port];
 }
 
-/// What opens a paired console: its address and this device's token.
+/// What opens a paired console: its address, its id and this device's token.
 class ConsoleAccess extends Equatable {
   /// Creates a [ConsoleAccess].
-  const new({required this.address, required this.token});
+  const new({
+    required this.address,
+    required this.consoleId,
+    required this.token,
+  });
 
   /// Where it listens.
   final ConsoleAddress address;
+
+  /// Its id. The token goes to no console that has another one.
+  final String consoleId;
 
   /// The token it gave this device.
   final String token;
 
   @override
-  List<Object?> get props => [address, token];
+  List<Object?> get props => [address, consoleId, token];
 
   @override
   String toString() => 'ConsoleAccess($address)';

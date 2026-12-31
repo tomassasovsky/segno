@@ -1,7 +1,7 @@
 import 'package:crypto/crypto.dart';
 
 /// The version both sides must share to talk.
-const int kCompanionProtocolVersion = 1;
+const int kCompanionProtocolVersion = 2;
 
 /// The console's port.
 const int kCompanionPort = 7346;

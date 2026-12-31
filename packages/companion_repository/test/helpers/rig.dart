@@ -130,6 +130,10 @@ class FakeServerClient implements CompanionServerClient {
 
   int? port;
 
+  /// What the server shows to devices, and its key.
+  String? certificate;
+  String? privateKey;
+
   /// The devices whose download was ended.
   final List<String> endedDownloads = [];
 
@@ -139,9 +143,13 @@ class FakeServerClient implements CompanionServerClient {
   @override
   Future<CompanionServer> bind({
     required int port,
+    required String certificate,
+    required String privateKey,
     required CompanionRequests requests,
   }) async {
     this.port = port;
+    this.certificate = certificate;
+    this.privateKey = privateKey;
     await gate?.future;
     if (refusal case final refusal?) throw refusal;
     this.requests = requests;

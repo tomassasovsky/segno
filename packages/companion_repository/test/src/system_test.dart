@@ -24,7 +24,13 @@ void main() {
       console = ScriptedConsole();
       client = _FreePort();
       log = [];
-      http = HttpClient();
+      http = HttpClient()
+        // It encrypts every connection, and takes any certificate.
+        ..connectionFactory = (uri, _, _) => SecureSocket.startConnect(
+          uri.host,
+          uri.port,
+          onBadCertificate: (_) => true,
+        );
       repository = CompanionRepository(
         server: client,
         store: FakeDeviceStore(),
@@ -65,6 +71,7 @@ void main() {
       await WebSocket.connect(
         'ws://127.0.0.1:${client.port}/ws',
         headers: {HttpHeaders.authorizationHeader: 'Bearer $token'},
+        customClient: http,
       ),
     )..say(const ClientHello(app: '1.0.0', language: 'en'));
 
@@ -120,10 +127,14 @@ class _FreePort implements CompanionServerClient {
   @override
   Future<CompanionServer> bind({
     required int port,
+    required String certificate,
+    required String privateKey,
     required CompanionRequests requests,
   }) async {
     final server = await const HttpCompanionServerClient().bind(
       port: 0,
+      certificate: certificate,
+      privateKey: privateKey,
       requests: requests,
     );
     this.port = server.port;

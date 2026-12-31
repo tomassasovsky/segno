@@ -17,11 +17,11 @@ class RoutingConsoleLinkClient implements ConsoleLinkClient {
       address == ConsoleAddress.pretend ? _pretend : _socket;
 
   @override
-  Future<HelloReply> hello(ConsoleAddress address) =>
+  Future<FromConsole<HelloReply>> hello(ConsoleAddress address) =>
       _at(address).hello(address);
 
   @override
-  Future<PairAccepted> pair(
+  Future<FromConsole<PairAccepted>> pair(
     ConsoleAddress address, {
     required String code,
     required String deviceName,

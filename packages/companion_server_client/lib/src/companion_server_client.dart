@@ -2,11 +2,14 @@ import 'package:companion_server_client/src/companion_requests.dart';
 
 /// Opens the server for phones and tablets.
 abstract interface class CompanionServerClient {
-  /// Starts to answer [requests] on [port] of every interface.
+  /// Starts to answer [requests] on [port] of every interface, encrypted with
+  /// [certificate] and its [privateKey], both PEM.
   ///
   /// Throws: a [CompanionBindException] when the port cannot be opened.
   Future<CompanionServer> bind({
     required int port,
+    required String certificate,
+    required String privateKey,
     required CompanionRequests requests,
   });
 }

@@ -178,12 +178,16 @@ class CompanionRepository {
 
   Future<void> _start() async {
     try {
-      if (_settings.certificate == null) {
-        _change(certificate: ConsoleCertificate.generate());
+      var certificate = _settings.certificate;
+      if (certificate == null) {
+        certificate = ConsoleCertificate.generate();
+        _change(certificate: certificate);
         await _save();
       }
       _server = await _client.bind(
         port: kCompanionPort,
+        certificate: certificate.pem,
+        privateKey: certificate.privateKeyPem,
         requests: _Requests(this),
       );
     } on Object catch (error) {
@@ -224,11 +228,7 @@ class CompanionRepository {
     final link = DeviceLink(
       connection: connection,
       console: _console!,
-      welcome: Welcome(
-        consoleId: _consoleId,
-        consoleName: consoleName,
-        boot: _consoleBoot,
-      ),
+      welcome: Welcome(consoleName: consoleName, boot: _consoleBoot),
       now: _now,
       onGreeted: (link) {
         _feed.add(link);
@@ -255,9 +255,6 @@ class CompanionRepository {
 
   // The devices.
 
-  /// The server only starts with a certificate.
-  String get _consoleId => consoleIdOf(_settings.certificate!.der);
-
   Future<PairReply> _pair(PairAsk ask, {required String address}) async {
     if (_codes.refusalOf(ask, address: address) case final refusal?) {
       return PairRefused(refusal);
@@ -281,7 +278,6 @@ class CompanionRepository {
     _publish();
     await _save();
     return PairAccepted(
-      consoleId: _consoleId,
       consoleName: consoleName,
       deviceId: device.id,
       token: token,
@@ -363,7 +359,6 @@ class _Requests implements CompanionRequests {
 
   @override
   HelloReply hello() => HelloReply(
-    consoleId: _repository._consoleId,
     consoleName: _repository.consoleName,
     pairing: _repository._codes.code != null,
   );

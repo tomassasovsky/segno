@@ -202,7 +202,13 @@ void main() {
       late String token;
 
       setUp(() async {
-        http = HttpClient();
+        http = HttpClient()
+          // It encrypts every connection, and takes any certificate.
+          ..connectionFactory = (uri, _, _) => SecureSocket.startConnect(
+            uri.host,
+            uri.port,
+            onBadCertificate: (_) => true,
+          );
         companion = CompanionRepository(
           server: const HttpCompanionServerClient(),
           store: _Store(),

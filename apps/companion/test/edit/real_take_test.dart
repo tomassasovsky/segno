@@ -74,6 +74,7 @@ void main() {
     const takeId = '5e60a7e0000000000000000000000003';
     const access = ConsoleAccess(
       address: ConsoleAddress.pretend,
+      consoleId: 'pretend',
       token: 'pretend',
     );
 
