@@ -15,8 +15,9 @@ const int _megabyte = 1024 * 1024;
 const String _usage = '''
 link_load serve <port> <certificate> <key> <file>
     Plain HTTP at <port>, TLS at the next one. Sends <file> over and over.
-link_load get <host> <port> <plain|tls> <MB/s> <seconds>
-    Downloads at that rate.
+link_load get <host> <port> <plain|tls> <MB/s> <seconds> [<MB/s>]
+    Downloads at that rate. With the last number, reads no faster than that,
+    as a busy tablet does.
 link_load connect <host> <port> <plain|tls> <per second> <seconds>
     Opens new connections at that rate, one small request on each.''';
 
@@ -24,8 +25,21 @@ Future<void> main(List<String> arguments) async {
   switch (arguments) {
     case ['serve', final port, final certificate, final key, final file]:
       await _serve(int.parse(port), certificate, key, File(file));
-    case ['get', final host, final port, final kind, final rate, final time]:
-      await _Client(host, int.parse(port), kind).get(rate, int.parse(time));
+    case [
+          'get',
+          final host,
+          final port,
+          final kind,
+          final rate,
+          final time,
+          ...final reads,
+        ]
+        when reads.length < 2:
+      await _Client(host, int.parse(port), kind).get(
+        rate,
+        int.parse(time),
+        readRate: reads.isEmpty ? double.infinity : double.parse(reads.single),
+      );
     case [
       'connect',
       final host,
@@ -148,12 +162,18 @@ class _Client {
     return (jsonDecode(body) as Map<String, dynamic>)['ticks'] as int;
   }
 
-  Future<void> get(String rate, int seconds) async {
+  Future<void> get(String rate, int seconds, {required double readRate}) async {
     final client = _open();
     final before = await _ticks();
     final clock = Stopwatch()..start();
     final response = await _ask(client, '/load?rate=$rate&seconds=$seconds');
-    final bytes = await response.fold(0, (sum, chunk) => sum + chunk.length);
+    var bytes = 0;
+    await for (final chunk in response) {
+      bytes += chunk.length;
+      final due = bytes / _megabyte / readRate * Duration.microsecondsPerSecond;
+      final wait = due.round() - clock.elapsedMicroseconds;
+      if (wait > 0) await Future<void>.delayed(Duration(microseconds: wait));
+    }
     final took = clock.elapsedMicroseconds / Duration.microsecondsPerSecond;
     final used = await _ticks() - before;
     client.close();
