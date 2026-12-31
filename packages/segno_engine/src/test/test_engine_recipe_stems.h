@@ -427,30 +427,26 @@ static void test_track_chain_edits_reach_the_heard_stem(void) {
 }
 
 /* The arm snapshot is taken before the arm applies: a recipe in between is in
- * neither it nor the log. The lane's first recipe after the arm puts the
+ * neither it nor the log. The chain's first recipe after the arm puts the
  * render right, the slot it left alone included. */
-static void test_lane_recipe_before_the_arm_reaches_the_stems(void) {
-  printf("test_lane_recipe_before_the_arm_reaches_the_stems\n");
-  const char* dir = render_test_dir("rst-stale");
+static void rst_stale_run(int owner, const char* dir) {
   rst_run t;
   memset(&t, 0, sizeof(t));
-  t.owner = LE_FX_OWNER_LANE;
-  t.sides = 1;
-  t.e = rst_engine(1);
+  t.owner = owner;
+  t.sides = owner == LE_FX_OWNER_TRACK ? 2 : 1;
+  t.e = rst_engine(t.sides);
   le_fx_recipe* const r = &t.chain;
   r->enabled = 1;
   r->count = 2;
   rst_set(r, 0, LE_FX_DRIVE, 1);
   rst_set(r, 1, LE_FX_DRIVE, 2);
-  CHECK(le_engine_set_fx_recipe(t.e, LE_FX_OWNER_LANE, 0, 0, ++t.revision,
-                                r) == LE_OK);
+  CHECK(le_engine_set_fx_recipe(t.e, owner, 0, 0, ++t.revision, r) == LE_OK);
   lst_pump(t.e, NULL, -1, 2000);
   const le_fx_recipe armed = *r; /* the snapshot */
   rst_set(r, 0, LE_FX_DELAY, 3); /* needs a line of its own */
   r->params[0][0] = 0.02f;
   r->params[0][1] = 0.0f; /* one repeat, so its memory runs out */
-  CHECK(le_engine_set_fx_recipe(t.e, LE_FX_OWNER_LANE, 0, 0, ++t.revision,
-                                r) == LE_OK);
+  CHECK(le_engine_set_fx_recipe(t.e, owner, 0, 0, ++t.revision, r) == LE_OK);
   lst_pump(t.e, NULL, -1, 2000);
   rst_arm_and_take(t.e, dir);
   r->params[1][0] = 0.8f;
@@ -458,19 +454,29 @@ static void test_lane_recipe_before_the_arm_reaches_the_stems(void) {
   lst_pump(t.e, NULL, -1, 8000);
   uint64_t frames = 0;
   float* live = rst_render(&t, dir, &armed, &frames);
-  float* stem = calloc((size_t)frames, sizeof(float));
+  const uint64_t samples = frames * (uint64_t)t.sides;
+  float* stem = calloc((size_t)samples, sizeof(float));
   CHECK(stem != NULL);
   if (live != NULL && stem != NULL) {
-    CHECK(test_read_wet_stem(dir, 0, stem, (int32_t)frames) ==
-          (int32_t)frames);
+    char path[700];
+    snprintf(path, sizeof(path), "%s/stems/%s.wav", dir,
+             owner == LE_FX_OWNER_TRACK ? "heard/track0" : "wet/track0-lane0");
+    CHECK(test_read_wav_fixed(path, stem, (int32_t)samples) ==
+          (int32_t)samples);
     /* Once what the delay held at the edit has run out. */
-    const uint64_t from = t.edit_at[0] + 4000;
+    const uint64_t from = (t.edit_at[0] + 4000) * (uint64_t)t.sides;
     uint64_t at = 0;
-    CHECK(lst_peak(live, from, frames) > 0.01f);
-    CHECK(lst_diff(stem + from, live + from, frames - from, &at) < 1e-5f);
+    CHECK(lst_peak(live, from, samples) > 0.01f);
+    CHECK(lst_diff(stem + from, live + from, samples - from, &at) < 1e-5f);
   }
   free(live);
   free(stem);
+}
+
+static void test_recipe_before_the_arm_reaches_the_stems(void) {
+  printf("test_recipe_before_the_arm_reaches_the_stems\n");
+  rst_stale_run(LE_FX_OWNER_LANE, render_test_dir("rst-stale"));
+  rst_stale_run(LE_FX_OWNER_TRACK, render_test_dir("rst-track-stale"));
 }
 
 /* Every lane's chain and the track's at once, full, and every setting off its
@@ -504,6 +510,6 @@ static void test_lane_recipes_fit_the_log(void) {
 static void run_recipe_stems_tests(void) {
   test_lane_recipe_edits_reach_the_stems();
   test_track_chain_edits_reach_the_heard_stem();
-  test_lane_recipe_before_the_arm_reaches_the_stems();
+  test_recipe_before_the_arm_reaches_the_stems();
   test_lane_recipes_fit_the_log();
 }

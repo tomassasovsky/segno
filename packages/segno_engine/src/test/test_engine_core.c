@@ -42847,6 +42847,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_heard_perf.h"
 #include "test_engine_lane_stems.h"
 #include "test_engine_recipe_stems.h"
+#include "test_engine_remake.h"
 #include "test_engine_stop_tail_stems.h"
 #include "test_engine_first_take_stems.h"
 #include "test_engine_perf_autostop.h"
@@ -43215,6 +43216,7 @@ int main(void) {
   SHARD(run_stem_staging_tests);
   SHARD(run_lane_stems_tests);
   SHARD(run_recipe_stems_tests);
+  SHARD(run_remake_tests);
   SHARD(run_stop_tail_stems_tests);
   SHARD(run_first_take_stems_tests);
   if (getenv("SEGNO_HISTORY_TESTS_ONLY")) return g_failures ? 1 : 0;

@@ -4612,6 +4612,70 @@ external int le_perf_note_loop(
   int rev,
 );
 
+/// Begins writing the track to `out`, a stereo float WAV as long as the take,
+/// on a worker thread that reads only the files in `capture_dir`. `spec` is
+/// JSON, without exponents in its numbers:
+///
+/// {"channel": 0,
+/// "unmuted": false,
+/// "lanes": [{"lane": 0, "clean": false, "chainEnabled": true,
+/// "effects": [...]}],
+/// "track": {"chainEnabled": true, "effects": [...]},
+/// "moves": [[frame, lane, slot, param, value], ...]}
+///
+/// `effects` are entries of performance.json's own shape. The chains stand from
+/// the start of the take; a lane that is not listed has none. `moves` are the
+/// switches and settings that change after that, in order: lane -1 is the
+/// track's own chain, param -1 the switch of the slot, and slot -1 with it the
+/// switch of the chain. All that the take logged of the track's pedals is left
+/// out, and everything else of it stays. `unmuted` leaves out the mutes of its
+/// lanes and other tracks' solo too. `clean` plays a lane from its clean
+/// recording where the take has the sound of its pedals recorded as well.
+///
+/// Until it is whole the file is `out`.part. A reader may read there the frames
+/// that le_perf_remake_poll tells, behind a header of 44 bytes without sizes.
+///
+/// Returns LE_OK once the thread runs, LE_ERR_INVALID for a bad argument, and
+/// LE_ERR_ALREADY_RUNNING until the last remake, cancelled or not, is done.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+  )
+>()
+external int le_perf_remake_begin(
+  ffi.Pointer<le_engine> engine,
+  ffi.Pointer<ffi.Char> capture_dir,
+  ffi.Pointer<ffi.Char> spec,
+  ffi.Pointer<ffi.Char> out,
+);
+
+/// Asks the worker to stop and returns at once; it stops within a block, or
+/// after the file it is loading. A no-op when it does not run.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
+external int le_perf_remake_cancel(ffi.Pointer<le_engine> engine);
+
+/// `*done` (may be NULL) is 0 while the worker runs and 1 when it has stopped
+/// or never ran; `*frames` (may be NULL) is how many frames can be read. Once
+/// done, returns how the last remake ended: LE_OK when the file is in place,
+/// LE_ERR_NOT_READY when it was cancelled, LE_ERR_INVALID when the take or the
+/// spec could not be read or the take is too long for one file, LE_ERR_DEVICE
+/// when memory or the disk ran short. Nothing is left unless it is LE_OK.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Pointer<ffi.Uint64>,
+  )
+>()
+external int le_perf_remake_poll(
+  ffi.Pointer<le_engine> engine,
+  ffi.Pointer<ffi.Int32> done,
+  ffi.Pointer<ffi.Uint64> frames,
+);
+
 /// Starts an offline render of the finalized capture at `capture_dir`: spawns
 /// a worker thread that writes `stems/dry/track<channel>-lane<lane>.wav` +
 /// `stems/wet/track<channel>-lane<lane>.wav` under `capture_dir` for every
