@@ -32,6 +32,16 @@ void main() {
           return Uint8List(64 * 1024)..fillRange(0, 64 * 1024, number);
         });
 
+    /// Waits until [count] stands still. The system itself keeps a few of the
+    /// 62 MB for a connection whose other side takes nothing.
+    Future<void> settled(int Function() count) async {
+      var before = -1;
+      while (count() != before) {
+        before = count();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+
     test('passes on what the device says, and that it has finished', () async {
       device.add([1, 2, 3]);
       await device.close();
@@ -40,16 +50,20 @@ void main() {
     });
 
     test('leaves what the device says to wait while it is paused', () async {
-      final heard = <int>[];
-      final hearing = socket.listen(heard.addAll)..pause();
-      device.add([1]);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(heard, isEmpty);
+      var heard = 0;
+      var taken = 0;
+      final hearing = socket.listen((chunk) => heard += chunk.length)..pause();
+      const count = 1000;
+      final sending = device.addStream(chunks(count, onChunk: (_) => taken++));
+      await settled(() => taken);
+      expect(heard, 0);
+      expect(taken, lessThan(count ~/ 4));
 
       hearing.resume();
+      await sending;
       await device.close();
       await hearing.asFuture<void>();
-      expect(heard, [1]);
+      expect(heard, count * 64 * 1024);
       await hearing.cancel();
     });
 
@@ -71,12 +85,7 @@ void main() {
       final hearing = device.listen((_) {})..pause();
       const count = 1000;
       final sending = socket.addStream(chunks(count, onChunk: (_) => taken++));
-      var before = -1;
-      while (taken != before) {
-        before = taken;
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
-      // What the system itself keeps for a connection, of 62 MB.
+      await settled(() => taken);
       expect(taken, lessThan(count ~/ 4));
 
       hearing.resume();
