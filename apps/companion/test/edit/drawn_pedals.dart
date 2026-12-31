@@ -50,7 +50,11 @@ const Map<int, List<String>> _looks = {
   keys: ['Modulation', 'Reverb'],
   4: [],
   5: ['Reverb'],
+  voice: ['Compressor', 'Reverb'],
 };
+
+/// What the console calls [track] of the drawing.
+String placeOf(int track) => track == voice ? 'input:0' : 'track:$track';
 
 const _noSound = BoardSound(changed: false);
 
@@ -83,15 +87,15 @@ PedalSettings _settings(String look, {bool on = true}) => PedalSettings(
 /// guitar when the first chorus began.
 final Map<String, TakeBoard> drawnBoards = {
   for (final MapEntry(key: track, value: looks) in _looks.entries)
-    'track:$track': TakeBoard(
+    placeOf(track): TakeBoard(
       board: BoardInfo(
         sound: _noSound,
         runs: [
           BoardRun(
-            chains: ['track:$track'],
+            chains: [placeOf(track)],
             pedals: [
               for (final look in looks)
-                _pedal(slotOf(track, look), look, 'track:$track'),
+                _pedal(slotOf(track, look), look, placeOf(track)),
             ],
           ),
         ],

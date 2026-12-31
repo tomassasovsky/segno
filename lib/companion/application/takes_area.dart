@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_repository/companion_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/companion/application/bridge_area.dart';
+import 'package:segno/companion/application/take_boards.dart';
+import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/logging/log_sink.dart';
 
 /// The recorded takes, for the companion app.
@@ -21,6 +24,9 @@ class TakesArea extends BridgeArea {
 
   /// Where what went wrong goes.
   final LogSink log;
+
+  final _boards = TakeBoards();
+  ({String takeId, Future<List<TakeSourcePedals>> tracks})? _pedals;
 
   final _listed = StreamController<void>.broadcast();
   List<CaptureSummary> _captures = const [];
@@ -142,6 +148,124 @@ class TakesArea extends BridgeArea {
     return picture == null
         ? PeaksRefused(busy ?? RouteReason.notFound)
         : PeaksReady(picture);
+  }
+
+  /// The boards of the tracks of [takeId] as the take has them, or null when
+  /// there is no such take.
+  Future<TakePedalsReply?> pedals(String takeId, AppLocalizations l10n) async {
+    final capture = await _find(takeId);
+    if (capture == null) return null;
+    return TakePedalsReply(
+      _boards.boardsOf(takeId, await _pedalsOf(capture), l10n),
+    );
+  }
+
+  /// The board of [track] with the pedals of [ask], or null when there is no
+  /// such take or track.
+  ///
+  /// Throws: a [CompanionFormatException] for an [ask] that makes no sense.
+  Future<TakeBoard?> setPedals(
+    String takeId,
+    String track,
+    PedalsAsk ask,
+    AppLocalizations l10n,
+  ) async {
+    final capture = await _find(takeId);
+    if (capture == null) return null;
+    for (final pedals in await _pedalsOf(capture)) {
+      if (TakeBoards.placeOf(pedals) == track) {
+        return _boards.boardWith(takeId, pedals, ask, l10n);
+      }
+    }
+    return null;
+  }
+
+  /// How far the remade sound [name] of [track] is, or null when there is no
+  /// such take. It is put in the queue for [deviceId].
+  Future<RemadeReply?> remade(
+    String takeId,
+    String track,
+    String name, {
+    required String deviceId,
+  }) async {
+    final capture = await _find(takeId);
+    if (capture == null) return null;
+    final sound = _remadeOf(capture, track, name, deviceId);
+    if (sound == null) return const RemadeReply(RemadeState.unknown);
+    return RemadeReply(
+      switch (sound.state) {
+        RemadeSoundState.waiting => RemadeState.waiting,
+        RemadeSoundState.making => RemadeState.making,
+        RemadeSoundState.ready => RemadeState.ready,
+        RemadeSoundState.failed => RemadeState.failed,
+        RemadeSoundState.noRoom => RemadeState.noRoom,
+      },
+      frames: sound.frames,
+      total: sound.total,
+      sampleRate: capture.sampleRate,
+    );
+  }
+
+  /// Where [piece] of a remade sound is, or null when it is not ready.
+  Future<RemadePiece?> remadePiece(
+    String takeId,
+    String track,
+    String name,
+    int piece, {
+    required String deviceId,
+  }) async {
+    final capture = await _find(takeId);
+    if (capture == null) return null;
+    final sound = _remadeOf(capture, track, name, deviceId);
+    if (sound == null) return null;
+    final RemadeSound(:file, :frames, :total) = sound;
+    final length = kRemadePieceSeconds * capture.sampleRate;
+    final start = piece * length;
+    final end = min(start + length, total);
+    if (file == null || start >= end || end > frames) return null;
+    return RemadePiece(
+      path: file,
+      start: RemadeSound.headerBytes + start * RemadeSound.frameBytes,
+      bytes: (end - start) * RemadeSound.frameBytes,
+    );
+  }
+
+  RemadeSound? _remadeOf(
+    CaptureSummary capture,
+    String track,
+    String name,
+    String deviceId,
+  ) {
+    final remake = _boards.remakeOf(capture.takeId, track, name);
+    if (remake == null) return null;
+    return performance.remadeSound(
+      capture,
+      remake,
+      // A device wants a track as it was heard and without its mutes at once.
+      owner: remake.isUnmuted ? '$deviceId unmuted' : deviceId,
+    );
+  }
+
+  /// The pedals of [capture]. Those of the last take are kept: a finished take
+  /// does not change, and each turn of a knob asks for them. A take that did
+  /// not read is read again the next time.
+  Future<List<TakeSourcePedals>> _pedalsOf(CaptureSummary capture) {
+    if (_pedals case (:final takeId, :final tracks)
+        when takeId == capture.takeId) {
+      return tracks;
+    }
+    final tracks = _readPedals(capture);
+    _pedals = (takeId: capture.takeId, tracks: tracks);
+    return tracks;
+  }
+
+  Future<List<TakeSourcePedals>> _readPedals(CaptureSummary capture) async {
+    var tracks = const <TakeSourcePedals>[];
+    try {
+      return tracks = await performance.readPedals(capture);
+    } finally {
+      if (tracks.isEmpty && _pedals?.takeId == capture.takeId) _pedals = null;
+    }
   }
 
   @override

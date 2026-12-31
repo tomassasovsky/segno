@@ -43,7 +43,12 @@ repo=$(pwd)
 #   not. jni itself comes in only through path_provider_android, which runs
 #   only on Android, never on the console or on macOS. If a jni release
 #   imports jni_util from lib/, this reason no longer holds (SEG-105).
-ALLOWED="sky_engine xdg_directories jni_util"
+#   native_toolchain_cmake, process: they start cmake and the compiler that
+#   build BoringSSL. Only package:boring's build hook (hook/build.dart)
+#   imports the first, and native_toolchain_c, which that hook also uses, the
+#   second. A hook runs on the computer that builds the app. If boring imports
+#   either from lib/, this reason no longer holds (SEG-324).
+ALLOWED="sky_engine xdg_directories jni_util native_toolchain_cmake process"
 
 status=0
 process_start='\bProcess\.(run|start|runSync)\b'

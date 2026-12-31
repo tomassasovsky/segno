@@ -82,7 +82,8 @@ void main() {
     }
   }
 
-  TakeTrackPedals read() => TakePedalsReader.read(dir.path).single;
+  TakeTrackPedals read() =>
+      TakePedalsReader.read(dir.path).single as TakeTrackPedals;
 
   test('reads the pedals of a lane and of the track, with what each did', () {
     take(
@@ -516,8 +517,114 @@ void main() {
   });
 
   test('a log from a newer Segno is not read', () {
-    take(track: _track(effects: [_drive('a')]), version: 31);
+    take(
+      track: _track(effects: [_drive('a')]),
+      version: TakeTimelineReader.newestLogVersion + 1,
+    );
     expect(TakePedalsReader.read(dir.path), isEmpty);
+  });
+
+  group('an input that was recorded live', () {
+    void live({
+      List<RawLogEntry> log = const [],
+      List<int> inputs = const [2],
+      List<int> clean = const [2],
+      int? lost,
+    }) {
+      File('${dir.path}/performance.json').writeAsStringSync(
+        jsonEncode({
+          'sample_rate': 48000,
+          'capture_frames': _frames,
+          'channel_layout': {'captured_inputs': inputs},
+          'log_overruns': ?lost,
+          'parts': [
+            for (final input in clean) {'stream': 100 + input},
+          ],
+          'armSnapshot': {
+            'tempoBpm': 120,
+            'tracks': <Object>[],
+            'monitors': [
+              {
+                'input': 1,
+                'effects': [_delay('other')],
+              },
+              {
+                'input': 2,
+                'effects': [_drive('a')],
+              },
+            ],
+          },
+        }),
+      );
+      TakeLog.write(dir.path, [TakeLog.armed(), ...log]);
+    }
+
+    List<TakeInputPedals> inputs() =>
+        TakePedalsReader.read(dir.path).cast<TakeInputPedals>();
+
+    test('has its pedals, with what each did', () {
+      live(
+        log: [
+          FxLog.inputHeard(0, 2, open: true),
+          FxLog.laneParam(100, 2, -2, 0, 1, 0.25),
+          FxLog.laneEnabled(200, 2, -2, 0, on: false),
+          // Of another input, and of track 3.
+          FxLog.laneEnabled(300, 1, -2, 0, on: true),
+          FxLog.laneEnabled(300, 2, -1, 0, on: true),
+        ],
+      );
+
+      final TakeInputPedals(:input, :pedals) = inputs().single;
+      expect(input, 2);
+      expect(_seen(pedals.single), ('a', 1, true, '0.5 0.8'));
+      expect(pedals.single.settings, [(frame: 100, param: 1, value: 0.25)]);
+      expect(pedals.single.switches, [(frame: 200, on: false)]);
+    });
+
+    test('has the pedals that were heard longest', () {
+      live(
+        log: [
+          FxLog.inputHeard(0, 2, open: true),
+          FxLog.inputHeard(1000, 2, open: false),
+          // A delay took the place of the drive while nobody heard it.
+          FxLog.laneEntry(2000, 2, -2, 0, 3),
+          FxLog.laneCount(2000, 2, -2, 1),
+          FxLog.inputHeard(400000, 2, open: true),
+        ],
+      );
+      expect(inputs().single.pedals.single.entry['type'], 3);
+
+      live(
+        log: [
+          FxLog.inputHeard(0, 2, open: true),
+          FxLog.inputHeard(1000, 2, open: false),
+          FxLog.laneEntry(2000, 2, -2, 0, 3),
+          FxLog.laneCount(2000, 2, -2, 1),
+        ],
+      );
+      expect(inputs().single.pedals.single.entry['type'], 1);
+    });
+
+    test('is not there when it cannot be heard again', () {
+      final heard = [
+        FxLog.inputHeard(0, 2, open: true),
+        FxLog.inputHeard(0, 32, open: true),
+      ];
+      live(log: heard);
+      expect(inputs(), hasLength(1));
+
+      // Nobody heard it, or the take does not know.
+      live();
+      expect(inputs(), isEmpty);
+      live(log: heard, lost: 3);
+      expect(inputs(), isEmpty);
+      // No clean recording, and one that has both sides of an instrument in
+      // one.
+      live(log: heard, clean: const [1]);
+      expect(inputs(), isEmpty);
+      live(log: heard, inputs: const [32], clean: const [32]);
+      expect(inputs(), isEmpty);
+    });
   });
 
   test('a folder without a take has none', () {

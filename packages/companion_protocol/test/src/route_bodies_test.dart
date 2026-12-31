@@ -1,35 +1,47 @@
+import 'dart:typed_data';
+
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:test/test.dart';
 
 import '../helpers/examples.dart';
 
 void main() {
-  group(PairAsk, () {
-    PairAsk ask(int length) => PairAsk(
-      code: '042917',
+  group(PairStartAsk, () {
+    test('takes no message that is not base64', () {
+      expect(
+        () => PairStartAsk.fromJson(const {'message': 'no base64'}),
+        throwsA(isA<CompanionFormatException>()),
+      );
+    });
+  });
+
+  group(PairFinishAsk, () {
+    PairFinishAsk ask(int length) => PairFinishAsk(
+      exchangeId: 'exchange-1',
+      proof: Uint8List(32),
       deviceName: 'x' * length,
       installId: 'install-1',
     );
 
     test('takes a name of $kMaxDeviceNameLength characters and no more', () {
       final longest = ask(kMaxDeviceNameLength);
-      expect(PairAsk.fromJson(longest.toJson()), longest);
+      expect(PairFinishAsk.fromJson(longest.toJson()), longest);
       expect(
-        () => PairAsk.fromJson(ask(kMaxDeviceNameLength + 1).toJson()),
+        () => PairFinishAsk.fromJson(ask(kMaxDeviceNameLength + 1).toJson()),
         throwsA(isA<CompanionFormatException>()),
       );
     });
 
-    test('keeps its code out of its text', () {
-      expect('${bodyExamples['http_pair_ask']}', isNot(contains('042917')));
+    test('keeps its proof out of its text', () {
+      expect('${ask(3)}', 'PairFinishAsk(xxx)');
     });
   });
 
-  group(PairAccepted, () {
-    test('keeps its token out of its text', () {
+  group(PairFinished, () {
+    test('keeps its proof and its token out of its text', () {
       expect(
-        '${bodyExamples['http_pair_accepted']}',
-        isNot(contains('not-a-real-token')),
+        '${bodyExamples['http_pair_finished']}',
+        'PairFinished(PairAccepted(Segno, device-1))',
       );
     });
   });

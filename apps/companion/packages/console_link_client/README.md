@@ -9,6 +9,10 @@ Data client for a Segno console on the network.
 - `SocketConsoleLinkClient` talks to a real console, `PretendConsoleLinkClient`
   plays one on this device, and `RoutingConsoleLinkClient` chooses by the
   address.
+- Every connection to a real console is encrypted. A console's id is the
+  fingerprint of its certificate, so the client reads it from the connection and
+  not from what the other side says. A call with a `ConsoleAccess` ends the
+  connection before it sends anything when the id is another one.
 - A download goes on from what an earlier one left in `<file>.part`, and starts
   again when the console has another version of the file. A piece of a remade
   sound does not: it is asked for again whole.

@@ -31,17 +31,19 @@ class const EditDocks({super.key}) extends StatelessWidget {
       children: [
         if (fetch != null)
           _Fetching(fetch: fetch, name: edit.tracks[fetch.track].name),
-        switch (pick) {
-          SquarePick() => SquareDock(ready: ready, pick: pick),
-          PartPick(:final column) => PartDock(edit: edit, column: column),
-          TrackPick(:final track) => TrackDock(edit: edit, track: track),
-          null when ready.hasLoops => CheckDock(ready: ready),
-          null => EditDock(
-            title: l10n.takesBalance,
-            canClose: false,
-            child: _Balance(edit: edit),
-          ),
-        },
+        Flexible(
+          child: switch (pick) {
+            SquarePick() => SquareDock(ready: ready, pick: pick),
+            PartPick(:final column) => PartDock(edit: edit, column: column),
+            TrackPick(:final track) => TrackDock(ready: ready, track: track),
+            null when ready.hasLoops => CheckDock(ready: ready),
+            null => EditDock(
+              title: l10n.takesBalance,
+              canClose: false,
+              child: _Balance(edit: edit),
+            ),
+          },
+        ),
       ],
     );
   }

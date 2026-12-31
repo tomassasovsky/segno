@@ -795,7 +795,8 @@ void main() {
           tracks: [
             Track(
               lanes: [
-                Lane(recordedInput: 3, lengthFrames: 48),
+                // The first input is 0.
+                Lane(recordedInput: 0, lengthFrames: 48),
                 Lane(recordedInput: 5, lengthFrames: 48),
                 Lane(recordedInput: 6),
               ],
@@ -808,7 +809,7 @@ void main() {
 
       expect(
         {for (final c in chains) (c.channel, c.lane): c.input},
-        {(0, 0): 3, (0, 1): 5, (0, 2): null},
+        {(0, 0): 0, (0, 1): 5, (0, 2): null},
       );
     });
 

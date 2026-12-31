@@ -4612,12 +4612,13 @@ external int le_perf_note_loop(
   int rev,
 );
 
-/// Begins writing the track to `out`, a stereo float WAV as long as the take,
-/// on a worker thread that reads only the files in `capture_dir`. `spec` is
-/// JSON, without exponents in its numbers:
+/// Begins writing the track or the input to `out`, a stereo float WAV as long
+/// as the take, on a worker thread that reads only the files in `capture_dir`.
+/// `spec` is JSON, without exponents in its numbers:
 ///
 /// {"channel": 0,
 /// "unmuted": false,
+/// "centred": false,
 /// "lanes": [{"lane": 0, "clean": false, "chainEnabled": true,
 /// "effects": [...]}],
 /// "track": {"chainEnabled": true, "effects": [...]},
@@ -4629,10 +4630,22 @@ external int le_perf_note_loop(
 /// track's own chain, param -1 the switch of the slot, and slot -1 with it the
 /// switch of the chain. All that the take logged of the track's pedals is left
 /// out, and everything else of it stays. `unmuted` leaves out the mutes of its
-/// lanes and other tracks' solo too. `clean` plays a lane from its clean
-/// recording where the take has the sound of its pedals recorded as well.
+/// lanes and other tracks' solo too, and `centred` the pans of its lanes: what
+/// was all at one side has nothing on the other. `clean` plays a lane from its
+/// clean recording where the take has the sound of its pedals recorded as well.
 /// Settings are 0..1. A spec with a value or a type that no pedal can have is
 /// refused whole.
+///
+/// An input has one chain and no lanes, and -1 in `moves` is that chain:
+///
+/// {"input": 0, "centred": false, "chainEnabled": true, "effects": [...],
+/// "moves": [[frame, -1, slot, param, value], ...]}
+///
+/// Its level, its mutes and when it was heard stay as the take logged them. Its
+/// pedals start at rest: what rang on from before the take is in no recording.
+/// Refused for a take with an events.log older than version 31, for one that
+/// lost log entries, for an input whose raw recording is not there, and for an
+/// instrument, whose raw recording is one channel of the two it was heard in.
 ///
 /// A file that is at `out` is removed first. Until the new one is whole it is
 /// `out`.part. A reader may read there the frames

@@ -133,8 +133,9 @@ can be connected at once.
 To remove one, tap **Forget** beside it on the same page of the console. It
 disconnects at once and needs a new code to come back.
 
-The code keeps strangers out. It does not hide what is sent: the link is not
-encrypted. Use a network you trust.
+The code keeps strangers out, and everything sent between the console and the
+device is encrypted. Others on the network can still see that a console is there,
+and when it sends something.
 
 ## Try it without a console
 
@@ -219,7 +220,6 @@ CI uploads both sets as the `companion-screenshots` artifact.
 **Connection**
 
 - It works over the network only, not over a USB cable.
-- The link is not encrypted.
 - There is no web version.
 
 **Playing**
@@ -241,7 +241,11 @@ CI uploads both sets as the `companion-screenshots` artifact.
 - The app cannot rename or delete a take on the console, and it cannot delete a
   downloaded take from the device. To free the space on Android, clear
   the app's data. That also deletes its songs and its pairing.
-- Edit works on the recorded sound. It cannot change the pedals afterwards.
+- In Edit, touch a track and then Pedals to change the pedals it was recorded
+  with. Segno makes the new sound, so the device has to be connected to the one
+  that made the take. It waits while Segno records. The old sound plays until
+  the new one is there.
+- The pedals of a track that was played live cannot be changed.
 - The parts of a take are read from its log. They can be wrong on a take it was
   not tried with. Check the beat first: a card in Edit offers it.
 - A take without a shared loop gets a time ruler, trim and balance instead.
@@ -293,5 +297,8 @@ a scripted one. These are the checks to do, in this order.
 9. **A real take.** Are the loops found and the bars right? Does the edit sound
    like the mix? How long does the console need to prepare the tracks? Then an
    hour-long one: how long and how much space does the download take?
-10. **Speed on the tablet.** In Edit, sound starts within 100 ms of the tap on
+10. **Other pedals on a recorded track.** Switch a pedal off in Edit while the
+    song plays. How long until it is heard? Does the console play on without
+    late callbacks while it makes the sound?
+11. **Speed on the tablet.** In Edit, sound starts within 100 ms of the tap on
     Play. The Harmonizer's knobs scroll at 60 frames a second.

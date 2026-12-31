@@ -340,9 +340,119 @@ static void test_heard_perf_fresh_take(void) {
   }
 }
 
+/* A heard image that is played transposed or at another length goes through
+ * one stretcher with both its sides, as the callback's does (SEG-372): each
+ * alone, they would lose their phase against each other, and the stem, their
+ * mean, its low end. */
+static void test_heard_perf_wet_stem_stretches_both_sides_as_one(void) {
+  printf("test_heard_perf_wet_stem_stretches_both_sides_as_one\n");
+  enum { SR = 48000, LEN = 9600, LONG = 10560, CAP = LEN + LONG };
+  /* {semitones, length} of what sounds from frame 0, and from frame LEN. */
+  static const int32_t plays[2][2] = {{3, LEN}, {0, LONG}};
+  const char* dir = heard_perf_dir("heard-stretched");
+  FILE* lf = heard_perf_fixture(dir, CAP, "");
+  if (lf != NULL) fclose(lf);
+
+  float* const buf = (float*)calloc(5 * (size_t)LEN + 2 * (size_t)LONG + CAP,
+                                    sizeof(float));
+  CHECK(buf != NULL);
+  if (buf == NULL) return;
+  float* const left = buf;
+  float* const right = buf + LEN;
+  float* const clean = buf + 2 * LEN;
+  float* const pairs = buf + 3 * LEN;
+  float* const out_l = buf + 5 * LEN;
+  float* const out_r = out_l + LONG;
+  float* const wet = out_r + LONG;
+  /* A room's noise with a little of its own in each side. */
+  uint32_t rng = 1;
+  float low = 0.0f;
+  for (int i = 0; i < LEN; ++i) {
+    float n[3];
+    for (int k = 0; k < 3; ++k) {
+      rng = rng * 1664525u + 1013904223u;
+      n[k] = (float)(rng >> 8) / 8388608.0f - 1.0f;
+    }
+    low += 0.05f * (n[0] - low);
+    clean[i] = low;
+    left[i] = low + 0.05f * n[1];
+    right[i] = low + 0.05f * n[2];
+    pairs[2 * i] = left[i];
+    pairs[2 * i + 1] = right[i];
+  }
+  char path[760];
+  snprintf(path, sizeof(path), "%s/loops/clean.wav", dir);
+  test_write_wav_mono(path, clean, LEN, SR);
+  snprintf(path, sizeof(path), "%s/loops/heard.wav", dir);
+  heard_write_wav_stereo(path, pairs, LEN, SR);
+  char manifest[1024];
+  snprintf(manifest, sizeof(manifest),
+           "{\"sample_rate\": %d, \"capture_frames\": %d, "
+           "\"armSnapshot\": {\"followOutput\": false, \"captureMask\": 1, "
+           "\"tracks\": [{\"channel\": 0, \"lanes\": [{\"lane\": 0, "
+           "\"deferred\": false, \"pcmRef\": \"loops/clean.wav\", "
+           "\"heardPcmRef\": \"loops/heard.wav\"}]}]}, "
+           "\"disarmSnapshot\": {\"tracks\": []}, \"layers\": []}",
+           SR, (int)CAP);
+  test_write_manifest(dir, manifest);
+  snprintf(path, sizeof(path), "%s/events.log", dir);
+  lf = fopen(path, "wb");
+  CHECK(lf != NULL);
+  if (lf != NULL) {
+    test_write_log_header(lf, SR, LE_TEST_EVENTS_VERSION);
+    test_write_log_entry(
+        lf, 0,
+        (le_command){.code = LE_PLOG_PERF_ARMED,
+                     .perf_arm = {.position = 0, .master_len = LEN,
+                                  .iteration = 0}});
+    for (int k = 0; k < 2; ++k) {
+      const uint64_t frame = (uint64_t)k * LEN;
+      test_write_log_entry(lf, frame,
+                           (le_command){.code = LE_PLOG_SOURCE_LEN,
+                                        .lanei = {0, 0, plays[k][1]}});
+      test_write_log_entry(
+          lf, frame,
+          (le_command){.code = LE_PLOG_TRANSPOSE,
+                       .transpose_log = {.channel = 0,
+                                         .effective = plays[k][0]}});
+      test_write_log_entry(
+          lf, frame,
+          (le_command){.code = LE_PLOG_HEAD_SPAN,
+                       .span_log = {.channel = 0, .play_len = plays[k][1]}});
+    }
+    fclose(lf);
+  }
+
+  le_engine* e = le_engine_create();
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 5000);
+  int32_t channel = -1, ok = 0;
+  CHECK(le_perf_render_track_status(e, 0, &channel, &ok) == LE_OK);
+  CHECK(ok == 1);
+  CHECK(test_read_wet_stem(dir, 0, wet, CAP) == CAP);
+  for (int k = 0; k < 2; ++k) {
+    const int32_t n = plays[k][1];
+    const float* const in[2] = {left, right};
+    float* const out[2] = {out_l, out_r};
+    CHECK(le_stretch_render_loop_planar(
+              in, 2, LEN, n, SR, (float)plays[k][0], 8000.0f / (float)SR, 1,
+              LE_CACHE_SOURCE_SEED, SR * LE_CACHE_SOURCE_FOLD_MS / 1000,
+              out) == LE_STRETCH_OK);
+    float worst = 0.0f;
+    for (int32_t i = 0; i < n; ++i) {
+      const float d = fabsf(wet[k * LEN + i] - 0.5f * (out_l[i] + out_r[i]));
+      if (d > worst) worst = d;
+    }
+    CHECK(worst < 1e-4f);
+  }
+  le_engine_destroy(e);
+  free(buf);
+}
+
 static void run_heard_perf_tests(void) {
   test_heard_perf_wet_stem_plays_the_images();
   test_heard_perf_source_switch();
+  test_heard_perf_wet_stem_stretches_both_sides_as_one();
   test_heard_perf_fresh_take();
   test_heard_perf_capture_stages_images();
 }
