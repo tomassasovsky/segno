@@ -75,6 +75,22 @@ void main() {
     });
   });
 
+  group('the pages', () {
+    for (final (size, isWide, name) in const [
+      (Size(1024, 768), true, 'a tablet'),
+      (Size(932, 430), false, 'a large phone on its side'),
+      (Size(768, 1024), false, 'an upright tablet'),
+    ]) {
+      testWidgets('${isWide ? 'show' : 'do not show'} two things side by side '
+          'on $name', (tester) async {
+        tester.useScreen(size);
+        await tester.pumpLook(const Text('Mix'));
+
+        expect(tester.element(find.text('Mix')).isWide, isWide);
+      });
+    }
+  });
+
   group(CompanionScaled, () {
     testWidgets('makes the text larger on a large screen, and small again', (
       tester,
