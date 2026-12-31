@@ -303,6 +303,24 @@ void main() {
         );
 
         blocTest<SoundsCubit, SoundsState>(
+          'a second move is from its new chain, also before the board shows '
+          'that',
+          build: build,
+          act: (cubit) async {
+            await heard();
+            cubit.choose(const BoardPlace.track(0));
+            await heard();
+            cubit
+              ..movePedal(a, 3).ignore()
+              ..movePedal(a, 0).ignore();
+          },
+          verify: (_) => expect(console.sent, const [
+            MovePedal(chain: loop, slot: 'a', to: track, index: 2),
+            MovePedal(chain: track, slot: 'a', to: loop, index: 0),
+          ]),
+        );
+
+        blocTest<SoundsCubit, SoundsState>(
           'every change to it goes to its new chain before the console '
           'answers',
           setUp: () => console.knobs(track, on: {'a': true}),

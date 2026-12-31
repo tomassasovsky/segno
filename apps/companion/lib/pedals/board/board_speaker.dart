@@ -55,8 +55,34 @@ class SpeakerSizes {
   double get height => cabinetHeight + value + pan + below;
 }
 
-/// The end of the cable: how loud what is on the board is, and where.
+/// The end of the cable: how loud what is on the board is, and where. Its owner
+/// makes each part, so that one that turns redraws alone.
 class const BoardSpeaker({
+  required final SpeakerSizes sizes,
+
+  /// A [SpeakerLevel].
+  required final Widget level,
+
+  /// A [SpeakerPan].
+  required final Widget pan,
+
+  /// As high as the sizes say.
+  final Widget? below,
+  super.key,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SizedBox(height: sizes.cabinetHeight + sizes.value, child: level),
+      SizedBox(height: sizes.pan, child: pan),
+      if (below case final below?) SizedBox(height: sizes.below, child: below),
+    ],
+  );
+}
+
+/// The cone: how loud it is.
+class const SpeakerLevel({
   required final SpeakerSizes sizes,
   required final Color color,
 
@@ -69,63 +95,11 @@ class const BoardSpeaker({
   /// Whether it goes over 0 dB.
   required final bool hasBoost,
 
-  /// From -1 (left) to 1 (right). Null while nobody knows it, and then it does
-  /// not turn.
-  required final double? pan,
-
   /// What is heard of it, or null.
-  required final LoopSound? sound,
-  required final ValueChanged<double> onGain,
-  required final VoidCallback onGainEnd,
-  required final ValueChanged<double> onPan,
-  required final VoidCallback onPanEnd,
-
-  /// As high as the sizes say.
-  final Widget? below,
-  super.key,
-}) extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      SizedBox(
-        height: sizes.cabinetHeight + sizes.value,
-        child: _Level(
-          sizes: sizes,
-          color: color,
-          name: name,
-          gain: gain,
-          hasBoost: hasBoost,
-          sound: sound,
-          onChanged: onGain,
-          onEnd: onGainEnd,
-        ),
-      ),
-      SizedBox(
-        height: sizes.pan,
-        child: _Pan(
-          color: color,
-          name: name,
-          pan: pan,
-          sound: sound,
-          onChanged: onPan,
-          onEnd: onPanEnd,
-        ),
-      ),
-      if (below case final below?) SizedBox(height: sizes.below, child: below),
-    ],
-  );
-}
-
-class const _Level({
-  required final SpeakerSizes sizes,
-  required final Color color,
-  required final String name,
-  required final double? gain,
-  required final bool hasBoost,
   required final LoopSound? sound,
   required final ValueChanged<double> onChanged,
   required final VoidCallback onEnd,
+  super.key,
 }) extends StatelessWidget {
   /// The ring around the cone, and how thick it is, against the cabinet.
   static const double _ring = 200 / 280;
@@ -134,7 +108,7 @@ class const _Level({
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final _Level(:gain) = this;
+    final SpeakerLevel(:gain) = this;
     final top = hasBoost ? 1.0 : mixerTravelFor(1);
     double gainAt(double value) => mixerGainAt(value * top);
     final value = gain == null
@@ -192,13 +166,22 @@ class const _Level({
   }
 }
 
-class const _Pan({
+/// Where it is, from left to right.
+class const SpeakerPan({
   required final Color color,
+
+  /// Whose board it is, for a screen reader.
   required final String name,
+
+  /// From -1 (left) to 1 (right). Null while nobody knows it, and then it does
+  /// not turn.
   required final double? pan,
+
+  /// What is heard of it, or null.
   required final LoopSound? sound,
   required final ValueChanged<double> onChanged,
   required final VoidCallback onEnd,
+  super.key,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {

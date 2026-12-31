@@ -112,31 +112,60 @@ class const _Speaker({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    final isInput = context.select<SoundsCubit, bool>(
+      (cubit) => cubit.state.spot?.stage == BoardStage.input,
+    );
+    return BoardSpeaker(
+      sizes: sizes,
+      level: _Level(sizes: sizes, color: color, isInput: isInput),
+      pan: _Pan(color: color),
+      below: isInput ? RecordsTo(color: color) : null,
+    );
+  }
+}
+
+class const _Level({
+  required final SpeakerSizes sizes,
+  required final Color color,
+  required final bool isInput,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
     final cubit = context.read<SoundsCubit>();
-    final (name, gain, pan, isInput) = context
-        .select<SoundsCubit, (String?, double?, double?, bool)>(
-          (cubit) => (
-            cubit.state.name,
-            cubit.state.gain,
-            cubit.state.pan,
-            cubit.state.spot?.stage == BoardStage.input,
-          ),
-        );
+    final (name, gain) = context.select<SoundsCubit, (String?, double?)>(
+      (cubit) => (cubit.state.name, cubit.state.gain),
+    );
     return SpotSound(
-      builder: (context, sound) => BoardSpeaker(
+      builder: (context, sound) => SpeakerLevel(
         sizes: sizes,
         color: color,
         name: name ?? '',
         gain: gain,
         // An input goes to 0 dB, and a track over it.
         hasBoost: !isInput,
+        sound: sound,
+        onChanged: cubit.turnLevel,
+        onEnd: cubit.releaseLevel,
+      ),
+    );
+  }
+}
+
+class const _Pan({required final Color color}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<SoundsCubit>();
+    final (name, pan) = context.select<SoundsCubit, (String?, double?)>(
+      (cubit) => (cubit.state.name, cubit.state.pan),
+    );
+    return SpotSound(
+      builder: (context, sound) => SpeakerPan(
+        color: color,
+        name: name ?? '',
         pan: pan,
         sound: sound,
-        onGain: cubit.turnLevel,
-        onGainEnd: cubit.releaseLevel,
-        onPan: cubit.turnPan,
-        onPanEnd: cubit.releasePan,
-        below: isInput ? RecordsTo(color: color) : null,
+        onChanged: cubit.turnPan,
+        onEnd: cubit.releasePan,
       ),
     );
   }

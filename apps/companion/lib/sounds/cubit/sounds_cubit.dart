@@ -325,11 +325,17 @@ class SoundsCubit extends Cubit<SoundsState> {
   /// Moves [pedal] along the cable that shows, so that [to] of its other pedals
   /// stand before it. It is there at once, until the console answers.
   Future<void> movePedal(PedalInfo pedal, int to) async {
-    final place = state.cable.placeOf(pedal, to);
+    final cable = state.cable;
+    // It can be in another chain by now.
+    final PedalInfo(:slot, :chain) = cable.pedals.firstWhere(
+      (other) => other.slot == pedal.slot,
+      orElse: () => pedal,
+    );
+    final place = cable.placeOf(pedal, to);
     if (place == null) return;
     final move = MovePedal(
-      chain: pedal.chain,
-      slot: pedal.slot,
+      chain: chain,
+      slot: slot,
       to: place.chain,
       index: place.index,
     );
