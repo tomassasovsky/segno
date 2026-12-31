@@ -1,5 +1,5 @@
-import 'package:companion/sounds/board/board_cables.dart';
-import 'package:companion/sounds/board/moving_board.dart';
+import 'package:companion/pedals/board/board_cables.dart';
+import 'package:companion/pedals/board/moving_board.dart';
 import 'package:companion/sounds/view/sounds_page.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';

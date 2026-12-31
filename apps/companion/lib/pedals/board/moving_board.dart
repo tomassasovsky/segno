@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 
-import 'package:companion/sounds/board/board_cables.dart';
-import 'package:companion/sounds/board/board_plan.dart';
-import 'package:companion/sounds/board/board_source.dart';
-import 'package:companion/sounds/board/board_speaker.dart';
+import 'package:companion/pedals/board/board_cables.dart';
+import 'package:companion/pedals/board/board_plan.dart';
+import 'package:companion/pedals/board/board_source.dart';
+import 'package:companion/pedals/board/board_speaker.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
