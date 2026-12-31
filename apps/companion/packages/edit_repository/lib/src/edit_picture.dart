@@ -14,7 +14,8 @@ import 'package:edit_repository/src/take_edit.dart';
 EditPicture drawEditPicture(TakeEdit edit, int track, {required bool dry}) {
   final lanes = <Recording>[];
   try {
-    for (final EditLane(:files, dry: stem) in edit.tracks[track].lanes) {
+    final EditTrack(:wet, lanes: all) = edit.tracks[track];
+    for (final EditLane(:files, dry: stem) in dry ? all : wet) {
       if (dry && stem == null) throw EditSourceException(edit.source.takeId);
       lanes.add(Recording.open(edit, dry ? [stem!] : files));
     }

@@ -109,6 +109,49 @@ void main() {
       });
     });
 
+    test('render has a track through the pedals it had as a whole', () async {
+      final source = await writeTake(pedalsTake);
+      final take = await edits.read(source);
+      final edit = asPlayed(take);
+
+      final [song] = await render(edit);
+      final [bass, _] = await render(edit, kind: MixdownKind.everyTrack);
+
+      expectSamples(Wav.mixdown(song).samples, [
+        for (final name in take.mix)
+          ...Wav.recorded('${source.folder}/$name').samples,
+      ], slack: 1e-6);
+      expectSamples(
+        Wav.mixdown(bass).samples,
+        Wav.recorded('${source.folder}/stems/heard/track0.wav').samples,
+      );
+    });
+
+    test('render brings in what was muted at its place, beside what was '
+        'heard', () async {
+      final source = await writeTake(pedalsTake);
+      final played = asPlayed(await edits.read(source));
+      final column = played.columns.lastIndexWhere(
+        (column) => column.roundLength != null,
+      );
+      final edit = played.bringIn((column: column, track: 0), EditScope.here);
+      expect(edit.columns[column].cells.first.dry, isTrue);
+
+      final [song] = await render(edit);
+
+      final dry = Wav.recorded('${source.folder}/stems/dry/track0-lane0.wav')
+          .samples;
+      final EditColumn(:start, :length) = edit.columns[column];
+      final written = Wav.mixdown(song).samples;
+      final far = math.cos(math.pi / 4);
+      expectSamples(written.sublist((start + 40) * 2, (start + length) * 2), [
+        for (final sample in dry.sublist(start + 40, start + length)) ...[
+          sample,
+          sample * far,
+        ],
+      ], slack: 1e-6);
+    });
+
     test('render has the trim and the gains of a take without loops', () async {
       final source = await writeTake(
         const PretendTake(

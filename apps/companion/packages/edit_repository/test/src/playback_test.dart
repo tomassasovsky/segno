@@ -92,6 +92,47 @@ void main() {
         await started;
       });
 
+      test('plays what was heard of a track with pedals of its own, and the '
+          'dry lanes where it was muted', () async {
+        final grid = gridEdit(['XX']);
+        final edit = grid
+            .copyWith(
+              tracks: const [
+                EditTrack(
+                  name: 'Bass',
+                  channel: 0,
+                  heard: 'heard.wav',
+                  lanes: [
+                    EditLane(files: ['a.wav'], dry: 'dry-a.wav', pan: -0.5),
+                    EditLane(files: ['b.wav'], dry: 'dry-b.wav', pan: 0.5),
+                  ],
+                ),
+              ],
+            )
+            .withCell(1, const EditCell(on: true, from: round, dry: true));
+        openWith({
+          for (final name in ['heard', 'dry-a', 'dry-b'])
+            '/takes/take-1/$name.wav': _at(edit.frames),
+        });
+
+        await edits.play(edit, fromColumn: 0.5);
+
+        expect(
+          [
+            for (final (:source, :plan) in player.voices)
+              if (plan.levels.any((level) => level.gain > 0))
+                (source.path.split('/').last, plan.at, plan.pan),
+          ],
+          [
+            ('heard.wav', Duration.zero, 0.0),
+            ('dry-a.wav', _at(round ~/ 2), -0.5),
+            ('dry-b.wav', _at(round ~/ 2), 0.5),
+          ],
+        );
+        // The lanes with their own pedals alone are never asked for.
+        expect(player.open, hasLength(3));
+      });
+
       test('says where it is, and null at the end', () async {
         final edit = gridEdit(['XX']);
         openWith(_filesOf(edit));

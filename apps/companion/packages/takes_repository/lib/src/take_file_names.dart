@@ -19,6 +19,7 @@ abstract final class TakeFileNames {
   static final _mix = RegExp(r'^master(-\d+)?\.wav$');
   static final _input = RegExp(r'^(live-)?input-(\d+)(-\d+)?\.wav$');
   static final _stem = RegExp(r'^stems/(wet|dry)/track(\d+)-lane\d+\.wav$');
+  static final _heard = RegExp(r'^stems/heard/track(\d+)\.wav$');
 
   /// Whether [name] is a part of the mix, or says something of the take.
   static bool isMix(String name) => _about.contains(name) || isMixAudio(name);
@@ -32,12 +33,19 @@ abstract final class TakeFileNames {
     null => null,
   };
 
-  /// Whether [name] is one track or one input as it was heard.
-  static bool isOneSound(String name) =>
-      isWetStem(name) || inputOf(name) != null;
+  /// The channel of the track that [name] has as it was heard, all its lanes
+  /// together, or null. Only a track with pedals of its own has one.
+  static int? heardChannelOf(String name) => switch (_heard.firstMatch(name)) {
+    final match? => int.parse(match[1]!),
+    null => null,
+  };
 
-  /// Whether [name] is a track as it was heard.
-  static bool isWetStem(String name) => _stem.firstMatch(name)?[1] == 'wet';
+  /// The channel of the track that has [name] as one of its lanes with its
+  /// pedals, or null.
+  static int? wetChannelOf(String name) => switch (_stem.firstMatch(name)) {
+    final match? when match[1] == 'wet' => int.parse(match[2]!),
+    _ => null,
+  };
 
   /// The channel of the track whose dry stem [name] is, or null.
   static int? dryChannelOf(String name) => switch (_stem.firstMatch(name)) {

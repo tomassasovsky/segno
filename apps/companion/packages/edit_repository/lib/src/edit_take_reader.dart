@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:daw_export/daw_export.dart';
@@ -8,7 +7,6 @@ import 'package:edit_repository/src/take_edit.dart';
 
 final _mix = RegExp(r'^master(-\d+)?\.wav$');
 final _input = RegExp(r'^(live-)?input-(\d+)(-\d+)?\.wav$');
-final _stem = RegExp(r'^stems/(wet|dry)/track\d+-lane\d+\.wav$');
 
 /// Reads what the take in [source] is made of. Its log can be long, so this is
 /// for an isolate.
@@ -26,13 +24,19 @@ EditTake readEditTake(EditSource source) {
     for (final track in timeline.tracks)
       for (final lane in track.lanes) (track.channel, lane.lane): lane.pan,
   };
-  final tracks = <int, List<EditLane>>{};
-  for (final (:channel, :lane, :wet, :dry) in _stemsIn(folder)) {
+  final tracks = <int, EditStems>{};
+  for (final TakeStems(:channel, :heard, :lanes) in TakeStemsReader.read(
+    folder,
+  )) {
+    bool isHere(String file) => File('$folder/$file').existsSync();
+    final here = [
+      for (final LaneStems(:lane, :wet, :dry) in lanes)
+        if (heard != null || isHere(wet))
+          EditLane(files: [wet], dry: dry, pan: pans[(channel, lane)] ?? 0),
+    ];
     // A take that was only got to listen to has none.
-    if (!File('$folder/$wet').existsSync()) continue;
-    tracks
-        .putIfAbsent(channel, () => [])
-        .add(EditLane(files: [wet], dry: dry, pan: pans[(channel, lane)] ?? 0));
+    if (here.isEmpty || heard != null && !isHere(heard)) continue;
+    tracks[channel] = (heard: heard, lanes: here);
   }
   final inputs = <int, List<String>>{};
   for (final name in names) {
@@ -47,41 +51,4 @@ EditTake readEditTake(EditSource source) {
     tracks: tracks,
     inputs: inputs,
   );
-}
-
-/// The lanes that `stems/stems.json` names. Its paths come from the console, so
-/// only those of a stem are taken.
-Iterable<({int channel, int lane, String wet, String? dry})> _stemsIn(
-  String folder,
-) sync* {
-  final Object? json;
-  try {
-    json = jsonDecode(File('$folder/stems/stems.json').readAsStringSync());
-  } on FileSystemException {
-    return;
-  } on FormatException {
-    return;
-  }
-  if (json case {'lanes': final List<Object?> lanes}) {
-    for (final entry in lanes) {
-      if (entry
-          case {
-                'channel': final int channel,
-                'lane': final int lane,
-                'wet': final String wet,
-              } &&
-              final Map<String, Object?> files
-          when _stem.hasMatch(wet)) {
-        yield (
-          channel: channel,
-          lane: lane,
-          wet: wet,
-          dry: switch (files['dry']) {
-            final String dry when _stem.hasMatch(dry) => dry,
-            _ => null,
-          },
-        );
-      }
-    }
-  }
 }

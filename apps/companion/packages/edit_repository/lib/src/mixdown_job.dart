@@ -116,15 +116,15 @@ class _TrackSound {
   const new _(this._lanes);
 
   factory open(TakeEdit edit, int track, {required bool isPlaced}) {
-    final EditTrack(:lanes, :pan) = edit.tracks[track];
+    final EditTrack(:lanes, :wet, :pan) = edit.tracks[track];
     final sounds = soundsOf(edit, track, within: (from: 0, to: edit.length));
     final opened = <_LaneSound>[];
-    for (final lane in lanes) {
-      final place = isPlaced ? (pan + lane.pan).clamp(-1.0, 1.0) : 0.0;
-      final far = math.cos(place.abs() * math.pi / 2);
-      for (final dry in [false, true]) {
-        final runs = sounds.where((run) => run.dry == dry).toList();
-        if (runs.isEmpty) continue;
+    for (final dry in [false, true]) {
+      final runs = sounds.where((run) => run.dry == dry).toList();
+      if (runs.isEmpty) continue;
+      for (final lane in dry ? lanes : wet) {
+        final place = isPlaced ? (pan + lane.pan).clamp(-1.0, 1.0) : 0.0;
+        final far = math.cos(place.abs() * math.pi / 2);
         final files = dry ? [?lane.dry] : lane.files;
         if (files.isEmpty) throw EditSourceException(edit.source.takeId);
         opened.add((

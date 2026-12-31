@@ -27,9 +27,12 @@ EditTake drawnFiles() => EditTake(
   mix: const ['master-1.wav', 'master-2.wav'],
   tracks: {
     for (final (channel, _) in _loops.values.indexed)
-      channel: [
-        EditLane(files: ['stems/wet/track$channel-lane0.wav']),
-      ],
+      channel: (
+        heard: null,
+        lanes: [
+          EditLane(files: ['stems/wet/track$channel-lane0.wav']),
+        ],
+      ),
   },
   inputs: {
     for (final input in _inputs.keys) input: ['input-$input.wav'],

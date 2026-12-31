@@ -53,10 +53,13 @@ EditTake _take({
   mix: const ['master-001.wav', 'master-002.wav'],
   tracks: {
     for (final track in tracks)
-      track.channel: [
-        for (final lane in track.lanes)
-          EditLane(files: ['wet-${lane.lane}.wav'], pan: lane.pan),
-      ],
+      track.channel: (
+        heard: null,
+        lanes: [
+          for (final lane in track.lanes)
+            EditLane(files: ['wet-${lane.lane}.wav'], pan: lane.pan),
+        ],
+      ),
   },
   inputs: {
     for (final input in inputs)
@@ -340,9 +343,12 @@ void main() {
           timeline: _take(frames: 9000, loops: [], tracks: []).timeline,
           mix: const [],
           tracks: const {
-            1: [
-              EditLane(files: ['wet.wav']),
-            ],
+            1: (
+              heard: null,
+              lanes: [
+                EditLane(files: ['wet.wav']),
+              ],
+            ),
           },
           inputs: const {},
         ),
