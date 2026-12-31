@@ -9,6 +9,7 @@ import 'package:console_link_client/src/console_link_client.dart';
 import 'package:console_link_client/src/link_exception.dart';
 import 'package:console_link_client/src/part_file.dart';
 import 'package:console_link_client/src/socket_console_link.dart';
+import 'package:raw_socket_adapter/raw_socket_adapter.dart';
 
 /// How long a console may take to be reached, to answer, and to send the next
 /// bytes of a file.
@@ -33,42 +34,53 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
   static HttpClient _httpFor({
     String? consoleId,
     void Function(String consoleId)? onConnected,
-  }) {
-    Socket checked(SecureSocket socket) {
-      final id = _consoleIdOf(socket);
+  }) => HttpClient()
+    ..connectionTimeout = _connectLimit
+    // A file comes as it is, so that its parts fit together.
+    ..autoUncompress = false
+    // The console is on this network, whatever proxy the device uses.
+    ..findProxy = ((_) => 'DIRECT')
+    ..connectionFactory = (uri, _, _) =>
+        _connect(uri, consoleId: consoleId, onConnected: onConnected);
+
+  /// Begins a connection. It keeps the one under the encryption, because
+  /// closing that is the only way to give up on a console that goes silent in
+  /// the handshake.
+  static Future<ConnectionTask<Socket>> _connect(
+    Uri uri, {
+    required String? consoleId,
+    required void Function(String consoleId)? onConnected,
+  }) async {
+    final connecting = await RawSocket.startConnect(uri.host, uri.port);
+    RawSocket? under;
+
+    Future<Socket> encrypted() async {
+      final socket = under = await connecting.socket;
+      final over = await RawSecureSocket.secure(
+        socket,
+        context: _noAuthorities,
+        // Not here: a console can send more certificates than its own, and this
+        // hears of one that is not trusted, whichever that is. The one whose
+        // key the console has is looked at below.
+        onBadCertificate: (_) => true,
+      );
+      final id = _consoleIdOf(over);
       if (id == null || consoleId != null && id != consoleId) {
-        socket.destroy();
+        unawaited(socket.close());
         throw const HandshakeException('Another console');
       }
       onConnected?.call(id);
-      return socket;
+      return RawSocketAdapter(over, under: socket);
     }
 
-    return HttpClient()
-      ..connectionTimeout = _connectLimit
-      // A file comes as it is, so that its parts fit together.
-      ..autoUncompress = false
-      // The console is on this network, whatever proxy the device uses.
-      ..findProxy = ((_) => 'DIRECT')
-      ..connectionFactory = (uri, _, _) async {
-        final task = await SecureSocket.startConnect(
-          uri.host,
-          uri.port,
-          context: _noAuthorities,
-          // Not here: a console can send more certificates than its own, and
-          // this hears of one that is not trusted, whichever that is. [checked]
-          // looks at the one whose key the console has.
-          onBadCertificate: (_) => true,
-        );
-        return ConnectionTask.fromSocket(
-          task.socket.then(checked),
-          task.cancel,
-        );
-      };
+    return ConnectionTask.fromSocket(encrypted(), () {
+      connecting.cancel();
+      unawaited(under?.close());
+    });
   }
 
   /// The id of the console at the other end, or null when it is gone already.
-  static String? _consoleIdOf(SecureSocket socket) {
+  static String? _consoleIdOf(RawSecureSocket socket) {
     try {
       final certificate = socket.peerCertificate;
       return certificate == null ? null : consoleIdOf(certificate.der);

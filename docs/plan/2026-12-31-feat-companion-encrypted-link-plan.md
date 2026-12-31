@@ -145,6 +145,8 @@ download at the speed of `SecureSocket`.
 - `GuardedServerSocket` accepts from a `RawServerSocket`. A small class, `RawSocketAdapter`, gives
   `HttpServer` the `Socket` it needs. It works over a plain and a TLS socket alike.
 - A handshake has 2.5 seconds in all.
+- The app ends its own handshake the same way when the console goes silent, so `RawSocketAdapter` is
+  a package of its own, `packages/raw_socket_adapter`, that both sides use.
 - The limits of 24, 48 and 144 connections count handshakes and open TLS connections.
 - Strangers may begin 10 handshakes a second per address and 20 in all. Addresses that a paired
   device has used since the server opened are exempt; right after a restart nobody is.

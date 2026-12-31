@@ -316,6 +316,28 @@ void main() {
       }
     });
 
+    test('leaves no connection open to a console that goes silent in the '
+        'handshake', () async {
+      final silent = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(silent.close);
+      final isEnded = Completer<void>();
+      silent.listen((socket) {
+        socket.done.ignore();
+        socket.listen(
+          (_) {},
+          onError: (_) {},
+          onDone: isEnded.complete,
+          cancelOnError: false,
+        );
+      });
+
+      await expectLater(
+        client.hello(ConsoleAddress(silent.address.address, silent.port)),
+        throwsA(isA<NoConsole>()),
+      );
+      await isEnded.future.timeout(const Duration(seconds: 2));
+    });
+
     test('gives up on a console that does not answer', () async {
       final asked = StreamController<HttpRequest>();
       answer = asked.add;

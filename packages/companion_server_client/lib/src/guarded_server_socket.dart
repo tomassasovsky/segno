@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:companion_server_client/src/raw_socket_adapter.dart';
 import 'package:companion_server_client/src/stranger_rate.dart';
 import 'package:companion_server_client/src/take_downloads.dart';
+import 'package:raw_socket_adapter/raw_socket_adapter.dart';
 
 /// Has Linux send evenly on a connection: `SO_MAX_PACING_RATE`, 47, of
 /// `SOL_SOCKET`, 1.

@@ -1,13 +1,23 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:companion_server_client/src/raw_socket_adapter.dart';
+import 'package:pairing_crypto/pairing_crypto.dart';
+import 'package:raw_socket_adapter/raw_socket_adapter.dart';
 import 'package:test/test.dart';
 
-import '../helpers/helpers.dart';
+/// What a server with a certificate of its own shows.
+SecurityContext _newContext() {
+  final certificate = ConsoleCertificate.generate();
+  return SecurityContext()
+    ..useCertificateChainBytes(utf8.encode(certificate.pem))
+    ..usePrivateKeyBytes(utf8.encode(certificate.privateKeyPem));
+}
 
 void main() {
+  final serverContext = _newContext();
+
   for (final (kind, isEncrypted) in [('a plain', false), ('a TLS', true)]) {
     group('$RawSocketAdapter over $kind connection', () {
       late RawServerSocket server;
@@ -62,6 +72,15 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 100));
         }
       }
+
+      test('says where it leads, and passes on an option', () {
+        expect((socket.address, socket.port), (server.address, server.port));
+        expect(
+          (socket.remoteAddress, socket.remotePort),
+          (device.address, device.port),
+        );
+        expect(socket.setOption(SocketOption.tcpNoDelay, true), isTrue);
+      });
 
       test(
         'passes on what the device says, and that it has finished',

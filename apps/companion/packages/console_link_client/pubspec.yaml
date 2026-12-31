@@ -14,6 +14,8 @@ dependencies:
     path: ../../../../packages/companion_protocol
   equatable: ^3.0.0
   meta: ^1.16.0
+  raw_socket_adapter:
+    path: ../../../../packages/raw_socket_adapter
 
 dev_dependencies:
   daw_export:

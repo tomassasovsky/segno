@@ -2,24 +2,25 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// How long a device may take for the last bytes of a connection that the
-/// console ends. As for a chunk of a take.
+/// How long the other side may take for the last bytes of a connection that
+/// this one ends.
 const Duration _lastBytesLimit = Duration(seconds: 10);
 
-/// The [Socket] that an HTTP server needs, over a [RawSocket].
+/// The [Socket] that the HTTP server and client of `dart:io` need, over a
+/// [RawSocket].
 ///
-/// `dart:io` has its own, but gives it only for a connection that it accepts
-/// itself. The server has to hold the [RawSocket] from the first moment: that
-/// is the one that can be closed before the device has said who it is.
+/// `dart:io` has its own, but gives it only for a connection that it makes
+/// itself. Whoever has to end one in its TLS handshake must hold the
+/// [RawSocket] from the first moment: closing that one is the only way.
 ///
-/// It reads and sends no more than the other side takes: while a device is
+/// It reads and sends no more than either side takes: while the other side is
 /// slow, the stream of [addStream] is paused.
 ///
-/// A connection that ends goes on until the device has its last encrypted
+/// A connection that ends goes on until the other side has its last encrypted
 /// bytes, or for 10 s at most.
 class RawSocketAdapter extends Stream<Uint8List> implements Socket {
   /// Creates a [RawSocketAdapter] over [_raw], which nobody listens to yet.
-  /// For an encrypted one, [under] is the connection that was accepted.
+  /// For an encrypted one, [under] is the connection under it.
   new(this._raw, {RawSocket? under}) : _under = under ?? _raw {
     _incoming
       ..onListen = _read
@@ -65,8 +66,8 @@ class RawSocketAdapter extends Stream<Uint8List> implements Socket {
     unawaited(_incoming.close());
   }
 
-  /// Closes the connection. An encrypted one waits until the device takes what
-  /// it still has to send, which one that reads nothing never does.
+  /// Closes the connection. An encrypted one waits until the other side takes
+  /// what it still has to send, which one that reads nothing never does.
   void _cut() {
     final limit = Timer(_lastBytesLimit, () => unawaited(_under.close()));
     unawaited(_raw.close().whenComplete(limit.cancel));
@@ -129,7 +130,7 @@ class RawSocketAdapter extends Stream<Uint8List> implements Socket {
   @override
   int get remotePort => _raw.remotePort;
 
-  // An HTTP server and a WebSocket use no more of it.
+  // HTTP and a WebSocket use no more of it.
   @override
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
