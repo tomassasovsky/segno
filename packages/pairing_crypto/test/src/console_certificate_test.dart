@@ -65,7 +65,12 @@ void main() {
         privateKeyPem: certificate.privateKeyPem,
       );
 
+      expect(read, certificate);
       expect(read.der, certificate.der);
+    });
+
+    test('keeps its private key out of its text', () {
+      expect('$certificate', isNot(contains('PRIVATE KEY')));
     });
   });
 }

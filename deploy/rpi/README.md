@@ -22,8 +22,9 @@ deploy/rpi/build/build-arm64-bundle.sh
 ```
 
 This writes `build/appliance/bundle`: `data/flutter_assets`, `lib/libapp.so`,
-`lib/libsegno_engine.so` and `flutter-version.json`. The build uses the Flutter
-release whose engine the image ships (`FLUTTER_ENGINE_VERSION` in
+`lib/libsegno_engine.so`, `lib/libbssl_dart.so` and `flutter-version.json`. The
+build uses the Flutter release whose engine the image ships
+(`FLUTTER_ENGINE_VERSION` in
 `deploy/yocto/meta-segno/recipes-graphics/flutter-engine/flutter-engine-version.inc`),
 and the `segno-bundle` recipe refuses a bundle from any other release. There
 is no Flutter desktop runner: the embedder, its engine library and the ICU
