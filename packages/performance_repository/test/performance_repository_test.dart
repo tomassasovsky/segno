@@ -738,7 +738,7 @@ void main() {
       expect(await repo.disarmAndFinalize(), EngineResult.ok);
 
       final take = (await repo.listCaptures()).single;
-      final track = (await repo.readPedals(take)).single;
+      final track = (await repo.readPedals(take)).single as TakeTrackPedals;
       expect(track.channel, 0);
       expect(
         [

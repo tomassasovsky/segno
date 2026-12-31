@@ -64,6 +64,32 @@ void main() {
       });
     });
 
+    test('of an input is what the engine reads', () {
+      final live = TrackRemake.live(
+        input: 2,
+        effects: [delay],
+        moves: const [
+          RemakeMove.switched(frame: 400, lane: null, slot: 0, on: false),
+        ],
+      );
+      expect(jsonDecode(live.spec), {
+        'input': 2,
+        'effects': [
+          {
+            'type': 3,
+            'enabled': true,
+            'params': [.5, .25],
+            'placement': 'post',
+            'rack': {'id': 'r'},
+          },
+        ],
+        'moves': [
+          [400, -1, 0, -1, 0],
+        ],
+      });
+      expect(live.channel, isNull);
+    });
+
     test('keeps the order of the moves of one frame', () {
       final spec = TrackRemake(
         channel: 0,

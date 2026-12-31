@@ -92,6 +92,7 @@ class RemadeSounds {
     final key = (
       takeId: take.takeId,
       channel: remake.channel,
+      input: remake.input,
       name: remake.name,
     );
     _leaveOthers(owner, key);
@@ -180,6 +181,7 @@ class RemadeSounds {
       if (other.key != wanted &&
           other.key.takeId == wanted.takeId &&
           other.key.channel == wanted.channel &&
+          other.key.input == wanted.input &&
           other.owners.remove(owner) &&
           other.owners.isEmpty) {
         _remove(other);
@@ -348,7 +350,7 @@ class RemadeSounds {
   }
 }
 
-typedef _Key = ({String takeId, int channel, String name});
+typedef _Key = ({String takeId, int? channel, int? input, String name});
 
 /// One sound, from its first [RemadeSounds.ask] on.
 class _Sound {
