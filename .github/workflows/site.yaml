@@ -2,7 +2,7 @@ name: Site
 
 # Builds the static website in site/ into an nginx image. Pushes to master
 # publish ghcr.io/tomassasovsky/segno-site:latest; the home server's
-# watchtower pulls it within five minutes. Pull requests only build it.
+# watchtower pulls it once a day. Pull requests only build it.
 
 on:
   pull_request:
