@@ -64,10 +64,20 @@ class BoardPlan extends Equatable {
 
     final room = width - source - speakerWidth - gap * (count + 1.9) - 44;
     final u = [
-      (height - under - 14) / tall,
+      // Never too narrow for a finger.
+      math.max(
+        (height - under - 14) / tall,
+        _leastPedal / FxStompFaceKind.treadle.size.width,
+      ),
       .46,
       math.max(count == 0 ? 1.0 : room / sum, least),
     ].reduce(math.min);
+    // A low board has narrower pedals than others, and their sliders need what
+    // is between them.
+    final isLow = count > 0 && u < least;
+    if (isLow) {
+      gap = math.max(gap, _leastSlider + 12 - widths.reduce(math.min) * u);
+    }
     final middle =
         8 + tall * u / 2 + math.max(0, (height - under - 14 - tall * u) / 2);
     final plugScale = clampDouble(u * 2.1, .5, width < _wideFrom ? .66 : .82);
@@ -129,7 +139,9 @@ class BoardPlan extends Equatable {
       beside: [
         for (final pedal in pedals)
           // A phone's pedals are narrow, and far enough apart for more.
-          if (isSmall)
+          if (isLow)
+            math.max((_leastSlider - pedal.width) / 2, 6)
+          else if (isSmall)
             clampDouble((_leastSlider - pedal.width) / 2, 6, 18)
           else
             6,
@@ -165,6 +177,7 @@ class BoardPlan extends Equatable {
 
   /// What the name of a knob and its value need beside each other.
   static const double _leastSlider = 132;
+  static const double _leastPedal = 44;
   static const Size _addSize = Size(50, 50);
   static const Size _emptySize = Size(150, 210);
 

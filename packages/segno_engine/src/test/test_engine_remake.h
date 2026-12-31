@@ -23,6 +23,7 @@ typedef struct rmk_take {
   uint64_t muted_at[2];
   int moves;     /* how many switches and settings its log has */
   int succeeded; /* the track, as the render reports it */
+  float pan;     /* of the second lane, when the take begins */
 } rmk_take;
 
 enum {
@@ -32,6 +33,8 @@ enum {
   RMK_MUTES = 1, /* its lanes and, for another track's solo, all of it */
   RMK_MOVES = 2, /* switches and settings of its pedals */
   RMK_LOST = 4,  /* what its lanes played is not in it any more */
+  RMK_PANS = 8,  /* its lanes go to one side */
+  RMK_CENTRED = 16, /* both of its lanes are in the middle */
 };
 
 static rmk_pedals rmk_first_pedals(void) {
@@ -100,8 +103,8 @@ static void rmk_finalize_manifest(const rmk_take* t, int32_t take_id) {
   for (int l = 0; l < 2; ++l) {
     fprintf(f,
             "%s{\"lane\":%d,\"lenFrames\":0,\"deferred\":true,\"volume\":1,"
-            "\"pan\":%s,\"muted\":false,\"outputMask\":3,",
-            l ? "," : "", l, l ? "0.5" : "0");
+            "\"pan\":%.1f,\"muted\":false,\"outputMask\":3,",
+            l ? "," : "", l, l ? (double)t->pan : 0.0);
     rmk_print_chain(f, &t->pedals.lane[l]);
     fprintf(f, "}");
   }
@@ -117,6 +120,9 @@ static void rmk_finalize_manifest(const rmk_take* t, int32_t take_id) {
   CHECK(fclose(f) == 0);
 }
 
+/* Where the second lane is when the take begins. */
+static float rmk_pan(int events) { return events & RMK_CENTRED ? 0.0f : 0.5f; }
+
 static void rmk_some(le_engine* e) { lst_pump(e, NULL, -1, 47 * LST_BLOCK); }
 
 /* Plays the take with [pedals] and renders it, with what [events] says. */
@@ -127,10 +133,11 @@ static rmk_take rmk_play(const char* name, rmk_pedals pedals, int events) {
   memset(&t, 0, sizeof(t));
   snprintf(t.dir, sizeof(t.dir), "%s", render_test_dir(name));
   t.pedals = pedals;
+  t.pan = rmk_pan(events);
   t.moves = moves ? 8 : 0;
   le_engine* e = rst_engine(2);
   CHECK(set_lane_count_and_publish(e, 0, 2) == LE_OK);
-  CHECK(le_engine_set_lane_pan(e, 0, 1, 0.5f) == LE_OK);
+  CHECK(le_engine_set_lane_pan(e, 0, 1, rmk_pan(events)) == LE_OK);
   for (int l = 0; l < 2; ++l) {
     CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_LANE, 0, l, 1,
                                   &pedals.lane[l]) == LE_OK);
@@ -152,6 +159,9 @@ static rmk_take rmk_play(const char* name, rmk_pedals pedals, int events) {
 
   if (moves) CHECK(le_engine_set_track_fx_param(e, 0, 0, 1, 0.8f) == LE_OK);
   rmk_some(e);
+  for (int l = 0; l < 2; ++l) {
+    if (events & RMK_PANS) CHECK(le_engine_set_lane_pan(e, 0, l, 1) == LE_OK);
+  }
   const int with = pedals.lane[0].count > 0 ? 0 : 1;
   if (moves) CHECK(le_engine_set_lane_fx_param(e, 0, with, 0, 0, 0.8f) == LE_OK);
   rmk_some(e);
@@ -438,6 +448,32 @@ done:
   free(still.live);
 }
 
+/* What was panned hard to one side is on both in a centred one. */
+static void test_a_centred_remake_has_no_pans(void) {
+  printf("test_a_centred_remake_has_no_pans\n");
+  rmk_take panned = rmk_play("rmk-panned", rmk_first_pedals(), RMK_PANS);
+  rmk_take centred = rmk_play("rmk-centred", rmk_first_pedals(), RMK_CENTRED);
+  CHECK(panned.frames == centred.frames);
+  char* spec = rmk_spec(&panned, 0);
+  char* open = spec != NULL ? malloc(strlen(spec) + 32) : NULL;
+  CHECK(open != NULL);
+  if (open != NULL) {
+    sprintf(open, "{\"centred\":true,%s", spec + 1);
+    char stem_path[700], remade_path[700];
+    snprintf(stem_path, sizeof(stem_path), "%s/stems/heard/track0.wav",
+             centred.dir);
+    snprintf(remade_path, sizeof(remade_path), "%s/remade.wav", panned.dir);
+    free(rmk_remake(&panned, spec));
+    CHECK(!rmk_same_bytes(stem_path, remade_path));
+    free(rmk_remake(&panned, open));
+    CHECK(rmk_same_bytes(stem_path, remade_path));
+  }
+  free(open);
+  free(spec);
+  free(panned.live);
+  free(centred.live);
+}
+
 /* What can be read while it is made, a stop, and requests that fail. */
 static void test_a_remake_in_the_making(void) {
   printf("test_a_remake_in_the_making\n");
@@ -609,6 +645,7 @@ static void test_a_remake_from_the_clean_recording(void) {
 static void run_remake_tests(void) {
   test_a_remake_from_the_clean_recording();
   test_a_remade_track_is_as_if_played_with_its_pedals();
+  test_a_centred_remake_has_no_pans();
   test_a_remake_in_the_making();
   test_lost_lanes_leave_no_heard_stem();
 }

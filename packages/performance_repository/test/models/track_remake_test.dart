@@ -17,11 +17,13 @@ void main() {
 
     TrackRemake remake({
       bool isUnmuted = false,
+      bool isCentred = false,
       EffectSnapshot? effect,
       double value = .75,
     }) => TrackRemake(
       channel: 2,
       isUnmuted: isUnmuted,
+      isCentred: isCentred,
       lanes: [
         RemakeLane(lane: 1, isClean: true, effects: [effect ?? delay]),
       ],
@@ -44,6 +46,7 @@ void main() {
       expect(jsonDecode(remake().spec), {
         'channel': 2,
         'unmuted': false,
+        'centred': false,
         'lanes': [
           {
             'lane': 1,
@@ -97,10 +100,11 @@ void main() {
       expect({
         remake().name,
         remake(isUnmuted: true).name,
+        remake(isCentred: true).name,
         remake(value: .5).name,
         remake(effect: EffectSnapshot({...delay.toJson(), 'enabled': false}))
             .name,
-      }, hasLength(4));
+      }, hasLength(5));
     });
   });
 }

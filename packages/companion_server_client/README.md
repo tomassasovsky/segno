@@ -29,6 +29,9 @@ decides who may connect and what may be read.
 - `GuardedServerSocket` limits the open connections, per address and in all, and
   ends the ones above that. Without it a device that is not paired could use up
   the files the console's app may have open.
+- `RawSocketAdapter` gives the HTTP server each connection as a `Socket`. The
+  server accepts `RawSocket`s itself, because only those can be ended in the
+  middle of a TLS handshake (SEG-324).
 - `StrangerRequests` limits how many requests a second it answers without a
   paired device's token. It drops the others without an answer.
 

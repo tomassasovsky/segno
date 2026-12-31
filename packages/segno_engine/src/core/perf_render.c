@@ -388,6 +388,7 @@ typedef struct le_pr_manifest {
    * and every chain of that is read from it instead of the arm snapshot. */
   const le_json_value* spec;
   int spec_unmuted;           /* nothing of the track is muted */
+  int spec_centred;           /* no lane of it is panned */
   const _Atomic int* running; /* a remake's: 0 also ends its loading */
 } le_pr_manifest;
 
@@ -1320,12 +1321,53 @@ static void le_pr_apply_direction(le_pr_track_build* b, uint64_t frame,
                  turn_frames, 0);
 }
 
+/* Renders the last segment's image as the cache worker does (engine_cache.c):
+ * through the same function, preset, seed and cyclic padding. The two sides of
+ * a heard image (#1713) go through one stretcher, so that they keep their phase
+ * against each other, and with it what they sum to (SEG-372): the left side's
+ * build leaves its buffer to the right side's, opened after it with the same
+ * segments ([left], NULL in any other build), which writes both. Returns 0 when
+ * the render fails. */
+static int le_pr_render_source(const le_pr_track_build* b,
+                               const le_pr_track_build* left, int plane,
+                               int32_t sample_rate, int32_t semitones,
+                               int32_t out_len, float* rendered) {
+  const int i = b->segment_count - 1;
+  const le_pr_segment* const last = &b->segments[i];
+  const float* in[2] = {last->image, NULL};
+  float* out[2] = {rendered, NULL};
+  int32_t channels = 1;
+  if (plane > 0 && le_pr_segment_heard(b, i)) {
+    if (plane == 1) return 1;
+    /* The segment this render opens is the next one, in either build. */
+    if (left == NULL || left->segment_count <= i + 1 ||
+        left->segments[i].image_len != last->image_len ||
+        !left->segments[i + 1].owns_src ||
+        left->segments[i + 1].src_len != out_len) {
+      return 0;
+    }
+    in[0] = left->segments[i].image;
+    in[1] = last->image;
+    out[0] = left->segments[i + 1].src;
+    out[1] = rendered;
+    channels = 2;
+  }
+  return le_stretch_render_loop_planar(
+             in, channels, last->image_len, out_len, sample_rate,
+             (float)semitones, 8000.0f / (float)sample_rate, 1,
+             LE_CACHE_SOURCE_SEED,
+             sample_rate * LE_CACHE_SOURCE_FOLD_MS / 1000,
+             out) == LE_STRETCH_OK;
+}
+
 /* A sounding-pitch fact (LE_PLOG_TRANSPOSE, #1179 Part 3a): the material
  * re-anchors at the logged index and reads a render of its image through the
  * same function, preset, seed and cyclic padding as the cache worker (or the
  * image itself at 0), the old source mixed out with the equal-power law.
  * Returns 0 when the render fails, which fails the stem. */
-static int le_pr_apply_transpose(le_pr_track_build* b, uint64_t frame,
+static int le_pr_apply_transpose(le_pr_track_build* b,
+                                 const le_pr_track_build* left, int plane,
+                                 uint64_t frame,
                                  const le_log_command* cmd,
                                  int32_t sample_rate) {
   if (b->segment_count == 0) return 1;
@@ -1342,12 +1384,8 @@ static int le_pr_apply_transpose(le_pr_track_build* b, uint64_t frame,
   if (st != 0 || out_len != last->image_len) {
     rendered = le_pr_image_alloc((size_t)out_len);
     if (rendered == NULL ||
-        le_stretch_render_loop(last->image, last->image_len,
-                               out_len, sample_rate,
-                               (float)st, 8000.0f / (float)sample_rate, 1,
-                               LE_CACHE_SOURCE_SEED,
-                               sample_rate * LE_CACHE_SOURCE_FOLD_MS / 1000,
-                               rendered) != LE_STRETCH_OK) {
+        !le_pr_render_source(b, left, plane, sample_rate, st, out_len,
+                             rendered)) {
       free(rendered);
       return 0;
     }
@@ -2202,12 +2240,15 @@ static int le_pr_apply_dub(le_pr_track_build* b, const char* dir,
  *
  * [plane] 0 is the clean take; 1 and 2 are the left and right sides of
  * the lane's heard image (#1713), read wherever the material has one and
- * the clean take elsewhere, through the same segments. */
+ * the clean take elsewhere, through the same segments. The right side is opened
+ * after the left, and is given it ([left], NULL for the other planes): it
+ * finishes the renders that hold both (le_pr_render_source). */
 static le_pr_track_build* le_pr_track_open(const char* dir,
                                            const le_pr_manifest* m,
                                            const le_pr_log_entry* log,
                                            int log_count, int32_t channel,
-                                           int32_t lane, int plane) {
+                                           int32_t lane, int plane,
+                                           const le_pr_track_build* left) {
   /* On the heap: LE_PR_MAX_SEGMENTS segments are more than a worker
    * thread's default stack holds with room to spare (512 KiB on macOS). */
   le_pr_track_build* build =
@@ -2485,7 +2526,8 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
       le_pr_apply_span(build, e->frame, &e->cmd);
     } else if (e->cmd.code == LE_PLOG_TRANSPOSE &&
                e->cmd.transpose_log.channel == channel) {
-      if (!le_pr_apply_transpose(build, e->frame, &e->cmd, m->sample_rate)) {
+      if (!le_pr_apply_transpose(build, left, plane, e->frame, &e->cmd,
+                                 m->sample_rate)) {
         build->load_failed = 1;
       }
     } else if (e->cmd.code == LE_PLOG_REVERSE &&
@@ -3200,7 +3242,9 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
   w->muted = le_json_bool(
       le_json_get(arm_lane, "muted"),
       lane == 0 ? le_json_bool(le_json_get(arm_track, "muted"), 0) : 0);
-  w->pan = (float)le_json_number(le_json_get(arm_lane, "pan"), 0);
+  w->pan = m->spec_centred
+               ? 0.0f
+               : (float)le_json_number(le_json_get(arm_lane, "pan"), 0);
   /* A lane the arm did not list starts as le_lane_reset leaves it: routed
    * to the first pair. (The snapshot writes every listed lane's mask; a
    * listed lane without one reads output 0, as it always has.) */
@@ -3316,8 +3360,10 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
       }
       switch (cmd->code) {
         case LE_CMD_SET_LANE_PAN:
-          if (cmd->lanef.channel == channel && cmd->lanef.lane == lane)
+          if (!m->spec_centred && cmd->lanef.channel == channel &&
+              cmd->lanef.lane == lane) {
             w->pan = cmd->lanef.value;
+          }
           break;
         case LE_CMD_SET_OUTPUT_MASK: /* lane 0's */
           if (lane == 0 && cmd->trackmask.channel == channel)
@@ -4025,7 +4071,8 @@ static void le_pr_channel_open(le_pr_channel_run* c, const char* dir,
   c->runs = (le_pr_gate_runs*)calloc(1, sizeof(le_pr_gate_runs));
   c->dry = c->runs == NULL
                ? NULL
-               : le_pr_track_open(dir, m, log, log_count, channel, lane, 0);
+               : le_pr_track_open(dir, m, log, log_count, channel, lane, 0,
+                                  NULL);
   if (c->dry == NULL) return;
   /* The heard images' two sides (#1713) through the same reconstruction,
    * and the frames where one sounds, for a lane that recorded any. */
@@ -4034,11 +4081,13 @@ static void le_pr_channel_open(le_pr_channel_run* c, const char* dir,
       !le_json_bool(le_json_get(le_pr_spec_lane(m, lane), "clean"), 0);
   int heard_failed = 0;
   if (has_heard) {
-    c->heard_l = le_pr_track_open(dir, m, log, log_count, channel, lane, 1);
+    c->heard_l =
+        le_pr_track_open(dir, m, log, log_count, channel, lane, 1, NULL);
     c->heard_r =
         c->heard_l == NULL
             ? NULL
-            : le_pr_track_open(dir, m, log, log_count, channel, lane, 2);
+            : le_pr_track_open(dir, m, log, log_count, channel, lane, 2,
+                               c->heard_l);
     heard_failed = c->heard_r == NULL;
     if (heard_failed) {
       le_pr_track_close(c->heard_l);
@@ -4528,6 +4577,7 @@ static int32_t le_pr_remake(le_perf_render* r) {
   if (status == LE_OK) {
     manifest.spec = spec;
     manifest.spec_unmuted = le_json_bool(le_json_get(spec, "unmuted"), 0);
+    manifest.spec_centred = le_json_bool(le_json_get(spec, "centred"), 0);
     manifest.running = &r->running;
     const int32_t lane_count = le_pr_channel_lanes(&manifest, channel);
     le_pr_channel_run* lanes = (le_pr_channel_run*)calloc(
