@@ -2,7 +2,7 @@
 """Version every local asset reference in the site by content hash.
 
 Each reference to a file under site/public with an extension nginx caches
-(css, js, mp4, webp, jpg, png, svg, woff2) gets `?v=<first 8 hex of its sha256>`, so
+(css, js, mp4, mp3, webp, jpg, png, svg, woff2) gets `?v=<first 8 hex of its sha256>`, so
 nginx can cache assets for a year and a changed file still reaches visitors
 at once.
 
@@ -30,7 +30,7 @@ FILES = ["styles.css", "home.css", "home.js", "index.html", "404.html", "feed.xm
 # name a file under public/ are left alone.
 ASSET = re.compile(
     r"(?P<prefix>https://segno\.aquiles\.dev/|(?<![\w./:-])/?)"
-    r"(?P<path>[\w-][\w./-]*\.(?:css|js|mp4|webp|jpg|png|svg|woff2))"
+    r"(?P<path>[\w-][\w./-]*\.(?:css|js|mp4|mp3|webp|jpg|png|svg|woff2))"
     r"(?:\?v=[0-9a-f]*)?"
 )
 
