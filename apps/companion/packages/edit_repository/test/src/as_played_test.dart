@@ -299,6 +299,7 @@ void main() {
           inputs: const [
             TakeInput(input: 1, name: 'Voice'),
             TakeInput(input: 2, name: 'Keys'),
+            TakeInput(input: 3, name: 'Guitar', hasPedals: true),
           ],
           inputsWithoutFile: {2},
         ),
@@ -306,7 +307,7 @@ void main() {
         inputGains: {1: 2},
       );
 
-      final [loop, voice] = edit.tracks;
+      final [loop, voice, live] = edit.tracks;
 
       expect((loop.name, loop.channel, loop.isLive), ('Loop 3', 3, false));
       expect((loop.level, loop.pan), (0.5, -0.5));
@@ -314,6 +315,12 @@ void main() {
       // A remade sound has these places in it.
       expect(loop.remadePan, 0.5);
       expect((voice.name, voice.isLive, voice.level), ('Voice', true, 2));
+      // The console makes what it can again, at the place it was heard at.
+      expect(
+        (loop.place, voice.place, live.place),
+        ('track:3', null, 'input:3'),
+      );
+      expect((live.isLive, live.pan, live.remadePan), (true, 0, 0));
     });
 
     test('has a remade sound at the place that all lanes have', () {

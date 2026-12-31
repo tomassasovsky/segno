@@ -20,6 +20,9 @@ class const TrackDock({
   required final int track,
   super.key,
 }) extends StatelessWidget {
+  /// Room beside the name and the buttons for all of a note.
+  static const double _noteBeside = 800;
+
   /// How high the dock is with the pedals in it. A low screen has less room
   /// than they need, and the take makes way.
   static double _heightOf(BuildContext context) {
@@ -40,14 +43,14 @@ class const TrackDock({
     final wide = context.isWide;
     final EditReady(:edit, :pedals, :isPedalsOpen) = ready;
     final own = edit.tracks[track];
-    final EditTrack(:name, :muted, :alone, :isLive) = own;
-    final isOpen = isPedalsOpen && !isLive;
+    final EditTrack(:name, :muted, :alone, :place) = own;
+    final isOpen = isPedalsOpen && place != null;
     // On a phone held sideways a note over the pedals leaves too little room
     // for them, and there is some beside the name.
     final isWaitingBeside =
         isOpen &&
         !wide &&
-        EditDock.isOneRow(context) &&
+        MediaQuery.widthOf(context) >= _noteBeside &&
         pedals.isConnected &&
         (pedals.coming[track]?.isWaiting ?? false);
     final asPlayed = isOpen && pedals.known.isChanged(own)
@@ -57,8 +60,9 @@ class const TrackDock({
             onPressed: () => cubit.playAsPlayed(track),
           )
         : null;
-    // What was played live keeps its pedals.
-    final button = isLive
+    // Not every take has what is needed to change those of what was played
+    // live.
+    final button = place == null
         ? null
         : CompanionButton(
             icon: CompanionIcons.sounds,

@@ -89,17 +89,30 @@ void main() {
     );
   }
 
-  Future<void> pick(WidgetTester tester, _Page page) async {
-    final guitar = find.bySemanticsLabel('Guitar, ${page.l10n.editTrackLoop}');
-    await tester.ensureVisible(guitar);
+  /// Picks the guitar, or the voice that was played [live].
+  Future<void> pick(
+    WidgetTester tester,
+    _Page page, {
+    bool live = false,
+  }) async {
+    final track = find.bySemanticsLabel(
+      live
+          ? 'Voice, ${page.l10n.editTrackLive}'
+          : 'Guitar, ${page.l10n.editTrackLoop}',
+    );
+    await tester.ensureVisible(track);
     await tester.settle();
-    await tester.tap(guitar);
+    await tester.tap(track);
     await tester.settle();
   }
 
-  /// Picks the guitar and shows its pedals.
-  Future<void> open(WidgetTester tester, _Page page) async {
-    await pick(tester, page);
+  /// Picks a track as [pick] does, and shows its pedals.
+  Future<void> open(
+    WidgetTester tester,
+    _Page page, {
+    bool live = false,
+  }) async {
+    await pick(tester, page, live: live);
     final button = find.text(page.l10n.editPedals);
     await tester.tap(
       button.evaluate().isEmpty
@@ -219,6 +232,15 @@ void main() {
           await open(tester, page);
           (await change(tester, page)).at(RemadeStep.recording);
         },
+      );
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a track that was played live at $name', (tester) async {
+      await render(
+        tester,
+        'live',
+        size: size,
+        act: (page) => open(tester, page, live: true),
       );
     }, skip: !rendersScreenshots);
 
