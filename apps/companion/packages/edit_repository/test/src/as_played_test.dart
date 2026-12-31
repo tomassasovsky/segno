@@ -311,7 +311,26 @@ void main() {
       expect((loop.name, loop.channel, loop.isLive), ('Loop 3', 3, false));
       expect((loop.level, loop.pan), (0.5, -0.5));
       expect(loop.lanes.map((lane) => lane.pan), [0, 0.75]);
+      // A remade sound has these places in it.
+      expect(loop.remadePan, 0.5);
       expect((voice.name, voice.isLive, voice.level), ('Voice', true, 2));
+    });
+
+    test('has a remade sound at the place that all lanes have', () {
+      final take = _take(
+        frames: _loop,
+        loops: [_loopAt(0)],
+        tracks: [
+          _track(3, [_loops(0, 1)], pans: [1, 1]),
+        ],
+      );
+      for (final heard in [null, 'heard.wav']) {
+        final (heard: _, :lanes) = take.tracks[3]!;
+        take.tracks[3] = (heard: heard, lanes: lanes);
+        final EditTrack(:pan, :remadePan) = asPlayed(take).tracks.single;
+        expect(pan, heard == null ? 1 : 0);
+        expect(pan + remadePan, 1);
+      }
     });
 
     test('has one column without a loop, in which all sounds', () {

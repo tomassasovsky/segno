@@ -362,6 +362,11 @@ const Map<String, PretendPedalKind> kPretendPedals = {
   ]),
 };
 
+/// The key in [kPretendPedals] of the pedal drawn as [look], or null.
+String? pretendKindOf(String look) => kPretendPedals.keys
+    .where((kind) => kPretendPedals[kind]!.look == look)
+    .firstOrNull;
+
 /// The groups of the shelf and the keys of their pedals.
 const Map<String, List<String>> kPretendGroups = {
   'Drive': ['overdrive', 'dist', 'amp', 'degrade'],

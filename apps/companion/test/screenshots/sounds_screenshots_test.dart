@@ -80,8 +80,9 @@ void main() {
 
   /// Holds the first pedal of the first input and takes it to the second place.
   Future<TestGesture> move(WidgetTester tester) async {
-    Finder at(int index) =>
-        find.byKey(ValueKey(('pedal', cubit(tester).state.pedals[index].slot)));
+    Finder at(int index) => find.byKey(
+      ValueKey(('pedal', cubit(tester).state.cable.pedals[index].slot)),
+    );
     final second = tester.getCenter(at(1));
     final finger = await tester.startGesture(tester.getCenter(at(0)));
     await tester.pump(const Duration(milliseconds: 350));
@@ -170,7 +171,7 @@ void main() {
     act: (tester, _) async {
       cubit(tester).choose(const BoardPlace.input(0));
       await tester.pumpASecond();
-      final reverb = cubit(tester).state.pedals
+      final reverb = cubit(tester).state.cable.pedals
           .firstWhere((pedal) => pedal.look == 'Reverb');
       await tap(
         tester,

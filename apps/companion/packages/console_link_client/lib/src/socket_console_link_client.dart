@@ -16,9 +16,10 @@ const Duration _connectLimit = Duration(seconds: 3);
 const Duration _answerLimit = Duration(seconds: 5);
 const Duration _bytesLimit = Duration(seconds: 10);
 
-/// How long a console may take for the picture of a take: it reads the whole
-/// recording for it, which can be more than a gigabyte.
-const Duration _pictureLimit = Duration(seconds: 30);
+/// How long a console may take for the picture and the pedals of a take: it
+/// reads the whole recording or its log for them, which can be more than a
+/// gigabyte.
+const Duration _takeLimit = Duration(seconds: 30);
 
 /// The [ConsoleLinkClient] of a real console, over `dart:io`.
 class SocketConsoleLinkClient implements ConsoleLinkClient {
@@ -100,7 +101,7 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
       access.address,
       ['takes', takeId, 'peaks'],
       access: access,
-      limit: _pictureLimit,
+      limit: _takeLimit,
     );
     return peaks.length == kPeakCount ? peaks : throw const BadReply();
   }
@@ -165,6 +166,110 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     );
   }
 
+  @override
+  Future<TakePedalsReply> takePedals(
+    ConsoleAccess access,
+    String takeId, {
+    required String language,
+  }) => _askJson(
+    access.address,
+    ['takes', takeId, 'pedals'],
+    TakePedalsReply.fromJson,
+    access: access,
+    language: language,
+    limit: _takeLimit,
+  );
+
+  @override
+  Future<TakeBoard> setTakePedals(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required PedalsAsk ask,
+    required String language,
+  }) => _askJson(
+    access.address,
+    ['takes', takeId, 'pedals', track],
+    TakeBoard.fromJson,
+    access: access,
+    body: ask,
+    language: language,
+    limit: _takeLimit,
+  );
+
+  @override
+  Future<RemadeReply> remade(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required String name,
+  }) => _askJson(
+    access.address,
+    ['takes', takeId, 'remade', track, name],
+    RemadeReply.fromJson,
+    access: access,
+  );
+
+  @override
+  Stream<List<int>> remadePiece(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required String name,
+    required int piece,
+  }) {
+    final bytes = StreamController<List<int>>();
+    HttpClientRequest? asking;
+    StreamSubscription<List<int>>? receiving;
+    var stopped = false;
+
+    void fail(LinkException error) {
+      bytes.addError(error);
+      unawaited(bytes.close());
+    }
+
+    Future<void> run() async {
+      try {
+        final response = await _orNoConsole(() async {
+          final request = asking = await _request(access.address, [
+            'takes',
+            takeId,
+            'remade',
+            track,
+            name,
+            '$piece',
+          ], access: access);
+          if (stopped) request.abort();
+          final response = await request.close().timeout(_answerLimit);
+          return response.statusCode == HttpStatus.ok
+              ? response
+              : throw _refusalOf(response, await _bodyOf(response));
+        });
+        receiving = response
+            .timeout(_bytesLimit)
+            .listen(
+              bytes.add,
+              onError: (Object _) => fail(const NoConsole()),
+              onDone: bytes.close,
+              cancelOnError: true,
+            );
+      } on LinkException catch (error) {
+        fail(error);
+      }
+    }
+
+    bytes
+      ..onListen = run
+      ..onPause = (() => receiving?.pause())
+      ..onResume = (() => receiving?.resume())
+      ..onCancel = () {
+        stopped = true;
+        asking?.abort();
+        return receiving?.cancel();
+      };
+    return bytes.stream;
+  }
+
   static final RegExp _contentRange = RegExp(r'^bytes (\d+)-\d+/(\d+)$');
 
   static ({int from, int total}) _rangeOf(HttpClientResponse response) {
@@ -181,9 +286,18 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     List<String> path,
     T Function(Map<String, Object?> json) read, {
     ConsoleAccess? access,
-    PairAsk? body,
+    WireValue? body,
+    String? language,
+    Duration limit = _answerLimit,
   }) async {
-    final reply = await _ask(address, path, access: access, body: body);
+    final reply = await _ask(
+      address,
+      path,
+      access: access,
+      body: body,
+      language: language,
+      limit: limit,
+    );
     try {
       return read(_decode(reply));
     } on CompanionFormatException {
@@ -197,10 +311,17 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     ConsoleAddress address,
     List<String> path, {
     ConsoleAccess? access,
-    PairAsk? body,
+    WireValue? body,
+    String? language,
     Duration limit = _answerLimit,
   }) => _orNoConsole(() async {
-    final request = await _request(address, path, access: access, body: body);
+    final request = await _request(
+      address,
+      path,
+      access: access,
+      body: body,
+      language: language,
+    );
     try {
       final response = await request.close().timeout(limit);
       final reply = await _bodyOf(response);
@@ -227,11 +348,12 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     ConsoleAddress address,
     List<String> path, {
     ConsoleAccess? access,
-    PairAsk? body,
+    WireValue? body,
+    String? language,
   }) async {
     final request = await _http.openUrl(
       body == null ? 'GET' : 'POST',
-      _uri(address, path),
+      _uri(address, path, language: language),
     );
     request
       // The token goes nowhere but to this address.
@@ -261,11 +383,18 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     ConsoleAddress address,
     List<String> path, {
     String scheme = 'http',
+    String? language,
   }) {
     final ConsoleAddress(:host, :port) = address;
     if (host.isEmpty || port < 1 || port > 0xFFFF) throw const NoConsole();
     try {
-      return Uri(scheme: scheme, host: host, port: port, pathSegments: path);
+      return Uri(
+        scheme: scheme,
+        host: host,
+        port: port,
+        pathSegments: path,
+        queryParameters: language == null ? null : {'language': language},
+      );
     } on FormatException {
       throw const NoConsole();
     }
