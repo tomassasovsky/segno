@@ -1,7 +1,52 @@
+import java.security.KeyStore
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val publicTestKeyFile = rootProject.file("public-test-key/public-test-key.p12")
+val publicTestKeyWord = "public-test-key"
+
+// The private key of the store app, from a file outside the repository
+// (docs/COMPANION_STORES.md). Without it, a release build
+// gets the public test key, and one for the store is refused below.
+val storeKey: Properties? =
+    providers.environmentVariable("SEGNO_STORE_KEY").orNull?.let { path ->
+        val file = File(path)
+        if (!file.isFile) throw GradleException("SEGNO_STORE_KEY names no file: $path")
+        val key = Properties().apply { file.inputStream().use { load(it) } }
+        for (name in listOf("storeFile", "storePassword", "keyAlias", "keyPassword")) {
+            if (key.getProperty(name).isNullOrEmpty()) {
+                throw GradleException("The file in SEGNO_STORE_KEY has no $name")
+            }
+        }
+        fun certificate(store: File, password: String, alias: String) =
+            KeyStore.getInstance(store, password.toCharArray()).getCertificate(alias)
+                ?: throw GradleException("$store has no key called $alias")
+        val own = certificate(
+            File(key.getProperty("storeFile")),
+            key.getProperty("storePassword"),
+            key.getProperty("keyAlias"),
+        )
+        if (own == certificate(publicTestKeyFile, publicTestKeyWord, publicTestKeyWord)) {
+            throw GradleException("SEGNO_STORE_KEY is the public test key. Anyone can sign with it.")
+        }
+        key
+    }
+
+// Google Play takes app bundles only, so a release bundle is a build for the
+// store.
+gradle.taskGraph.whenReady {
+    val isForTheStore = allTasks.any { Regex("sign\\w*ReleaseBundle").matches(it.name) }
+    if (isForTheStore && storeKey == null) {
+        throw GradleException(
+            "A build for the store needs the private key. Set SEGNO_STORE_KEY to the file " +
+                "that names it (docs/COMPANION_STORES.md).",
+        )
+    }
 }
 
 android {
@@ -30,10 +75,18 @@ android {
         // (public-test-key/README.md). A debug key is new on every CI runner,
         // and Android installs an update only over the same key.
         create("publicTestKey") {
-            storeFile = rootProject.file("public-test-key/public-test-key.p12")
-            storePassword = "public-test-key"
-            keyAlias = "public-test-key"
-            keyPassword = "public-test-key"
+            storeFile = publicTestKeyFile
+            storePassword = publicTestKeyWord
+            keyAlias = publicTestKeyWord
+            keyPassword = publicTestKeyWord
+        }
+        storeKey?.let { key ->
+            create("storeKey") {
+                storeFile = File(key.getProperty("storeFile"))
+                storePassword = key.getProperty("storePassword")
+                keyAlias = key.getProperty("keyAlias")
+                keyPassword = key.getProperty("keyPassword")
+            }
         }
     }
 
@@ -52,7 +105,9 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("publicTestKey")
+            signingConfig = signingConfigs.getByName(
+                if (storeKey == null) "publicTestKey" else "storeKey",
+            )
         }
     }
 }

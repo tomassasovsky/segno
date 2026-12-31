@@ -33,6 +33,7 @@ The plan, with the reasons for each choice, is
 
 There is no store version. You install the Android app from a file, and you
 build the iOS app yourself.
+[COMPANION_STORES.md](COMPANION_STORES.md) says how to make one.
 
 ## Install it on an Android device
 
