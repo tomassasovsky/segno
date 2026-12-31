@@ -383,6 +383,7 @@ static void test_an_input_that_cannot_be_remade(void) {
       "{\"input\":0,\"channel\":0}",
       "{\"input\":-1}",
       "{\"input\":4096}",
+      "{\"input\":32}", /* an instrument */
       "{\"input\":1}", /* nobody heard it */
       "{\"input\":0,\"effects\":[{\"type\":0}],\"moves\":[[0,0,0,0,0.5]]}",
       "{\"input\":0,\"effects\":[{\"type\":99999}]}"};

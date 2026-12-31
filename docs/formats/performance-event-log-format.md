@@ -119,9 +119,9 @@ Every entry is produced by one of two single-producer rings:
   (accurate within one buffer).
 
 Each drain cycle appends `log_ring`'s backlog, then `log_ctrl_ring`'s. Within
-a single stream, `frame` is monotonically non-decreasing. **Across the two
-streams, entries are not globally frame-sorted** — a control-side param
-change and an audio-thread command from the same ~250ms interval can appear
+a single stream, `frame` never goes back by more than one audio block.
+**Across the two streams, entries are not globally frame-sorted** — a
+control-side param change and an audio-thread command from the same ~250ms interval can appear
 in either order in the file. A reader that needs one merged, time-ordered
 timeline must sort all entries by `frame` before use (a stable sort keeps
 same-frame entries in file order, which is the best tie-break available

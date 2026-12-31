@@ -4941,7 +4941,8 @@ LE_EXPORT int32_t le_perf_render_cancel(le_engine* engine);
  * Its level, its mutes and when it was heard stay as the take logged them. Its
  * pedals start at rest: what rang on from before the take is in no recording.
  * Refused for a take with an events.log older than version 31, for one that
- * lost log entries, and for an input whose raw recording is not there.
+ * lost log entries, for an input whose raw recording is not there, and for an
+ * instrument, whose raw recording is one channel of the two it was heard in.
  *
  * A file that is at `out` is removed first. Until the new one is whole it is
  * `out`.part. A reader may read there the frames

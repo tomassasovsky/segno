@@ -43523,6 +43523,7 @@ int main(void) {
   SHARD(test_perf_autostop_playing_never_stops);
   SHARD(test_perf_autostop_hum_does_not_count);
   SHARD(test_perf_autostop_event_restarts_the_period);
+  SHARD(test_perf_autostop_input_heard_is_no_event);
   SHARD(test_perf_autostop_length_limit);
   SHARD(test_perf_autostop_unattended_loop_stops);
   SHARD(test_perf_autostop_refuses_negative_times);
