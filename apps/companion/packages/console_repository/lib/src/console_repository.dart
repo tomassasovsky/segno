@@ -231,8 +231,8 @@ class ConsoleRepository {
   }
 
   /// Pairs with the console at [address], which shows [code], and links with
-  /// it. The console lists this device as [deviceName], of which it takes
-  /// [kMaxDeviceNameLength] characters.
+  /// it, unless another one was chosen meanwhile. The console lists this device
+  /// as [deviceName], of which it takes [kMaxDeviceNameLength] characters.
   ///
   /// Throws: a [LinkException] when the console refuses or is not there, a
   /// [TokenStoreException] when this device can keep no id for itself. One that
@@ -243,6 +243,7 @@ class ConsoleRepository {
     required String code,
     required String deviceName,
   }) async {
+    final before = _target;
     final (
       :consoleId,
       reply: PairAccepted(:consoleName, :token),
@@ -260,6 +261,11 @@ class ConsoleRepository {
       name: consoleName,
       address: address,
     );
+    final chosen = _target;
+    if (chosen != null && chosen != before && chosen.address != address) {
+      _known.add(console);
+      return _stay();
+    }
     _known.use(console);
     _choose(_Target(address, id: consoleId), console: console);
   }

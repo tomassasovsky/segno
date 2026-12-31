@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:companion_protocol/src/protocol.dart';
 import 'package:companion_protocol/src/wire.dart';
 
@@ -92,30 +95,88 @@ class HelloReply extends WireValue {
   List<Object?> get props => [protocol, consoleName, pairing];
 }
 
-/// A device that asks to be paired.
-class PairAsk extends WireValue {
-  /// Creates a [PairAsk].
+/// A device that begins to pair. The code stays on it: both sides find out
+/// whether they have the same one.
+class PairStartAsk extends WireValue {
+  /// Creates a [PairStartAsk].
+  const new(this.message);
+
+  /// Reads a [PairStartAsk].
+  factory fromJson(Map<String, Object?> json) =>
+      PairStartAsk(json.readBytes('message'));
+
+  /// The app's message of the exchange. Anybody may see it.
+  final Uint8List message;
+
+  @override
+  Map<String, Object?> toJson() => {'message': base64Encode(message)};
+
+  @override
+  List<Object?> get props => [message];
+}
+
+/// The console's answer to a [PairStartAsk].
+sealed class PairStartReply extends WireValue {
+  /// Creates a [PairStartReply].
+  const new();
+}
+
+/// The exchange has begun. It says nothing about the code.
+final class PairStarted extends PairStartReply {
+  /// Creates a [PairStarted].
+  const new({required this.exchangeId, required this.message});
+
+  /// Reads a [PairStarted].
+  factory fromJson(Map<String, Object?> json) => PairStarted(
+    exchangeId: json.read('exchangeId'),
+    message: json.readBytes('message'),
+  );
+
+  /// Which exchange the [PairFinishAsk] ends.
+  final String exchangeId;
+
+  /// The console's message of the exchange. Anybody may see it.
+  final Uint8List message;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'exchangeId': exchangeId,
+    'message': base64Encode(message),
+  };
+
+  @override
+  List<Object?> get props => [exchangeId, message];
+}
+
+/// A device that shows that it has the code, and asks to be paired.
+class PairFinishAsk extends WireValue {
+  /// Creates a [PairFinishAsk].
   const new({
-    required this.code,
+    required this.exchangeId,
+    required this.proof,
     required this.deviceName,
     required this.installId,
   });
 
-  /// Reads a [PairAsk].
+  /// Reads a [PairFinishAsk].
   factory fromJson(Map<String, Object?> json) {
     final deviceName = json.read<String>('deviceName');
     if (deviceName.length > kMaxDeviceNameLength) {
       throw const CompanionFormatException('deviceName');
     }
-    return PairAsk(
-      code: json.read('code'),
+    return PairFinishAsk(
+      exchangeId: json.read('exchangeId'),
+      proof: json.readBytes('proof'),
       deviceName: deviceName,
       installId: json.read('installId'),
     );
   }
 
-  /// The code the player read on the console.
-  final String code;
+  /// The one of the [PairStarted].
+  final String exchangeId;
+
+  /// The app's proof that it has the code.
+  final Uint8List proof;
 
   /// What the console calls the device, at most [kMaxDeviceNameLength]
   /// characters.
@@ -126,26 +187,58 @@ class PairAsk extends WireValue {
 
   @override
   Map<String, Object?> toJson() => {
-    'code': code,
+    'exchangeId': exchangeId,
+    'proof': base64Encode(proof),
     'deviceName': deviceName,
     'installId': installId,
   };
 
   @override
-  List<Object?> get props => [code, deviceName, installId];
+  List<Object?> get props => [exchangeId, proof, deviceName, installId];
 
   @override
-  String toString() => 'PairAsk($deviceName)';
+  String toString() => 'PairFinishAsk($deviceName)';
 }
 
-/// The console's answer to a [PairAsk].
-sealed class PairReply extends WireValue {
-  /// Creates a [PairReply].
+/// The console's answer to a [PairFinishAsk].
+sealed class PairFinishReply extends WireValue {
+  /// Creates a [PairFinishReply].
   const new();
 }
 
+/// The device had the code.
+final class PairFinished extends PairFinishReply {
+  /// Creates a [PairFinished].
+  const new({required this.proof, required this.accepted});
+
+  /// Reads a [PairFinished].
+  factory fromJson(Map<String, Object?> json) => PairFinished(
+    proof: json.readBytes('proof'),
+    accepted: json.readObject('accepted', PairAccepted.fromJson),
+  );
+
+  /// The console's proof that it has the code too. Without it the rest came
+  /// from somebody else.
+  final Uint8List proof;
+
+  /// What the device gets.
+  final PairAccepted accepted;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'proof': base64Encode(proof),
+    'accepted': accepted.toJson(),
+  };
+
+  @override
+  List<Object?> get props => [proof, accepted];
+
+  @override
+  String toString() => 'PairFinished($accepted)';
+}
+
 /// The device is paired.
-final class PairAccepted extends PairReply {
+class PairAccepted extends WireValue {
   /// Creates a [PairAccepted].
   const new({
     required this.consoleName,
@@ -184,7 +277,8 @@ final class PairAccepted extends PairReply {
 }
 
 /// The device is not paired. Its body is a [RouteRefusal].
-final class PairRefused extends PairReply {
+final class PairRefused extends WireValue
+    implements PairStartReply, PairFinishReply {
   /// Creates a [PairRefused].
   const new(this.reason);
 

@@ -105,6 +105,9 @@ class ScriptedNetwork implements ConsoleLinkClient {
   /// Holds the next [hello] back until it completes.
   Completer<void>? stall;
 
+  /// Holds the next [pair] back until it completes.
+  Completer<void>? stallPair;
+
   /// Holds the next [open] back until it completes.
   Completer<void>? stallOpen;
 
@@ -128,6 +131,9 @@ class ScriptedNetwork implements ConsoleLinkClient {
     required String deviceName,
     required String installId,
   }) async {
+    final waiting = stallPair;
+    stallPair = null;
+    await waiting?.future;
     final console = _at(address);
     if (code != '123456') throw const WrongCode();
     console

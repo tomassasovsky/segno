@@ -53,6 +53,7 @@ class CompanionRepository {
   late final PairingCodes _codes = PairingCodes(
     random: _random,
     now: _now,
+    newId: () => _hex(16),
     onChanged: _publish,
   );
   late final String _consoleBoot = _hex(8);
@@ -109,6 +110,7 @@ class CompanionRepository {
     await load();
     _startFailed = false;
     _change(enabled: enabled);
+    if (!enabled) _codes.endExchanges();
     _publish();
     await Future.wait([_save(), _settle()]);
   }
@@ -255,10 +257,27 @@ class CompanionRepository {
 
   // The devices.
 
-  Future<PairReply> _pair(PairAsk ask, {required String address}) async {
-    if (_codes.refusalOf(ask, address: address) case final refusal?) {
-      return PairRefused(refusal);
-    }
+  PairStartReply _startPairing(PairStartAsk ask, {required String address}) {
+    // Until the port is free, somebody may still knock.
+    if (_leaving != null) return const PairRefused(.pairingClosed);
+    return _codes.start(
+      ask,
+      address: address,
+      certificateDer: _settings.certificate!.der,
+    );
+  }
+
+  Future<PairFinishReply> _finishPairing(PairFinishAsk ask) async {
+    if (_codes.code == null) return const PairRefused(.pairingClosed);
+    final exchange = _codes.finish(ask);
+    if (exchange == null) return const PairRefused(.wrongCode);
+    final accepted = exchange.accepted ??= _accept(ask);
+    await _save();
+    return PairFinished(proof: exchange.proof, accepted: accepted);
+  }
+
+  /// Makes the device of [ask] a paired one, with a new token.
+  PairAccepted _accept(PairFinishAsk ask) {
     final token = base64UrlEncode(_bytes(32));
     final others = [
       for (final device in _settings.devices)
@@ -276,7 +295,6 @@ class CompanionRepository {
     );
     _change(devices: [...others, device]);
     _publish();
-    await _save();
     return PairAccepted(
       consoleName: consoleName,
       deviceId: device.id,
@@ -364,8 +382,12 @@ class _Requests implements CompanionRequests {
   );
 
   @override
-  Future<PairReply> pair(PairAsk ask, {required String address}) =>
-      _repository._pair(ask, address: address);
+  PairStartReply startPairing(PairStartAsk ask, {required String address}) =>
+      _repository._startPairing(ask, address: address);
+
+  @override
+  Future<PairFinishReply> finishPairing(PairFinishAsk ask) =>
+      _repository._finishPairing(ask);
 
   @override
   Future<String?> deviceOf(String token) async => _repository._deviceOf(token);

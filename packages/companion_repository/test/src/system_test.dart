@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_repository/companion_repository.dart';
 import 'package:companion_server_client/companion_server_client.dart';
+import 'package:pairing_crypto/pairing_crypto.dart';
 import 'package:test/test.dart';
 
 import '../helpers/rig.dart';
@@ -19,9 +20,11 @@ void main() {
     late List<String> log;
     late CompanionRepository repository;
     late HttpClient http;
+    late FakeDeviceStore store;
 
     setUp(() async {
       console = ScriptedConsole();
+      store = FakeDeviceStore();
       client = _FreePort();
       log = [];
       http = HttpClient()
@@ -33,7 +36,7 @@ void main() {
         );
       repository = CompanionRepository(
         server: client,
-        store: FakeDeviceStore(),
+        store: store,
         consoleName: 'Segno',
         log: log.add,
       )..attach(console);
@@ -49,22 +52,39 @@ void main() {
 
     Uri uri(String path) => Uri.parse('http://127.0.0.1:${client.port}$path');
 
+    Future<Map<String, Object?>> post(String path, WireValue ask) async {
+      final request = await http.postUrl(uri(path));
+      request.write(CompanionCodec.encode(ask));
+      final response = await request.close();
+      final body = await utf8.decodeStream(response);
+      expect(response.statusCode, HttpStatus.ok);
+      return CompanionCodec.decodeBody(body);
+    }
+
     Future<PairAccepted> pair() async {
       repository.openPairing();
-      final request = await http.postUrl(uri('/pair'));
-      request.write(
-        CompanionCodec.encode(
-          PairAsk(
-            code: repository.state.code!,
+      final exchange = PairingExchange(
+        .app,
+        code: repository.state.code!,
+        certificateDer: store.saved.certificate!.der,
+      );
+      final started = PairStarted.fromJson(
+        await post('/pair/start', PairStartAsk(exchange.message)),
+      );
+      final proofs = exchange.finish(started.message);
+      final finished = PairFinished.fromJson(
+        await post(
+          '/pair/finish',
+          PairFinishAsk(
+            exchangeId: started.exchangeId,
+            proof: proofs.mine,
             deviceName: "Ana's tablet",
             installId: 'tablet',
           ),
         ),
       );
-      final response = await request.close();
-      final body = await utf8.decodeStream(response);
-      expect(response.statusCode, HttpStatus.ok);
-      return PairAccepted.fromJson(CompanionCodec.decodeBody(body));
+      expect(proofs.isTheirs(finished.proof), isTrue);
+      return finished.accepted;
     }
 
     Future<_Link> open(String token) async => _Link(

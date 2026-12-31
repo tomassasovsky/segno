@@ -8,7 +8,7 @@ of it is written here.
 
 It is a support package. It does no I/O and keeps no codes, timers or ids:
 those belong to `companion_repository`, which makes the console's certificate
-with it, and to `console_link_client`. The exchange is not used yet.
+with it, and to `console_link_client`.
 
 ## Usage
 

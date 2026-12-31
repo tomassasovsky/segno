@@ -3519,7 +3519,7 @@
     "companionTitle": "Teléfonos y tabletas",
     "companionAllow": "Permitir teléfonos y tabletas",
     "companionAllowHelp": "Necesitan la app Segno y la misma red que esta consola.",
-    "companionExplain": "Un dispositivo vinculado puede cambiar la mezcla, los efectos y la sesión, y copiar tus grabaciones. El código deja afuera los teléfonos de otros. No oculta lo que se envía, así que usá una red de confianza.",
+    "companionExplain": "Un dispositivo vinculado puede cambiar la mezcla, los efectos y la sesión, y copiar tus grabaciones. El código deja afuera los teléfonos de otros, y todo lo que se envía va cifrado.",
     "companionStarting": "Iniciando…",
     "companionFailed": "Los teléfonos y las tabletas no pueden conectarse: la consola no pudo abrir su puerto de red.",
     "companionAddress": "Dirección",

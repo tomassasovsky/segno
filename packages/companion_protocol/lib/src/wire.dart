@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:equatable/equatable.dart';
 
 /// A value that goes over the link as a JSON object.
@@ -15,7 +18,7 @@ class CompanionFormatException implements Exception {
   const new(this.what);
 
   /// The field or the part that is wrong. Never its content, which can be a
-  /// pairing code or a token.
+  /// proof or a token.
   final String what;
 
   @override
@@ -40,6 +43,15 @@ extension WireFields on Map<String, Object?> {
   /// The number [key], or null when it is missing.
   double? readDoubleOrNull(String key) =>
       this[key] == null ? null : readDouble(key);
+
+  /// The bytes [key], which go over the link as base64.
+  Uint8List readBytes(String key) {
+    try {
+      return base64Decode(read(key));
+    } on FormatException {
+      throw CompanionFormatException(key);
+    }
+  }
 
   /// The value of [values] that [key] names.
   T readEnum<T extends Enum>(String key, List<T> values) {

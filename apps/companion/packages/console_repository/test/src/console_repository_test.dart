@@ -427,6 +427,34 @@ void main() {
         });
       });
 
+      test('stays with a console that was chosen meanwhile', () {
+        inFakeTime((rig) {
+          final late = rig.network.stallPair = Completer();
+          rig.network.consoles[_elsewhere] = ScriptedConsole(
+            rig,
+            id: 'console-2',
+            name: 'Rehearsal',
+          );
+          unawaited(
+            rig.app.pair(_elsewhere, code: '123456', deviceName: 'Tablet'),
+          );
+          rig
+            ..wait(400)
+            ..link();
+
+          late.complete();
+          rig.wait(400);
+
+          expect(rig.app.state.link, ConsoleLinkStatus.online);
+          expect(rig.app.state.console?.id, 'console-1');
+          expect(rig.app.state.known.map((console) => console.id), [
+            'console-1',
+            'console-2',
+          ]);
+          expect(rig.tokens.tokens['console-2'], 'token of install-1');
+        });
+      });
+
       test('says who did not take the code', () {
         inFakeTime((rig) {
           expect(

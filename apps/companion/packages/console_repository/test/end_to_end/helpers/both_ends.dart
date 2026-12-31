@@ -265,8 +265,12 @@ class _Requests implements CompanionRequests {
   }
 
   @override
-  Future<PairReply> pair(PairAsk ask, {required String address}) =>
-      _console.pair(ask, address: address);
+  PairStartReply startPairing(PairStartAsk ask, {required String address}) =>
+      _console.startPairing(ask, address: address);
+
+  @override
+  Future<PairFinishReply> finishPairing(PairFinishAsk ask) =>
+      _console.finishPairing(ask);
 
   @override
   Future<String?> deviceOf(String token) => _console.deviceOf(token);
