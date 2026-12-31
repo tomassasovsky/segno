@@ -33,7 +33,7 @@ new IntersectionObserver((es,o)=>{if(!es[0].isIntersecting)return;o.disconnect()
 const parts=[...document.querySelectorAll('main>section')],low=matchMedia('(max-height:620px)');
 const here=()=>parts.reduce((a,p,i)=>Math.abs(p.getBoundingClientRect().top)<Math.abs(parts[a].getBoundingClientRect().top)?i:a,0);
 let last=0,moved=0,goal=0,way=0,sum=0,used=false,recent=[],peak=0,floor=Infinity;
-addEventListener('wheel',e=>{if(e.ctrlKey||low.matches||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;e.preventDefault();
+addEventListener('wheel',e=>{if(e.ctrlKey||low.matches||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;e.preventDefault();if(!e.deltaY)return;
   const now=e.timeStamp,y=e.deltaY*(e.deltaMode===1?18:e.deltaMode===2?innerHeight:1),gap=now-last;
   if(gap<150&&Math.sign(y)===-way&&Math.abs(y)<4)return; // fingers roll back a little as they leave
   const pause=gap>400||gap>150&&Math.abs(y)>=recent.at(-1)*.9||Math.sign(y)!==way;last=now;way=Math.sign(y);
