@@ -346,6 +346,7 @@ typedef struct le_pr_manifest {
   uint32_t perf_arm_fx_clock;
   const le_json_value* arm_tracks;    /* armSnapshot.tracks array, or NULL */
   const le_json_value* disarm_tracks; /* disarmSnapshot.tracks array, or NULL */
+  const le_json_value* arm_track_chains; /* armSnapshot.trackChains, or NULL */
   const le_json_value* layers;        /* layers array, or NULL */
   /* The capture lost facts to a full log ring (SEG-50): no stem of it can be
    * trusted, and every one fails. */
@@ -485,6 +486,7 @@ static int32_t le_pr_load_manifest(const char* dir, char** out_text,
    * PERF_ARMED fact in events.log supplies it (#262). le_pr_fill_perf_armed
    * populates perf_arm_* after the log is loaded. */
   out->arm_tracks = arm != NULL ? le_json_get(arm, "tracks") : NULL;
+  out->arm_track_chains = arm != NULL ? le_json_get(arm, "trackChains") : NULL;
   const le_json_value* disarm = le_json_get(root, "disarmSnapshot");
   out->disarm_tracks = disarm != NULL ? le_json_get(disarm, "tracks") : NULL;
   out->layers = le_json_get(root, "layers");
@@ -2491,10 +2493,12 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
 /* Renders capture frames [f0, f0 + n) of [build]'s stem into out[0..n),
  * going on from where the previous call stopped (calls cover the capture in
  * order). With [heard_out], it notes each frame whose material is a heard
- * image. [runs] only from the clean pass. */
+ * image, and with [stopped_out] each at which the track has stopped sounding:
+ * where a Stop's fade-out ends, or a Cut or Clear ends it at once. [runs] only
+ * from the clean pass. */
 static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
                                int32_t n, float* out, le_pr_gate_runs* runs,
-                               uint8_t* heard_out) {
+                               uint8_t* stopped_out, uint8_t* heard_out) {
   const float gate_step = build->gate_step;
   const int32_t gate_min = build->gate_min;
   float play_gain = build->play_gain;
@@ -2506,6 +2510,7 @@ static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
   int entered = build->entered;
   le_pr_bridge_run* const bridge = &build->bridge;
   for (uint64_t f = f0; f < f0 + (uint64_t)n; ++f) {
+    const int sounded = play_gain > 0.0f || tail_gain > 0.0f;
     while (seg_index + 1 < build->segment_count &&
           build->segments[seg_index + 1].start_frame <= f) {
       seg_index++;
@@ -2542,6 +2547,9 @@ static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
     }
     play_gain = le_gate_step(play_gain, audible ? 1.0f : 0.0f, gate_step);
     tail_gain = le_gate_step(tail_gain, 0.0f, gate_step);
+    if (stopped_out != NULL) {
+      stopped_out[f - f0] = sounded && !audible && tail_gain == 0.0f;
+    }
     float x = 0.0f;
     if (audible) {
       if (seg->snap_in != LE_PR_SNAP_NEXT || f != seg->start_frame) {
@@ -2844,7 +2852,8 @@ static void le_pr_seed_channels(le_fx_state* fx, const le_json_value* effects,
  * the lane, the track-addressed LE_CMD_SET_MUTE and LE_CMD_SET_OUTPUT_MASK,
  * which map to lane 0, and the track gain LE_CMD_SET_VOLUME, which scales
  * every lane — engine_process.c). The Track stage chain (le_fx_bus) the
- * lanes sum into is not replayed (its commands are manifest-only). The
+ * lanes sum into is not in a lane's stem: the track's heard stem has it
+ * (le_pr_track_stage_render). The
  * track's transport arrives through `dry`, which replays every logged Stop
  * and Play (322/323, the snapshot source's included, #1170) with their play
  * and tail fades: content presence is this render's only audibility gate
@@ -2906,6 +2915,165 @@ static void le_pr_tempo_apply(le_fx_tempo* t, const le_log_command* cmd,
   t->den = cmd->fx_tempo_log.den;
 }
 
+/* The state a chain runs on from capture frame 0: [chain] as the arm held
+ * it, its entries' [effects] (their channel handling and racks), the hop
+ * seed and number of the live owner it stands for, and its musical time in
+ * [tempo]. NULL when it could not be allocated, or a slot's buffers. */
+static le_fx_state* le_pr_chain_open(const le_pr_manifest* m,
+                                     const le_pr_log_entry* log, int log_count,
+                                     const le_pr_fx_chain* chain,
+                                     const le_json_value* effects,
+                                     le_fx_tempo* tempo, int32_t hop_seed,
+                                     uint32_t owner_id) {
+  le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
+  if (fx == NULL) return NULL;
+  /* Set BEFORE any octaver's hop counter is seeded from it. */
+  fx->hop_seed = hop_seed;
+  fx->owner_id = owner_id;
+  /* The owner's FX clock at capture frame 0 (#941), so arm-time resets
+   * anchor octaver hops where the live chain did. */
+  fx->clock = m->perf_arm_fx_clock;
+  fx->clocked = 1;
+  le_pr_tempo_init(tempo, m);
+  fx->tempo = tempo;
+  le_pr_tempo_at_zero(tempo, m, log, log_count);
+  /* Seed the enable-crossfade runtime SETTLED at each slot's effective arm
+   * bit, as the wet cache does (le_fx_frozen_state_init): a calloc'd zero
+   * state would fade the whole chain in over the ramp window at frame 0, and
+   * an enabled seed on a slot the arm marks disabled would fade an effect out
+   * that was never heard. */
+  for (int s = 0; s < LE_FX_MAX; ++s) {
+    le_fx_enable_seed_at(fx, s, chain->chain_enabled && chain->enabled[s]);
+  }
+  /* Each entry's channel handling and the rack edges, as the live owner had
+   * them at arm: a rack's level reaches the stem. */
+  le_pr_seed_channels(fx, effects, chain->count);
+  int ok = 1;
+  for (int s = 0; s < chain->count; ++s) {
+    if (chain->type[s] == LE_FX_NONE) continue;
+    ok &= le_pr_arm_slot(fx, s, chain->type[s], chain->params[s],
+                         m->sample_rate);
+    /* An effect engaged at arm had been running when the performer heard
+     * it: it starts in its steady state (le_fx_state::steady). One engaged
+     * during the capture replays its logged reset and starts from power-on,
+     * as it did live. */
+    if (chain->chain_enabled && chain->enabled[s]) {
+      fx->steady |= (uint64_t)1 << s;
+    }
+  }
+  if (ok) return fx;
+  le_fx_state_free_buffers(fx);
+  free(fx);
+  return NULL;
+}
+
+/* Applies a logged change of the chain [channel]'s lane [lane] runs, or of
+ * the track's own (LE_PLOG_LANE_TRACK), to [chain] and its state [fx]; an
+ * entry of anything else changes nothing. Returns 0 when a slot's buffers
+ * could not be allocated. */
+static int le_pr_chain_event(le_fx_state* fx, le_pr_fx_chain* chain,
+                             const le_pr_log_entry* entry, int32_t channel,
+                             int32_t lane, int32_t sample_rate) {
+  const le_log_command* cmd = &entry->cmd;
+  int ok = 1;
+  switch (cmd->code) {
+    case LE_CMD_SET_LANE_FX:
+      if (cmd->fx.channel == channel && cmd->fx.lane == lane &&
+          cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX) {
+        /* Mirrors le_engine_set_lane_fx's control-side behavior
+         * (engine_commands.c: le_fx_prepare_entry), not just the
+         * audio-thread ring handler: a REAL type change silently reseeds
+         * that slot's default params via a direct atomic write, with NO
+         * corresponding events.log entry (defaults are seeded before the
+         * LE_CMD_SET_LANE_FX ring command is even posted, and only the
+         * type change itself is logged) — replaying just the type swap
+         * without also reseeding defaults here would leave this render
+         * holding stale params the live engine never actually used past
+         * this instant. Guarded on an ACTUAL change, matching
+         * le_fx_prepare_entry's own `!= type` check (a reorder back to
+         * the same type must not wipe a listener's tweaks). */
+        if (chain->type[cmd->fx.index] != cmd->fx.type) {
+          le_fx_defaults(cmd->fx.type, chain->params[cmd->fx.index]);
+          /* D-ENSEED mirror: an ACTUAL type change also re-seeds the
+           * slot's enabled flag to 1 on the control side (silently, like
+           * the defaults — no events.log entry of its own). */
+          chain->enabled[cmd->fx.index] = 1;
+        }
+        chain->type[cmd->fx.index] = cmd->fx.type;
+        ok = le_pr_reset_slot(fx, cmd->fx.index, cmd->fx.type, sample_rate);
+      }
+      break;
+    case LE_CMD_SET_LANE_FX_COUNT:
+      if (cmd->fxcount.channel == channel && cmd->fxcount.lane == lane) {
+        int32_t count = cmd->fxcount.count;
+        if (count < 0) count = 0;
+        if (count > LE_FX_MAX) count = LE_FX_MAX;
+        /* D-ENSEED mirror (le_fx_seed_entering_slots): a slot entering
+         * the active window re-seeds enabled=1, silently, like the
+         * defaults above. */
+        for (int32_t s = chain->count; s < count; ++s) {
+          chain->enabled[s] = 1;
+        }
+        chain->count = count;
+        const int32_t pre = cmd->fxcount.pre_count;
+        chain->pre = pre < 0 ? 0 : pre > count ? count : pre;
+        le_pr_chan_any(fx, count);
+      }
+      break;
+    case LE_PLOG_LANE_FX_ENTRY:
+      if (cmd->fx_entry_log.channel == channel &&
+          cmd->fx_entry_log.lane == (uint8_t)lane) {
+        ok = le_pr_apply_entry(fx, chain, cmd, sample_rate);
+        chain->recipe_end = entry->frame + 1;
+        le_pr_chan_any(fx, chain->count);
+      }
+      break;
+    case LE_PLOG_SET_LANE_FX_PARAM:
+      if (cmd->fx.channel == channel && cmd->fx.lane == lane) {
+        const int32_t index = LE_PLOG_FX_PARAM_INDEX(cmd->fx.index);
+        const int32_t param = LE_PLOG_FX_PARAM_PARAM(cmd->fx.index);
+        if (index >= 0 && index < LE_FX_MAX && param >= 0 &&
+            param < LE_FX_PARAMS) {
+          chain->params[index][param] =
+              le_pr_bits_to_f32((uint32_t)cmd->fx.type);
+        }
+      }
+      break;
+    case LE_PLOG_SET_LANE_FX_ENABLED:
+      if (cmd->fx.channel == channel && cmd->fx.lane == lane &&
+          cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX &&
+          entry->frame >= chain->recipe_end) {
+        chain->enabled[cmd->fx.index] = cmd->fx.type != 0;
+      }
+      break;
+    case LE_PLOG_SET_LANE_FX_CHAIN_ENABLED:
+      if (cmd->lanef.channel == channel && cmd->lanef.lane == lane &&
+          entry->frame >= chain->recipe_end) {
+        chain->chain_enabled = cmd->lanef.value != 0.0f;
+      }
+      break;
+    default:
+      break;
+  }
+  return ok;
+}
+
+/* Each slot's EFFECTIVE enable bit (D-EFFBITS), exactly as the live snapshots
+ * compute them, and their gap rule (snapshot_lane_fx): a slot that is not
+ * processed ([runs] 0: none is) settles at bypass while its bit is 0, so a
+ * later re-entry goes through the clean settled-edge reset as it does live.
+ * They cannot change between log entries. */
+static void le_pr_chain_effective(le_fx_state* fx, const le_pr_fx_chain* chain,
+                                  int runs, int32_t* effective) {
+  for (int s = 0; s < LE_FX_MAX; ++s) {
+    effective[s] = chain->chain_enabled && chain->enabled[s];
+    if ((!runs || s >= chain->count || chain->type[s] == LE_FX_NONE) &&
+        !effective[s]) {
+      le_fx_enable_force_bypass(fx, s);
+    }
+  }
+}
+
 /* A channel's wet pass between blocks (le_pr_wet_open, le_pr_wet_render):
  * its chain and the live state the replay moves, read from the arm
  * snapshot and then the log. */
@@ -2930,10 +3098,7 @@ typedef struct le_pr_wet_run {
   /* A slot whose buffers could not be allocated, at arm or at a logged type
    * change: the stem fails (see le_pr_wet_open). */
   int prepare_failed;
-  /* Per-slot EFFECTIVE enable bits (D-EFFBITS), exactly as snapshot_lane_fx
-   * computes them live. Recomputed only when a replayed log entry lands —
-   * the bits cannot change between log entries. */
-  int32_t effective[LE_FX_MAX];
+  int32_t effective[LE_FX_MAX]; /* le_pr_chain_effective */
   /* The callback's audibility fades (#1400), stepped the way
    * mix_tracks_frame steps them: the lane's mute gain and the track's solo
    * gain scale what the chain sends (tail included), and Cut's stop fades
@@ -3007,66 +3172,24 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
                               0);
   }
 
-  le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
-  if (fx == NULL) {
-    free(w);
-    return NULL;
-  }
-  w->fx = fx;
   /* The live lane's hop-stagger seed (#915; this render reconstructs lane
-   * [lane] of track [channel]), set BEFORE any octaver's hop counter is seeded from
-   * it. EXACT for an octaver that lands during the capture through a logged
-   * command (LE_CMD_SET_LANE_FX): the replay below runs le_fx_entry_reset at
-   * the logged frame the audio thread ran it, so both chains start the counter
-   * from this lane's phase at the same instant. An entry a recipe published
-   * (LE_PLOG_LANE_FX_ENTRY) does the same.
+   * [lane] of track [channel]). EXACT for an octaver that lands during the
+   * capture through a logged command (LE_CMD_SET_LANE_FX): the replay runs
+   * le_fx_entry_reset at the logged frame the audio thread ran it, so both
+   * chains start the counter from this lane's phase at the same instant. An
+   * entry a recipe published (LE_PLOG_LANE_FX_ENTRY) does the same.
    * An octaver already in the chain at arm keeps the live hop schedule (its
-   * heavy ticks follow the clock set below); its signal history is
-   * approximated, like every arm-time slot here (an empty delay ring, a cold
-   * reverb). */
-  fx->hop_seed = le_fx_lane_hop_seed(channel, lane);
-  fx->owner_id = le_fx_lane_owner_id(channel, lane);
-  /* ...and its FX clock at capture frame 0 (#941), so arm-time resets
-   * anchor octaver hops where the live chain did. */
-  fx->clock = m->perf_arm_fx_clock;
-  fx->clocked = 1;
-  le_pr_tempo_init(&w->tempo, m);
-  fx->tempo = &w->tempo;
-  le_pr_tempo_at_zero(&w->tempo, m, log, log_count);
-  /* Seed the enable-crossfade runtime SETTLED at each slot's effective arm
-   * bit, as the wet cache does (le_fx_frozen_state_init): a calloc'd zero
-   * state would fade the whole chain in over the ramp window at frame 0, and
-   * an enabled seed on a slot the arm marks disabled would fade an effect out
-   * that was never heard. */
-  for (int s = 0; s < LE_FX_MAX; ++s) {
-    le_fx_enable_seed_at(fx, s, chain->chain_enabled && chain->enabled[s]);
-  }
-  /* Each entry's channel handling and the rack edges, as the live lane had
-   * them at arm: a rack's level reaches the stem. */
-  le_pr_seed_channels(fx, arm_lane != NULL ? le_json_get(arm_lane, "effects")
-                                           : NULL,
-                      chain->count);
-  for (int s = 0; s < chain->count; ++s) {
-    if (chain->type[s] == LE_FX_NONE) continue;
-    if (!le_pr_arm_slot(fx, s, chain->type[s], chain->params[s],
-                        m->sample_rate)) {
-      w->prepare_failed = 1;
-    }
-  }
-  if (w->prepare_failed) {
+   * heavy ticks follow the clock); its signal history is approximated, like
+   * every arm-time slot here (an empty delay ring, a cold reverb). */
+  w->fx = le_pr_chain_open(m, log, log_count, chain,
+                           le_json_get(arm_lane, "effects"), &w->tempo,
+                           le_fx_lane_hop_seed(channel, lane),
+                           le_fx_lane_owner_id(channel, lane));
+  if (w->fx == NULL) {
     le_pr_wet_close(w);
     return NULL;
   }
-  for (int s = 0; s < LE_FX_MAX; ++s) {
-    w->effective[s] = chain->chain_enabled && chain->enabled[s];
-    /* An effect engaged at arm had been running when the performer heard
-     * it: it starts in its steady state (le_fx_state::steady). One engaged
-     * during the capture replays its logged reset and starts from power-on,
-     * as it did live. */
-    if (w->effective[s] && chain->type[s] != LE_FX_NONE) {
-      fx->steady |= (uint64_t)1 << s;
-    }
-  }
+  le_pr_chain_effective(w->fx, chain, 1, w->effective);
   w->gate_step = le_gate_step_size(m->sample_rate);
   w->mute_gain = 1.0f;
   w->solo_gain = 1.0f;
@@ -3082,11 +3205,24 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
   return w;
 }
 
-/* Ends every tail of [chain], as the callback does (le_fx_state_clear_tails):
- * an empty slot is left alone. */
+/* A block of what a track's lanes send its own chain, the Track stage: their
+ * stereo sum at their pans and mute gains, before the track's gain; the
+ * loudest mute gain among them; and the track's gain and solo gain, which
+ * every lane of it replays alike. */
+typedef struct le_pr_track_feed {
+  float* sum; /* stereo */
+  float* gate;
+  float* gain;
+  float* solo;
+  uint8_t* stopped; /* where the track stops sounding (le_pr_track_render) */
+} le_pr_track_feed;
+
+/* Ends the tails of [chain]'s first [slots] slots, as the callback does
+ * (le_fx_state_clear_tails_range): an empty slot is left alone. A Stop ends
+ * those of the Pre run, a Cut all of them. */
 static void le_pr_cut_tails(le_fx_state* fx, const le_pr_fx_chain* chain,
-                            int32_t sample_rate) {
-  for (int s = 0; s < LE_FX_MAX; ++s) {
+                            int slots, int32_t sample_rate) {
+  for (int s = 0; s < slots; ++s) {
     if (chain->type[s] == LE_FX_NONE) continue;
     le_fx_entry_reset(fx, s, chain->type[s]);
     le_fx_entry_clear_rings(fx, s, sample_rate, chain->type[s]);
@@ -3102,7 +3238,8 @@ static void le_pr_cut_tails(le_fx_state* fx, const le_pr_fx_chain* chain,
  * at unity gain; [heard_l], [heard_r] and [heard] its heard image's sides
  * and where one sounds, or NULL; [active] whether the lane is among the
  * track's active lanes at each frame (le_pr_lane_activity), or NULL for
- * always. A slot that cannot be prepared at a logged type change sets
+ * always; [stopped] where the track stops sounding; [feed] what the track's own chain is fed, to add this lane to, or
+ * NULL. A slot that cannot be prepared at a logged type change sets
  * w->prepare_failed, which fails the stem. */
 static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
                              const le_pr_log_entry* log, int log_count,
@@ -3110,8 +3247,9 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
                              const float* dry, const float* heard_l,
                              const float* heard_r, const uint8_t* heard,
                              const le_pr_gate_runs* runs,
-                             const uint8_t* active, float* wet_out,
-                             float* routed_out) {
+                             const uint8_t* active, const uint8_t* stopped,
+                             float* wet_out,
+                             float* routed_out, le_pr_track_feed* feed) {
   const int32_t lane = w->lane;
   le_pr_fx_chain* const chain = &w->chain;
   le_fx_state* const fx = w->fx;
@@ -3130,87 +3268,11 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
      * per-block) re-read of lane volume/mute/FX state. */
     while (w->log_index < log_count && log[w->log_index].frame <= f) {
       const le_log_command* cmd = &log[w->log_index].cmd;
+      if (!le_pr_chain_event(fx, chain, &log[w->log_index], channel, lane,
+                             m->sample_rate)) {
+        w->prepare_failed = 1;
+      }
       switch (cmd->code) {
-        case LE_CMD_SET_LANE_FX:
-          if (cmd->fx.channel == channel && cmd->fx.lane == lane &&
-              cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX) {
-            /* Mirrors le_engine_set_lane_fx's control-side behavior
-             * (engine_commands.c: le_fx_prepare_entry), not just the
-             * audio-thread ring handler: a REAL type change silently reseeds
-             * that slot's default params via a direct atomic write, with NO
-             * corresponding events.log entry (defaults are seeded before the
-             * LE_CMD_SET_LANE_FX ring command is even posted, and only the
-             * type change itself is logged) — replaying just the type swap
-             * without also reseeding defaults here would leave this render
-             * holding stale params the live engine never actually used past
-             * this instant. Guarded on an ACTUAL change, matching
-             * le_fx_prepare_entry's own `!= type` check (a reorder back to
-             * the same type must not wipe a listener's tweaks). */
-            if (chain->type[cmd->fx.index] != cmd->fx.type) {
-              le_fx_defaults(cmd->fx.type, chain->params[cmd->fx.index]);
-              /* D-ENSEED mirror: an ACTUAL type change also re-seeds the
-               * slot's enabled flag to 1 on the control side (silently, like
-               * the defaults — no events.log entry of its own). */
-              chain->enabled[cmd->fx.index] = 1;
-            }
-            chain->type[cmd->fx.index] = cmd->fx.type;
-            if (!le_pr_reset_slot(fx, cmd->fx.index, cmd->fx.type,
-                                  m->sample_rate)) {
-              w->prepare_failed = 1;
-            }
-          }
-          break;
-        case LE_CMD_SET_LANE_FX_COUNT:
-          if (cmd->fxcount.channel == channel && cmd->fxcount.lane == lane) {
-            int32_t count = cmd->fxcount.count;
-            if (count < 0) count = 0;
-            if (count > LE_FX_MAX) count = LE_FX_MAX;
-            /* D-ENSEED mirror (le_fx_seed_entering_slots): a slot entering
-             * the active window re-seeds enabled=1, silently, like the
-             * defaults above. */
-            for (int32_t s = chain->count; s < count; ++s) {
-              chain->enabled[s] = 1;
-            }
-            chain->count = count;
-            const int32_t pre = cmd->fxcount.pre_count;
-            chain->pre = pre < 0 ? 0 : pre > count ? count : pre;
-            le_pr_chan_any(fx, count);
-          }
-          break;
-        case LE_PLOG_LANE_FX_ENTRY:
-          if (cmd->fx_entry_log.channel == channel &&
-              cmd->fx_entry_log.lane == lane) {
-            if (!le_pr_apply_entry(fx, chain, cmd, m->sample_rate)) {
-              w->prepare_failed = 1;
-            }
-            chain->recipe_end = log[w->log_index].frame + 1;
-            le_pr_chan_any(fx, chain->count);
-          }
-          break;
-        case LE_PLOG_SET_LANE_FX_PARAM:
-          if (cmd->fx.channel == channel && cmd->fx.lane == lane) {
-            const int32_t index = LE_PLOG_FX_PARAM_INDEX(cmd->fx.index);
-            const int32_t param = LE_PLOG_FX_PARAM_PARAM(cmd->fx.index);
-            if (index >= 0 && index < LE_FX_MAX && param >= 0 &&
-                param < LE_FX_PARAMS) {
-              chain->params[index][param] =
-                  le_pr_bits_to_f32((uint32_t)cmd->fx.type);
-            }
-          }
-          break;
-        case LE_PLOG_SET_LANE_FX_ENABLED:
-          if (cmd->fx.channel == channel && cmd->fx.lane == lane &&
-              cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX &&
-              log[w->log_index].frame >= chain->recipe_end) {
-            chain->enabled[cmd->fx.index] = cmd->fx.type != 0;
-          }
-          break;
-        case LE_PLOG_SET_LANE_FX_CHAIN_ENABLED:
-          if (cmd->lanef.channel == channel && cmd->lanef.lane == lane &&
-              log[w->log_index].frame >= chain->recipe_end) {
-            chain->chain_enabled = cmd->lanef.value != 0.0f;
-          }
-          break;
         case LE_CMD_SET_LANE_PAN:
           if (cmd->lanef.channel == channel && cmd->lanef.lane == lane)
             w->pan = cmd->lanef.value;
@@ -3237,11 +3299,11 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
         case LE_CMD_CUT_SOUND:
           w->cut_silenced = 1;
           w->cut_gain = 0.0f; /* at once, as the callback cuts (#1400) */
-          le_pr_cut_tails(fx, chain, m->sample_rate);
+          le_pr_cut_tails(fx, chain, LE_FX_MAX, m->sample_rate);
           break;
         case LE_PLOG_TRACK_TAILS_CUT:
           if (cmd->arg_i == channel) {
-            le_pr_cut_tails(fx, chain, m->sample_rate);
+            le_pr_cut_tails(fx, chain, LE_FX_MAX, m->sample_rate);
           }
           break;
         case LE_CMD_SET_LANE_VOLUME:
@@ -3284,17 +3346,12 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
           break;
       }
       w->log_index++;
-      for (int s = 0; s < LE_FX_MAX; ++s) {
-        effective[s] = chain->chain_enabled && chain->enabled[s];
-        /* Mirror of the live snapshots' gap rule (snapshot_lane_fx): a slot
-         * the chain no longer processes settles at bypass while its
-         * effective bit is 0, so a later re-entry goes through the clean
-         * settled-edge reset exactly as it does live. */
-        if ((s >= chain->count || chain->type[s] == LE_FX_NONE) &&
-            !effective[s]) {
-          le_fx_enable_force_bypass(fx, s);
-        }
-      }
+      le_pr_chain_effective(fx, chain, 1, effective);
+    }
+
+    if (stopped[i]) {
+      le_pr_cut_tails(fx, chain, chain->pre, m->sample_rate);
+      if (feed != NULL) feed->stopped[i] = 1;
     }
 
     int any_solo = 0;
@@ -3319,11 +3376,16 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
       w->solo_gain = le_gate_step(w->solo_gain, solo_target, gate_step);
     }
     if (gates_fade) w->cut_gain = le_gate_step(w->cut_gain, cut_target, gate_step);
+    const float track_gain =
+        w->track_gain * le_fade_tick(&w->fade, m->sample_rate);
+    if (feed != NULL) {
+      feed->gain[i] = track_gain;
+      feed->solo[i] = w->solo_gain;
+    }
     if (!lane_on) {
       /* A lane past the track's lane count is not mixed (#1824): no chain
        * runs and nothing routes, and its mute gain holds, as the
        * callback's lane loop leaves it. The track's gains go on. */
-      (void)le_fade_tick(&w->fade, m->sample_rate);
       w->was_image = 0;
       wet_out[i] = 0.0f;
       continue;
@@ -3386,13 +3448,18 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
                           post_from, chain->count, chain->type, chain->params,
                           effective, heard_mix < 1.0f);
     }
-    const float gain =
-        w->track_gain * le_fade_tick(&w->fade, m->sample_rate) * gate;
+    const float pan = w->pan;
+    const float far = fabsf(pan) >= 1 ? 0 : cosf(fabsf(pan) * 1.57079632679f);
+    /* A lane that is not heard sends nothing on, its tail included. */
+    if (feed != NULL && gate > 0.0f) {
+      feed->sum[2*i] += l * (pan > 0 ? far : 1) * w->mute_gain;
+      feed->sum[2*i+1] += r * (pan < 0 ? far : 1) * w->mute_gain;
+      if (w->mute_gain > feed->gate[i]) feed->gate[i] = w->mute_gain;
+    }
+    const float gain = track_gain * gate;
     l *= gain;
     r *= gain;
     wet_out[i] = 0.5f * (l + r);
-    const float pan = w->pan;
-    const float far = fabsf(pan) >= 1 ? 0 : cosf(fabsf(pan) * 1.57079632679f);
     l *= pan > 0 ? far : 1;
     r *= pan < 0 ? far : 1;
     const uint32_t mask = w->route & w->output_enabled;
@@ -3405,6 +3472,161 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
       if (c / 2 == m->arm_capture_bus) routed_out[2*i + c%2] += value;
       index++;
     }
+  }
+}
+
+/* A track's own chain, its Track stage, between blocks
+ * (le_pr_track_stage_open, le_pr_track_stage_render). */
+typedef struct le_pr_track_stage {
+  le_pr_fx_chain chain;
+  le_fx_state* fx;
+  le_fx_tempo tempo; /* fx->tempo points here */
+  int32_t effective[LE_FX_MAX];
+  int runs; /* the chain holds something: the callback's trk_has_fx */
+  int log_index;
+  int prepare_failed;
+} le_pr_track_stage;
+
+static void le_pr_track_stage_close(le_pr_track_stage* t) {
+  if (t == NULL) return;
+  if (t->fx != NULL) le_fx_state_free_buffers(t->fx);
+  free(t->fx);
+  free(t);
+}
+
+/* [channel]'s entry in the arm snapshot's `trackChains`, or NULL. */
+static const le_json_value* le_pr_arm_track_chain(const le_pr_manifest* m,
+                                                  int32_t channel) {
+  for (int i = 0; i < le_json_length(m->arm_track_chains); ++i) {
+    const le_json_value* entry = le_json_at(m->arm_track_chains, i);
+    if ((int32_t)le_json_number(le_json_get(entry, "channel"), -1) == channel) {
+      return entry;
+    }
+  }
+  return NULL;
+}
+
+/* Whether [channel]'s Track stage ever held an effect: at the arm, or by
+ * the log. */
+static int le_pr_has_track_stage(const le_pr_manifest* m,
+                                 const le_pr_log_entry* log, int log_count,
+                                 int32_t channel) {
+  if (le_json_length(le_json_get(le_pr_arm_track_chain(m, channel),
+                                 "effects")) > 0) {
+    return 1;
+  }
+  for (int i = 0; i < log_count; ++i) {
+    const le_log_command* cmd = &log[i].cmd;
+    if (cmd->code == LE_CMD_SET_LANE_FX && cmd->fx.channel == channel &&
+        cmd->fx.lane == LE_PLOG_LANE_TRACK && cmd->fx.type != LE_FX_NONE) {
+      return 1;
+    }
+    if (cmd->code == LE_PLOG_LANE_FX_ENTRY &&
+        cmd->fx_entry_log.channel == channel &&
+        cmd->fx_entry_log.lane == (uint8_t)LE_PLOG_LANE_TRACK &&
+        cmd->fx_entry_log.type != LE_FX_NONE) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* Reads the chain's switches and whether it runs at all, by the callback's
+ * rule (snapshot_bus_fx's bus_has_fx). */
+static void le_pr_track_stage_settle(le_pr_track_stage* t) {
+  t->runs = t->fx->chan_any != 0;
+  for (int32_t s = 0; s < t->chain.count; ++s) {
+    if (t->chain.type[s] != LE_FX_NONE) t->runs = 1;
+  }
+  le_pr_chain_effective(t->fx, &t->chain, t->runs, t->effective);
+}
+
+/* Sets up [channel]'s Track stage at capture frame 0, or NULL when it cannot
+ * run. A log older than version 30 has none of its changes: the chain stays
+ * as the arm held it. */
+static le_pr_track_stage* le_pr_track_stage_open(const le_pr_manifest* m,
+                                                 const le_pr_log_entry* log,
+                                                 int log_count,
+                                                 int32_t channel) {
+  le_pr_track_stage* t =
+      (le_pr_track_stage*)calloc(1, sizeof(le_pr_track_stage));
+  if (t == NULL) return NULL;
+  const le_json_value* arm = le_pr_arm_track_chain(m, channel);
+  le_pr_fx_chain_init_from_lane(&t->chain, arm);
+  t->fx = le_pr_chain_open(m, log, log_count, &t->chain,
+                           le_json_get(arm, "effects"), &t->tempo,
+                           le_fx_bus_hop_seed(channel),
+                           le_fx_bus_owner_id(channel));
+  if (t->fx == NULL) {
+    le_pr_track_stage_close(t);
+    return NULL;
+  }
+  le_pr_track_stage_settle(t);
+  return t;
+}
+
+/* Renders capture frames [f0, f0 + n) of [channel] as it was heard into
+ * out[0..2n), from what its lanes fed it, as mix_tracks_frame does: with an
+ * empty chain the lanes' sum at the track's gain and solo; otherwise the
+ * chain over the sum, the track's gain between its Pre run and the rest, and
+ * then the lanes' loudest mute gain and the solo. */
+static void le_pr_track_stage_render(le_pr_track_stage* t,
+                                     const le_pr_manifest* m,
+                                     const le_pr_log_entry* log, int log_count,
+                                     int32_t channel, uint64_t f0, int32_t n,
+                                     const le_pr_track_feed* feed,
+                                     float* out) {
+  le_fx_state* const fx = t->fx;
+  for (int32_t i = 0; i < n; ++i) {
+    const uint64_t f = f0 + (uint64_t)i;
+    fx->clock = m->perf_arm_fx_clock + (uint32_t)f;
+    int moved = 0;
+    for (; t->log_index < log_count && log[t->log_index].frame <= f;
+         ++t->log_index) {
+      const le_log_command* cmd = &log[t->log_index].cmd;
+      if (!le_pr_chain_event(fx, &t->chain, &log[t->log_index], channel,
+                             LE_PLOG_LANE_TRACK, m->sample_rate)) {
+        t->prepare_failed = 1;
+      }
+      switch (cmd->code) {
+        case LE_CMD_CUT_SOUND:
+          le_pr_cut_tails(fx, &t->chain, LE_FX_MAX, m->sample_rate);
+          break;
+        case LE_PLOG_TRACK_TAILS_CUT:
+          if (cmd->arg_i == channel) {
+            le_pr_cut_tails(fx, &t->chain, LE_FX_MAX, m->sample_rate);
+          }
+          break;
+        case LE_PLOG_FX_TEMPO:
+          le_pr_tempo_apply(&t->tempo, cmd, fx->clock);
+          break;
+        case LE_PLOG_FX_CHORDS:
+          t->tempo.chords = (uint32_t)cmd->arg_i;
+          break;
+        default:
+          break;
+      }
+      moved = 1;
+    }
+    if (moved) le_pr_track_stage_settle(t);
+    if (feed->stopped[i]) {
+      le_pr_cut_tails(fx, &t->chain, t->chain.pre, m->sample_rate);
+    }
+    float l = feed->sum[2 * i];
+    float r = feed->sum[2 * i + 1];
+    float gate = feed->solo[i];
+    if (t->runs) {
+      const int32_t pre =
+          t->chain.pre < t->chain.count ? t->chain.pre : t->chain.count;
+      fx_apply_chain_with_gain(fx, m->sample_rate, m->sample_rate, &l, &r,
+                               t->chain.count, t->chain.type, t->chain.params,
+                               t->effective, pre, feed->gain[i]);
+      gate *= feed->gate[i];
+    } else {
+      gate *= feed->gain[i];
+    }
+    out[2 * i] = l * gate;
+    out[2 * i + 1] = r * gate;
   }
 }
 
@@ -3729,6 +3951,7 @@ typedef struct le_pr_channel_run {
   float* routed_buf; /* stereo */
   uint8_t* heard_buf;
   uint8_t* active_buf;
+  uint8_t* stopped_buf;
   void* block; /* the one allocation the buffers above point into */
 } le_pr_channel_run;
 
@@ -3773,7 +3996,8 @@ static void le_pr_channel_open(le_pr_channel_run* c, const char* dir,
   }
   const size_t b = LE_PR_BLOCK_FRAMES;
   const int heard = c->heard_l != NULL;
-  c->block = malloc(b * sizeof(float) * (heard ? 6 : 4) + (heard ? b : 0) + b);
+  c->block = malloc(b * sizeof(float) * (heard ? 6 : 4) + (heard ? b : 0) +
+                    2 * b);
   if (c->block == NULL) {
     le_pr_track_close(c->heard_r);
     le_pr_track_close(c->heard_l);
@@ -3791,6 +4015,7 @@ static void le_pr_channel_open(le_pr_channel_run* c, const char* dir,
     c->heard_buf = (uint8_t*)(p + 6 * b);
   }
   c->active_buf = (uint8_t*)(p + (heard ? 6 : 4) * b) + (heard ? b : 0);
+  c->stopped_buf = c->active_buf + b;
   int dry_ok = 0;
   if (atomic_load_explicit(&g_pr_force_dry_write_failure_channel,
                            memory_order_relaxed) != channel) {
@@ -3833,14 +4058,16 @@ static void le_pr_channel_close(le_pr_channel_run* c) {
   memset(c, 0, sizeof(*c));
 }
 
-/* Renders and writes capture frames [f0, f0 + n) of lane [c]'s stems. A
+/* Renders and writes capture frames [f0, f0 + n) of lane [c]'s stems, and
+ * adds the lane to what its track's own chain is fed ([feed], or NULL). A
  * stem that fails here (a write, or a slot a logged type change could not
  * prepare) is dropped and fails the lane. */
 static void le_pr_channel_render(le_pr_channel_run* c, const le_pr_manifest* m,
                                  const le_pr_log_entry* log, int log_count,
-                                 uint64_t f0, int32_t n) {
+                                 uint64_t f0, int32_t n,
+                                 le_pr_track_feed* feed) {
   if (!c->dry_file.open && c->wet == NULL) return; /* nothing left to write */
-  le_pr_track_render(c->dry, f0, n, c->dry_buf, c->runs, NULL);
+  le_pr_track_render(c->dry, f0, n, c->dry_buf, c->runs, c->stopped_buf, NULL);
   /* A lane the track does not mix sounds nothing (#1824). */
   le_pr_lane_activity_render(&c->activity, log, log_count, c->channel, f0, n,
                              c->active_buf);
@@ -3854,12 +4081,14 @@ static void le_pr_channel_render(le_pr_channel_run* c, const le_pr_manifest* m,
   }
   if (c->wet == NULL) return;
   if (c->heard_l != NULL) {
-    le_pr_track_render(c->heard_l, f0, n, c->heard_l_buf, NULL, c->heard_buf);
-    le_pr_track_render(c->heard_r, f0, n, c->heard_r_buf, NULL, NULL);
+    le_pr_track_render(c->heard_l, f0, n, c->heard_l_buf, NULL, NULL,
+                       c->heard_buf);
+    le_pr_track_render(c->heard_r, f0, n, c->heard_r_buf, NULL, NULL, NULL);
   }
   le_pr_wet_render(c->wet, m, log, log_count, c->channel, f0, n, c->dry_buf,
                    c->heard_l_buf, c->heard_r_buf, c->heard_buf, c->runs,
-                   c->active_buf, c->wet_buf, c->routed_buf);
+                   c->active_buf, c->stopped_buf, c->wet_buf, c->routed_buf,
+                   feed);
   if (c->wet->prepare_failed ||
       !le_wav_append(&c->wet_file.w, c->wet_buf, (uint64_t)n)) {
     le_pr_stem_drop(&c->wet_file);
@@ -3878,15 +4107,82 @@ static void le_pr_channel_seal(le_pr_channel_run* c) {
   le_pr_stem_settle(&c->wet_file, c->wet_path);
 }
 
+/* One track's heard stem while the render runs (SEG-362): the track as it
+ * was played, its lanes at their pans through its own chain, for a track
+ * whose Track stage held an effect. Stereo, `stems/heard/track<c>.wav`. */
+typedef struct le_pr_heard_run {
+  int32_t channel;
+  int wanted; /* the track gets one */
+  int ok;     /* and it is on course */
+  le_pr_track_stage* stage;
+  le_pr_stem_file file;
+  char path[LE_PR_FULL_PATH_MAX];
+  le_pr_track_feed feed;
+  float* out; /* stereo */
+  float* block; /* the one allocation the buffers above point into */
+} le_pr_heard_run;
+
+static void le_pr_heard_open(le_pr_heard_run* h, const char* dir,
+                             const le_pr_manifest* m,
+                             const le_pr_log_entry* log, int log_count,
+                             int32_t channel) {
+  memset(h, 0, sizeof(*h));
+  h->channel = channel;
+  snprintf(h->path, sizeof(h->path), "%s/track%d.wav", dir, channel);
+  /* One past the 32-bit WAV sizes could not be sealed: the take's length was
+   * held to its master's, which can be mono. The lane stems stand then. */
+  h->wanted = le_pr_has_track_stage(m, log, log_count, channel) &&
+              m->capture_frames <= le_wav_sealable_frames(2);
+  if (!h->wanted) return;
+  const size_t b = LE_PR_BLOCK_FRAMES;
+  h->block = (float*)malloc(b * 7 * sizeof(float) + b);
+  h->stage = h->block != NULL
+                 ? le_pr_track_stage_open(m, log, log_count, channel)
+                 : NULL;
+  if (h->stage == NULL) return;
+  h->out = h->block;
+  h->feed = (le_pr_track_feed){h->block + 2 * b, h->block + 4 * b,
+                               h->block + 5 * b, h->block + 6 * b,
+                               (uint8_t*)(h->block + 7 * b)};
+  h->ok = le_pr_stem_open(&h->file, h->path, m->sample_rate, 2);
+}
+
+static void le_pr_heard_fail(le_pr_heard_run* h) {
+  le_pr_stem_drop(&h->file);
+  h->ok = 0;
+}
+
+/* Renders and writes the track's next n frames from what its lanes fed. */
+static void le_pr_heard_render(le_pr_heard_run* h, const le_pr_manifest* m,
+                               const le_pr_log_entry* log, int log_count,
+                               uint64_t f0, int32_t n) {
+  le_pr_track_stage_render(h->stage, m, log, log_count, h->channel, f0, n,
+                           &h->feed, h->out);
+  if (h->stage->prepare_failed ||
+      !le_wav_append(&h->file.w, h->out, (uint64_t)n)) {
+    le_pr_heard_fail(h);
+  }
+}
+
+static void le_pr_heard_close(le_pr_heard_run* h) {
+  le_pr_stem_drop(&h->file);
+  le_pr_track_stage_close(h->stage);
+  free(h->block);
+  memset(h, 0, sizeof(*h));
+}
+
 /* Writes `stems/stems.json` (#1824, docs/formats/performance-manifest-
  * format.md): every lane stem this render published, by track and lane, so
- * a reader lists them rather than guessing which lanes a track had, and
+ * a reader lists them rather than guessing which lanes a track had, every
+ * track's heard stem (SEG-362; the list is there with none in it too), and
  * `partial` when a stem it should have is missing or wrong. Written
  * under `.part`, synced and published like a stem. Returns 0 when it could
  * not be written: then there is none, a reader finds no stems, and the
  * render reports every track failed. */
 static int le_pr_write_stem_index(const char* capture_dir,
-                                  const le_pr_channel_run* runs, int count) {
+                                  const le_pr_channel_run* runs, int count,
+                                  const le_pr_heard_run* heard,
+                                  int heard_count) {
   char path[LE_PR_FULL_PATH_MAX];
   char part[LE_PR_FULL_PATH_MAX + 8];
   snprintf(path, sizeof(path), "%s/stems/stems.json", capture_dir);
@@ -3914,6 +4210,17 @@ static int le_pr_write_stem_index(const char* capture_dir,
                    c->channel, c->lane) > 0;
     }
     ok = ok && fputc('}', f) != EOF;
+    first = 0;
+  }
+  ok = ok && fprintf(f, "],\"tracks\":[") > 0;
+  first = 1;
+  for (int i = 0; i < heard_count && ok; ++i) {
+    const le_pr_heard_run* h = &heard[i];
+    partial |= h->wanted && !h->ok;
+    if (!h->file.published) continue;
+    ok = fprintf(f,
+                 "%s{\"channel\":%d,\"heard\":\"stems/heard/track%d.wav\"}",
+                 first ? "" : ",", h->channel, h->channel) > 0;
     first = 0;
   }
   ok = ok && fprintf(f, "]%s}\n", partial ? ",\"partial\":true" : "") > 0 &&
@@ -3971,6 +4278,8 @@ static void le_pr_worker_main(void* arg) {
           ? (le_pr_channel_run*)calloc((size_t)run_count,
                                        sizeof(le_pr_channel_run))
           : NULL;
+  le_pr_heard_run heard[LE_MAX_TRACKS]; /* by channels[] */
+  memset(heard, 0, sizeof(heard));
   float* master_buf =
       runs != NULL
           ? (float*)malloc((size_t)LE_PR_BLOCK_FRAMES * 2 * sizeof(float))
@@ -3991,7 +4300,16 @@ static void le_pr_worker_main(void* arg) {
     /* A new directory's entry is durable once its parent is synced: on a
      * vfat stick it is otherwise written back about 30 s later, and a stick
      * pulled before that loses the stems with it (#1801). Each stem's own
-     * publication syncs dry/ or wet/. */
+     * publication syncs dry/, wet/ or heard/. */
+    char heard_dir[LE_PR_FULL_PATH_MAX];
+    snprintf(heard_dir, sizeof(heard_dir), "%s/stems/heard", r->capture_dir);
+    for (int i = 0; i < channel_count; ++i) {
+      if (!le_pr_has_track_stage(&manifest, log, log_count, channels[i])) {
+        continue;
+      }
+      le_pr_mkdir_recursive(heard_dir);
+      break;
+    }
     char stems_dir[LE_PR_FULL_PATH_MAX];
     snprintf(stems_dir, sizeof(stems_dir), "%s/stems", r->capture_dir);
     le_fs_sync_dir(stems_dir);
@@ -4002,6 +4320,8 @@ static void le_pr_worker_main(void* arg) {
         le_pr_channel_open(&runs[k], r->capture_dir, dry_dir, wet_dir,
                            &manifest, log, log_count, channels[i], l);
       }
+      le_pr_heard_open(&heard[i], heard_dir, &manifest, log, log_count,
+                       channels[i]);
     }
 
     const uint64_t total = manifest.capture_frames;
@@ -4039,9 +4359,19 @@ static void le_pr_worker_main(void* arg) {
                             ? (int32_t)(total - f0)
                             : LE_PR_BLOCK_FRAMES;
       memset(master_buf, 0, (size_t)n * 2 * sizeof(float));
-      for (int i = 0; i < run_count; ++i) {
+      for (int i = 0; i < channel_count; ++i) {
+        if (!heard[i].ok) continue;
+        memset(heard[i].feed.sum, 0, (size_t)n * 2 * sizeof(float));
+        memset(heard[i].feed.gate, 0, (size_t)n * sizeof(float));
+        memset(heard[i].feed.stopped, 0, (size_t)n);
+      }
+      for (int i = 0, k = 0; i < run_count; ++i) {
         le_pr_channel_run* c = &runs[i];
-        le_pr_channel_render(c, &manifest, log, log_count, f0, n);
+        while (channels[k] != c->channel) ++k; /* its track's place */
+        le_pr_channel_render(c, &manifest, log, log_count, f0, n,
+                             heard[k].ok ? &heard[k].feed : NULL);
+        /* A track that lacks a lane is not as it was heard. */
+        if (c->wet == NULL) le_pr_heard_fail(&heard[k]);
         if (c->in_master && !c->ok) {
           /* A channel that fails after some of its audio is in the master
            * (a write, or a slot a logged type change could not prepare)
@@ -4056,6 +4386,11 @@ static void le_pr_worker_main(void* arg) {
         for (int32_t j = 0; j < n; ++j) {
           master_buf[2*j] += c->routed_buf[2*j];
           master_buf[2*j+1] += c->routed_buf[2*j+1];
+        }
+      }
+      for (int i = 0; i < channel_count; ++i) {
+        if (heard[i].ok) {
+          le_pr_heard_render(&heard[i], &manifest, log, log_count, f0, n);
         }
       }
       if (master_file.open) {
@@ -4087,12 +4422,17 @@ static void le_pr_worker_main(void* arg) {
         le_pr_channel_seal(&runs[i]);
         if (runs[i].summed && !runs[i].ok) le_pr_stem_drop(&master_file);
       }
+      for (int i = 0; i < channel_count; ++i) {
+        if (heard[i].ok) heard[i].ok = le_pr_stem_seal(&heard[i].file);
+        le_pr_stem_settle(&heard[i].file, heard[i].path);
+      }
       const int indexed =
-          le_pr_write_stem_index(r->capture_dir, runs, run_count);
-      /* A track succeeds when every one of its lanes does, and the index
-       * names them. */
+          le_pr_write_stem_index(r->capture_dir, runs, run_count, heard,
+                                 channel_count);
+      /* A track succeeds when every one of its lanes does, its heard stem
+       * where it has one, and the index names them. */
       for (int i = 0, k = 0; i < channel_count; ++i) {
-        int ok = indexed;
+        int ok = indexed && (!heard[i].wanted || heard[i].ok);
         for (int32_t l = 0; l < lane_counts[i]; ++l, ++k) ok &= runs[k].ok;
         const int index =
             atomic_load_explicit(&r->track_count, memory_order_relaxed);
@@ -4123,13 +4463,14 @@ static void le_pr_worker_main(void* arg) {
     le_pr_stem_drop(&master_file);
     le_pr_master_close(master);
     for (int i = 0; i < run_count; ++i) le_pr_channel_close(&runs[i]);
+    for (int i = 0; i < channel_count; ++i) le_pr_heard_close(&heard[i]);
   } else if (loaded && run_count == 0) {
     /* A take with no looper track has no stems, and its index says so: a
      * reader tells it from a take that was never rendered. */
     char stems_dir[LE_PR_FULL_PATH_MAX];
     snprintf(stems_dir, sizeof(stems_dir), "%s/stems", r->capture_dir);
     le_pr_mkdir_recursive(stems_dir);
-    if (!le_pr_write_stem_index(r->capture_dir, NULL, 0)) {
+    if (!le_pr_write_stem_index(r->capture_dir, NULL, 0, NULL, 0)) {
       status = LE_ERR_DEVICE;
     }
   }

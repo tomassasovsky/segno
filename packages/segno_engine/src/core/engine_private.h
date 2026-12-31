@@ -2465,6 +2465,7 @@ typedef struct le_perf_capture {
    * arm may already differ from the arm snapshot's. Audio thread only. */
   uint8_t lane_fx_logged[LE_MAX_TRACKS];
   _Static_assert(LE_MAX_LANES <= 8, "lane_fx_logged holds a bit a lane");
+  uint32_t track_fx_logged; /* the same for the Track stage, a bit a track */
 
   /* A second, control-thread-producer instance for the direct-atomic setters
    * that bypass the command ring entirely (FX/monitor params, the limiter,
