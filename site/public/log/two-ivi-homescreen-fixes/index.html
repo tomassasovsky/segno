@@ -63,7 +63,7 @@
 <li><a href="https://github.com/toyota-connected/ivi-homescreen/pull/860">#860</a>: keep the AOT snapshot mapped after engine shutdown</li>
 </ul>
 <h2>Why two engines</h2>
-<p>Flutter can draw several views from one engine, and ivi-homescreen supports that mode. In ivi-homescreen v3.0, only the first view receives input. The readout is the console's only touchscreen, so as a second view of a shared engine it could never be touched. With one engine per view, each engine is bound to its own output by connector name (<code>HDMI-A-1</code>, <code>HDMI-A-2</code>), and touch reaches the right view by the input device's name.</p>
+<p>Flutter can draw several views from one engine, and ivi-homescreen supports that mode. In ivi-homescreen v3.0, only the first view receives input. Both of the console's screens are touchscreens, so a readout drawn as the second view of a shared engine could never be touched. With one engine per view, each engine is bound to its own output by connector name (<code>HDMI-A-1</code>, <code>HDMI-A-2</code>), and touch reaches the right view by the input device's name.</p>
 <p>The two engines talk through the Dart VM they share. Each one publishes a <code>SendPort</code> in the <code>IsolateNameServer</code> under a fixed name and looks up the other's, with no plugin involved. The main screen owns the audio engine and all the state. The readout draws what it is sent and reports touches back.</p>
 <h2>Fix 1: the readout ignored its pixel ratio</h2>
 <p>The readout is a 1024x600 panel, and its view is configured with <code>pixel_ratio = 1.6</code>, so it should lay out at 640x375 logical pixels. It laid out at 1024x600 instead, with <code>devicePixelRatio</code> at 1.0, and everything on it was drawn too small.</p>

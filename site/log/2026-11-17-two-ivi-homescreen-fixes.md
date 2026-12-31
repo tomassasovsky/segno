@@ -13,7 +13,7 @@ That setup turned up two bugs. I've been carrying a patch for each in Segno's Yo
 
 ## Why two engines
 
-Flutter can draw several views from one engine, and ivi-homescreen supports that mode. In ivi-homescreen v3.0, only the first view receives input. The readout is the console's only touchscreen, so as a second view of a shared engine it could never be touched. With one engine per view, each engine is bound to its own output by connector name (`HDMI-A-1`, `HDMI-A-2`), and touch reaches the right view by the input device's name.
+Flutter can draw several views from one engine, and ivi-homescreen supports that mode. In ivi-homescreen v3.0, only the first view receives input. Both of the console's screens are touchscreens, so a readout drawn as the second view of a shared engine could never be touched. With one engine per view, each engine is bound to its own output by connector name (`HDMI-A-1`, `HDMI-A-2`), and touch reaches the right view by the input device's name.
 
 The two engines talk through the Dart VM they share. Each one publishes a `SendPort` in the `IsolateNameServer` under a fixed name and looks up the other's, with no plugin involved. The main screen owns the audio engine and all the state. The readout draws what it is sent and reports touches back.
 
