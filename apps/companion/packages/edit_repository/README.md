@@ -20,6 +20,17 @@ would not fit. Without a listener any more it stops, and leaves nothing behind.
 The player is the one that takes are listened to with, and it plays one thing at
 a time: whoever listens to a take calls `stop` first.
 
+A track can have other pedals than it was recorded with (`setPedals`). The
+console makes its sound, and `nameSound` of the history says what that is
+called. It is stereo, with the lanes at their pans and what the track did in the
+take, as the file of what was heard is, and comes in pieces of 20 seconds:
+
+    <take>/remade/track-0/<name>/0000.wav
+
+A piece is there once it is whole. `render` has the last sound or refuses, and
+`missingSounds` says what it lacks. It has one file open for each recording that
+it reads.
+
 An edit is in a document of its own, `edit-` and the id of its take. One that
 cannot be read is set aside, and `open` says so once.
 

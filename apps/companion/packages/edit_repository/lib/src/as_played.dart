@@ -222,6 +222,7 @@ EditTrack _trackOf(
     channel: channel,
     level: level,
     pan: pan,
+    takePan: pan,
   );
 }
 

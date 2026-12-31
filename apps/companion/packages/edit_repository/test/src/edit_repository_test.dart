@@ -10,6 +10,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:take_player_client/testing.dart';
 
 import '../helpers/grid.dart';
+import '../helpers/remade.dart';
 import '../helpers/takes.dart';
 
 class _MockDocumentStore extends Mock implements DocumentStore;
@@ -145,6 +146,30 @@ void main() {
         expect(opened!.tracks.first.heard, 'stems/heard/track0.wav');
       });
 
+      test('give back changed pedals', () async {
+        final chains = {
+          'loop:0:0': const [
+            EditPedal('a', on: false, values: {0: 0.25, 11: 1}),
+            EditPedal('b'),
+          ],
+          'loop:0:1': const <EditPedal>[],
+          'track:0': const [EditPedal('new-1', look: 'Spring reverb')],
+        };
+        final named = asPlayed(await edits.read(await writeTake()))
+            .remadeAs(['first', 'second'], track: 1);
+        expect(named.tracks[1].takePan, 0.5);
+
+        for (final edit in [
+          named,
+          // The console has not said yet how they sound.
+          named.setPedals(1, chains),
+        ]) {
+          await edits.save(edit);
+
+          expect(await edits.open(edit.source), edit);
+        }
+      });
+
       test('know whether there is one', () async {
         expect(await edits.hasEdit('take-1'), isFalse);
         expect(await edits.open(gridSource), isNull);
@@ -178,9 +203,17 @@ void main() {
       test('set aside what cannot be read, and say so once', () async {
         for (final broken in [
           '{',
-          '{"version": 2}',
-          '{"version": 1, "tracks": [], "columns": "none"}',
-          '{"version": 1, "tracks": [], "columns": []}',
+          '{"version": 1}',
+          '{"version": 2, "tracks": [], "columns": "none"}',
+          '{"version": 2, "tracks": [], "columns": []}',
+          '''
+{"version": 2, "columns": [], "tracks": [{
+  "name": "", "channel": 0, "level": 1, "pan": 0, "takePan": 0, "late": 0,
+  "muted": false, "alone": false, "lanes": [],
+  "pedals": {
+    "chains": {"track:0": [{"slot": "a", "values": {"b": 1}}]}, "before": []
+  }
+}]}''',
         ]) {
           documents.documents['edit-take-1'] = broken;
 

@@ -6,8 +6,9 @@ import 'package:edit_repository/src/edit_source.dart';
 import 'package:edit_repository/src/take_edit.dart';
 
 /// Files of a take that follow each other in time, read a little at a time: a
-/// take can be longer than the memory of a phone. It reads without waiting, so
-/// it is for an isolate.
+/// take can be longer than the memory of a phone. Only the files that it reads
+/// from are open: a remade sound has many, and an app cannot have hundreds
+/// open. It reads without waiting, so it is for an isolate.
 class Recording {
   const new _(this._files, this._takeId);
 
@@ -49,7 +50,10 @@ class Recording {
     for (final file in _files) {
       final start = math.max(from, file.start);
       final end = math.min(from + length, file.start + file.frames);
-      if (start >= end) continue;
+      if (start >= end) {
+        file.close();
+        continue;
+      }
       final Float32List samples;
       try {
         samples = file.read(start - file.start, end - start);
@@ -78,7 +82,7 @@ class Recording {
 /// samples, and its stems do not.
 class _WavFile {
   new _(
-    this._file, {
+    this._path, {
     required this.start,
     required this.channels,
     required this.frames,
@@ -88,6 +92,14 @@ class _WavFile {
 
   factory open(String path, {required int start}) {
     final file = File(path).openSync();
+    try {
+      return _WavFile._read(path, file, start: start);
+    } finally {
+      file.closeSync();
+    }
+  }
+
+  factory _read(String path, RandomAccessFile file, {required int start}) {
     final length = file.lengthSync();
     if (_text(file.readSync(12)) case final riff
         when !riff.startsWith('RIFF') || !riff.endsWith('WAVE')) {
@@ -118,7 +130,7 @@ class _WavFile {
           final there = length - body;
           final bytes = size == 0 || size > there ? there : size;
           return _WavFile._(
-            file,
+            path,
             start: start,
             channels: channels,
             frames: bytes ~/ (channels * sampleBytes),
@@ -130,7 +142,10 @@ class _WavFile {
     }
   }
 
-  final RandomAccessFile _file;
+  final String _path;
+
+  /// The file while it is read from.
+  RandomAccessFile? _file;
 
   /// Its first frame, counted from the start of the first file.
   final int start;
@@ -166,15 +181,19 @@ class _WavFile {
 
   /// Fills [bytes] with what the file has from the frame [from] on.
   void _fill(Uint8List bytes, int from) {
-    _file.setPositionSync(_data + from * channels * _sampleBytes);
+    final file = (_file ??= File(_path).openSync())
+      ..setPositionSync(_data + from * channels * _sampleBytes);
     for (var at = 0; at < bytes.length;) {
-      final read = _file.readIntoSync(bytes, at);
+      final read = file.readIntoSync(bytes, at);
       if (read == 0) throw const FileSystemException('The file got shorter');
       at += read;
     }
   }
 
-  void close() => _file.closeSync();
+  void close() {
+    _file?.closeSync();
+    _file = null;
+  }
 }
 
 String _text(Uint8List bytes) => String.fromCharCodes(bytes);
