@@ -91,6 +91,19 @@ made. Keep these when you change it:
 The captions over the film are timed in `home.js` (`LINES`, in seconds). The
 film has no sound: 35 seconds, wide (1920 x 1080) and tall (864 x 1536).
 
+Sound starts only when the visitor presses something, and stops when they move
+on to another part:
+
+- `media/hear.mp4` is the console playing a whole song, one picture per frame
+  of the music. `SAID`, `START` and `DONE` in `home.js` hold its times, in
+  seconds. An upright screen shows the same film, fitted to the console.
+- `media/fx-*.mp3` are one loop, plain and through one Segno effect each. They
+  run together and only one is heard, so a press changes the sound at once.
+  Each holds the loop three times and the page repeats the middle one, so the
+  silence that a compressed file adds at its ends is never heard.
+- The music is made from library recordings that may not be handed out on
+  their own. Serve only whole mixes here, never one instrument.
+
 ## Asset versions
 
 Every reference to a local asset carries `?v=<hash>`, and nginx caches assets
