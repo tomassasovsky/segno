@@ -81,8 +81,9 @@ made. Keep these when you change it:
   pictures are there.
 - Dash hops in once (`dash.webp`) and then dances in a loop (`dash-dance.webp`,
   four seconds, eight beats). The hop ends where the dance starts, and
-  `dash-still.webp` is the dance's first picture. The dance loads after the film. `HOP` in `home.js` is the
-  length of the hop. With reduced motion he stands still.
+  `dash-still.webp` is the dance's first picture. The dance loads after the
+  film. `HOP` in `home.js` is the length of the hop. With reduced motion he
+  stands still.
 - The words of a part come in when the visitor arrives, not when it loads. Its
   pictures are there before that.
 - A touch surface keeps sending movement for a second after the fingers leave. The
