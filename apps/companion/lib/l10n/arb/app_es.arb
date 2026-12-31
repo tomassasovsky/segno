@@ -438,9 +438,14 @@
     "editUsePartAt": "Usar {part} en {time}",
     "editWithoutPedals": "Sin sus pedales: estaba silenciada cuando tocaste",
     "editDryGetting": "Trayendo {track} de Segno",
-    "editDryRecording": "Espera mientras Segno graba",
+    "editWaitsForRecording": "Espera mientras Segno graba",
     "editDryNeedsConsole": "{track} estaba silenciada aquí. Conéctate a Segno para que entre",
     "editDryBusy": "Hay otra descarga en curso. Haz entrar {track} después",
     "editDryGone": "Segno no tiene el sonido de {track} de este momento",
-    "editDrySpace": "No hay espacio en este dispositivo para el sonido de {track}"
+    "editSoundNoRoom": "No hay espacio en este dispositivo para el sonido de {track}",
+    "editPedalsFailed": "No se pudo hacer el sonido nuevo de {track}",
+    "editPedalsConsoleSpace": "No hay espacio en Segno para el sonido nuevo de {track}",
+    "takesSendNeedsPedals": "Los pedales nuevos necesitan a Segno. Enciéndelo para enviar esto.",
+    "takesSendPedalsFailed": "Segno no pudo hacer el sonido de los pedales nuevos",
+    "takesSendPedalsSpace": "No hay espacio en Segno para el sonido de los pedales nuevos"
 }

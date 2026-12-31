@@ -11,6 +11,9 @@ class const SendState({
   /// Why the last try did not work.
   final SendTrouble? trouble,
 
+  /// Whether what it needs waits until the console has recorded.
+  final bool isWaiting = false,
+
   /// How much comes from the console first, or null when nobody knows.
   final int? bytes,
 
@@ -25,6 +28,7 @@ class const SendState({
     SendStep? step,
     double progress = 0,
     SendTrouble? trouble,
+    bool isWaiting = false,
     int? bytes,
     bool? isThere,
   }) => SendState(
@@ -32,12 +36,21 @@ class const SendState({
     step: step ?? this.step,
     progress: progress,
     trouble: trouble,
+    isWaiting: isWaiting,
     bytes: bytes ?? this.bytes,
     isThere: isThere ?? this.isThere,
   );
 
   @override
-  List<Object?> get props => [kind, step, progress, trouble, bytes, isThere];
+  List<Object?> get props => [
+    kind,
+    step,
+    progress,
+    trouble,
+    isWaiting,
+    bytes,
+    isThere,
+  ];
 }
 
 /// What happens to a take that is sent.
@@ -65,6 +78,15 @@ enum SendTrouble {
 
   /// No track of it is heard.
   silent,
+
+  /// The sound of its changed pedals is not here, and there is no console.
+  pedalsNeedConsole,
+
+  /// The console could not make that sound.
+  pedalsFailed,
+
+  /// The console has no room for it.
+  pedalsConsoleSpace,
 
   /// There was no room for what was made of them.
   noRoom,

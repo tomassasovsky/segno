@@ -294,7 +294,7 @@ def page(*, title: str, description: str, path: str, og_type: str, main: str, ex
 
 <footer class="foot">
   <div class="wrap foot-inner">
-    {from_index(r'(?<=<footer>).*?(?=</footer>)')}
+    <p>Segno is made by <a href="https://aquiles.dev">Tomás Sasovsky</a>.</p>{from_index(r'(?<=<footer>).*?(?=</footer>)')}
   </div>
 </footer>
 </body>

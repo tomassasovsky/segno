@@ -5,6 +5,7 @@ import 'package:edit_repository/src/edit_run.dart';
 import 'package:edit_repository/src/edit_sound.dart';
 import 'package:edit_repository/src/missing_sound.dart';
 import 'package:edit_repository/src/take_edit.dart';
+import 'package:equatable/equatable.dart';
 
 /// What the sounds of changed pedals are to an edit.
 extension RemadeSounds on TakeEdit {
@@ -52,8 +53,13 @@ String _folderOf(TakeEdit edit, int track, String name) =>
 String _pathOf(TakeEdit edit, int track, String name, int piece) =>
     '${_folderOf(edit, track, name)}/${'$piece'.padLeft(4, '0')}.wav';
 
-/// The pieces of the sound [name] that are here.
-Set<int> _piecesOf(TakeEdit edit, int track, String name) {
+/// The pieces of the sound [name] that are here, without those in [broken].
+Set<int> _piecesOf(
+  TakeEdit edit,
+  int track,
+  String name, {
+  Set<String> broken = const {},
+}) {
   if (!_safe.hasMatch(name)) return const {};
   final folder = '${edit.source.folder}/${_folderOf(edit, track, name)}';
   final List<FileSystemEntity> files;
@@ -66,7 +72,7 @@ Set<int> _piecesOf(TakeEdit edit, int track, String name) {
   return {
     for (final file in files)
       if (_piece.firstMatch(file.path.substring(folder.length + 1))
-          case final match?)
+          case final match? when !broken.contains(file.path))
         if (int.parse(match[1]!) case final piece when piece < edit.pieceCount)
           piece,
   };
@@ -128,7 +134,7 @@ Map<String, Set<String>> soundNamesOf(TakeEdit edit) => {
 
 /// Where in the recording of a track a sound of it is heard, and how much of
 /// it. Those of all its sounds are 1 together.
-class SoundShare {
+class SoundShare extends Equatable {
   /// Creates a [SoundShare].
   const new({required this.name, required this.stretch});
 
@@ -137,18 +143,67 @@ class SoundShare {
 
   /// Its frames, both on the way and in the recording.
   final EditRun stretch;
+
+  /// What of [run] is in this share, as loud as both say, or null for nothing.
+  EditRun? of(EditRun run) {
+    final from = math.max(run.from, stretch.from);
+    final to = math.min(run.from + run.length, stretch.from + stretch.length);
+    if (from >= to) return null;
+    final part = run.cut(from - run.from, to - run.from);
+    final share = stretch.cut(from - stretch.from, to - stretch.from);
+    final places = {
+      for (final level in [...part.levels, ...share.levels]) level.at,
+    }.toList()..sort();
+    return EditRun(
+      at: part.at,
+      from: from,
+      length: part.length,
+      dry: run.dry,
+      levels: [
+        for (final at in places)
+          (at: at, gain: part.gainAt(at) * share.gainAt(at)),
+      ],
+    );
+  }
+
+  /// The files of it that are in this share, each with its first frame and its
+  /// length.
+  List<({String path, int start, int length})> filesOf(
+    TakeEdit edit,
+    int track,
+  ) => [
+    for (
+      var start = stretch.from;
+      start < stretch.from + stretch.length;
+      start += edit.pieceFrames
+    )
+      (
+        path: _pathOf(edit, track, name!, start ~/ edit.pieceFrames),
+        start: start,
+        length: math.min(edit.pieceFrames, edit.frames - start),
+      ),
+  ];
+
+  @override
+  List<Object?> get props => [name, stretch];
 }
 
 /// How the sounds of the track at [track] of [edit] share its recording: each
 /// piece is of the last sound that it is here of, and what is of none is as it
-/// was played. With [dry] they are those without the mutes.
+/// was played. With [dry] they are those without the mutes. A file in [broken]
+/// counts as one that is not here.
 ///
 /// A remade sound has nothing around its pieces, so it comes and goes within
 /// them, and between two of them the take is heard.
-List<SoundShare> sharesOf(TakeEdit edit, int track, {required bool dry}) {
+List<SoundShare> sharesOf(
+  TakeEdit edit,
+  int track, {
+  required bool dry,
+  Set<String> broken = const {},
+}) {
   final names = List<String?>.filled(edit.pieceCount, null);
   for (final name in _namesOf(edit, track, dry: dry)) {
-    for (final piece in _piecesOf(edit, track, name)) {
+    for (final piece in _piecesOf(edit, track, name, broken: broken)) {
       names[piece] ??= name;
     }
     if (!names.contains(null)) break;

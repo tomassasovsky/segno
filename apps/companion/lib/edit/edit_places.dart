@@ -20,6 +20,14 @@ extension EditPlaces on TakeEdit {
     return columns.length.toDouble();
   }
 
+  /// The frame of the take that the track at [track] has at [column].
+  int heardFrame(double column, int track) {
+    if (columns.isEmpty) return 0;
+    final index = column.floor().clamp(0, columns.length - 1);
+    final EditColumn(:cells, :length) = columns[index];
+    return cells[track].from + ((column - index).clamp(0, 1) * length).round();
+  }
+
   /// How long [frames] of it take.
   Duration timeOf(int frames) => Duration(
     microseconds: frames * Duration.microsecondsPerSecond ~/ sampleRate,

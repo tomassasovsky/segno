@@ -100,6 +100,7 @@ class _PartsState extends State<_Parts> {
       unawaited(cubit.play(from: column.toDouble()));
     } else {
       context.read<PlayheadCubit>().goTo(column.toDouble());
+      cubit.hearNext(column.toDouble());
     }
   }
 
