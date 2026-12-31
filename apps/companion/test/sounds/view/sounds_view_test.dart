@@ -1,6 +1,7 @@
 import 'package:companion/l10n/l10n.dart';
-import 'package:companion/sounds/board/board_cables.dart';
-import 'package:companion/sounds/board/pedal_picture.dart';
+import 'package:companion/pedals/board/board_cables.dart';
+import 'package:companion/pedals/board/board_speaker.dart';
+import 'package:companion/pedals/board/pedal_picture.dart';
 import 'package:companion/sounds/board/sound_board.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion/sounds/view/level_line.dart';
@@ -333,6 +334,21 @@ void main() {
         );
         await tester.drag(control('Type of Delay'), const Offset(100, 0));
         expect((console.holds.single.turned.last as SetKnob).setting, 1);
+      });
+
+      testWidgets('redraws only the part of the speaker that turns', (
+        tester,
+      ) async {
+        await open(tester);
+        SpeakerPan pan() => tester.widget(find.byType(SpeakerPan));
+        SpeakerLevel level() => tester.widget(find.byType(SpeakerLevel));
+        final (beforePan, beforeLevel) = (pan(), level());
+        console.input(0, name: 'Vocal mic', gain: .7);
+        await tester.pump();
+        await tester.pump();
+        expect(level().gain, .7);
+        expect(level(), isNot(same(beforeLevel)));
+        expect(pan(), same(beforePan));
       });
 
       testWidgets('turns the speaker finer far beside it', (tester) async {
