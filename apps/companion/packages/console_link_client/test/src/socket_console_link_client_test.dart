@@ -786,7 +786,13 @@ void main() {
       });
 
       test('finds $NoSpace on a full disk', () async {
-        answer = send;
+        answer = (request) async {
+          try {
+            await send(request);
+          } on SocketException {
+            // The app hangs up before it has all of the file.
+          }
+        };
         await Link('$to.part').create('/dev/full', recursive: true);
 
         await expectLater(download().last, throwsA(isA<NoSpace>()));
