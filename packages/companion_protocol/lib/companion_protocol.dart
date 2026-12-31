@@ -16,4 +16,5 @@ export 'src/protocol.dart';
 export 'src/route_bodies.dart';
 export 'src/state_keys.dart';
 export 'src/state_value.dart';
+export 'src/take_pedals.dart';
 export 'src/wire.dart' show CompanionFormatException, WireValue;

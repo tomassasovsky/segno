@@ -10,14 +10,28 @@ the app's link client and its repositories under `apps/companion`.
 - `StateValue`, what each key of the console's state holds. `StateKeys` has the
   keys and `BoardPlace` the names of the places pedals are in.
 - The bodies of the HTTP routes: `HelloReply`, `PairAsk`, `PairReply`,
-  `TakeFilesReply` and `RouteRefusal`.
+  `TakeFilesReply`, `TakePedalsReply`, `PedalsAsk`, `TakeBoard`, `RemadeReply`
+  and `RouteRefusal`.
 - `CompanionCodec`, their JSON.
 - `ClockSync` and `LoopAnchor`, to draw a playhead of the console on another
   clock.
 
 The routes, the order of the messages and the rules around them are in
 [the plan](../../docs/plan/2026-12-26-feat-companion-app-plan.md), "Protocol,
-version 1".
+version 1". Those for the pedals of a take are:
+
+- `GET /takes/<id>/pedals?language=es` answers a `TakePedalsReply`, and
+  `POST /takes/<id>/pedals/<track>?language=es` takes a `PedalsAsk` and answers a
+  `TakeBoard`. A `<track>` is a `BoardPlace.text`.
+- `GET /takes/<id>/remade/<track>/<name>` answers a `RemadeReply`. While the
+  console records a take it refuses with `takeRunning`.
+- `GET /takes/<id>/remade/<track>/<name>/<piece>` answers the frames of piece
+  `<piece>`, from 0, of `kRemadePieceSeconds` each: left and right as 32-bit
+  floats, little-endian, without a header. A piece that is not ready is
+  `notFound`.
+
+[The plan for them](../../docs/plan/2026-12-30-feat-pedals-in-edit-plan.md) says
+why.
 
 ## Reading
 
