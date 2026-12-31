@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:companion_server_client/src/guarded_server_socket.dart';
+import 'package:companion_server_client/src/take_downloads.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
@@ -22,6 +23,9 @@ class _FakeSocket extends Fake implements RawSocket {
     if (isReset) throw const OSError('Invalid argument', 22);
     return InternetAddress(_host);
   }
+
+  @override
+  void setRawOption(RawSocketOption option) {}
 
   @override
   bool readEventsEnabled = true;
@@ -239,6 +243,26 @@ void main() {
       // The good connection may still be open.
       expect(seen.where(_isFileOpen).length, lessThanOrEqualTo(1));
     }, testOn: 'mac-os || linux');
+
+    test('has the system send evenly to each device', () async {
+      final socket = await RawServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(socket.close);
+      final seen = <RawSocket>[];
+      final arriving = GuardedServerSocket(_SeenServerSocket(socket, seen))
+          .first;
+      final device = await Socket.connect(socket.address, socket.port);
+      addTearDown(device.destroy);
+      addTearDown((await arriving).destroy);
+
+      // `SO_MAX_PACING_RATE`.
+      final option = seen.single.getRawOption(
+        RawSocketOption.fromInt(1, 47, 0),
+      );
+      expect(option.buffer.asInt32List(), [kDownloadBytesPerSecond]);
+    }, testOn: 'linux');
 
     test('is the socket under it', () async {
       expect((guarded.port, guarded.address), (7346, InternetAddress.anyIPv4));

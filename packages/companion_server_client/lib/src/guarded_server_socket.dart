@@ -2,6 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:companion_server_client/src/raw_socket_adapter.dart';
+import 'package:companion_server_client/src/take_downloads.dart';
+
+/// `SOL_SOCKET` and `SO_MAX_PACING_RATE` of Linux.
+const int _solSocket = 1;
+const int _soMaxPacingRate = 47;
 
 /// How many connections one address may have open.
 ///
@@ -68,12 +73,35 @@ class GuardedServerSocket extends Stream<Socket> implements ServerSocket {
   /// Whether [socket] may go on. It ends one that may not.
   bool _admit(RawSocket socket) {
     final address = _addressOf(socket);
-    if (address == null || _isFull(address)) {
+    if (address == null || _isFull(address) || !_pace(socket)) {
       unawaited(socket.close());
       return false;
     }
     _open[socket] = address;
     return true;
+  }
+
+  /// Has the system send evenly. A device that reads slowly leaves megabytes
+  /// waiting in the system, which would send a part of them at full speed each
+  /// time the device takes some. With those bursts the audio thread woke late
+  /// about once a second, and now and then the sound dropped out (SEG-324).
+  ///
+  /// False when the device has just reset the connection.
+  static bool _pace(RawSocket socket) {
+    // The number is Linux's own. Only a console plays while it sends.
+    if (!Platform.isLinux) return true;
+    try {
+      socket.setRawOption(
+        RawSocketOption.fromInt(
+          _solSocket,
+          _soMaxPacingRate,
+          kDownloadBytesPerSecond,
+        ),
+      );
+      return true;
+    } on Exception {
+      return false;
+    }
   }
 
   /// Whether there is no room for one more of [address]. Nothing says when a

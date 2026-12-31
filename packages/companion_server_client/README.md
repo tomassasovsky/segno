@@ -23,7 +23,10 @@ decides who may connect and what may be read.
   it. A device that takes nothing or says nothing for 6 s is cut.
 - Files leave at `kDownloadBytesPerSecond`, all devices together, because one
   thread that streams memory at full speed slows the console's audio callback.
-  The number is a guess until it is measured on a console.
+  At this speed the console's sound had no dropouts (31 December 2026, SEG-324).
+- On Linux the system sends evenly on each connection, no faster than that. A
+  slow device otherwise gets the waiting data in bursts, and with those the
+  audio thread wakes late.
 - One device has one download, and beside it one piece of a remade sound. The
   newest of each ends the one before.
 - `GuardedServerSocket` limits the open connections, per address and in all, and
