@@ -9,8 +9,5 @@ void check(int result) => result == 1 ? null : _fail();
 Pointer<T> checked<T extends NativeType>(Pointer<T> pointer) =>
     pointer != nullptr ? pointer : _fail();
 
-// Only when memory runs out: no input of a caller leads here.
-// coverage:ignore-start
 Never _fail() =>
     throw StateError(extractBoringSslError() ?? 'BoringSSL failed');
-// coverage:ignore-end
