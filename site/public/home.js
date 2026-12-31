@@ -34,13 +34,16 @@ const parts=[...document.querySelectorAll('main>section')],low=matchMedia('(max-
 const here=()=>parts.reduce((a,p,i)=>Math.abs(p.getBoundingClientRect().top)<Math.abs(parts[a].getBoundingClientRect().top)?i:a,0);
 let last=0,moved=0,goal=0,way=0,sum=0,used=false,recent=[],peak=0,floor=Infinity;
 addEventListener('wheel',e=>{if(e.ctrlKey||low.matches||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;e.preventDefault();
-  const now=e.timeStamp,y=e.deltaY*(e.deltaMode===1?18:e.deltaMode===2?innerHeight:1),gap=now-last,pause=gap>400||gap>150&&Math.abs(y)>=recent.at(-1)*.9||Math.sign(y)!==way;last=now;way=Math.sign(y);
-  if(pause)recent=[];recent=[...recent.slice(-2),Math.abs(y)];const push=recent.reduce((a,b)=>a+b)/recent.length;
+  const now=e.timeStamp,y=e.deltaY*(e.deltaMode===1?18:e.deltaMode===2?innerHeight:1),gap=now-last;
+  if(gap<150&&Math.sign(y)===-way&&Math.abs(y)<4)return; // fingers roll back a little as they leave
+  const pause=gap>400||gap>150&&Math.abs(y)>=recent.at(-1)*.9||Math.sign(y)!==way;last=now;way=Math.sign(y);
+  if(pause)recent=[];recent=[...recent.slice(-2),Math.abs(y)];const push=recent.reduce((a,b)=>a+b)/recent.length,moving=now-moved<600;
   // a trackpad glides on for a second after the fingers leave: speed that grows again is the next swipe
-  if(push<peak*.8)floor=Math.min(floor,push);const again=push>floor*1.5+3;
+  // while the page is still on its way, an uneven swipe is still the same swipe
+  if(moving)peak=floor=push;else if(push<peak*.8)floor=Math.min(floor,push);const again=!moving&&push>floor*2+8;
   const spin=now-moved>800&&push>=50&&push>=peak*.9; // a wheel that keeps turning
   if(pause||again||spin){used=false;sum=0;peak=0;floor=Infinity}
   if(push>peak)peak=push;
-  if(used||now-moved<200)return;sum+=y;if(Math.abs(sum)<15)return;
+  if(used||moving)return;sum+=y;if(Math.abs(sum)<40)return;
   goal=Math.max(0,Math.min(parts.length-1,(now-moved<700?goal:here())+way));used=true;moved=now;parts[goal].scrollIntoView()},{passive:false});
 }
