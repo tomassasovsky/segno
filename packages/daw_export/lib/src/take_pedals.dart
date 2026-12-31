@@ -412,7 +412,9 @@ class _History {
   final List<({int frame, bool on})> _switches = [];
   final List<({int frame, int param, double value})> _settings = [];
 
-  /// The type and the place in its settings of each list that has grown.
+  /// The type and the place in its settings of each list that has grown: the
+  /// lists of the Slicer and of the Room Verb, as `choices` in
+  /// the entry of an engine effect says too.
   static const Map<int, int> _grownLists = {26: 0, 31: 2};
 
   /// Whether it is of [type] and its settings stand at [params].

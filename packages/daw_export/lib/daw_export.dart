@@ -5,7 +5,7 @@ library;
 
 export 'src/als_builder.dart';
 export 'src/automation_thinning.dart';
-export 'src/chain_state.dart' show EffectChannels, kChainSlots;
+export 'src/chain_state.dart' show EffectChannels;
 export 'src/chain_timeline.dart';
 export 'src/daw_project.dart';
 export 'src/device_chain.dart';
