@@ -237,7 +237,7 @@ float WAV the length of the take:
 | `stems/dry/track<c>-lane<l>.wav` | The lane's loop as it played, at unity: its own layers and images, with the overdub passes placed where they were heard (#1808), the Stop and Play fades, Reverse, Speed and Transpose. No volume, mute or effects. Silent wherever the track did not mix the lane (past its logged lane count). |
 | `stems/wet/track<c>-lane<l>.wav` | The same lane after its volume, its effect chain (or its heard image, #1713), its mute, the track's solo, gain and fade, and Cut: what the lane sent to the output, before its pan, folded to mono `(L + R) / 2`. |
 | `stems/wet/master.wav` | Every lane's routed contribution (after its pan and output routing) summed, then the captured destination's output chain, and under Follow output its level and mute. Not written for a take armed before capture destinations (see below). |
-| `stems/heard/track<c>.wav` | For a track whose Track stage (`trackChains`) held an effect at any time of the take (SEG-362): the track as it was heard, **stereo**. Its lanes at their pans, through the Track stage chain, with the track's gain, fade, mute and solo. No output routing, All tracks chain or output chain. |
+| `stems/heard/track<c>.wav` | For a track whose Track stage (`trackChains`) held an effect at any time of the take (SEG-362): the track as it was heard, **stereo**. Its lanes at their pans, through the Track stage chain, with the track's gain, fade, mute and solo. An input the player heard through that chain (events.log 337) is not in it: it is in the input's own recording. A take too long for a stereo file has none. No output routing, All tracks chain or output chain. |
 | `stems/stems.json` | The index of the stems this render published. |
 
 ```jsonc

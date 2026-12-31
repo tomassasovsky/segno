@@ -31,7 +31,7 @@ typedef struct lst_signal {
  * advances, so each take hears the same signals at the same frames. */
 static void lst_pump(le_engine* e, lst_signal* sig, int only, int frames) {
   float in[LST_BLOCK * LST_INPUTS];
-  float out[LST_BLOCK];
+  float out[LST_BLOCK * 2]; /* an engine of up to two outputs */
   while (frames > 0) {
     const int n = frames > LST_BLOCK ? LST_BLOCK : frames;
     for (int i = 0; i < n; ++i) {
