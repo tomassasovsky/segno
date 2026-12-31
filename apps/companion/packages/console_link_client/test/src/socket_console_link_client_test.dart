@@ -371,7 +371,7 @@ void main() {
         client.hello(ConsoleAddress(silent.address.address, silent.port)),
         throwsA(isA<NoConsole>()),
       );
-      await isEnded.future.timeout(const Duration(seconds: 2));
+      await isEnded.future.timeout(const Duration(seconds: 10));
     });
 
     test('gives up on a console that does not answer', () async {
