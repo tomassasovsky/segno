@@ -253,7 +253,8 @@ void main() {
       final socket = _FakeSocket('10.0.0.9')..isRefusing = true;
       under.arriving.add(socket);
 
-      expect((socket.isClosed, admitted), (true, isEmpty));
+      expect(socket.isClosed, isTrue);
+      expect(admitted, isEmpty);
     }, testOn: 'linux');
 
     test('has the system send evenly to each device', () async {
