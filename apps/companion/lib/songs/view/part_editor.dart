@@ -15,8 +15,9 @@ class const PartEditor({
   required final int index,
   super.key,
 }) extends StatelessWidget {
-  /// Narrower than this, the name would have no room beside the buttons.
-  static const double _oneRow = 560;
+  /// Narrower than this, the name would have no room beside the buttons, which
+  /// are longest in Spanish.
+  static const double _oneRow = 690;
 
   void _remove(BuildContext context, SongPart part) {
     final songs = context.read<SongsCubit>()..removePart();

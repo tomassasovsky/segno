@@ -597,6 +597,19 @@ void main() {
       });
     });
 
+    testWidgets('fits the buttons of a part in Spanish on a small phone on its '
+        'side', (tester) async {
+      tester.platformDispatcher.localesTestValue = const [Locale('es')];
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      await open(tester, size: const Size(667, 375));
+      await tester.tap(find.text('Night Bus').first);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PartEditor), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await rest(tester);
+    });
+
     for (final size in const [
       _tablet,
       Size(1024, 768),
