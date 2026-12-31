@@ -4,6 +4,7 @@ import 'package:companion/songs/view/part_editor.dart';
 import 'package:companion/songs/view/song_editor.dart';
 import 'package:companion/songs/view/song_list.dart';
 import 'package:companion/songs/view/song_row.dart';
+import 'package:companion/songs/view/song_text_field.dart';
 import 'package:companion/words/view/part_bar.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/services.dart';
@@ -634,6 +635,33 @@ void main() {
         await rest(tester);
       });
     }
+
+    testWidgets('shows a short name whole on a small phone on its side', (
+      tester,
+    ) async {
+      // The longest button beside it is the one of a song without a session.
+      const song = Song(
+        id: 'Night Bus',
+        name: 'Night Bus',
+        parts: [SongPart(name: 'Verse', bars: 4)],
+      );
+      await open(
+        tester,
+        size: const Size(667, 375),
+        planned: const SongBook(order: ['Night Bus'], songs: [song]),
+      );
+      await tester.tap(find.text('Night Bus').first);
+      await tester.pumpAndSettle();
+
+      final name = tester.state<EditableTextState>(
+        find.descendant(
+          of: find.widgetWithText(SongTextField, 'Night Bus'),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(name.renderEditable.maxScrollExtent, 0);
+      await rest(tester);
+    });
 
     for (final size in const [
       _tablet,
