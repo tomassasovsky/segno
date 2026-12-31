@@ -60,6 +60,7 @@ TakeTrackPedals _track({
   List<RecordedPedal> own = const [],
   bool ownLogged = true,
   bool knowsInputs = true,
+  bool isTogether = true,
 }) => TakeTrackPedals(
   channel: 2,
   lanes: [
@@ -72,6 +73,7 @@ TakeTrackPedals _track({
   ],
   own: own,
   ownLogged: ownLogged,
+  isTogether: isTogether,
 );
 
 void main() {
@@ -293,6 +295,20 @@ void main() {
         [100, 0, 0, -1, 0],
       ]);
       expect(specOf(board, unmuted: true), {...spec, 'unmuted': true});
+    });
+
+    test('leaves out the place of a track whose inputs are together', () {
+      for (final isTogether in [true, false]) {
+        final track = _track(
+          lanes: [
+            [_drive()],
+            [],
+          ],
+          isTogether: isTogether,
+        );
+        final spec = specOf(asked(track, {'loop:2:0': const []}));
+        expect(spec['centred'], isTogether);
+      }
     });
 
     test('a changed knob leaves the channels of the pedal as they were', () {

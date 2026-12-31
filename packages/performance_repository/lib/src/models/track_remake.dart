@@ -61,6 +61,7 @@ class TrackRemake {
   new({
     required this.channel,
     this.isUnmuted = false,
+    this.isCentred = false,
     this.lanes = const [],
     this.effects = const [],
     this.moves = const [],
@@ -75,6 +76,10 @@ class TrackRemake {
 
   /// Whether to leave out the mutes of the track, and the solo of others.
   final bool isUnmuted;
+
+  /// Whether to leave out the pans of its lanes, for who places it anew: a
+  /// track that was at one side has nothing on the other.
+  final bool isCentred;
 
   /// Its lanes that have pedals.
   final List<RemakeLane> lanes;
@@ -96,6 +101,7 @@ class TrackRemake {
   late final String spec = jsonEncode({
     'channel': channel,
     'unmuted': isUnmuted,
+    'centred': isCentred,
     'lanes': [
       for (final RemakeLane(:lane, :isClean, :effects) in lanes)
         {'lane': lane, 'clean': isClean, 'effects': _heard(effects)},

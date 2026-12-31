@@ -112,6 +112,8 @@ class TakeBoards {
       final remake = TrackRemake(
         channel: track.channel,
         isUnmuted: isUnmuted,
+        // The app places it as it does the recorded sound.
+        isCentred: track.isTogether,
         lanes: [
           for (final (i, chain) in pedals.chains.indexed)
             if (chain.lane case final lane?)
