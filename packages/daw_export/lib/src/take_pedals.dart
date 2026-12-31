@@ -104,21 +104,6 @@ abstract final class TakePedalsReader {
   /// whole track.
   static const int _firstOwnVersion = 30;
 
-  /// The version that brought all that was done to those of an input, and when
-  /// it was heard.
-  static const int _firstInputVersion = 31;
-
-  /// `LE_PLOG_INPUT_HEARD`, and the flag in it that says that it opens.
-  static const int _inputHeard = 338;
-  static const int _open = 4;
-
-  /// The first instrument (`LE_MAX_DEVICE_INPUTS`): its clean recording is one
-  /// sum of both sides, so it cannot be heard again as it was.
-  static const int _firstInstrument = 32;
-
-  /// `LE_PERF_RAW_STREAM_BASE`: the stream of input 0's clean recording.
-  static const int _firstCleanStream = 100;
-
   /// The tracks of the take in [captureDir] that held a loop, and the inputs
   /// that can be heard again through other pedals. None when it does not read
   /// or its log is from a newer Segno.
@@ -170,42 +155,19 @@ abstract final class TakePedalsReader {
           ownLogged: version != null && version >= _firstOwnVersion,
           isTogether: track.pan != null,
         ),
-      if (version != null && version >= _firstInputVersion && manifest.isWhole)
-        for (final TakeInput(:input) in timeline.inputs)
-          if (input < _firstInstrument &&
-              manifest.hasStream(_firstCleanStream + input))
-            if (_heard(input, entries, timeline.frames) case final heard
-                when heard.isNotEmpty)
-              TakeInputPedals(
-                input: input,
-                pedals: _pedalsOf(
-                  LaneCodes(input, -2),
-                  entries,
-                  timeline.frames,
-                  heard,
-                  atArm: manifest.ofInput(input),
-                ),
-              ),
+      for (final TakeInput(:input, :sounding, :hasPedals) in timeline.inputs)
+        if (hasPedals)
+          TakeInputPedals(
+            input: input,
+            pedals: _pedalsOf(
+              LaneCodes(input, -2),
+              entries,
+              timeline.frames,
+              sounding,
+              atArm: manifest.ofInput(input),
+            ),
+          ),
     ];
-  }
-
-  /// When [input] was heard.
-  static List<FrameRange> _heard(
-    int input,
-    List<RawLogEntry> entries,
-    int frames,
-  ) {
-    final heard = <FrameRange>[];
-    int? from;
-    for (final RawLogEntry(:frame, :code, :payload) in entries) {
-      if (code != _inputHeard || payload.getUint8(0) != input) continue;
-      final isOpen = payload.getUint8(1) & _open != 0;
-      if (isOpen == (from != null)) continue;
-      if (from != null) heard.add((from: from, to: frame));
-      from = isOpen ? frame : null;
-    }
-    if (from != null) heard.add((from: from, to: frames));
-    return heard;
   }
 
   static List<RecordedPedal> _pedalsOf(
@@ -280,13 +242,6 @@ class _Snapshots {
     _manifest['armSnapshot'],
     'monitors',
   ).where((m) => m['input'] == input).firstOrNull;
-
-  /// Whether all that was done is in the log.
-  bool get isWhole => _manifest['log_overruns'] == null;
-
-  /// Whether the take has a recording of [stream].
-  bool hasStream(int stream) =>
-      _listOf(_manifest, 'parts').any((part) => part['stream'] == stream);
 
   int? inputOf(int channel, int lane) =>
       (atEnd(channel, lane)?['input'] as num?)?.toInt();

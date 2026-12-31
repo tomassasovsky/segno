@@ -155,11 +155,23 @@ class TakeLane {
 @immutable
 class TakeInput {
   /// Creates a [TakeInput].
-  const new({required this.input, required this.name});
+  const new({
+    required this.input,
+    required this.name,
+    this.sounding = const [],
+    this.hasPedals = false,
+  });
 
   /// Zero based, as in the `input-<n>` file names; from 32 up, an instrument.
   final int input;
 
   /// The player's name for it, or `Input N` or `Instrument N`.
   final String name;
+
+  /// When it was heard. Empty as well when the take does not say.
+  final List<FrameRange> sounding;
+
+  /// Whether the take has all of its pedals and its clean recording, so that
+  /// the console can make it again with others.
+  final bool hasPedals;
 }

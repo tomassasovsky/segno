@@ -529,7 +529,6 @@ void main() {
       List<RawLogEntry> log = const [],
       List<int> inputs = const [2],
       List<int> clean = const [2],
-      int version = TakeTimelineReader.newestLogVersion,
       int? lost,
     }) {
       File('${dir.path}/performance.json').writeAsStringSync(
@@ -557,7 +556,7 @@ void main() {
           },
         }),
       );
-      TakeLog.write(dir.path, [TakeLog.armed(), ...log], version: version);
+      TakeLog.write(dir.path, [TakeLog.armed(), ...log]);
     }
 
     List<TakeInputPedals> inputs() =>
@@ -616,8 +615,6 @@ void main() {
 
       // Nobody heard it, or the take does not know.
       live();
-      expect(inputs(), isEmpty);
-      live(log: heard, version: 30);
       expect(inputs(), isEmpty);
       live(log: heard, lost: 3);
       expect(inputs(), isEmpty);
