@@ -4347,25 +4347,41 @@ static int le_pr_write_stem_index(const char* capture_dir,
   return 1;
 }
 
-/* ---- a remake: one track with other pedals (SEG-349) ---- */
+/* ---- a remake: one track, or one input, with other pedals (SEG-349) ---- */
 
-/* Whether [log] entry is a change of a chain of [channel], a lane's or the
- * track's own (le_pr_chain_event reads the same ones). */
-static int le_pr_changes_pedals(const le_log_command* cmd, int32_t channel) {
+/* What a remake makes again: track [index], or input [index]. */
+typedef struct le_pr_remade {
+  int input;
+  int32_t index;
+} le_pr_remade;
+
+/* Whether [log] entry is a change of a chain of [what]: a lane's or the
+ * track's own, or the input's (le_pr_chain_event reads the same ones). */
+static int le_pr_changes_pedals(const le_log_command* cmd, le_pr_remade what) {
+  int32_t channel, lane;
   switch (cmd->code) {
     case LE_CMD_SET_LANE_FX:
     case LE_PLOG_SET_LANE_FX_PARAM:
     case LE_PLOG_SET_LANE_FX_ENABLED:
-      return cmd->fx.channel == channel;
+      channel = cmd->fx.channel;
+      lane = cmd->fx.lane;
+      break;
     case LE_CMD_SET_LANE_FX_COUNT:
-      return cmd->fxcount.channel == channel;
+      channel = cmd->fxcount.channel;
+      lane = cmd->fxcount.lane;
+      break;
     case LE_PLOG_LANE_FX_ENTRY:
-      return cmd->fx_entry_log.channel == channel;
+      channel = cmd->fx_entry_log.channel;
+      lane = (int8_t)cmd->fx_entry_log.lane;
+      break;
     case LE_PLOG_SET_LANE_FX_CHAIN_ENABLED:
-      return cmd->lanef.channel == channel;
+      channel = cmd->lanef.channel;
+      lane = cmd->lanef.lane;
+      break;
     default:
       return 0;
   }
+  return channel == what.index && (lane == LE_PLOG_LANE_INPUT) == what.input;
 }
 
 /* Whether [value] is a whole number of [low] to [high]. */
@@ -4406,10 +4422,20 @@ static int le_pr_check_chain(const le_json_value* chain) {
 
 /* Whether the spec can be played, its moves aside (le_pr_read_move). It can
  * come from another device, unlike the files of the take. */
-static int le_pr_check_spec(const le_json_value* spec) {
-  if (!le_pr_is_index(le_json_get(spec, "channel"), 0, LE_MAX_TRACKS - 1)) {
+static int le_pr_check_spec(const le_json_value* spec, le_pr_remade* what) {
+  const le_json_value* input = le_json_get(spec, "input");
+  const le_json_value* channel = le_json_get(spec, "channel");
+  if ((input != NULL) == (channel != NULL)) return 0;
+  what->input = input != NULL;
+  /* Not an instrument: its raw recording is one channel, the sum of the two
+   * that its pedals played. */
+  if (!le_pr_is_index(what->input ? input : channel, 0,
+                      (what->input ? LE_INSTRUMENT_SOURCE_BASE : LE_MAX_TRACKS) -
+                          1)) {
     return 0;
   }
+  what->index = (int32_t)(what->input ? input : channel)->number_value;
+  if (what->input && !le_pr_check_chain(spec)) return 0;
   const le_json_value* lanes = le_json_get(spec, "lanes");
   if (lanes != NULL &&
       (lanes->type != LE_JSON_ARRAY || le_json_length(lanes) > LE_MAX_LANES)) {
@@ -4429,7 +4455,7 @@ static int le_pr_check_spec(const le_json_value* spec) {
 
 /* Reads one of the spec's moves, `[frame, lane, slot, param, value]`, as the
  * log entry it stands for. Returns 0 when it is not one. */
-static int le_pr_read_move(const le_json_value* move, int32_t channel,
+static int le_pr_read_move(const le_json_value* move, le_pr_remade what,
                            le_pr_log_entry* out) {
   double field[5];
   const le_json_value* at =
@@ -4444,7 +4470,9 @@ static int le_pr_read_move(const le_json_value* move, int32_t channel,
       !(field[3] < LE_FX_PARAMS) || !le_pr_is_setting(field[4])) {
     return 0;
   }
-  const int32_t lane = (int32_t)field[1];
+  if (what.input && field[1] != LE_PLOG_LANE_TRACK) return 0; /* no lanes */
+  const int32_t channel = what.index;
+  const int32_t lane = what.input ? LE_PLOG_LANE_INPUT : (int32_t)field[1];
   const int32_t slot = (int32_t)field[2];
   const int32_t param = (int32_t)field[3];
   const float value = (float)field[4];
@@ -4472,13 +4500,14 @@ static int le_pr_read_move(const le_json_value* move, int32_t channel,
   return 1;
 }
 
-/* Puts the spec's moves in the log in place of what was done to [channel]'s
- * pedals while the take was recorded. */
-static int32_t le_pr_replace_moves(const le_json_value* moves, int32_t channel,
+/* Puts the spec's moves in the log in place of what was done to the pedals of
+ * [what] while the take was recorded. */
+static int32_t le_pr_replace_moves(const le_json_value* moves,
+                                   le_pr_remade what,
                                    le_pr_log_entry** log, int* log_count) {
   int kept = 0;
   for (int i = 0; i < *log_count; ++i) {
-    if (!le_pr_changes_pedals(&(*log)[i].cmd, channel)) {
+    if (!le_pr_changes_pedals(&(*log)[i].cmd, what)) {
       (*log)[kept++] = (*log)[i];
     }
   }
@@ -4493,11 +4522,21 @@ static int32_t le_pr_replace_moves(const le_json_value* moves, int32_t channel,
   int i = 0;
   for (const le_json_value* move = moves != NULL ? moves->first_child : NULL;
        move != NULL; move = move->next_sibling, ++i) {
-    if (!le_pr_read_move(move, channel, &all[kept + i])) return LE_ERR_INVALID;
+    if (!le_pr_read_move(move, what, &all[kept + i])) return LE_ERR_INVALID;
     all[kept + i].ordinal = first + i; /* after what else was on its frame */
   }
   qsort(all, (size_t)*log_count, sizeof(le_pr_log_entry), le_pr_frame_cmp);
   return LE_OK;
+}
+
+/* Notes that [frames] of [r]'s file can be read. */
+static void le_pr_remake_progress(le_perf_render* r, uint64_t frames) {
+  atomic_store_explicit(&r->frames, frames, memory_order_release);
+  while (atomic_load_explicit(&g_pr_hold_for_test, memory_order_acquire) &&
+         atomic_load_explicit(&r->running, memory_order_acquire)) {
+    atomic_store_explicit(&g_pr_held_for_test, 1, memory_order_release);
+    le_pr_sleep_ms(1);
+  }
 }
 
 /* Renders the track into r->out, its lanes in [lanes] and its own chain in
@@ -4529,14 +4568,232 @@ static int32_t le_pr_remake_track(le_perf_render* r, const le_pr_manifest* m,
     le_pr_heard_render(heard, m, log, log_count, f0, n);
     if (!heard->ok || !le_wav_flush(&heard->file.w)) return LE_ERR_DEVICE;
     f0 += (uint64_t)n;
-    atomic_store_explicit(&r->frames, f0, memory_order_release);
-    while (atomic_load_explicit(&g_pr_hold_for_test, memory_order_acquire) &&
-           atomic_load_explicit(&r->running, memory_order_acquire)) {
-      atomic_store_explicit(&g_pr_held_for_test, 1, memory_order_release);
-      le_pr_sleep_ms(1);
-    }
+    le_pr_remake_progress(r, f0);
   }
   return le_pr_stem_seal(&heard->file) ? LE_OK : LE_ERR_DEVICE;
+}
+
+/* An input as it is made again, between blocks: its raw recording, its chain
+ * and how it was heard, as the log says so far. */
+typedef struct le_pr_input_run {
+  int32_t input;
+  const char* dir;
+  const le_json_value* part; /* the next one of the take's to look at */
+  le_wav_reader raw;         /* the open part; its file is NULL without one */
+  uint64_t left;             /* frames of it that are not read yet */
+  le_pr_fx_chain chain;
+  le_fx_state* fx;
+  le_fx_tempo tempo; /* fx->tempo points here */
+  int32_t effective[LE_FX_MAX];
+  int has_fx;
+  float volume, pan_l, pan_r;
+  int centred;
+  float gain, gate_step; /* LE_PLOG_INPUT_HEARD */
+  int open, runs;
+  int log_index;
+  float* in;  /* a block of the recording, both sides */
+  float* out; /* and of what it becomes */
+  le_pr_stem_file file;
+} le_pr_input_run;
+
+/* Opens the next part of the input's raw recording. Returns 0 when there is
+ * none, or it cannot be read (then *ok is 0). */
+static int le_pr_input_next_part(le_pr_input_run* c, int32_t sample_rate,
+                                 int* ok) {
+  if (c->raw.file != NULL) fclose(c->raw.file);
+  c->raw.file = NULL;
+  for (; c->part != NULL; c->part = c->part->next_sibling) {
+    if (le_json_number(le_json_get(c->part, "stream"), -1) !=
+        LE_PERF_RAW_STREAM_BASE + c->input) {
+      continue;
+    }
+    char name[LE_PR_PATH_MAX], path[LE_PR_FULL_PATH_MAX];
+    *ok = le_json_string(le_json_get(c->part, "file"), name, sizeof(name)) &&
+          strchr(name, '/') == NULL;
+    c->part = c->part->next_sibling;
+    if (!*ok) return 0;
+    snprintf(path, sizeof(path), "%s/%s", c->dir, name);
+    *ok = le_wav_open_reader(&c->raw, path);
+    if (!*ok) {
+      c->raw.file = NULL;
+      return 0;
+    }
+    *ok = c->raw.sample_rate == sample_rate && c->raw.channels >= 1 &&
+          c->raw.channels <= 2;
+    c->left = c->raw.frames;
+    return *ok;
+  }
+  return 0;
+}
+
+/* Reads the input's next [n] frames into c->in, silence past the end of its
+ * recording. Returns 0 when a part of it cannot be read. */
+static int le_pr_input_read(le_pr_input_run* c, int32_t sample_rate,
+                            int32_t n) {
+  int32_t done = 0;
+  while (done < n) {
+    if (c->left == 0) {
+      int ok = 1;
+      if (!le_pr_input_next_part(c, sample_rate, &ok)) {
+        if (!ok) return 0;
+        break;
+      }
+      continue;
+    }
+    const int32_t want = n - done;
+    const int32_t now = c->left < (uint64_t)want ? (int32_t)c->left : want;
+    float* const to = c->in + 2 * (size_t)done;
+    const size_t samples = (size_t)now * (size_t)c->raw.channels;
+    if (fread(to, sizeof(float), samples, c->raw.file) != samples) return 0;
+    if (c->raw.channels == 1) {
+      for (int32_t i = now - 1; i >= 0; --i) to[2 * i] = to[2 * i + 1] = to[i];
+    }
+    c->left -= (uint64_t)now;
+    done += now;
+  }
+  memset(c->in + 2 * (size_t)done, 0, (size_t)(n - done) * 2 * sizeof(float));
+  return 1;
+}
+
+/* Reads whether the chain does anything and its switches, by the callback's
+ * rule (snapshot_monitor_fx). */
+static void le_pr_input_settle(le_pr_input_run* c) {
+  c->has_fx = c->fx->chan_any != 0;
+  for (int32_t s = 0; s < c->chain.count; ++s) {
+    if (c->chain.type[s] != LE_FX_NONE) c->has_fx = 1;
+  }
+  le_pr_chain_effective(c->fx, &c->chain, c->runs && c->has_fx, c->effective);
+}
+
+/* Applies the log up to capture frame [f]. Returns 0 when a slot could not be
+ * prepared. */
+static int le_pr_input_events(le_pr_input_run* c, const le_pr_manifest* m,
+                              const le_pr_log_entry* log, int log_count,
+                              uint64_t f) {
+  int ok = 1;
+  int gained = 0;
+  int restarted = 0;
+  const int first = c->log_index;
+  for (; c->log_index < log_count && log[c->log_index].frame <= f;
+       ++c->log_index) {
+    const le_log_command* cmd = &log[c->log_index].cmd;
+    ok &= le_pr_chain_event(c->fx, &c->chain, &log[c->log_index], c->input,
+                            LE_PLOG_LANE_INPUT, m->sample_rate);
+    switch (cmd->code) {
+      case LE_CMD_SET_MONITOR_INPUT_VOLUME:
+        if (cmd->arg_i == c->input) {
+          c->volume = cmd->arg_f < 0.0f            ? 0.0f
+                      : cmd->arg_f > LE_MAX_GAIN ? LE_MAX_GAIN
+                                                   : cmd->arg_f;
+        }
+        break;
+      case LE_CMD_SET_MONITOR_INPUT_PAN:
+        if (cmd->lanef.channel == c->input && !c->centred) {
+          le_pan_gains(cmd->lanef.value, &c->pan_l, &c->pan_r);
+        }
+        break;
+      case LE_PLOG_INPUT_HEARD:
+        if (cmd->input_log.input != c->input) break;
+        c->runs = (cmd->input_log.flags & LE_PLOG_INPUT_RUNS) != 0;
+        c->open = (cmd->input_log.flags & LE_PLOG_INPUT_OPEN) != 0;
+        restarted |= (cmd->input_log.flags & LE_PLOG_INPUT_RESTARTED) != 0;
+        c->gain = cmd->input_log.gain;
+        gained = 1;
+        break;
+      case LE_CMD_CUT_SOUND:
+        le_pr_cut_tails(c->fx, &c->chain, LE_FX_MAX, m->sample_rate);
+        break;
+      case LE_PLOG_FX_TEMPO:
+        le_pr_tempo_apply(&c->tempo, cmd, c->fx->clock);
+        break;
+      case LE_PLOG_FX_CHORDS:
+        c->tempo.chords = (uint32_t)cmd->arg_i;
+        break;
+      default:
+        break;
+    }
+  }
+  if (!gained) {
+    c->gain = le_gate_step(c->gain, c->open ? 1.0f : 0.0f, c->gate_step);
+  }
+  if (restarted) le_pr_settle_chain(c->fx, c->chain.count);
+  if (c->log_index != first) le_pr_input_settle(c);
+  return ok;
+}
+
+/* Renders the input into r->out as mix_monitors_frame played it: the chain
+ * while it runs, then its level, its place and its gate. */
+static int32_t le_pr_remake_input(le_perf_render* r, const le_pr_manifest* m,
+                                  const le_json_value* parts,
+                                  const le_pr_log_entry* log, int log_count,
+                                  int32_t input, le_pr_input_run* c) {
+  /* A log from before version 31, or an input that nobody heard. */
+  int heard = 0;
+  for (int i = 0; i < log_count && !heard; ++i) {
+    heard = log[i].cmd.code == LE_PLOG_INPUT_HEARD &&
+            log[i].cmd.input_log.input == input;
+  }
+  const uint64_t total = m->capture_frames;
+  if (!heard || m->log_overruns || total > le_wav_sealable_frames(2)) {
+    return LE_ERR_INVALID;
+  }
+  c->input = input;
+  c->dir = r->capture_dir;
+  c->part = parts != NULL ? parts->first_child : NULL;
+  int ok = 1;
+  if (!le_pr_input_next_part(c, m->sample_rate, &ok)) return LE_ERR_INVALID;
+  c->volume = c->pan_l = c->pan_r = 1.0f;
+  c->centred = m->spec_centred;
+  c->gate_step = le_gate_step_size(m->sample_rate);
+  le_pr_fx_chain_init_from_lane(&c->chain, m->spec);
+  c->fx = le_pr_chain_open(m, log, log_count, &c->chain,
+                           le_json_get(m->spec, "effects"), &c->tempo,
+                           le_fx_monitor_hop_seed(input),
+                           (uint32_t)le_fx_monitor_owner_id(input));
+  c->in = (float*)malloc((size_t)LE_PR_BLOCK_FRAMES * 4 * sizeof(float));
+  if (c->fx == NULL || c->in == NULL ||
+      !le_pr_stem_open(&c->file, r->out, m->sample_rate, 2)) {
+    return LE_ERR_DEVICE;
+  }
+  c->out = c->in + (size_t)LE_PR_BLOCK_FRAMES * 2;
+  le_pr_input_settle(c);
+  for (uint64_t f0 = 0; f0 < total;) {
+    if (!atomic_load_explicit(&r->running, memory_order_acquire)) {
+      return LE_ERR_NOT_READY;
+    }
+    const int32_t n = total - f0 < LE_PR_BLOCK_FRAMES ? (int32_t)(total - f0)
+                                                      : LE_PR_BLOCK_FRAMES;
+    if (!le_pr_input_read(c, m->sample_rate, n)) return LE_ERR_INVALID;
+    for (int32_t i = 0; i < n; ++i) {
+      const uint64_t f = f0 + (uint64_t)i;
+      c->fx->clock = m->perf_arm_fx_clock + (uint32_t)f;
+      if (!le_pr_input_events(c, m, log, log_count, f)) return LE_ERR_DEVICE;
+      float left = c->in[2 * i];
+      float right = c->in[2 * i + 1];
+      if (c->runs && c->has_fx) {
+        fx_apply_chain(c->fx, m->sample_rate, m->sample_rate, &left, &right,
+                       c->chain.count, c->chain.type, c->chain.params,
+                       c->effective);
+      }
+      c->out[2 * i] = left * (c->volume * c->pan_l) * c->gain;
+      c->out[2 * i + 1] = right * (c->volume * c->pan_r) * c->gain;
+    }
+    if (!le_wav_append(&c->file.w, c->out, (uint64_t)n) ||
+        !le_wav_flush(&c->file.w)) {
+      return LE_ERR_DEVICE;
+    }
+    f0 += (uint64_t)n;
+    le_pr_remake_progress(r, f0);
+  }
+  return le_pr_stem_seal(&c->file) ? LE_OK : LE_ERR_DEVICE;
+}
+
+static void le_pr_input_close(le_pr_input_run* c) {
+  le_pr_stem_drop(&c->file);
+  if (c->raw.file != NULL) fclose(c->raw.file);
+  if (c->fx != NULL) le_fx_state_free_buffers(c->fx);
+  free(c->fx);
+  free(c->in);
 }
 
 /* What le_perf_remake_poll reports once the worker of [r] is done. */
@@ -4545,9 +4802,10 @@ static int32_t le_pr_remake(le_perf_render* r) {
   const le_json_value* spec = NULL;
   int32_t status = le_pr_parse_json(r->spec, strlen(r->spec), &spec_arena,
                                     (le_json_value**)&spec);
-  if (status == LE_OK && !le_pr_check_spec(spec)) status = LE_ERR_INVALID;
-  const int32_t channel =
-      (int32_t)le_json_number(le_json_get(spec, "channel"), -1);
+  le_pr_remade what = {0, -1};
+  if (status == LE_OK && !le_pr_check_spec(spec, &what)) {
+    status = LE_ERR_INVALID;
+  }
 
   char* text = NULL;
   le_json_value* root = NULL;
@@ -4562,16 +4820,18 @@ static int32_t le_pr_remake(le_perf_render* r) {
   if (status == LE_OK) {
     log_count = le_pr_load_log(r->capture_dir, &log);
     le_pr_fill_perf_armed(log, log_count, &manifest);
+  }
+  if (status == LE_OK && !what.input) {
     int32_t channels[LE_MAX_TRACKS];
     const int count = le_pr_collect_channels(&manifest, log, log_count,
                                              channels, LE_MAX_TRACKS);
     status = LE_ERR_INVALID;
     for (int i = 0; i < count; ++i) {
-      if (channels[i] == channel) status = LE_OK;
+      if (channels[i] == what.index) status = LE_OK;
     }
   }
   if (status == LE_OK) {
-    status = le_pr_replace_moves(le_json_get(spec, "moves"), channel, &log,
+    status = le_pr_replace_moves(le_json_get(spec, "moves"), what, &log,
                                  &log_count);
   }
   if (status == LE_OK) {
@@ -4579,14 +4839,21 @@ static int32_t le_pr_remake(le_perf_render* r) {
     manifest.spec_unmuted = le_json_bool(le_json_get(spec, "unmuted"), 0);
     manifest.spec_centred = le_json_bool(le_json_get(spec, "centred"), 0);
     manifest.running = &r->running;
-    const int32_t lane_count = le_pr_channel_lanes(&manifest, channel);
+  }
+  if (status == LE_OK && what.input) {
+    le_pr_input_run run = {0};
+    status = le_pr_remake_input(r, &manifest, le_json_get(root, "parts"), log,
+                                log_count, what.index, &run);
+    le_pr_input_close(&run);
+  } else if (status == LE_OK) {
+    const int32_t lane_count = le_pr_channel_lanes(&manifest, what.index);
     le_pr_channel_run* lanes = (le_pr_channel_run*)calloc(
         (size_t)lane_count, sizeof(le_pr_channel_run));
     le_pr_heard_run heard;
     memset(&heard, 0, sizeof(heard));
     status = lanes == NULL
                  ? LE_ERR_DEVICE
-                 : le_pr_remake_track(r, &manifest, log, log_count, channel,
+                 : le_pr_remake_track(r, &manifest, log, log_count, what.index,
                                       lanes, lane_count, &heard);
     le_pr_heard_close(&heard);
     for (int32_t l = 0; lanes != NULL && l < lane_count; ++l) {

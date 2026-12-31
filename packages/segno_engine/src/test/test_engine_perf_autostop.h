@@ -180,6 +180,32 @@ static void test_perf_autostop_event_restarts_the_period(void) {
   le_engine_destroy(e);
 }
 
+/* That an input is heard otherwise is not: the engine logs that by itself. */
+static void test_perf_autostop_input_heard_is_no_event(void) {
+  printf("test_perf_autostop_input_heard_is_no_event\n");
+  le_engine* e = autostop_arm(1, 0);
+  autostop_pump(e, 0, 40000, autostop_silence);
+  /* The tuner's mute changes how the input is heard, and logs nothing else. */
+  CHECK(le_engine_set_tuner_input(e, 0) == LE_OK);
+  CHECK(le_engine_set_tuner_mute(e, 1u) == LE_OK);
+  autostop_pump(e, 40000, 4 * 48000, autostop_silence);
+  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_sidecar_contains("\"capture_frames\": 48000,"));
+  static unsigned char buf[16384];
+  char path[600];
+  snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
+  const size_t count =
+      log_entry_count(read_binary_file_for_test(path, buf, sizeof(buf)));
+  uint64_t last = 0;
+  for (size_t i = 0; i < count; ++i) {
+    le_perf_log_entry entry;
+    decode_log_entry_at(buf, i, &entry);
+    if (entry.cmd.code == LE_PLOG_INPUT_HEARD) last = entry.frame;
+  }
+  CHECK(last >= 40000);
+  le_engine_destroy(e);
+}
+
 /* The longest take ends there however much is played. */
 static void test_perf_autostop_length_limit(void) {
   printf("test_perf_autostop_length_limit\n");
