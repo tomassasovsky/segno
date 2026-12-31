@@ -60,17 +60,15 @@ Future<void> _serve(int port, String certificate, String key, File file) async {
 }
 
 Future<void> _answer(HttpRequest request, File file) async {
-  final response = request.response..bufferOutput = false;
+  final response = request.response;
   try {
     if (request.uri.path == '/load') {
       final asked = request.uri.queryParameters;
-      await response.addStream(
-        _paced(
-          file,
-          bytesPerSecond: (double.parse(asked['rate']!) * _megabyte).round(),
-          length: Duration(seconds: int.parse(asked['seconds']!)),
-        ),
-      );
+      final rate = (double.parse(asked['rate']!) * _megabyte).round();
+      final bytes = rate * int.parse(asked['seconds']!);
+      // As for a take: without it each chunk would need small writes more.
+      response.contentLength = bytes;
+      await response.addStream(_paced(file, bytes, bytesPerSecond: rate));
     } else {
       response.write(jsonEncode({'ticks': _processorTicks()}));
     }
@@ -80,25 +78,31 @@ Future<void> _answer(HttpRequest request, File file) async {
   }
 }
 
-/// [file] over and over, in the steps in which the console sends a take.
+/// [bytes] of [file], over and over, in the steps in which the console sends a
+/// take.
 Stream<List<int>> _paced(
-  File file, {
+  File file,
+  int bytes, {
   required int bytesPerSecond,
-  required Duration length,
 }) async* {
   final clock = Stopwatch()..start();
   final source = await file.open();
   final step = _chunkBytes * Duration.microsecondsPerSecond ~/ bytesPerSecond;
   var next = 0;
   try {
-    while (clock.elapsed < length) {
+    for (var left = bytes; left > 0;) {
       final now = clock.elapsedMicroseconds;
       final at = max(now, next);
       next = at + step;
       await Future<void>.delayed(Duration(microseconds: at - now));
-      final chunk = await source.read(_chunkBytes);
-      if (chunk.length < _chunkBytes) await source.setPosition(0);
-      if (chunk.isNotEmpty) yield chunk;
+      var chunk = await source.read(min(left, _chunkBytes));
+      if (chunk.isEmpty) {
+        await source.setPosition(0);
+        chunk = await source.read(min(left, _chunkBytes));
+      }
+      if (chunk.isEmpty) throw const FileSystemException('The file is empty');
+      left -= chunk.length;
+      yield chunk;
     }
   } finally {
     await source.close();
