@@ -93,16 +93,18 @@ void main() {
 
     test('has its certificate saved before a device can reach it', () {
       inFakeTime((rig) {
-        final gate = rig.server.gate = Completer();
+        final gate = rig.store.gate = Completer();
         unawaited(rig.repository.load());
         rig.repository.attach(rig.console);
         rig.settle();
         unawaited(rig.repository.setEnabled(enabled: true));
         rig.settle();
-        expect(rig.server.requests, isNull);
-        expect(rig.store.saved.certificate, isNotNull);
+        expect(rig.server.port, isNull);
+
         gate.complete();
         rig.settle();
+        expect(rig.store.saved.certificate, isNotNull);
+        expect(rig.state.status, CompanionStatus.on);
       });
     });
 
