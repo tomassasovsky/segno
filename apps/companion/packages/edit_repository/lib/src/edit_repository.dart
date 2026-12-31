@@ -9,9 +9,11 @@ import 'package:edit_repository/src/edit_run.dart';
 import 'package:edit_repository/src/edit_source.dart';
 import 'package:edit_repository/src/edit_take.dart';
 import 'package:edit_repository/src/edit_take_reader.dart';
+import 'package:edit_repository/src/missing_sound.dart';
 import 'package:edit_repository/src/mixdown.dart';
 import 'package:edit_repository/src/mixdown_job.dart';
 import 'package:edit_repository/src/mixdown_writer.dart';
+import 'package:edit_repository/src/remade_sound.dart';
 import 'package:edit_repository/src/take_edit.dart';
 import 'package:take_player_client/take_player_client.dart';
 
@@ -112,7 +114,9 @@ class EditRepository {
   }
 
   /// The picture of the recording that the track at [track] of [edit] plays
-  /// from, all its lanes together. With [dry] it is that of its dry stems.
+  /// from, all its lanes together. With [dry] it is that of its dry stems. One
+  /// with changed pedals is drawn from the last sound of them that is whole
+  /// here, and as it was played without one.
   ///
   /// Throws: an [EditSourceException] when a file it needs is not there.
   Future<EditPicture> picture(
@@ -120,6 +124,18 @@ class EditRepository {
     required int track,
     bool dry = false,
   }) => Isolate.run(() => drawEditPicture(edit, track, dry: dry));
+
+  /// The sounds of changed pedals that [edit] needs and that are not whole
+  /// here, in the order of its tracks. Those of tracks that are not heard are
+  /// in it too: [render] can do without them.
+  Future<List<MissingSound>> missingSounds(TakeEdit edit) =>
+      Isolate.run(() => missingSoundsOf(edit));
+
+  /// The names of the remade sounds that [edit] uses, by [EditTrack.place]:
+  /// those it needs, and those from before that sound where these are not here
+  /// yet. Nothing plays any other of its take.
+  Future<Map<String, Set<String>>> soundNames(TakeEdit edit) =>
+      Isolate.run(() => soundNamesOf(edit));
 
   /// Opens the files of [edit], so that [play] is heard at once.
   ///
@@ -164,7 +180,9 @@ class EditRepository {
   /// to be. A track that is not heard gets no file.
   ///
   /// Throws, in the stream: a [MixdownExistsException] when a file of that name
-  /// is there, unless [replace] says to write over it, an
+  /// is there, unless [replace] says to write over it, a
+  /// [MissingSoundException] when a track that is heard has changed pedals
+  /// whose sound is not whole here (see [missingSounds]), an
   /// [EditSourceException] when a file it needs is not there, and a
   /// [MixdownException] when they cannot be written.
   Stream<Mixdown> render(

@@ -59,67 +59,22 @@ class const SoundsState({
   /// Where it is, from -1 (left) to 1 (right).
   double? get pan => input?.pan ?? track?.pan;
 
-  /// The inputs that each have a cable on this board. Empty when it has one
-  /// cable from end to end.
-  List<int> get runInputs => switch (board) {
-    BoardInfo(:final runs) when runs.length > 1 => [
-      for (final run in runs) ?run.input,
-    ],
-    _ => const [],
-  };
+  /// The cable that shows, of a track that several inputs record to.
+  BoardCable get cable => BoardCable(board: board, picked: pickedInput);
 
   /// The input at the start of the cable that shows, or null when it starts
   /// with what the track recorded.
   int? get shownInput => switch (spot) {
     BoardPlace(stage: BoardStage.input, :final index) => index,
-    _ when runInputs.contains(pickedInput) => pickedInput,
-    _ => runInputs.firstOrNull,
+    _ => cable.input,
   };
-
-  /// The pedals on the cable that shows: those of its input, then those that
-  /// all share.
-  List<PedalInfo> get pedals => [
-    for (final run in board?.runs ?? const <BoardRun>[])
-      if (runInputs.isEmpty || run.input == null || run.input == shownInput)
-        ...run.pedals,
-  ];
-
-  /// The pedal where the cables of the other inputs come together with the one
-  /// that shows, or null when they do at the speaker.
-  PedalInfo? get joinedPedal => [
-    for (final run in board?.runs ?? const <BoardRun>[])
-      if (run.input == null) ...run.pedals,
-  ].firstOrNull;
-
-  /// What puts [pedal] on the cable that shows so that [to] of its other pedals
-  /// stand before it, or null when it is there already or gone.
-  ///
-  /// The cable can run through several chains. As on the console, a pedal stays
-  /// in its own while it is beside another one of it.
-  MovePedal? moveOf(PedalInfo pedal, int to) {
-    final others = [...pedals];
-    final from = others.indexWhere((other) => other.slot == pedal.slot);
-    if (from < 0 || from == to) return null;
-    final chain = others.removeAt(from).chain;
-    final before = to > 0 ? others[to - 1].chain : null;
-    final after = to < others.length ? others[to].chain : null;
-    final home = before == chain || after == chain
-        ? chain
-        : after ?? board!.runs.last.chains.last;
-    return MovePedal(
-      chain: chain,
-      slot: pedal.slot,
-      to: home,
-      index: others.take(to).where((other) => other.chain == home).length,
-    );
-  }
 
   /// How [pedal] stands, or null until the console says it.
   PedalSettings? settingsOf(PedalInfo pedal) => knobs?.pedals[pedal.slot];
 
   /// The names of the other inputs whose cables join the one that shows.
   List<String> get joining => [
-    for (final input in runInputs)
+    for (final input in cable.inputs)
       if (input != shownInput) ?inputs[input]?.name,
   ];
 

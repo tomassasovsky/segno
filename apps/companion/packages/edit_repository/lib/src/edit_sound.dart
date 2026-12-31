@@ -11,7 +11,7 @@ import 'package:edit_repository/src/take_edit.dart';
 /// A track that nobody changed is one run, so nothing of it is ever cut.
 List<EditRun> runsOf(TakeEdit edit, int track) {
   final runs = <_Run>[];
-  final join = _joinOf(edit);
+  final join = joinOf(edit);
   _Run? open;
   _Run start(int at, int from, {bool dry = false}) {
     final run = _Run(at: at, from: from, dry: dry, join: join);
@@ -66,7 +66,7 @@ List<EditRun> soundsOf(
 }) {
   final EditTrack(:level, :late) = edit.tracks[track];
   if (!isHeard(edit, track) || level == 0) return const [];
-  final join = _joinOf(edit);
+  final join = joinOf(edit);
   final sounds = <EditRun>[];
   for (final run in runsOf(edit, track)) {
     final at = run.at + late;
@@ -119,7 +119,7 @@ bool isHeard(TakeEdit edit, int track) {
 }
 
 /// 5 ms: long enough not to click, and too short to hear.
-int _joinOf(TakeEdit edit) => edit.sampleRate ~/ 200;
+int joinOf(TakeEdit edit) => edit.sampleRate ~/ 200;
 
 double _levelOf(EditCell cell, double part) =>
     cell.gain * (cell.fadeFrom + (cell.fadeTo - cell.fadeFrom) * part);

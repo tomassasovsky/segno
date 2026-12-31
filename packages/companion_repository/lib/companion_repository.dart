@@ -2,7 +2,13 @@
 library;
 
 export 'package:companion_server_client/companion_server_client.dart'
-    show PeaksReady, PeaksRefused, PeaksReply, ServedFile, ServedTake;
+    show
+        PeaksReady,
+        PeaksRefused,
+        PeaksReply,
+        RemadePiece,
+        ServedFile,
+        ServedTake;
 
 export 'src/companion_console.dart';
 export 'src/companion_device_store.dart';
