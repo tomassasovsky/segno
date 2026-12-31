@@ -410,6 +410,88 @@ void main() {
     );
   });
 
+  test('the pedals of a chain that was off were off', () {
+    take(track: _track(effects: [_drive('a')], chainEnabled: false));
+    expect(_seen(read().lanes.single.pedals.single), (
+      'a',
+      1,
+      false,
+      '0.5 0.8',
+    ));
+  });
+
+  test('tells two pedals of the same type and settings apart', () {
+    take(
+      track: _track(),
+      log: [
+        FxLog.laneCount(1000, 0, 0, 2),
+        FxLog.laneEntry(1000, 0, 0, 0, 3),
+        FxLog.laneEntry(1000, 0, 0, 1, 3),
+        FxLog.laneEnabled(2000, 0, 0, 1, on: false),
+      ],
+    );
+
+    expect(
+      [for (final pedal in read().lanes.single.pedals) pedal.switches],
+      [
+        isEmpty,
+        [(frame: 2000, on: false)],
+      ],
+    );
+  });
+
+  test('does not name pedals after others that the take ended with', () {
+    take(
+      track: _track(),
+      end: [
+        {
+          'channel': 0,
+          'lane': 0,
+          'effects': [_drive('a')],
+        },
+      ],
+      log: [FxLog.laneCount(1000, 0, 0, 1), FxLog.laneEntry(1000, 0, 0, 0, 3)],
+    );
+
+    final entry = read().lanes.single.pedals.single.entry;
+    expect(entry['type'], 3);
+    expect(entry['slotId'], isNull);
+  });
+
+  test('a track that was never heard has the pedals that stood longest', () {
+    take(
+      track: {
+        ..._track(effects: [_drive('a')]),
+        'state': 'stopped',
+      },
+      log: [FxLog.laneCount(1000, 0, 0, 1), FxLog.laneEntry(1000, 0, 0, 0, 3)],
+    );
+    expect(read().lanes.single.pedals.single.entry['type'], 3);
+  });
+
+  test('what is logged after the end of the take is not in it', () {
+    take(
+      track: _track(effects: [_drive('a')]),
+      log: [FxLog.laneEnabled(_frames, 0, 0, 0, on: false)],
+    );
+    expect(read().lanes.single.pedals.single.switches, isEmpty);
+  });
+
+  test('a pedal has the level that it had while it was heard', () {
+    take(
+      track: _track(effects: [_drive('a')]),
+      log: [
+        FxLog.laneCount(1000, 0, 0, 2),
+        FxLog.laneEntry(1000, 0, 0, 0, 1, renewed: false, level: 0.5),
+        FxLog.laneEntry(1000, 0, 0, 1, 3),
+      ],
+    );
+
+    final drive = read().lanes.single.pedals.first.entry;
+    expect(drive['slotId'], 'a');
+    expect((drive['channels'] as Map?)?['level'], 0.5);
+  });
+
   test('without a log the pedals are those that the take began with', () {
     take(
       track: _track(effects: [_drive('a')]),
