@@ -271,8 +271,9 @@ class HttpCompanionServer implements CompanionServer {
     }
   }
 
-  /// Whether there can be a remade sound [name] of [track]. The console keeps
-  /// them in files, and nothing else may come near a path.
+  /// Whether there can be a remade sound [name] of [track]. The console looks
+  /// it up among those it knows; this turns away what cannot be one before the
+  /// console is asked.
   static bool _isRemade(String track, String name) =>
       BoardPlace.tryParse(track) != null && _remadeName.hasMatch(name);
 
