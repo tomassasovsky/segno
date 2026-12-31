@@ -2493,10 +2493,12 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
 /* Renders capture frames [f0, f0 + n) of [build]'s stem into out[0..n),
  * going on from where the previous call stopped (calls cover the capture in
  * order). With [heard_out], it notes each frame whose material is a heard
- * image. [runs] only from the clean pass. */
+ * image, and with [stopped_out] each at which the track has stopped sounding:
+ * where a Stop's fade-out ends, or a Cut or Clear ends it at once. [runs] only
+ * from the clean pass. */
 static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
                                int32_t n, float* out, le_pr_gate_runs* runs,
-                               uint8_t* heard_out) {
+                               uint8_t* stopped_out, uint8_t* heard_out) {
   const float gate_step = build->gate_step;
   const int32_t gate_min = build->gate_min;
   float play_gain = build->play_gain;
@@ -2508,6 +2510,7 @@ static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
   int entered = build->entered;
   le_pr_bridge_run* const bridge = &build->bridge;
   for (uint64_t f = f0; f < f0 + (uint64_t)n; ++f) {
+    const int sounded = play_gain > 0.0f || tail_gain > 0.0f;
     while (seg_index + 1 < build->segment_count &&
           build->segments[seg_index + 1].start_frame <= f) {
       seg_index++;
@@ -2544,6 +2547,9 @@ static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
     }
     play_gain = le_gate_step(play_gain, audible ? 1.0f : 0.0f, gate_step);
     tail_gain = le_gate_step(tail_gain, 0.0f, gate_step);
+    if (stopped_out != NULL) {
+      stopped_out[f - f0] = sounded && !audible && tail_gain == 0.0f;
+    }
     float x = 0.0f;
     if (audible) {
       if (seg->snap_in != LE_PR_SNAP_NEXT || f != seg->start_frame) {
@@ -3208,13 +3214,15 @@ typedef struct le_pr_track_feed {
   float* gate;
   float* gain;
   float* solo;
+  uint8_t* stopped; /* where the track stops sounding (le_pr_track_render) */
 } le_pr_track_feed;
 
-/* Ends every tail of [chain], as the callback does (le_fx_state_clear_tails):
- * an empty slot is left alone. */
+/* Ends the tails of [chain]'s first [slots] slots, as the callback does
+ * (le_fx_state_clear_tails_range): an empty slot is left alone. A Stop ends
+ * those of the Pre run, a Cut all of them. */
 static void le_pr_cut_tails(le_fx_state* fx, const le_pr_fx_chain* chain,
-                            int32_t sample_rate) {
-  for (int s = 0; s < LE_FX_MAX; ++s) {
+                            int slots, int32_t sample_rate) {
+  for (int s = 0; s < slots; ++s) {
     if (chain->type[s] == LE_FX_NONE) continue;
     le_fx_entry_reset(fx, s, chain->type[s]);
     le_fx_entry_clear_rings(fx, s, sample_rate, chain->type[s]);
@@ -3230,7 +3238,7 @@ static void le_pr_cut_tails(le_fx_state* fx, const le_pr_fx_chain* chain,
  * at unity gain; [heard_l], [heard_r] and [heard] its heard image's sides
  * and where one sounds, or NULL; [active] whether the lane is among the
  * track's active lanes at each frame (le_pr_lane_activity), or NULL for
- * always; [feed] what the track's own chain is fed, to add this lane to, or
+ * always; [stopped] where the track stops sounding; [feed] what the track's own chain is fed, to add this lane to, or
  * NULL. A slot that cannot be prepared at a logged type change sets
  * w->prepare_failed, which fails the stem. */
 static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
@@ -3239,7 +3247,8 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
                              const float* dry, const float* heard_l,
                              const float* heard_r, const uint8_t* heard,
                              const le_pr_gate_runs* runs,
-                             const uint8_t* active, float* wet_out,
+                             const uint8_t* active, const uint8_t* stopped,
+                             float* wet_out,
                              float* routed_out, le_pr_track_feed* feed) {
   const int32_t lane = w->lane;
   le_pr_fx_chain* const chain = &w->chain;
@@ -3290,11 +3299,11 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
         case LE_CMD_CUT_SOUND:
           w->cut_silenced = 1;
           w->cut_gain = 0.0f; /* at once, as the callback cuts (#1400) */
-          le_pr_cut_tails(fx, chain, m->sample_rate);
+          le_pr_cut_tails(fx, chain, LE_FX_MAX, m->sample_rate);
           break;
         case LE_PLOG_TRACK_TAILS_CUT:
           if (cmd->arg_i == channel) {
-            le_pr_cut_tails(fx, chain, m->sample_rate);
+            le_pr_cut_tails(fx, chain, LE_FX_MAX, m->sample_rate);
           }
           break;
         case LE_CMD_SET_LANE_VOLUME:
@@ -3338,6 +3347,11 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
       }
       w->log_index++;
       le_pr_chain_effective(fx, chain, 1, effective);
+    }
+
+    if (stopped[i]) {
+      le_pr_cut_tails(fx, chain, chain->pre, m->sample_rate);
+      if (feed != NULL) feed->stopped[i] = 1;
     }
 
     int any_solo = 0;
@@ -3436,7 +3450,8 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
     }
     const float pan = w->pan;
     const float far = fabsf(pan) >= 1 ? 0 : cosf(fabsf(pan) * 1.57079632679f);
-    if (feed != NULL) {
+    /* A lane that is not heard sends nothing on, its tail included. */
+    if (feed != NULL && gate > 0.0f) {
       feed->sum[2*i] += l * (pan > 0 ? far : 1) * w->mute_gain;
       feed->sum[2*i+1] += r * (pan < 0 ? far : 1) * w->mute_gain;
       if (w->mute_gain > feed->gate[i]) feed->gate[i] = w->mute_gain;
@@ -3575,11 +3590,11 @@ static void le_pr_track_stage_render(le_pr_track_stage* t,
       }
       switch (cmd->code) {
         case LE_CMD_CUT_SOUND:
-          le_pr_cut_tails(fx, &t->chain, m->sample_rate);
+          le_pr_cut_tails(fx, &t->chain, LE_FX_MAX, m->sample_rate);
           break;
         case LE_PLOG_TRACK_TAILS_CUT:
           if (cmd->arg_i == channel) {
-            le_pr_cut_tails(fx, &t->chain, m->sample_rate);
+            le_pr_cut_tails(fx, &t->chain, LE_FX_MAX, m->sample_rate);
           }
           break;
         case LE_PLOG_FX_TEMPO:
@@ -3594,6 +3609,9 @@ static void le_pr_track_stage_render(le_pr_track_stage* t,
       moved = 1;
     }
     if (moved) le_pr_track_stage_settle(t);
+    if (feed->stopped[i]) {
+      le_pr_cut_tails(fx, &t->chain, t->chain.pre, m->sample_rate);
+    }
     float l = feed->sum[2 * i];
     float r = feed->sum[2 * i + 1];
     float gate = feed->solo[i];
@@ -3933,6 +3951,7 @@ typedef struct le_pr_channel_run {
   float* routed_buf; /* stereo */
   uint8_t* heard_buf;
   uint8_t* active_buf;
+  uint8_t* stopped_buf;
   void* block; /* the one allocation the buffers above point into */
 } le_pr_channel_run;
 
@@ -3977,7 +3996,8 @@ static void le_pr_channel_open(le_pr_channel_run* c, const char* dir,
   }
   const size_t b = LE_PR_BLOCK_FRAMES;
   const int heard = c->heard_l != NULL;
-  c->block = malloc(b * sizeof(float) * (heard ? 6 : 4) + (heard ? b : 0) + b);
+  c->block = malloc(b * sizeof(float) * (heard ? 6 : 4) + (heard ? b : 0) +
+                    2 * b);
   if (c->block == NULL) {
     le_pr_track_close(c->heard_r);
     le_pr_track_close(c->heard_l);
@@ -3995,6 +4015,7 @@ static void le_pr_channel_open(le_pr_channel_run* c, const char* dir,
     c->heard_buf = (uint8_t*)(p + 6 * b);
   }
   c->active_buf = (uint8_t*)(p + (heard ? 6 : 4) * b) + (heard ? b : 0);
+  c->stopped_buf = c->active_buf + b;
   int dry_ok = 0;
   if (atomic_load_explicit(&g_pr_force_dry_write_failure_channel,
                            memory_order_relaxed) != channel) {
@@ -4046,7 +4067,7 @@ static void le_pr_channel_render(le_pr_channel_run* c, const le_pr_manifest* m,
                                  uint64_t f0, int32_t n,
                                  le_pr_track_feed* feed) {
   if (!c->dry_file.open && c->wet == NULL) return; /* nothing left to write */
-  le_pr_track_render(c->dry, f0, n, c->dry_buf, c->runs, NULL);
+  le_pr_track_render(c->dry, f0, n, c->dry_buf, c->runs, c->stopped_buf, NULL);
   /* A lane the track does not mix sounds nothing (#1824). */
   le_pr_lane_activity_render(&c->activity, log, log_count, c->channel, f0, n,
                              c->active_buf);
@@ -4060,12 +4081,14 @@ static void le_pr_channel_render(le_pr_channel_run* c, const le_pr_manifest* m,
   }
   if (c->wet == NULL) return;
   if (c->heard_l != NULL) {
-    le_pr_track_render(c->heard_l, f0, n, c->heard_l_buf, NULL, c->heard_buf);
-    le_pr_track_render(c->heard_r, f0, n, c->heard_r_buf, NULL, NULL);
+    le_pr_track_render(c->heard_l, f0, n, c->heard_l_buf, NULL, NULL,
+                       c->heard_buf);
+    le_pr_track_render(c->heard_r, f0, n, c->heard_r_buf, NULL, NULL, NULL);
   }
   le_pr_wet_render(c->wet, m, log, log_count, c->channel, f0, n, c->dry_buf,
                    c->heard_l_buf, c->heard_r_buf, c->heard_buf, c->runs,
-                   c->active_buf, c->wet_buf, c->routed_buf, feed);
+                   c->active_buf, c->stopped_buf, c->wet_buf, c->routed_buf,
+                   feed);
   if (c->wet->prepare_failed ||
       !le_wav_append(&c->wet_file.w, c->wet_buf, (uint64_t)n)) {
     le_pr_stem_drop(&c->wet_file);
@@ -4106,17 +4129,21 @@ static void le_pr_heard_open(le_pr_heard_run* h, const char* dir,
   memset(h, 0, sizeof(*h));
   h->channel = channel;
   snprintf(h->path, sizeof(h->path), "%s/track%d.wav", dir, channel);
-  h->wanted = le_pr_has_track_stage(m, log, log_count, channel);
+  /* One past the 32-bit WAV sizes could not be sealed: the take's length was
+   * held to its master's, which can be mono. The lane stems stand then. */
+  h->wanted = le_pr_has_track_stage(m, log, log_count, channel) &&
+              m->capture_frames <= le_wav_sealable_frames(2);
   if (!h->wanted) return;
   const size_t b = LE_PR_BLOCK_FRAMES;
-  h->block = (float*)malloc(b * 7 * sizeof(float));
+  h->block = (float*)malloc(b * 7 * sizeof(float) + b);
   h->stage = h->block != NULL
                  ? le_pr_track_stage_open(m, log, log_count, channel)
                  : NULL;
   if (h->stage == NULL) return;
   h->out = h->block;
   h->feed = (le_pr_track_feed){h->block + 2 * b, h->block + 4 * b,
-                               h->block + 5 * b, h->block + 6 * b};
+                               h->block + 5 * b, h->block + 6 * b,
+                               (uint8_t*)(h->block + 7 * b)};
   h->ok = le_pr_stem_open(&h->file, h->path, m->sample_rate, 2);
 }
 
@@ -4336,6 +4363,7 @@ static void le_pr_worker_main(void* arg) {
         if (!heard[i].ok) continue;
         memset(heard[i].feed.sum, 0, (size_t)n * 2 * sizeof(float));
         memset(heard[i].feed.gate, 0, (size_t)n * sizeof(float));
+        memset(heard[i].feed.stopped, 0, (size_t)n);
       }
       for (int i = 0, k = 0; i < run_count; ++i) {
         le_pr_channel_run* c = &runs[i];

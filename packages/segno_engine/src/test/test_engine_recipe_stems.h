@@ -209,7 +209,8 @@ static void rst_arm_and_take(le_engine* e, const char* dir) {
 }
 
 /* Disarms, renders with [armed] as the arm snapshot's chain, and returns the
- * captured master (*frames long, its sides interleaved; the caller frees). Destroys the engine. */
+ * captured master (*frames long, its sides interleaved; the caller frees).
+ * Destroys the engine. */
 static float* rst_render(rst_run* t, const char* dir,
                          const le_fx_recipe* armed, uint64_t* frames) {
   le_engine* e = t->e;
@@ -333,16 +334,35 @@ static void rst_edit_run(int owner, const char* dir) {
   r->params[1][2] = 0.2f;
   r->slot_enabled[2] = 1;
   rst_publish(&t, "a setting by recipe again");
+  /* A Stop ends the echoes of the Pre run where its fade ends, and leaves
+   * those of the rest. */
+  r->pre_count = 2;
+  rst_publish(&t, "a Pre run");
+  CHECK(le_engine_stop_track(e, 0) == LE_OK);
+  rst_play(&t, "a Stop");
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  rst_play(&t, "a Play");
   if (own) {
-    /* The track's own moves, its Pre run on: the gain comes after it. */
-    r->pre_count = 1;
-    rst_publish(&t, "a Pre run");
+    /* A lane that is not heard feeds the track's chain nothing, its own
+     * echoes included. */
+    CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DELAY) == LE_OK);
+    CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
+    rst_play(&t, "a pedal on the lane");
+    CHECK(le_engine_set_track_solo(e, 1, 1) == LE_OK);
+    rst_play(&t, "another track alone");
+    CHECK(le_engine_set_track_solo(e, 1, 0) == LE_OK);
+    rst_play(&t, "and no more");
+    CHECK(le_engine_set_lane_mute(e, 0, 0, 1) == LE_OK);
+    rst_play(&t, "a mute");
+    CHECK(le_engine_set_lane_mute(e, 0, 0, 0) == LE_OK);
+    rst_play(&t, "and no more of it");
+    /* The track's own moves: the gain comes after the Pre run. */
     CHECK(le_engine_set_lane_pan(e, 0, 0, -0.4f) == LE_OK);
     rst_play(&t, "a pan");
     CHECK(le_engine_set_track_volume(e, 0, 0.7f) == LE_OK);
     rst_play(&t, "a volume");
-    r->pre_count = 0;
   }
+  r->pre_count = 0;
   r->count = 0;
   rst_publish(&t, "an empty chain");
   CHECK(rst_cmd_type(&t, 0, LE_FX_FILTER) == LE_OK);
@@ -359,6 +379,10 @@ static void rst_edit_run(int owner, const char* dir) {
     /* The edits are in what played. */
     const uint64_t sides = (uint64_t)t.sides;
     for (int i = 0; i < t.edits; ++i) {
+      if (strcmp(t.edit_name[i], "another track alone") == 0 ||
+          strcmp(t.edit_name[i], "a mute") == 0) {
+        continue;
+      }
       CHECK(lst_peak(live, t.edit_at[i] * sides,
                      (t.edit_at[i] + 2000) * sides) > 0.01f);
     }
@@ -449,8 +473,8 @@ static void test_lane_recipe_before_the_arm_reaches_the_stems(void) {
   free(stem);
 }
 
-/* Every lane's chain and the track's at once, full, and every setting off its default: the
- * log drops nothing. */
+/* Every lane's chain and the track's at once, full, and every setting off its
+ * default: the log drops nothing. */
 static void test_lane_recipes_fit_the_log(void) {
   printf("test_lane_recipes_fit_the_log\n");
   const char* dir = render_test_dir("rst-burst");
