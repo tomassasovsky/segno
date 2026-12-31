@@ -164,7 +164,7 @@ class PretendConsoleLink implements ConsoleLink {
       case Watch(:final page, :final board):
         _page = page;
         _board = board;
-        _shelf = _shelf || page == .sounds;
+        _shelf = _shelf || page == .sounds || page == .takes;
         _levelling?.cancel();
         _levelling = page == .mix || page == .sounds
             ? Timer.periodic(_frame, (_) => _sayLevels())

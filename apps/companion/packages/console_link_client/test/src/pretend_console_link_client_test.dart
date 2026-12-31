@@ -203,6 +203,13 @@ void main() {
         });
       });
 
+      test('sends the pedals there are on Takes, where a take gets them', () {
+        withApp((app) {
+          app.open(watch: const Watch(CompanionPage.takes));
+          expect(app.value<ShelfInfo>(StateKeys.shelf).groups, isNotEmpty);
+        });
+      });
+
       test('keeps its state from one link to the next', () {
         withApp((app) {
           app

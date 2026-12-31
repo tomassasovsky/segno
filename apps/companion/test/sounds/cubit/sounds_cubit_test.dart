@@ -25,7 +25,7 @@ void main() {
         verify: (cubit) {
           expect(cubit.state.spot, const BoardPlace.input(0));
           expect(cubit.state.name, 'Vocal mic');
-          expect(cubit.state.pedals, [
+          expect(cubit.state.cable.pedals, [
             SoundsConsole.reverb,
             SoundsConsole.delay,
           ]);
@@ -58,7 +58,7 @@ void main() {
         },
         verify: (cubit) {
           expect(console.shown.last, 'track:1');
-          expect(cubit.state.pedals, [SoundsConsole.plugin]);
+          expect(cubit.state.cable.pedals, [SoundsConsole.plugin]);
           expect(cubit.state.track?.name, 'Track 2');
         },
       );
@@ -105,14 +105,14 @@ void main() {
           cubit.choose(const BoardPlace.track(0));
         },
         verify: (cubit) {
-          expect(cubit.state.runInputs, [0, 1]);
+          expect(cubit.state.cable.inputs, [0, 1]);
           expect(cubit.state.shownInput, 0);
-          expect(cubit.state.pedals, [
+          expect(cubit.state.cable.pedals, [
             SoundsConsole.reverb,
             SoundsConsole.plugin,
           ]);
           expect(cubit.state.joining, ['Guitar']);
-          expect(cubit.state.joinedPedal, SoundsConsole.plugin);
+          expect(cubit.state.cable.joined, SoundsConsole.plugin);
         },
       );
 
@@ -127,9 +127,9 @@ void main() {
             ..chooseInput(1);
         },
         verify: (cubit) {
-          expect(cubit.state.pedals, [SoundsConsole.delay]);
+          expect(cubit.state.cable.pedals, [SoundsConsole.delay]);
           expect(cubit.state.joining, ['Vocal mic']);
-          expect(cubit.state.joinedPedal, isNull);
+          expect(cubit.state.cable.joined, isNull);
         },
       );
     });
@@ -156,7 +156,7 @@ void main() {
           expect(console.sent, const [
             MovePedal(chain: 'input:0', slot: 'd', to: 'input:0', index: 0),
           ]);
-          expect(cubit.state.pedals, [
+          expect(cubit.state.cable.pedals, [
             SoundsConsole.delay,
             SoundsConsole.reverb,
           ]);
@@ -171,7 +171,7 @@ void main() {
           answer.complete(const CommandAnswer.refused(.sessionBusy));
           await cubit.movePedal(SoundsConsole.delay, 0);
         },
-        verify: (cubit) => expect(cubit.state.pedals, [
+        verify: (cubit) => expect(cubit.state.cable.pedals, [
           SoundsConsole.reverb,
           SoundsConsole.delay,
         ]),
@@ -199,7 +199,7 @@ void main() {
           answer.complete(const CommandAnswer.ok());
           await moved;
         },
-        verify: (cubit) => expect(cubit.state.pedals, [
+        verify: (cubit) => expect(cubit.state.cable.pedals, [
           SoundsConsole.delay,
           SoundsConsole.reverb,
           SoundsConsole.harmonizer,
@@ -267,7 +267,9 @@ void main() {
           },
           verify: (cubit) {
             expect(console.sent, [move]);
-            expect([for (final pedal in cubit.state.pedals) pedal.slot], order);
+            expect([
+              for (final pedal in cubit.state.cable.pedals) pedal.slot,
+            ], order);
           },
         );
 
@@ -301,6 +303,24 @@ void main() {
         );
 
         blocTest<SoundsCubit, SoundsState>(
+          'a second move is from its new chain, also before the board shows '
+          'that',
+          build: build,
+          act: (cubit) async {
+            await heard();
+            cubit.choose(const BoardPlace.track(0));
+            await heard();
+            cubit
+              ..movePedal(a, 3).ignore()
+              ..movePedal(a, 0).ignore();
+          },
+          verify: (_) => expect(console.sent, const [
+            MovePedal(chain: loop, slot: 'a', to: track, index: 2),
+            MovePedal(chain: track, slot: 'a', to: loop, index: 0),
+          ]),
+        );
+
+        blocTest<SoundsCubit, SoundsState>(
           'every change to it goes to its new chain before the console '
           'answers',
           setUp: () => console.knobs(track, on: {'a': true}),
@@ -316,13 +336,13 @@ void main() {
               rest: .3,
               face: true,
             );
-            final moved = cubit.state.pedals.last;
+            final moved = cubit.state.cable.pedals.last;
             cubit
               ..switchPedal(moved)
               ..turnKnob(moved, control, .8)
               ..releaseKnob(moved, control)
               ..movePedal(moved, 0).ignore()
-              ..removePedal(cubit.state.pedals.first);
+              ..removePedal(cubit.state.cable.pedals.first);
           },
           verify: (_) {
             expect(console.sent, const [
