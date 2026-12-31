@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'package:boring/boring.dart';
+import 'package:equatable/equatable.dart';
 import 'package:ffi/ffi.dart';
 import 'package:pairing_crypto/src/boring_checks.dart';
 
@@ -10,7 +11,7 @@ import 'package:pairing_crypto/src/boring_checks.dart';
 ///
 /// The console signs it itself, so its name and dates prove nothing. A device
 /// knows the console by the [der] it saw when it was paired.
-class ConsoleCertificate {
+class ConsoleCertificate extends Equatable {
   /// Creates the [ConsoleCertificate] that was saved as [pem] and
   /// [privateKeyPem].
   const new({required this.pem, required this.privateKeyPem});
@@ -75,6 +76,12 @@ class ConsoleCertificate {
   Uint8List get der => base64.decode(
     pem.split('\n').where((line) => !line.startsWith('-----')).join(),
   );
+
+  @override
+  List<Object?> get props => [pem, privateKeyPem];
+
+  @override
+  String toString() => 'ConsoleCertificate(with a private key)';
 
   static String _written(
     BoringArena arena,

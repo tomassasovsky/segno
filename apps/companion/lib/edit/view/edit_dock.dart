@@ -36,7 +36,7 @@ class const EditDock({
   /// Whether the title has room for all the buttons beside it, as it has on a
   /// phone held sideways.
   static bool isOneRow(BuildContext context) =>
-      MediaQuery.widthOf(context) >= 700;
+      MediaQuery.widthOf(context) >= 640;
 
   @override
   Widget build(BuildContext context) {
