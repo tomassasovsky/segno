@@ -20,17 +20,27 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!held&&se
 let was=-1;(function tick(){requestAnimationFrame(tick);if(!seen)return;const t=film.currentTime;let k=0;while(k+1<LINES.length&&LINES[k+1][0]<=t)k++;
   if(k!==was){was=k;lines.forEach((l,i)=>{l.classList.toggle('on',i===k);l.setAttribute('aria-hidden',i!==k)})}
 })();
-// the sections below arrive once, on their own
-const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:0});
-document.querySelectorAll('.rear h2,.two,.app h2,.devices,.lead,.map,.flutter>div').forEach(e=>{e.classList.add('show');io.observe(e)});
+// the words of a part come in when the visitor arrives, every time; its pictures are always there
+if(!still)document.querySelectorAll('main>section:not(.tour)').forEach(part=>{
+  part.querySelectorAll('h2').forEach(h=>{h.innerHTML=h.textContent.split(' ').map(w=>`<span class="a">${w}</span>`).join(' ')});
+  const items=part.querySelectorAll('h2 .a,.lead p,li,.cap,.flutter p,.flutter div img,.end>svg,.end>p,.btn');
+  items.forEach((e,i)=>{e.classList.add('a');e.style.setProperty('--d',i*70+'ms')});
+  part.querySelectorAll('.two,.devices,.map').forEach(e=>e.classList.add('pic'));
+  new IntersectionObserver(es=>{const r=es.at(-1).intersectionRatio;if(r>=.4)part.classList.add('in');else if(!r)part.classList.remove('in')},{threshold:[0,.4]}).observe(part)});
 // Dash hops in when the visitor gets there, waves and stays; the still picture stands there if the hop is not loaded yet
 new IntersectionObserver((es,o)=>{if(!es[0].isIntersecting)return;o.disconnect();there=true;if(!hop)return;dash.onload=()=>{dash.style.visibility=''};dash.src=hop},{threshold:.3}).observe(dash);
-// one push of the wheel or trackpad moves one part; touch and keys use the browser's own snapping
-const parts=[...document.querySelectorAll('main>section')],low=matchMedia('(max-height:620px)');let last=0,before=0,sum=0,used=false,rest=0;
+// one swipe or push of the wheel moves one part; touch and keys use the browser's own snapping
+const parts=[...document.querySelectorAll('main>section')],low=matchMedia('(max-height:620px)');
 const here=()=>parts.reduce((a,p,i)=>Math.abs(p.getBoundingClientRect().top)<Math.abs(parts[a].getBoundingClientRect().top)?i:a,0);
+let last=0,moved=0,goal=0,way=0,sum=0,used=false,recent=[],peak=0,floor=Infinity;
 addEventListener('wheel',e=>{if(e.ctrlKey||low.matches||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;e.preventDefault();
-  const now=performance.now(),y=e.deltaY*(e.deltaMode===1?18:e.deltaMode===2?innerHeight:1),d=Math.abs(y);
-  if(now-last>180||now>rest&&d>40&&d>before*1.7){used=false;sum=0} // a new push, not the tail of the last one
-  last=now;before=d;if(used||now<rest)return;sum+=y;if(Math.abs(sum)<20)return;
-  used=true;rest=now+650;parts[Math.max(0,Math.min(parts.length-1,here()+Math.sign(sum)))].scrollIntoView()},{passive:false});
+  const now=performance.now(),y=e.deltaY*(e.deltaMode===1?18:e.deltaMode===2?innerHeight:1),pause=now-last>150||Math.sign(y)!==way;last=now;way=Math.sign(y);
+  if(pause)recent=[];recent=[...recent.slice(-2),Math.abs(y)];const push=recent.reduce((a,b)=>a+b)/recent.length;
+  // a trackpad glides on for a second after the fingers leave: speed that grows again is the next swipe
+  if(push<peak*.8)floor=Math.min(floor,push);const again=push>floor*1.5+3;
+  const spin=now-moved>800&&push>=50&&push>=peak*.9; // a wheel that keeps turning
+  if(pause||again||spin){used=false;sum=0;peak=0;floor=Infinity}
+  if(push>peak)peak=push;
+  if(used||now-moved<200)return;sum+=y;if(Math.abs(sum)<15)return;
+  goal=Math.max(0,Math.min(parts.length-1,(now-moved<700?goal:here())+way));used=true;moved=now;parts[goal].scrollIntoView()},{passive:false});
 }

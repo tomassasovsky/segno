@@ -79,6 +79,11 @@ made. Keep these when you change it:
   seconds at most) before it asks for the film and Dash's hop. The film's
   first picture is the part's background, and Dash stands still if the hop is
   not there yet.
+- The words of a part come in when the visitor arrives, not when it loads. Its
+  pictures are there before that.
+- A trackpad keeps sending movement for a second after the fingers leave. The
+  wheel handler in `home.js` must tell that glide from the next swipe: test
+  three swipes in a row, not one at a time.
 - `nginx.conf` allows no inline script and no `style` attribute.
 - Without JavaScript, or with reduced motion, every part still reads.
 
