@@ -73,6 +73,7 @@ class FakeSessionEngine
         SimulatedInstruments,
         SimulatedClockSync,
         SimulatedListeningCopy,
+        SimulatedRemake,
         CopiedHolds
     implements AudioEngine {
   new({this.channels = 1, this.sampleRate = 48000});

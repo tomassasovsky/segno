@@ -668,17 +668,23 @@ static void test_first_tempo_while_a_take_waits_for_the_clock(void) {
 /* Tempo-synced effects and the performance capture: every change over an old
  * loop is one logged anchor, and the stem rendered from the log is the mix
  * that was heard. */
-static void test_first_tempo_stems_match_live(void) {
-  printf("test_first_tempo_stems_match_live\n");
+static void ft_stems_run(int own) {
   le_engine* e = ft_fixture();
-  CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_PUMPER) == LE_OK);
-  le_engine_set_lane_fx_param(e, 0, 0, 0, 0, rh_rate(5));
-  le_engine_set_lane_fx_param(e, 0, 0, 0, 1, 1.0f);
-  CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
+  if (own) {
+    CHECK(le_engine_set_track_fx(e, 0, 0, LE_FX_PUMPER) == LE_OK);
+    CHECK(le_engine_set_track_fx_param(e, 0, 0, 0, rh_rate(5)) == LE_OK);
+    CHECK(le_engine_set_track_fx_param(e, 0, 0, 1, 1.0f) == LE_OK);
+    CHECK(le_engine_set_track_fx_count(e, 0, 1, 0) == LE_OK);
+  } else {
+    CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_PUMPER) == LE_OK);
+    le_engine_set_lane_fx_param(e, 0, 0, 0, 0, rh_rate(5));
+    le_engine_set_lane_fx_param(e, 0, 0, 0, 1, 1.0f);
+    CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
+  }
   /* No beat of it falls on a whole frame, where rounding picks the side. */
   ft_editable(e, 103.0f);
   ft_run(e, 2 * FT_LEN);
-  const char* dir = render_test_dir("first-tempo-render");
+  const char* dir = render_test_dir(own ? "first-tempo-track" : "first-tempo-render");
   CHECK(perf_arm_dir_long(e, dir) == LE_OK);
   drain(e);
   static float live[4 * FT_LEN], replay[4 * FT_LEN];
@@ -700,17 +706,29 @@ static void test_first_tempo_stems_match_live(void) {
   char path[700];
   snprintf(path, sizeof(path), "%s/track.wav", dir);
   test_write_wav_mono(path, ft_take, FT_LEN, FT_SR);
-  char arm[512];
+  char chain[128];
+  snprintf(chain, sizeof(chain),
+           "{\"type\":%d,\"params\":[%f,1.0,0.0,0.0]}", LE_FX_PUMPER,
+           (double)rh_rate(5));
+  char arm[768];
   snprintf(arm, sizeof(arm),
            "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[{\"channel\":0,"
            "\"volume\":1,\"lanes\":[{\"lane\":0,\"deferred\":false,"
-           "\"pcmRef\":\"track.wav\",\"effects\":[{\"type\":%d,"
-           "\"params\":[%f,1.0,0.0,0.0]}]}]}]}",
-           LE_FX_PUMPER, (double)rh_rate(5));
+           "\"pcmRef\":\"track.wav\",\"effects\":[%s]}]}],"
+           "\"trackChains\":[{\"channel\":0,\"effects\":[%s]}]}",
+           own ? "" : chain, own ? chain : "");
   fade_finalize_manifest(dir, arm);
   CHECK(le_perf_render_begin(e, dir) == LE_OK);
   test_wait_for_render(e, 5000);
-  const int frames = test_read_wet_stem(dir, 0, replay, 4 * FT_LEN);
+  int frames;
+  if (own) {
+    static float both[8 * FT_LEN];
+    snprintf(path, sizeof(path), "%s/stems/heard/track0.wav", dir);
+    frames = test_read_wav_fixed(path, both, 8 * FT_LEN) / 2;
+    for (int i = 0; i < frames; ++i) replay[i] = both[2 * i];
+  } else {
+    frames = test_read_wet_stem(dir, 0, replay, 4 * FT_LEN);
+  }
   CHECK(frames == at);
   double worst = 0.0;
   int ducked = 0;
@@ -738,6 +756,12 @@ static void test_first_tempo_stems_match_live(void) {
   printf("  %d anchors\n", anchors);
   CHECK(anchors >= 6);
   le_engine_destroy(e);
+}
+
+static void test_first_tempo_stems_match_live(void) {
+  printf("test_first_tempo_stems_match_live\n");
+  ft_stems_run(0);
+  ft_stems_run(1);
 }
 
 static void run_first_tempo_tests(void) {

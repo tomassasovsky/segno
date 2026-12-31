@@ -61,7 +61,7 @@
 #include "miniaudio.h"
 #include "perf_drain.h" /* le_perf_drain_stop (reconfigure/destroy teardown) */
 #include "perf_loudness.h" /* le_perf_loudness_shutdown (destroy teardown) */
-#include "perf_render.h" /* le_perf_render_cancel (destroy teardown) */
+#include "perf_render.h" /* le_perf_remake_shutdown (destroy teardown) */
 #include "rt_alloc.h" /* le_rt_*: every buffer the audio thread writes */
 #include "tempo_grid.h" /* LE_GRID_DIV_OFF (grid-off quantize default) */
 
@@ -1731,6 +1731,7 @@ void le_engine_destroy(le_engine* engine) {
   /* Cancel+join any active render before this engine (and its perf_render
    * handle) is freed: its worker must not outlive the handle. */
   le_perf_render_cancel(engine);
+  le_perf_remake_shutdown(engine);
   le_perf_loudness_shutdown(engine);
   le_audio_ring_release(&engine->perf.master_ring);
   for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {

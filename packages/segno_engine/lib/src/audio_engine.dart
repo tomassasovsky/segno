@@ -1926,6 +1926,37 @@ abstract interface class EnginePerformanceCapture {
 
   /// Asks the work on a listening copy to stop, without waiting for it.
   void listeningCopyCancel();
+
+  /// Starts rendering one looper track of the finished take in [captureDir]
+  /// again, as it was heard but through the pedals of [spec] (SEG-349), into
+  /// the file [out].
+  ///
+  /// [spec] is the JSON that `le_perf_remake_begin` describes. The file is a
+  /// stereo float WAV as long as the take. Until it is whole it is
+  /// `[out].part`, where the frames that [remakeFrames] tells can be read. The
+  /// work reads only the files of the take, on a thread of its own, so playing
+  /// goes on beside it.
+  ///
+  /// Returns [EngineResult.alreadyRunning] until the last work has stopped.
+  EngineResult remakeBegin(
+    String captureDir, {
+    required String spec,
+    required String out,
+  });
+
+  /// How many frames of the last remake can be read.
+  int remakeFrames();
+
+  /// How the last remake ended, or null while it runs.
+  ///
+  /// [EngineResult.ok] when the file is in place or none was begun,
+  /// [EngineResult.notReady] when it was cancelled, [EngineResult.invalid] when
+  /// the take or the spec could not be read, [EngineResult.device] when memory
+  /// or the disk ran short. Nothing is left behind unless it is in place.
+  EngineResult? remakeResult();
+
+  /// Asks a remake to stop, without waiting for it.
+  void remakeCancel();
 }
 
 /// The backing player's voice (#1200): one engine-owned stereo file played
