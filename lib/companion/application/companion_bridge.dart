@@ -287,6 +287,38 @@ class CompanionBridge implements CompanionConsole {
   @override
   Future<PeaksReply> takePeaks(String takeId) => _takes.peaks(takeId);
 
+  // Nobody answers for the pedals of a take yet (SEG-349).
+  @override
+  Future<TakePedalsReply?> takePedals(
+    String takeId, {
+    required String language,
+  }) => Future.value();
+
+  @override
+  Future<TakeBoard?> setTakePedals(
+    String takeId,
+    String track,
+    PedalsAsk ask, {
+    required String language,
+  }) => Future.value();
+
+  @override
+  Future<RemadeReply?> remade(
+    String takeId,
+    String track,
+    String name, {
+    required String deviceId,
+  }) => Future.value();
+
+  @override
+  Future<RemadePiece?> remadePiece(
+    String takeId,
+    String track,
+    String name,
+    int piece, {
+    required String deviceId,
+  }) => Future.value();
+
   @override
   Stream<bool> get takeArmed => _performance.captureStatus
       .map(

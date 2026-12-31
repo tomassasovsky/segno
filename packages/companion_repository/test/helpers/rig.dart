@@ -371,12 +371,64 @@ class ScriptedConsole implements CompanionConsole {
       const PeaksRefused(RouteReason.playing);
 
   @override
+  Future<TakePedalsReply?> takePedals(
+    String takeId, {
+    required String language,
+  }) async => takeId == 'take-1' ? pedals(language) : null;
+
+  @override
+  Future<TakeBoard?> setTakePedals(
+    String takeId,
+    String track,
+    PedalsAsk ask, {
+    required String language,
+  }) async => takeId == 'take-1'
+      ? boardOf('$track $language ${ask.chains.keys.single}')
+      : null;
+
+  @override
+  Future<RemadeReply?> remade(
+    String takeId,
+    String track,
+    String name, {
+    required String deviceId,
+  }) async =>
+      (takeId, track, name, deviceId) ==
+          ('take-1', 'track:0', '5d41402a', 'tablet')
+      ? const RemadeReply(.waiting)
+      : null;
+
+  @override
+  Future<RemadePiece?> remadePiece(
+    String takeId,
+    String track,
+    String name,
+    int piece, {
+    required String deviceId,
+  }) async => (takeId, track, name) == ('take-1', 'track:0', '5d41402a')
+      ? RemadePiece(path: '/cache/a.wav', start: 44, bytes: piece)
+      : null;
+
+  @override
   Stream<bool> get takeArmed => Stream.value(true);
 
   void _check() {
     if (failure case final failure?) throw failure;
   }
 }
+
+/// The pedals of a take with a track whose sound is called [name].
+TakePedalsReply pedals(String name) =>
+    TakePedalsReply({'track:0': boardOf(name)});
+
+/// A board without pedals whose sound is called [name].
+TakeBoard boardOf(String name) => TakeBoard(
+  board: BoardInfo(
+    sound: BoardSound(name: name, changed: false),
+    runs: const [],
+  ),
+  knobs: const KnobsInfo({}),
+);
 
 ClickInfo click(double gain) => ClickInfo(
   mode: ClickMode.rec,
