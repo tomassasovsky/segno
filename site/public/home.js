@@ -26,7 +26,7 @@ if(!still)document.querySelectorAll('main>section:not(.tour)').forEach(part=>{
   const items=part.querySelectorAll('h2 .a,.lead p,li,.cap,.flutter p,.flutter div img,.end>svg,.end>p,.btn');
   items.forEach((e,i)=>{e.classList.add('a');e.style.setProperty('--d',i*70+'ms')});
   part.querySelectorAll('.two,.devices,.map').forEach(e=>e.classList.add('pic'));
-  new IntersectionObserver(es=>{const r=es.at(-1).intersectionRatio;if(r>=.4)part.classList.add('in');else if(!r)part.classList.remove('in')},{threshold:[0,.4]}).observe(part)});
+  new IntersectionObserver(es=>{const e=es.at(-1),r=e.intersectionRatio;if(r>=.4||e.intersectionRect.height>=innerHeight*.4)part.classList.add('in');else if(!r)part.classList.remove('in')},{threshold:[0,.05,.1,.2,.3,.4]}).observe(part)});
 // Dash hops in when the visitor gets there, waves and stays; the still picture stands there if the hop is not loaded yet
 new IntersectionObserver((es,o)=>{if(!es[0].isIntersecting)return;o.disconnect();there=true;if(!hop)return;dash.onload=()=>{dash.style.visibility=''};dash.src=hop},{threshold:.3}).observe(dash);
 // one swipe or push of the wheel moves one part; touch and keys use the browser's own snapping
@@ -34,7 +34,7 @@ const parts=[...document.querySelectorAll('main>section')],low=matchMedia('(max-
 const here=()=>parts.reduce((a,p,i)=>Math.abs(p.getBoundingClientRect().top)<Math.abs(parts[a].getBoundingClientRect().top)?i:a,0);
 let last=0,moved=0,goal=0,way=0,sum=0,used=false,recent=[],peak=0,floor=Infinity;
 addEventListener('wheel',e=>{if(e.ctrlKey||low.matches||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;e.preventDefault();
-  const now=performance.now(),y=e.deltaY*(e.deltaMode===1?18:e.deltaMode===2?innerHeight:1),pause=now-last>150||Math.sign(y)!==way;last=now;way=Math.sign(y);
+  const now=e.timeStamp,y=e.deltaY*(e.deltaMode===1?18:e.deltaMode===2?innerHeight:1),gap=now-last,pause=gap>400||gap>150&&Math.abs(y)>=recent.at(-1)*.9||Math.sign(y)!==way;last=now;way=Math.sign(y);
   if(pause)recent=[];recent=[...recent.slice(-2),Math.abs(y)];const push=recent.reduce((a,b)=>a+b)/recent.length;
   // a trackpad glides on for a second after the fingers leave: speed that grows again is the next swipe
   if(push<peak*.8)floor=Math.min(floor,push);const again=push>floor*1.5+3;
