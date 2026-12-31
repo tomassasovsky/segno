@@ -3,19 +3,23 @@ const $=i=>document.getElementById(i),still=matchMedia('(prefers-reduced-motion:
 const LINES=[[0,'A live looper you play with your feet'],[6,'Press a pedal to record'],[8.58,'Then add the next part'],[13.75,'A light above every pedal'],[16.75,'One knob for levels and effects'],[19.75,'Now the back'],[23.3,'Power over USB-C'],[25,'MIDI in and out'],[26.55,'Two jacks for more pedals'],[28,'USB for your audio interface'],[31.2,'All of it is open source']];
 LINES.slice(1).forEach(([,t])=>{const l=document.createElement('h2');l.textContent=t;$('lines').append(l)});
 const lines=[...$('lines').children];
-const pick=()=>{const at=film.currentTime||0;film.src=tall.matches?'media/tour-tall.mp4?v=127a070d':'media/tour-wide.mp4?v=b7501eb6';if(at)film.addEventListener('loadedmetadata',()=>{film.currentTime=at},{once:true});if(!held&&seen)play()};
+const pick=()=>{const at=film.currentTime||0;film.src=tall.matches?'media/tour-tall.mp4?v=127a070d':sharp?'media/tour-wide-4k.mp4?v=77c03b4b':'media/tour-wide.mp4?v=b7501eb6';if(at)film.addEventListener('loadedmetadata',()=>{film.currentTime=at},{once:true});if(!held&&seen)play()};
 // a browser that refuses to start it (a phone saving power) gets the play button
 const play=()=>film.play().catch(e=>{if(e.name==='NotAllowedError')hold(true)});
 let held=still,seen=true;const hold=v=>{held=v;$('hold').classList.toggle('held',v);$('hold').setAttribute('aria-label',v?'Play the film':'Pause the film');v?film.pause():play()};
 // from here only play() starts it: a new source must not undo the visitor's pause
 film.autoplay=false;$('hold').hidden=false;if(still)hold(true)
+// a large, sharp screen gets the 4K films and the large Dash, when the pictures came at 2 MB a second or more
+let sharp=false;const quick=()=>{const got=performance.getEntriesByType('resource').filter(e=>e.initiatorType==='img'&&e.transferSize>1e4),size=got.reduce((a,e)=>a+e.transferSize,0);
+  return !navigator.connection?.saveData&&(!got.length||size/(Math.max(...got.map(e=>e.responseEnd))-Math.min(...got.map(e=>e.requestStart)))>2000)}; // bytes a millisecond; none: they were in the browser's cache
 // every picture of the page first, then Dash and the film: nobody scrolls to an empty part
 let hop='',there=false,danced;const dance=new Promise(r=>danced=r),get=u=>fetch(u).then(r=>r.ok?r.blob():Promise.reject()).then(b=>URL.createObjectURL(b));const dash=$('dash');const pictures=[...document.images].map(i=>i.decode().catch(()=>{}));
-Promise.race([Promise.all(pictures),new Promise(r=>setTimeout(r,4000))]).then(()=>{pick();tall.addEventListener('change',pick);
+Promise.race([Promise.all(pictures),new Promise(r=>setTimeout(r,4000))]).then(()=>{sharp=!tall.matches&&innerWidth>=1000&&innerWidth*devicePixelRatio>2200&&quick();pick();tall.addEventListener('change',pick);
+  if(sharp){const big=new Image();big.src='img/hear-2x.jpg?v=21862898';big.decode().then(()=>{song.poster=big.src}).catch(()=>{});if(still)dash.src='img/dash-still-2x.webp?v=7c2b7f20'}
   film.addEventListener('canplaythrough',more,{once:true});setTimeout(more,8000);
-  if(!still)get('img/dash.webp?v=7680f23d').then(u=>{if(!there){hop=u;dash.style.visibility='hidden'}}).catch(()=>{})});
+  if(!still)get(sharp?'img/dash-2x.webp?v=ba601a4e':'img/dash.webp?v=7680f23d').then(u=>{if(!there){hop=u;dash.style.visibility='hidden'}}).catch(()=>{})});
 // then Dash's dance, the song and the pedal sounds, so that a press starts them at once
-let asked=false,after=false;const more=()=>{if(!after&&!still)get('img/dash-dance.webp?v=cce34784').then(danced).catch(()=>{});after=true;if(asked)return;asked=true;tune();song.preload='auto';Object.values(pedals).concat($('loop')).forEach(b=>sound(b.dataset.fx||'plain'))};
+let asked=false,after=false;const more=()=>{if(!after&&!still)get(sharp?'img/dash-dance-2x.webp?v=8b2ddb34':'img/dash-dance.webp?v=cce34784').then(danced).catch(()=>{});after=true;if(asked)return;asked=true;tune();song.preload='auto';Object.values(pedals).concat($('loop')).forEach(b=>sound(b.dataset.fx||'plain'))};
 $('hold').onclick=()=>hold(!held);
 new IntersectionObserver(e=>{seen=e[0].isIntersecting;if(!held&&film.src)seen?play():film.pause()},{threshold:.15}).observe($('top'));
 // Safari stops the film while the page is covered
@@ -27,7 +31,7 @@ let was=-1;(function tick(){requestAnimationFrame(tick);if(!seen)return;const t=
 const song=$('song'),loops=[...$('steps').children],listen=$('listenTo');
 const SAID=[[0,'Hear four loops become a song'],[.35,'Record a guitar'],[5.2,'Add congas on top'],[9.8,'Add a shaker'],[14.63,'Add a bass'],[19.4,'Four loops, one song'],[21.97,'Mute the congas'],[24.37,'And bring them back'],[31.58,'Stop']],START=[.4,5.2,9.8,14.63],DONE=[5.2,9.8,14.63,19.4];
 SAID.slice(1).forEach(([,t])=>{const l=document.createElement('h2');l.textContent=t;$('said').append(l)});const said=[...$('said').children];
-const tune=()=>{song.src='media/hear.mp4?v=d7e81ad1'};
+const tune=()=>{song.src=sharp?'media/hear-4k.mp4?v=9d5cd844':'media/hear.mp4?v=d7e81ad1'};
 const show=()=>{const t=song.currentTime,on=!song.paused&&!song.ended;$('listen').classList.toggle('on',on);listen.setAttribute('aria-label',on?'Pause the song':'Play the song, with sound');
   let k=0;if(t>0)while(k+1<SAID.length&&SAID[k+1][0]<=t)k++;said.forEach((l,i)=>{l.classList.toggle('on',i===k);l.setAttribute('aria-hidden',i!==k)});
   loops.forEach((e,i)=>{e.className=t<START[i]||t<=0||t>31.6?'':t<DONE[i]?'rec':i===1&&t>21.97&&t<24.37?'mute':'play';e.style.setProperty('--p',Math.max(0,Math.min(1,(t-START[i])/(DONE[i]-START[i]))))});if(on)requestAnimationFrame(show)};
