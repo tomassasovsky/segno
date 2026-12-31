@@ -126,8 +126,9 @@ the site takes over `/` only:
    which publishes `ghcr.io/tomassasovsky/segno-site:latest`.
 2. The `segno-updates` stack runs that image as `segno-site`. Its nginx proxies
    `/` to `segno-site:80` and keeps `/updates/`, `/hooks/sync` and `/healthz`.
-3. The watchtower container on the same host pulls a new `latest` within five
-   minutes. Nothing else needs a redeploy.
+3. The watchtower container on the same host pulls a new `latest` once a day, at
+   05:00. To publish sooner, use "Pull and redeploy" with "Re-pull image" on the
+   `segno-updates` stack in Portainer.
 
 Check a deploy:
 
