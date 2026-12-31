@@ -18,6 +18,7 @@ class TakeTrackPedals {
     required this.lanes,
     required this.own,
     required this.ownLogged,
+    this.isTogether = false,
   });
 
   /// The track, zero based.
@@ -33,6 +34,9 @@ class TakeTrackPedals {
   /// SEG-362 has them as they were when it began, and no stem goes through
   /// them.
   final bool ownLogged;
+
+  /// Whether all of its lanes are at one place: it has a [TakeTrack.pan].
+  final bool isTogether;
 }
 
 /// The pedals of one lane of a looper track in a take.
@@ -123,6 +127,7 @@ abstract final class TakePedalsReader {
           ],
           own: _pedalsOf(manifest, entries, timeline.frames, track, null),
           ownLogged: version != null && version >= _firstOwnVersion,
+          isTogether: track.pan != null,
         ),
     ];
   }

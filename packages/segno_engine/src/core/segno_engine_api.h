@@ -4914,6 +4914,7 @@ LE_EXPORT int32_t le_perf_render_cancel(le_engine* engine);
  *
  *   {"channel": 0,
  *    "unmuted": false,
+ *    "centred": false,
  *    "lanes": [{"lane": 0, "clean": false, "chainEnabled": true,
  *               "effects": [...]}],
  *    "track": {"chainEnabled": true, "effects": [...]},
@@ -4925,8 +4926,9 @@ LE_EXPORT int32_t le_perf_render_cancel(le_engine* engine);
  * track's own chain, param -1 the switch of the slot, and slot -1 with it the
  * switch of the chain. All that the take logged of the track's pedals is left
  * out, and everything else of it stays. `unmuted` leaves out the mutes of its
- * lanes and other tracks' solo too. `clean` plays a lane from its clean
- * recording where the take has the sound of its pedals recorded as well.
+ * lanes and other tracks' solo too, and `centred` the pans of its lanes: what
+ * was all at one side has nothing on the other. `clean` plays a lane from its
+ * clean recording where the take has the sound of its pedals recorded as well.
  * Settings are 0..1. A spec with a value or a type that no pedal can have is
  * refused whole.
  *
