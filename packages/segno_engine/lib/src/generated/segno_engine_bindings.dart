@@ -4631,8 +4631,11 @@ external int le_perf_note_loop(
 /// out, and everything else of it stays. `unmuted` leaves out the mutes of its
 /// lanes and other tracks' solo too. `clean` plays a lane from its clean
 /// recording where the take has the sound of its pedals recorded as well.
+/// Settings are 0..1. A spec with a value or a type that no pedal can have is
+/// refused whole.
 ///
-/// Until it is whole the file is `out`.part. A reader may read there the frames
+/// A file that is at `out` is removed first. Until the new one is whole it is
+/// `out`.part. A reader may read there the frames
 /// that le_perf_remake_poll tells, behind a header of 44 bytes without sizes.
 ///
 /// Returns LE_OK once the thread runs, LE_ERR_INVALID for a bad argument, and
@@ -4661,8 +4664,9 @@ external int le_perf_remake_cancel(ffi.Pointer<le_engine> engine);
 /// or never ran; `*frames` (may be NULL) is how many frames can be read. Once
 /// done, returns how the last remake ended: LE_OK when the file is in place,
 /// LE_ERR_NOT_READY when it was cancelled, LE_ERR_INVALID when the take or the
-/// spec could not be read or the take is too long for one file, LE_ERR_DEVICE
-/// when memory or the disk ran short. Nothing is left unless it is LE_OK.
+/// spec could not be read, a lane of it could not be set up or the take is too
+/// long for one file, LE_ERR_DEVICE when memory or the disk ran short. Nothing
+/// is left unless it is LE_OK, and `*frames` is 0 then.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,

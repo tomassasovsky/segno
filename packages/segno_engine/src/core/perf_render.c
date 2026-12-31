@@ -4319,6 +4319,65 @@ static int le_pr_changes_pedals(const le_log_command* cmd, int32_t channel) {
   }
 }
 
+/* Whether [value] is a whole number of [low] to [high]. */
+static int le_pr_is_index(const le_json_value* value, int32_t low,
+                          int32_t high) {
+  if (value == NULL || value->type != LE_JSON_NUMBER) return 0;
+  const double n = value->number_value;
+  return n >= low && n <= high && n == (double)(int32_t)n;
+}
+
+/* Whether [value] is a setting an effect can take. The live setters hold
+ * every one to 0..1, and the effects index their buffers by that. */
+static int le_pr_is_setting(double value) {
+  return value >= 0.0 && value <= 1.0; /* not for NaN */
+}
+
+/* Whether the pedals of one of the spec's chains can be played. */
+static int le_pr_check_chain(const le_json_value* chain) {
+  const le_json_value* effects = le_json_get(chain, "effects");
+  if (effects == NULL) return 1;
+  if (effects->type != LE_JSON_ARRAY || le_json_length(effects) > LE_FX_MAX) {
+    return 0;
+  }
+  for (const le_json_value* e = effects->first_child; e != NULL;
+       e = e->next_sibling) {
+    const le_json_value* type = le_json_get(e, "type");
+    if (!le_pr_is_index(type, LE_FX_NONE, LE_FX_WIDTHS - 1)) return 0;
+    const le_json_value* params = le_json_get(e, "params");
+    for (const le_json_value* p = params != NULL ? params->first_child : NULL;
+         p != NULL; p = p->next_sibling) {
+      if (p->type != LE_JSON_NUMBER || !le_pr_is_setting(p->number_value)) {
+        return 0;
+      }
+    }
+  }
+  return 1;
+}
+
+/* Whether the spec can be played, its moves aside (le_pr_read_move). It can
+ * come from another device, unlike the files of the take. */
+static int le_pr_check_spec(const le_json_value* spec) {
+  if (!le_pr_is_index(le_json_get(spec, "channel"), 0, LE_MAX_TRACKS - 1)) {
+    return 0;
+  }
+  const le_json_value* lanes = le_json_get(spec, "lanes");
+  if (lanes != NULL &&
+      (lanes->type != LE_JSON_ARRAY || le_json_length(lanes) > LE_MAX_LANES)) {
+    return 0;
+  }
+  for (const le_json_value* lane = lanes != NULL ? lanes->first_child : NULL;
+       lane != NULL; lane = lane->next_sibling) {
+    if (!le_pr_is_index(le_json_get(lane, "lane"), 0, LE_MAX_LANES - 1) ||
+        !le_pr_check_chain(lane)) {
+      return 0;
+    }
+  }
+  const le_json_value* moves = le_json_get(spec, "moves");
+  return (moves == NULL || moves->type == LE_JSON_ARRAY) &&
+         le_pr_check_chain(le_json_get(spec, "track"));
+}
+
 /* Reads one of the spec's moves, `[frame, lane, slot, param, value]`, as the
  * log entry it stands for. Returns 0 when it is not one. */
 static int le_pr_read_move(const le_json_value* move, int32_t channel,
@@ -4333,7 +4392,7 @@ static int le_pr_read_move(const le_json_value* move, int32_t channel,
   if (at != NULL || !(field[0] >= 0) || field[0] > 9007199254740992.0 ||
       !(field[1] >= LE_PLOG_LANE_TRACK) || !(field[1] < LE_MAX_LANES) ||
       !(field[2] >= -1) || !(field[2] < LE_FX_MAX) || !(field[3] >= -1) ||
-      !(field[3] < LE_FX_PARAMS) || !isfinite(field[4])) {
+      !(field[3] < LE_FX_PARAMS) || !le_pr_is_setting(field[4])) {
     return 0;
   }
   const int32_t lane = (int32_t)field[1];
@@ -4437,6 +4496,7 @@ static int32_t le_pr_remake(le_perf_render* r) {
   const le_json_value* spec = NULL;
   int32_t status = le_pr_parse_json(r->spec, strlen(r->spec), &spec_arena,
                                     (le_json_value**)&spec);
+  if (status == LE_OK && !le_pr_check_spec(spec)) status = LE_ERR_INVALID;
   const int32_t channel =
       (int32_t)le_json_number(le_json_get(spec, "channel"), -1);
 
@@ -4503,7 +4563,12 @@ static void le_pr_remake_main(le_perf_render* r) {
   /* Behind the screen; the audio thread is ahead of both. */
   setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);
 #endif
-  atomic_store_explicit(&r->result, le_pr_remake(r), memory_order_relaxed);
+  const int32_t result = le_pr_remake(r);
+  if (result != LE_OK) {
+    /* Its frames went with the file. */
+    atomic_store_explicit(&r->frames, 0, memory_order_release);
+  }
+  atomic_store_explicit(&r->result, result, memory_order_relaxed);
   atomic_store_explicit(&r->done, 1, memory_order_release);
 }
 
@@ -4873,6 +4938,7 @@ int32_t le_perf_remake_begin(le_engine* engine, const char* capture_dir,
   const size_t bytes = strlen(spec) + 1;
   r->spec = (char*)malloc(bytes);
   if (r->spec != NULL) memcpy(r->spec, spec, bytes);
+  remove(r->out); /* an earlier one is not this one's result */
   atomic_store_explicit(&r->running, 1, memory_order_relaxed);
   if (r->spec == NULL || !le_pr_thread_start(&r->thread, r)) {
     free(r->spec);

@@ -8,7 +8,12 @@ typedef struct le_json_parser {
   int i;
   le_json_arena* arena;
   int failed;
+  int depth; /* arrays and objects open around the value being read */
 } le_json_parser;
+
+/* Deeper than anything the engine or the app writes. The parser recurses, so
+ * without a limit a text that is only brackets would run off the stack. */
+#define LE_JSON_MAX_DEPTH 32
 
 static void skip_ws(le_json_parser* p) {
   while (p->s[p->i] == ' ' || p->s[p->i] == '\t' || p->s[p->i] == '\n' ||
@@ -145,8 +150,16 @@ static le_json_value* parse_array(le_json_parser* p) {
 static le_json_value* parse_value(le_json_parser* p) {
   skip_ws(p);
   const char c = p->s[p->i];
-  if (c == '{') return parse_object(p);
-  if (c == '[') return parse_array(p);
+  if (c == '{' || c == '[') {
+    if (p->depth >= LE_JSON_MAX_DEPTH) {
+      p->failed = 1;
+      return NULL;
+    }
+    p->depth++;
+    le_json_value* v = c == '{' ? parse_object(p) : parse_array(p);
+    p->depth--;
+    return v;
+  }
   if (c == '"') {
     le_json_value* v = alloc_node(p);
     if (v == NULL) return NULL;

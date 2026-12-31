@@ -479,9 +479,13 @@ static void test_a_remake_in_the_making(void) {
   CHECK(le_perf_remake_cancel(e) == LE_OK);
   CHECK(rmk_wait(e, NULL) == LE_ERR_NOT_READY);
   CHECK(!rmk_exists(out) && !rmk_exists(part));
+  CHECK(le_perf_remake_poll(e, &done, &frames) == LE_ERR_NOT_READY);
+  CHECK(done == 1 && frames == 0);
   le_perf_render_hold_for_test(0);
 
-  /* And so does what cannot be read. */
+  /* And so does what cannot be read, over one that could. */
+  CHECK(le_perf_remake_begin(e, t.dir, spec, out) == LE_OK);
+  CHECK(rmk_wait(e, NULL) == LE_OK && rmk_exists(out));
   static const char* const kWrong[] = {
       "", "{", "[]", "{\"channel\":1}", "{\"channel\":0,\"moves\":[[0,0,0,0]]}",
       "{\"channel\":0,\"moves\":[[0,0,0,0,1,1]]}",
@@ -491,6 +495,26 @@ static void test_a_remake_in_the_making(void) {
       "{\"channel\":0,\"moves\":[[0,0,64,0,1]]}",
       "{\"channel\":0,\"moves\":[[0,0,-1,0,1]]}",
       "{\"channel\":0,\"moves\":[7]}",
+      "{\"channel\":0,\"moves\":7}",
+      "{\"channel\":0,\"moves\":[[0,0,0,0,5]]}",
+      "{\"channel\":0,\"moves\":[[0,0,0,0,-nan]]}",
+      "{\"channel\":0.5}",
+      "{\"channel\":0,\"lanes\":7}",
+      "{\"channel\":0,\"lanes\":[{}]}",
+      "{\"channel\":0,\"lanes\":[{\"lane\":8}]}",
+      "{\"channel\":0,\"lanes\":[{\"lane\":0},{\"lane\":0},{\"lane\":0},"
+      "{\"lane\":0},{\"lane\":0},{\"lane\":0},{\"lane\":0},{\"lane\":0},"
+      "{\"lane\":0}]}",
+      "{\"channel\":0,\"track\":{\"effects\":7}}",
+      "{\"channel\":0,\"track\":{\"effects\":[{}]}}",
+      "{\"channel\":0,\"track\":{\"effects\":[{\"type\":999}]}}",
+      "{\"channel\":0,\"track\":{\"effects\":[{\"type\":-5}]}}",
+      "{\"channel\":0,\"track\":{\"effects\":[{\"type\":3,"
+      "\"params\":[5,0.3,0.5]}]}}",
+      "{\"channel\":0,\"lanes\":[{\"lane\":0,\"effects\":[{\"type\":3,"
+      "\"params\":[-0.1]}]}]}",
+      "{\"channel\":0,\"lanes\":[{\"lane\":0,\"effects\":[{\"type\":3,"
+      "\"params\":[0,-nan]}]}]}",
   };
   for (size_t i = 0; i < sizeof(kWrong) / sizeof(kWrong[0]); ++i) {
     CHECK(le_perf_remake_begin(e, t.dir, kWrong[i], out) == LE_OK);
@@ -498,6 +522,17 @@ static void test_a_remake_in_the_making(void) {
     if (result != LE_ERR_INVALID) printf("    %s: %d\n", kWrong[i], result);
     CHECK(result == LE_ERR_INVALID);
     CHECK(!rmk_exists(out) && !rmk_exists(part));
+  }
+  /* Brackets without end do not run the worker off its stack. */
+  enum { RMK_NESTED = 200000 };
+  char* nested = (char*)malloc(RMK_NESTED + 1);
+  CHECK(nested != NULL);
+  if (nested != NULL) {
+    memset(nested, '[', RMK_NESTED);
+    nested[RMK_NESTED] = '\0';
+    CHECK(le_perf_remake_begin(e, t.dir, nested, out) == LE_OK);
+    CHECK(rmk_wait(e, NULL) == LE_ERR_INVALID);
+    free(nested);
   }
   char nowhere[720];
   snprintf(nowhere, sizeof(nowhere), "%s/none/remade.wav", t.dir);
