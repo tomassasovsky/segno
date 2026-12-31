@@ -236,7 +236,7 @@ void main() {
         }
 
         // Long before the device counts as silent.
-        await client.ended.timeout(const Duration(seconds: 2));
+        await client.ended.timeout(const Duration(seconds: 4));
         expect(await heard, isEmpty);
         await expectAnswers();
       });

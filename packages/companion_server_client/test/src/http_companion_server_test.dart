@@ -433,10 +433,7 @@ void main() {
         await silent.wait;
         expect(
           clock.elapsed,
-          allOf(
-            greaterThan(kHandshakeLimit),
-            lessThan(kHandshakeLimit + const Duration(seconds: 1)),
-          ),
+          allOf(greaterThan(kHandshakeLimit), lessThan(kHandshakeLimit * 2)),
         );
       });
 

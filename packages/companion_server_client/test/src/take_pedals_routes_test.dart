@@ -341,14 +341,16 @@ void main() {
       test('comes whole when its file gets its name meanwhile', () async {
         make(32 * _megabyte);
         final client = await stall('$_remade/0');
+        const headEnd = '\r\n\r\n';
+        expect(client.heard, contains(headEnd));
+        final head = client.heard.indexOf(headEnd) + headEnd.length;
         file.renameSync('${folder.path}/whole.wav');
         client.resumeReading();
 
-        const head = 1024;
-        while (client.heard.length < content.length) {
+        while (client.heard.length < head + content.length) {
           await Future<void>.delayed(const Duration(milliseconds: 100));
         }
-        expect(client.heard.length, lessThan(content.length + head));
+        expect(client.heard.length, head + content.length);
         expect(
           client.heard.substring(client.heard.length - 1000).codeUnits,
           content.sublist(content.length - 1000),
