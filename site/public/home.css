@@ -17,6 +17,33 @@ header{position:fixed;z-index:9;inset:0 0 auto;display:flex;justify-content:spac
 header svg{width:38px;height:38px;display:block}
 nav{display:flex;gap:clamp(14px,2.4vw,34px)}nav a{text-decoration:none;padding:10px 0;font-size:16px;color:#c9ced8}nav a:hover{color:#fff}
 
+button{font:inherit}
+/* the song's and the loop's button: play, or pause while it sounds */
+:is(.hear,.fx) .pa,:is(.hear,.fx).on .pl{display:none}:is(.hear,.fx).on .pa{display:inline}
+.hear video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+/* upright, the same film fits the console to the width and fades into the page */
+@media(max-aspect-ratio:4/5){.hear video{inset:calc(40svh - 36vw) auto auto 50%;translate:-50%;width:128vw;max-width:none;height:72vw;mask:linear-gradient(#0000,#000 16%,#000 84%,#0000)}.hear:not(.on) #listenTo{top:40svh}}
+.hear::after{content:"";position:absolute;inset:auto 0 0;height:40%;background:linear-gradient(#00000600,#000006d9 70%,var(--bg));pointer-events:none}
+#listenTo{position:absolute;z-index:4;left:50%;top:50%;translate:-50% -50%;display:flex;align-items:center;gap:14px;padding:20px 34px 20px 28px;border-radius:99px;border:0;background:#f3f5f8;color:#000006;font-size:21px;font-weight:600;white-space:nowrap;cursor:pointer;box-shadow:0 0 0 1px #0003,0 20px 70px #000c;transition:background .2s,translate .5s cubic-bezier(.2,.8,.2,1),top .5s cubic-bezier(.2,.8,.2,1),left .5s cubic-bezier(.2,.8,.2,1)}
+#listenTo:hover{background:var(--green)}#listenTo svg,.go svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}#listenTo .pl{fill:currentColor}
+/* while it plays, the button waits in the corner as a round one */
+.hear.on #listenTo{top:100%;left:calc(100% - var(--g));translate:-100% calc(-100% - 46px);padding:13px;background:#000006a6;color:#fff;box-shadow:0 0 0 1px #ffffff40}.hear.on #listenTo span{display:none}
+.steps{position:absolute;z-index:3;left:var(--g);right:calc(var(--g) + 90px);bottom:58px;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(8px,1.4vw,22px);list-style:none;margin:0;padding:0;font-size:clamp(14px,1.3vw,18px);font-weight:600;color:var(--mut)}
+.steps li{position:relative;padding-top:14px;transition:color .2s}.steps li::before,.steps li::after{content:"";position:absolute;inset:0 0 auto;height:5px;border-radius:9px;background:#ffffff26}
+.steps li::after{background:#ff3b45;transform-origin:0;scale:var(--p,0) 1;opacity:0}.steps .rec,.steps .play{color:#fff}.steps .rec::after,.steps .play::after,.steps .mute::after{opacity:1}
+.steps .rec::after{box-shadow:0 0 18px #ff3b45}.steps .play::after{background:var(--green);box-shadow:0 0 18px #35e52b99}.steps .mute::after{background:#7b818d}
+.hear .cap{position:absolute;z-index:3;left:var(--g);right:var(--g);bottom:18px;max-width:none}
+
+.fx{display:flex;flex-direction:column;justify-content:center;padding:76px 0 24px;background:radial-gradient(60% 46% at 50% 62%,#5b2bd63d,transparent)}
+.board{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(12px,2.6vw,44px);width:min(100% - 2*var(--g),1080px,calc((100svh - 400px)*2.9));margin:clamp(20px,5svh,56px) auto 0}
+.board button{border:0;background:none;padding:0;cursor:pointer;border-radius:8%;transition:translate .35s cubic-bezier(.2,.8,.2,1),filter .35s}
+.board img{width:100%}.board button:hover{translate:0 -8px}.board button:active{translate:0 4px;transition-duration:.06s}
+/* while the loop plays, the pedal you hear is lit and the others step back */
+.fx.on .board button{filter:brightness(.42) saturate(.7)}.fx.on .board button[aria-pressed=true]{filter:drop-shadow(0 0 46px #ffffff40);translate:0 -10px}
+.go{display:flex;justify-content:center;margin:clamp(18px,4svh,40px) 0 14px}.go .btn{display:flex;align-items:center;gap:10px;min-width:190px;justify-content:center;cursor:pointer}.go svg{width:20px;height:20px}
+.fx .cap{margin:0 auto;padding:0 var(--g);text-align:center}
+.can{display:flex;justify-content:center;gap:10px clamp(24px,5vw,80px);list-style:none;margin:0 0 14px;padding:0;color:#c9ced8;font-size:16px}.can b{display:block;color:#fff;font-size:18px;font-weight:600}
+
 /* the first picture of the film is there before the film */
 .tour{background:url("img/tour-wide.jpg?v=6893f04e") 50%/cover}
 @media(max-aspect-ratio:4/5){.tour{background-image:url("img/tour-tall.jpg?v=cd014b00")}}
@@ -57,7 +84,7 @@ figure b{display:block;color:#fff;font-size:18px;font-weight:600}
 .flutter{display:flex;align-items:center;padding:0 var(--g);background:radial-gradient(70% 90% at 100% 100%,#0a4a86a6,#00000600 70%)}
 .flutter>div{position:relative;z-index:1;max-width:min(54vw,760px)}.flutter div img{width:clamp(44px,5vw,76px);margin-bottom:26px}
 .flutter p{font-size:clamp(18px,1.6vw,23px);color:#c9ced8;max-width:30ch;margin:18px 0 0}
-.dash{position:absolute;right:0;bottom:0;width:min(46vw,80svh,760px);height:auto;aspect-ratio:8/9}
+.dash{position:absolute;right:0;bottom:0;width:min(57.5vw,100svh,950px);max-width:none;height:auto;aspect-ratio:10/9}
 
 .map::before{content:"";position:absolute;inset:-4% -24%;background:radial-gradient(closest-side,#35e52b3d,transparent)}
 .lead{display:flex;align-items:end;justify-content:space-between;gap:20px 60px;padding:0 var(--g)}
@@ -73,25 +100,37 @@ figure b{display:block;color:#fff;font-size:18px;font-weight:600}
 .map ul:not(.up) li:nth-child(1){left:9.7%}.map ul:not(.up) li:nth-child(2){left:32.8%}.map ul:not(.up) li:nth-child(3){left:73%}
 .map b{display:block;color:#fff;font-size:18px;font-weight:600}
 
-.end{text-align:center;align-items:center;padding-inline:var(--g);background:radial-gradient(46% 44% at 50% 50%,#35e52b26,transparent)}
-.end svg{width:96px;height:96px;margin-bottom:30px}.end>p{margin:16px 0 34px;color:#c9ced8}
+section.end{align-items:flex-start;padding:76px var(--g) 70px}
+.by{position:relative;z-index:1;max-width:min(47vw,700px)}
+.by h2{font-size:clamp(38px,min(4.8vw,9svh),80px)}.by p{margin:22px 0 32px;font-size:clamp(17px,1.4vw,21px);color:#d5d9e1;max-width:34ch}.by .row{justify-content:flex-start}
+/* the photo fills the right side and fades into the page */
+.real{position:absolute;inset:0 0 0 auto;width:64vw;padding:0}
+.real img{width:100%;height:100%;max-height:none;object-fit:cover;object-position:50% 46%;mask:linear-gradient(90deg,#0000 2%,#000 52%),linear-gradient(#000 74%,#0000 98%);mask-composite:intersect}
+.real figcaption{position:absolute;right:var(--g);bottom:58px;font-size:15px;color:#d5d9e1}
 .row{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
 .btn{font-weight:600;text-decoration:none;padding:15px 26px;border-radius:99px;background:#f3f5f8;color:#000006;border:1px solid #f3f5f8}
 .btn.line{background:none;color:#f3f5f8;border-color:#4a505e}.btn:hover{background:var(--green);border-color:var(--green);color:#000006}
 footer{position:absolute;inset:auto 0 0;padding:0 var(--g) 26px;display:flex;flex-wrap:wrap;justify-content:center;gap:6px 40px;font-size:14px;color:var(--mut)}
 
+@media(max-aspect-ratio:1/1){section.end{justify-content:flex-end;padding-bottom:104px}.by{max-width:none}.real{inset:0 0 auto;width:100%;height:66svh}.real img{object-position:50% 40%;mask:linear-gradient(#000 50%,#0000 98%)}.real figcaption{display:none}}
 @media(max-width:1000px){.lead{display:block}.lead p{margin-top:14px;padding:0}}
 @media(max-width:800px){
   h2{font-size:clamp(34px,min(10vw,5.6svh),60px)}
   .bar{bottom:52px}.say{bottom:140px}.tour .cap{bottom:18px;font-size:12px}
   .rear{padding:70px 0 12px}.two{grid-template-columns:1fr;gap:10px;margin-top:2.4svh}figure{padding-bottom:104px}figure img{max-height:22svh}figure li{width:118px;height:100px;font-size:14px}figure li::before{height:34px;margin-bottom:8px}figure b{font-size:17px}
-  .app h2,.end h2{max-width:12ch;margin-inline:auto}.devices{margin-top:6svh}
-  .flutter{align-items:flex-start;padding-top:108px}.flutter>div{max-width:none}.dash{width:min(88vw,50svh)}
+  .app h2{max-width:14ch;margin-inline:auto}.devices{margin-top:6svh}
+  .flutter{align-items:flex-start;padding-top:108px}.flutter>div{max-width:none}.dash{width:min(110vw,62.5svh)}
   .lead h2{white-space:normal;max-width:9ch;font-size:clamp(34px,min(10vw,5.6svh),60px)}.map{width:100%;margin-top:3svh}.map li{font-size:14px}.map b{font-size:16px}
-  .end{padding-bottom:110px}.end svg{width:min(96px,10svh);height:min(96px,10svh);margin-bottom:20px}.end>p{margin:12px 0 24px}
+  section.end{padding:70px var(--g) 118px}.real{height:54svh}.by h2{font-size:clamp(34px,min(10vw,5.6svh),60px)}.by p{margin:12px 0 18px}.by .btn{padding:12px 20px}
+  .hear .cap{font-size:12px;bottom:12px}.steps{bottom:74px;gap:8px}.hear.on #listenTo{translate:-100% calc(-100% - 64px)}.hear .say{bottom:160px}.hear .say h2{max-width:11ch}
+  .board{grid-template-columns:1fr 1fr;width:min(100% - 2*var(--g),calc((100svh - 400px)*.68));gap:14px 18px;margin-top:3svh}
+  .can{font-size:14px;gap:12px}.can b{font-size:16px}
 }
 /* a screen too low for a whole part: help the scroll, never hold it */
-@media(max-height:620px){html{scroll-snap-type:y proximity}main>section:not(.tour,.flutter){height:auto;min-height:100svh}.end{padding-bottom:110px}}
-/* a part settles into place, and is never invisible while it does */
-.show{transform:translateY(36px);transition:transform 1.1s cubic-bezier(.2,.8,.2,1)}.show.in{transform:none}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.say>*,.show{transition:none}.show{transform:none}}
+@media(max-height:620px){html{scroll-snap-type:y proximity}main>section:not(.tour,.hear,.flutter){height:auto;min-height:100svh}section.end{padding-bottom:110px}
+  .hear{min-height:0}.map,.board{width:min(100% - 2*var(--g),620px)}.devices{width:min(100%,560px)}}
+/* the words come in on arrival; the pictures settle and are never invisible */
+.a{opacity:0;translate:0 34px;filter:blur(8px)}h2 .a{display:inline-block;translate:0 .7em}
+.in .a{opacity:1;translate:none;filter:none;transition:opacity .6s var(--d),translate .9s var(--d) cubic-bezier(.2,.8,.2,1),filter .6s var(--d)}
+.pic{scale:.94}.in .pic{scale:1;transition:scale 1.4s cubic-bezier(.2,.8,.2,1)}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.say>*{transition:none}}
