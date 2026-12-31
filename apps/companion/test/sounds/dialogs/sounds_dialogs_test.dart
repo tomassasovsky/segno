@@ -1,9 +1,9 @@
 import 'package:companion/common/small_pedals.dart';
 import 'package:companion/l10n/l10n.dart';
-import 'package:companion/sounds/board/pedal_picture.dart';
+import 'package:companion/pedals/board/pedal_picture.dart';
+import 'package:companion/pedals/dialogs/add_pedal_dialog.dart';
+import 'package:companion/pedals/dialogs/knobs_dialog.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
-import 'package:companion/sounds/dialogs/add_pedal_dialog.dart';
-import 'package:companion/sounds/dialogs/knobs_dialog.dart';
 import 'package:companion/sounds/dialogs/pick_sound_dialog.dart';
 import 'package:companion/sounds/view/sounds_page.dart';
 import 'package:companion_protocol/companion_protocol.dart';
