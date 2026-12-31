@@ -12,6 +12,7 @@ import 'package:companion_repository/src/live_feed.dart';
 import 'package:companion_repository/src/pairing_codes.dart';
 import 'package:companion_server_client/companion_server_client.dart';
 import 'package:crypto/crypto.dart';
+import 'package:pairing_crypto/pairing_crypto.dart';
 
 /// Pairs phones and tablets, and runs the session of each connected one.
 ///
@@ -98,8 +99,6 @@ class CompanionRepository {
       return;
     }
     _isRead = true;
-    // It is saved with the first change, which turning the server on is.
-    if (_settings.consoleId == null) _change(consoleId: _hex(16));
     _publish();
     unawaited(_settle());
   }
@@ -179,6 +178,10 @@ class CompanionRepository {
 
   Future<void> _start() async {
     try {
+      if (_settings.certificate == null) {
+        _change(certificate: ConsoleCertificate.generate());
+        await _save();
+      }
       _server = await _client.bind(
         port: kCompanionPort,
         requests: _Requests(this),
@@ -222,7 +225,7 @@ class CompanionRepository {
       connection: connection,
       console: _console!,
       welcome: Welcome(
-        consoleId: _settings.consoleId!,
+        consoleId: _consoleId,
         consoleName: consoleName,
         boot: _consoleBoot,
       ),
@@ -252,6 +255,9 @@ class CompanionRepository {
 
   // The devices.
 
+  /// The server only starts with a certificate.
+  String get _consoleId => consoleIdOf(_settings.certificate!.der);
+
   Future<PairReply> _pair(PairAsk ask, {required String address}) async {
     if (_codes.refusalOf(ask, address: address) case final refusal?) {
       return PairRefused(refusal);
@@ -275,7 +281,7 @@ class CompanionRepository {
     _publish();
     await _save();
     return PairAccepted(
-      consoleId: _settings.consoleId!,
+      consoleId: _consoleId,
       consoleName: consoleName,
       deviceId: device.id,
       token: token,
@@ -303,11 +309,11 @@ class CompanionRepository {
 
   void _change({
     bool? enabled,
-    String? consoleId,
+    ConsoleCertificate? certificate,
     List<CompanionDevice>? devices,
   }) => _settings = CompanionSettings(
     enabled: enabled ?? _settings.enabled,
-    consoleId: consoleId ?? _settings.consoleId,
+    certificate: certificate ?? _settings.certificate,
     devices: devices ?? _settings.devices,
   );
 
@@ -357,7 +363,7 @@ class _Requests implements CompanionRequests {
 
   @override
   HelloReply hello() => HelloReply(
-    consoleId: _repository._settings.consoleId!,
+    consoleId: _repository._consoleId,
     consoleName: _repository.consoleName,
     pairing: _repository._codes.code != null,
   );

@@ -1,3 +1,5 @@
+import 'package:crypto/crypto.dart';
+
 /// The version both sides must share to talk.
 const int kCompanionProtocolVersion = 1;
 
@@ -21,3 +23,7 @@ const int kPeakCount = 512;
 
 /// The languages the console can write its texts in.
 const Set<String> kCompanionLanguages = {'en', 'es'};
+
+/// The id of the console that shows the certificate [der]: its SHA-256, in
+/// hexadecimal. Another certificate is another console.
+String consoleIdOf(List<int> der) => sha256.convert(der).toString();

@@ -1,5 +1,6 @@
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:equatable/equatable.dart';
+import 'package:pairing_crypto/pairing_crypto.dart';
 
 /// Keeps what has to survive a restart. The app implements it over its
 /// settings.
@@ -14,7 +15,7 @@ abstract interface class CompanionDeviceStore {
 /// What has to survive a restart.
 class CompanionSettings extends Equatable {
   /// Creates a [CompanionSettings].
-  const new({this.enabled = false, this.consoleId, this.devices = const []});
+  const new({this.enabled = false, this.certificate, this.devices = const []});
 
   /// Reads a [CompanionSettings], without the devices that cannot be read: one
   /// of them must not cost the player all the others.
@@ -23,12 +24,12 @@ class CompanionSettings extends Equatable {
   factory fromJson(Map<String, Object?> json) => switch (json) {
     {
       'enabled': final bool enabled,
-      'consoleId': final String? consoleId,
+      'certificate': final Object? certificate,
       'devices': final List<Object?> devices,
     } =>
       CompanionSettings(
         enabled: enabled,
-        consoleId: consoleId,
+        certificate: _certificateOf(certificate),
         devices: [
           for (final device in devices) ?CompanionDevice.tryFromJson(device),
         ],
@@ -36,11 +37,19 @@ class CompanionSettings extends Equatable {
     _ => throw const CompanionFormatException('settings'),
   };
 
+  static ConsoleCertificate? _certificateOf(Object? json) => switch (json) {
+    null => null,
+    {'pem': final String pem, 'privateKeyPem': final String privateKeyPem} =>
+      ConsoleCertificate(pem: pem, privateKeyPem: privateKeyPem),
+    _ => throw const CompanionFormatException('certificate'),
+  };
+
   /// Whether the player turned the server on.
   final bool enabled;
 
-  /// The console's id, or null before it made one.
-  final String? consoleId;
+  /// What the console shows to each device, or null before the server started
+  /// for the first time. The devices know the console by it.
+  final ConsoleCertificate? certificate;
 
   /// The paired devices.
   final List<CompanionDevice> devices;
@@ -48,12 +57,18 @@ class CompanionSettings extends Equatable {
   /// Its JSON.
   Map<String, Object?> toJson() => {
     'enabled': enabled,
-    'consoleId': consoleId,
+    'certificate': switch (certificate) {
+      null => null,
+      ConsoleCertificate(:final pem, :final privateKeyPem) => {
+        'pem': pem,
+        'privateKeyPem': privateKeyPem,
+      },
+    },
     'devices': [for (final device in devices) device.toJson()],
   };
 
   @override
-  List<Object?> get props => [enabled, consoleId, devices];
+  List<Object?> get props => [enabled, certificate, devices];
 }
 
 /// A paired phone or tablet.

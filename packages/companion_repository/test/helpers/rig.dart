@@ -255,6 +255,9 @@ class FakeDeviceStore implements CompanionDeviceStore {
   CompanionSettings saved = const CompanionSettings();
   Exception? failure;
 
+  /// Completes the next [save]s, when a test holds them.
+  Completer<void>? gate;
+
   @override
   Future<CompanionSettings> load() async {
     _check();
@@ -263,6 +266,7 @@ class FakeDeviceStore implements CompanionDeviceStore {
 
   @override
   Future<void> save(CompanionSettings settings) async {
+    await gate?.future;
     _check();
     saved = settings;
   }

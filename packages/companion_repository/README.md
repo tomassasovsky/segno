@@ -10,8 +10,12 @@ Repository for the phones and tablets that control the console.
 - `CompanionState` is what the console's page shows.
 - `CompanionConsole` is the console as they see it. The app implements it over
   the looper and its settings.
-- `CompanionDeviceStore` keeps the paired devices. The app implements it over its
-  settings, because a repository imports no other one.
+- `CompanionDeviceStore` keeps the paired devices and the console's certificate.
+  The app implements it over its settings, because a repository imports no other
+  one.
+
+The console makes its certificate when the server starts for the first time. Its
+fingerprint is the console's id, so a new certificate is a new console.
 
 Pairing keeps strangers' apps out. It is not security: the link is plain text.
 

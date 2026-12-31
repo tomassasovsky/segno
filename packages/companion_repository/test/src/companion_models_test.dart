@@ -13,12 +13,21 @@ final _tablet = CompanionDevice(
   tokenHash: 'c0ffee',
 );
 
+const _certificate = ConsoleCertificate(
+  pem: 'a certificate',
+  privateKeyPem: 'a secret',
+);
+
 void main() {
   group(CompanionSettings, () {
     test('come back as they were saved', () {
       for (final settings in [
         const CompanionSettings(),
-        CompanionSettings(enabled: true, consoleId: '9f8e', devices: [_tablet]),
+        CompanionSettings(
+          enabled: true,
+          certificate: _certificate,
+          devices: [_tablet],
+        ),
       ]) {
         final saved = jsonEncode(settings.toJson());
         expect(
@@ -29,9 +38,15 @@ void main() {
     });
 
     test('refuse what they did not write', () {
-      for (final json in <Map<String, Object?>>[
+      for (final json in const <Map<String, Object?>>[
         {},
-        {'enabled': 1, 'consoleId': null, 'devices': <Object?>[]},
+        {'enabled': 1, 'certificate': null, 'devices': <Object?>[]},
+        {'enabled': true, 'consoleId': '9f8e', 'devices': <Object?>[]},
+        {
+          'enabled': true,
+          'certificate': {'pem': 'a certificate'},
+          'devices': <Object?>[],
+        },
       ]) {
         expect(
           () => CompanionSettings.fromJson(json),
@@ -46,7 +61,10 @@ void main() {
       expect(
         CompanionSettings.fromJson({
           'enabled': true,
-          'consoleId': '9f8e',
+          'certificate': const {
+            'pem': 'a certificate',
+            'privateKeyPem': 'a secret',
+          },
           'devices': [
             1,
             {...device}..remove('tokenHash'),
@@ -54,9 +72,20 @@ void main() {
             {...device, 'pairedAt': 'yesterday'},
           ],
         }),
-        CompanionSettings(enabled: true, consoleId: '9f8e', devices: [_tablet]),
+        CompanionSettings(
+          enabled: true,
+          certificate: _certificate,
+          devices: [_tablet],
+        ),
       );
     });
+  });
+
+  test('$CompanionSettings keep the private key out of their text', () {
+    expect(
+      '${const CompanionSettings(certificate: _certificate)}',
+      isNot(contains('a secret')),
+    );
   });
 
   group(CompanionDevice, () {

@@ -16,6 +16,8 @@ dependencies:
     path: ../companion_server_client
   crypto: ^3.0.6
   equatable: ^3.0.0
+  pairing_crypto:
+    path: ../pairing_crypto
 
 dev_dependencies:
   fake_async: ^1.3.1
