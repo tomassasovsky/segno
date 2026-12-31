@@ -7,8 +7,8 @@ sending them. BoringSSL does the cryptography, through `package:boring`; none
 of it is written here.
 
 It is a support package. It does no I/O and keeps no codes, timers or ids:
-those belong to `companion_repository` and `console_link_client`. Neither uses
-it yet.
+those belong to `companion_repository`, which makes the console's certificate
+with it, and to `console_link_client`. The exchange is not used yet.
 
 ## Usage
 
@@ -50,6 +50,9 @@ if (consoleProofs.isTheirs(proof)) send(consoleProofs.mine);
   changing it.
 - Building downloads BoringSSL as a library that the package names by its
   SHA-256.
+- `third_party/boringssl/LICENSE` is the licence that `boring` ships for it,
+  under a first line that names it. Flutter adds it to an app's open source
+  notices.
 
 ## Testing
 
