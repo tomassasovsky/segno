@@ -149,9 +149,8 @@ class _TrackSound {
   static final Float64List _left = Float64List(MixdownJob._framesAtOnce);
   static final Float64List _right = Float64List(MixdownJob._framesAtOnce);
 
-  bool get isMono => _lanes.every(
-    (lane) => lane.recording.isMono && lane.left == lane.right,
-  );
+  bool get isMono =>
+      _lanes.every((lane) => lane.recording.isMono && lane.left == lane.right);
 
   /// Adds the frames of the song from [at] on to [left] and [right].
   void addTo(Float64List left, Float64List right, int at, int frames) {
