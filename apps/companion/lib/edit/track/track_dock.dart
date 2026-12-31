@@ -20,6 +20,9 @@ class const TrackDock({
   required final int track,
   super.key,
 }) extends StatelessWidget {
+  /// Room beside the name and the buttons for all of a note.
+  static const double _noteBeside = 800;
+
   /// How high the dock is with the pedals in it. A low screen has less room
   /// than they need, and the take makes way.
   static double _heightOf(BuildContext context) {
@@ -47,7 +50,7 @@ class const TrackDock({
     final isWaitingBeside =
         isOpen &&
         !wide &&
-        EditDock.isOneRow(context) &&
+        MediaQuery.widthOf(context) >= _noteBeside &&
         pedals.isConnected &&
         (pedals.coming[track]?.isWaiting ?? false);
     final asPlayed = isOpen && pedals.known.isChanged(own)

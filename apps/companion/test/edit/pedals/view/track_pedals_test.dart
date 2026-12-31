@@ -272,6 +272,18 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('says all of why it waits on a small phone on its side', (
+      tester,
+    ) async {
+      await open(tester, size: const Size(667, 375));
+      await tap(tester, pedal('Chorus'));
+      takes.fetches.single.at(RemadeStep.recording);
+      await tester.settle();
+      // Over the pedals: beside the name it would be cut short.
+      expect(find.text(l10n.editWaitsForRecording), findsOneWidget);
+      await close(tester);
+    });
+
     for (final (step, words) in [
       (RemadeStep.failed, l10n.editPedalsFailed('Guitar')),
       (RemadeStep.noRoomOnConsole, l10n.editPedalsConsoleSpace('Guitar')),
