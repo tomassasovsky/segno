@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/songs/cubit/songs_cubit.dart';
 import 'package:companion/songs/view/song_text_field.dart';
@@ -15,9 +17,11 @@ class const PartEditor({
   required final int index,
   super.key,
 }) extends StatelessWidget {
-  /// Narrower than this, the name would have no room beside the buttons, which
-  /// are longest in Spanish.
-  static const double _oneRow = 690;
+  /// Narrower than this, the name would have no room beside the buttons.
+  static const double _oneRow = 650;
+
+  /// What the buttons take of that row, in Spanish, where they are longest.
+  static const double _buttons = 490;
 
   void _remove(BuildContext context, SongPart part) {
     final songs = context.read<SongsCubit>()..removePart();
@@ -108,7 +112,10 @@ class const PartEditor({
                 return Row(
                   spacing: gap,
                   children: [
-                    SizedBox(width: scale(190), child: name),
+                    SizedBox(
+                      width: math.min(scale(190), room - scale(_buttons)),
+                      child: name,
+                    ),
                     length,
                     const Spacer(),
                     ...moves,

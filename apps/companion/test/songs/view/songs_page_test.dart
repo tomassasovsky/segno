@@ -597,18 +597,30 @@ void main() {
       });
     });
 
-    testWidgets('fits the buttons of a part in Spanish on a small phone on its '
-        'side', (tester) async {
-      tester.platformDispatcher.localesTestValue = const [Locale('es')];
-      addTearDown(tester.platformDispatcher.clearAllTestValues);
-      await open(tester, size: const Size(667, 375));
-      await tester.tap(find.text('Night Bus').first);
-      await tester.pumpAndSettle();
+    for (final (size, isOneRow, device) in const [
+      (Size(1024, 768), true, 'in one row on a small tablet'),
+      (Size(667, 375), false, 'in two rows on a small phone on its side'),
+    ]) {
+      testWidgets('fits the buttons of a part in Spanish $device', (
+        tester,
+      ) async {
+        tester.platformDispatcher.localesTestValue = const [Locale('es')];
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await open(tester, size: size);
+        await tester.tap(find.text('Night Bus').first);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
 
-      expect(find.byType(PartEditor), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await rest(tester);
-    });
+        Finder inEditor(Finder finder) =>
+            find.descendant(of: find.byType(PartEditor), matching: finder);
+        final copy = tester.getCenter(inEditor(find.text('Copiar')));
+        final length = tester.getCenter(
+          inEditor(find.textContaining('compases')),
+        );
+        expect((copy.dy - length.dy).abs() < 10, isOneRow);
+        await rest(tester);
+      });
+    }
 
     for (final size in const [
       _tablet,
