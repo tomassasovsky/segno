@@ -129,6 +129,6 @@ class const ConnectRoute() extends GoRouteData with $ConnectRoute {
         transitionDuration: Duration.zero,
         reverseTransitionDuration: Duration.zero,
         transitionsBuilder: (_, _, _, child) => child,
-        child: const ConnectPage(),
+        child: const SafeArea(child: ConnectPage()),
       );
 }

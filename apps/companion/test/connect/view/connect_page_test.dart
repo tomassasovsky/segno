@@ -64,6 +64,22 @@ void main() {
       await console.close(tester);
     });
 
+    testWidgets('keeps clear of the notch of a phone on its side', (
+      tester,
+    ) async {
+      const notch = 47.0;
+      tester.useScreen(const Size(844, 390));
+      tester.view.padding = const FakeViewPadding(left: notch, right: notch);
+      await open(tester);
+
+      final card = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(DecoratedBox),
+      );
+      expect(tester.getRect(card.first).left, greaterThan(notch));
+      await console.close(tester);
+    });
+
     testWidgets('stays at the code when it is wrong, and takes the next', (
       tester,
     ) async {
