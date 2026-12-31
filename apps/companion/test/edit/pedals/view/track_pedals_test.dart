@@ -112,11 +112,31 @@ void main() {
       await close(tester);
     });
 
-    testWidgets('has no pedals for a track that was played live', (
+    testWidgets('changes the pedals of a track that was played live', (
       tester,
     ) async {
       await open(tester);
       await tap(tester, find.bySemanticsLabel('Voice, ${l10n.editTrackLive}'));
+      final board = find.byType(TrackPedalBoard);
+      expect(board, findsOneWidget);
+      // It comes from the input, and not from a loop.
+      expect(
+        find.descendant(of: board, matching: find.text('Voice')),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.soundsLoop), findsNothing);
+
+      await tap(tester, pedal('Reverb'));
+      final chains = edits.saved.last.tracks[voice].pedals!.chains;
+      expect(chains.keys, ['input:0']);
+      expect(chains.values.single.map((it) => it.on), [null, false]);
+      await close(tester);
+    });
+
+    testWidgets('has no pedals for a live track that the console cannot make '
+        'again', (tester) async {
+      await open(tester);
+      await tap(tester, find.bySemanticsLabel('Lead, ${l10n.editTrackLive}'));
       expect(find.byType(TrackPedalBoard), findsNothing);
       expect(button(l10n.editPedals), findsNothing);
       await close(tester);
@@ -249,6 +269,18 @@ void main() {
       await tester.settle();
       expect(find.text(l10n.editWaitsForRecording), findsNothing);
       expect(find.text(l10n.editPedalsSoon), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('says all of why it waits on a small phone on its side', (
+      tester,
+    ) async {
+      await open(tester, size: const Size(667, 375));
+      await tap(tester, pedal('Chorus'));
+      takes.fetches.single.at(RemadeStep.recording);
+      await tester.settle();
+      // Over the pedals: beside the name it would be cut short.
+      expect(find.text(l10n.editWaitsForRecording), findsOneWidget);
       await close(tester);
     });
 

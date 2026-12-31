@@ -198,13 +198,15 @@ class const _Board({
   Widget build(BuildContext context) {
     final cubit = context.read<EditCubit>();
     final sizes = SpeakerSizes.of(context, boardHeight: size.height);
+    final EditTrack(:name, :isLive) = edit.tracks[track];
     final isLocked = !pedals.isConnected;
     final hasShelf = pedals.shelf?.groups.isNotEmpty ?? false;
     return PedalBoard(
       size: size,
       pedals: cable.pedals,
-      sourceIcon: CompanionIcons.loop,
-      sourceName: context.l10n.soundsLoop,
+      // An input has its own name, as on the Sounds tab.
+      sourceIcon: isLive ? CompanionIcons.microphone : CompanionIcons.loop,
+      sourceName: isLive ? name : context.l10n.soundsLoop,
       speaker: _Speaker(edit: edit, track: track, sizes: sizes, color: color),
       speakerSizes: sizes,
       color: color,
