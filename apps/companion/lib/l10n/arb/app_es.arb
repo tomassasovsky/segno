@@ -226,7 +226,7 @@
     "wordsToSongs": "Ir a Canciones",
     "@@songs": "Songs",
     "songsSummary": "{count, plural, =1{1 canción} other{{count} canciones}} · {minutes} min",
-    "songsRename": "Cambiar nombre",
+    "songsRename": "Renombrar",
     "songsNameSet": "Nombre del repertorio",
     "songsSetEmpty": "Agrega canciones de abajo para armar un repertorio.",
     "songsNotInSet": "Fuera del repertorio",
