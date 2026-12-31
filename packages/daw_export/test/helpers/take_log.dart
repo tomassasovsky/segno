@@ -132,7 +132,7 @@ abstract final class TakeLog {
   );
 
   /// Writes [entries] as `<dir>/events.log`, at 48 kHz.
-  static void write(String dir, List<RawLogEntry> entries, {int version = 29}) {
+  static void write(String dir, List<RawLogEntry> entries, {int version = 30}) {
     final header = ByteData(8)
       ..setUint32(0, version, Endian.little)
       ..setInt32(4, 48000, Endian.little);

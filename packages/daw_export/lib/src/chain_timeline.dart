@@ -77,8 +77,8 @@ class ChainTimeline {
     tempoBpm,
   );
 
-  /// The chain as it was at arm, with nothing changing: for a chain the
-  /// log does not follow (a Track stage) or a take without a log.
+  /// The chain as it was at arm, with nothing changing: for a take without a
+  /// log, and for a Track stage, whose changes a Live set does not have.
   factory atArm({required Object? effects, required bool chainEnabled}) =>
       ChainTimeline._read(const [], null, effects, chainEnabled, 1, 60);
 

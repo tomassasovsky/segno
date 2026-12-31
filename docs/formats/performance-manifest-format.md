@@ -237,17 +237,22 @@ float WAV the length of the take:
 | `stems/dry/track<c>-lane<l>.wav` | The lane's loop as it played, at unity: its own layers and images, with the overdub passes placed where they were heard (#1808), the Stop and Play fades, Reverse, Speed and Transpose. No volume, mute or effects. Silent wherever the track did not mix the lane (past its logged lane count). |
 | `stems/wet/track<c>-lane<l>.wav` | The same lane after its volume, its effect chain (or its heard image, #1713), its mute, the track's solo, gain and fade, and Cut: what the lane sent to the output, before its pan, folded to mono `(L + R) / 2`. |
 | `stems/wet/master.wav` | Every lane's routed contribution (after its pan and output routing) summed, then the captured destination's output chain, and under Follow output its level and mute. Not written for a take armed before capture destinations (see below). |
-| `stems/stems.json` | The index of the lane stems this render published. |
+| `stems/heard/track<c>.wav` | For a track whose Track stage (`trackChains`) held an effect at any time of the take (SEG-362): the track as it was heard, **stereo**. Its lanes at their pans, through the Track stage chain, with the track's gain, fade, mute and solo. An input the player heard through that chain (events.log 337) is not in it: it is in the input's own recording. A take too long for a stereo file has none. No output routing, All tracks chain or output chain. |
+| `stems/stems.json` | The index of the stems this render published. |
 
 ```jsonc
 { "version": 1, "lanes": [
   { "channel": 0, "lane": 0, "dry": "stems/dry/track0-lane0.wav", "wet": "stems/wet/track0-lane0.wav" },
   { "channel": 0, "lane": 1, "dry": "stems/dry/track0-lane1.wav" }
+], "tracks": [
+  { "channel": 0, "heard": "stems/heard/track0.wav" }
 ] }
 ```
 
 Each entry names a lane and the stems of it that rendered; a stem that
-failed is left out, and so is a lane with neither. When a stem failed the
+failed is left out, and so is a lane with neither. `tracks` lists the heard
+stems, and is there with none in it too: an index without `tracks` is from a
+render before SEG-362, whose tracks may lack one. When a stem failed the
 index also has `"partial": true`; a render before SEG-295 did not say so. A
 companion is lent the stems only from an index without it. A take with no looper
 track gets an index with no lanes, so a take with no index at all is one
@@ -269,8 +274,9 @@ index cannot be written, the render reports every track failed. The lanes
 share the track's transport, so every lane is rebuilt from the same facts
 with its own images: lane `l` of each layer and snapshot. A lane a snapshot
 does not list while lane 0 has a take held nothing, and reads as silence
-there. The Track stage chain the lanes sum
-into (`trackChains`) is not replayed; its commands are manifest-only.
+there. The Track stage chain the lanes sum into (`trackChains`) is in the
+heard stem alone: a DAW set has it as devices on the track's group, over the
+lane stems.
 
 ## Picture (`picture.bin`, SEG-295)
 

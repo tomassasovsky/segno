@@ -451,10 +451,9 @@ typedef enum le_command_code {
    * The bus twins of the lane / monitor FX commands: type/count ride the ring
    * so the audio thread resets the entry's DSP state in lockstep, while
    * params and the enable flags are direct atomic stores (no command). They
-   * reuse the typed `fx` / `fxcount` arms with the lane field unused. NONE of
-   * these are perf-logged: track chains are manifest-only (part 9's stems
-   * decision — the arm manifest carries them from part 3; nothing replays
-   * them). The output-bus chains (65, 66) follow the same rules. */
+   * reuse the typed `fx` / `fxcount` arms with the lane field unused. A
+   * capture logs them as the lane commands' with lane -1 (SEG-362), and the
+   * output-bus chains' (65, 66) as themselves. */
   LE_CMD_SET_TRACK_FX = 49, /* set a track's Track-stage chain entry type (and
                              * reset its DSP state). fx arm: channel, index,
                              * type (lane unused). */
@@ -4856,8 +4855,10 @@ LE_EXPORT int32_t le_wav_patch_sizes(const char* path, uint64_t max_frames,
 /* Starts an offline render of the finalized capture at `capture_dir`: spawns
  * a worker thread that writes `stems/dry/track<channel>-lane<lane>.wav` +
  * `stems/wet/track<channel>-lane<lane>.wav` under `capture_dir` for every
- * lane of every non-empty track (#1824), `stems/wet/master.wav` (none
- * for a take armed before capture destinations, #1855) and the index
+ * lane of every non-empty track (#1824), `stems/heard/track<channel>.wav`,
+ * stereo, for every track with effects of its own (SEG-362),
+ * `stems/wet/master.wav` (none for a take armed before capture
+ * destinations, #1855) and the index
  * `stems/stems.json`, all a block at a time together (#1747),
  * each published at its path once it seals, with poll-based progress.
  * Returns LE_OK once the worker thread is launched (this call never blocks

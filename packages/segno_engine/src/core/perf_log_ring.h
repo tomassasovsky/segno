@@ -318,6 +318,14 @@ enum {
   LE_PLOG_HEARD_UNAVAILABLE = 2,
 };
 
+/* The lane that stands for the track's own chain, its Track stage, in the
+ * codes of a lane's chain: LE_CMD_SET_LANE_FX and _FX_COUNT,
+ * LE_PLOG_SET_LANE_FX_PARAM, _ENABLED and _CHAIN_ENABLED, and
+ * LE_PLOG_LANE_FX_ENTRY, whose lane is a byte and reads 255 (SEG-362,
+ * events.log version 30). LE_CMD_SET_TRACK_FX and _FX_COUNT are never in the
+ * file. */
+enum { LE_PLOG_LANE_TRACK = -1 };
+
 /* LE_PLOG_LANE_FX_ENTRY's flags. Without RENEWED the slot's DSP state goes
  * on; with it the state is reset, and the entry ramps in from bypass
  * (FROM_BYPASS) or plays at full from its first frame, as the live slot's
