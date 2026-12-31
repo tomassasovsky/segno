@@ -466,9 +466,9 @@ reads it; absent reads as 0, the placement every capture before #854 used.
 | `effects` | The lane's effect chain, in order, **only on an arm-time snapshot** ("chain at t=0"). Each entry is a `TrackEffect.toJson()` map verbatim: `{type, params}` for a built-in effect (`type` = the native `le_fx_type` code, `params` = up to 4 normalized `0..1` values), or `{type: 8, plugin: {...}, paramValues?, state?, name?}` for a hosted VST3/CLAP plugin (`PluginRef` identity — `daw_export`'s `fx-chains.txt`, part 10, reads this for third-party plugin identity + passthrough notes). Any entry may also carry `"enabled": false` (its own bypass; absent = audible) and `"slotId"` (its stable per-slot identity, the same id pedal bindings address). Absent (not an empty array) when there is nothing to report. |
 
 A `disarmSnapshot` lane entry never carries `effects` **or `chainEnabled`** —
-chain changes made during the performance are already in `events.log` (D-LOG),
-not re-snapshotted; re-deriving "the chain at disarm" from the log plus the arm
-snapshot is a downstream reader's job if it ever needs it.
+chain changes made during the performance are already in `events.log` (D-LOG).
+The log has the kinds, settings and switches, but not which pedal each entry is:
+`disarmSnapshot.chains` says that (below).
 
 This matters for the reconciliation rule below: a reader that prefers the
 disarm entry (correct for **PCM**) must still read `effects` and `chainEnabled`
@@ -495,6 +495,7 @@ need a second capture:
 | Field | Notes |
 |---|---|
 | `tempoBpm` | The engine tempo at disarm, verbatim (`0` = unset; absent = pre-field bundle). The **authoritative** tempo for DAW exports (`daw_export` prefers it over `armSnapshot.tempoBpm`, and over any caller-supplied live tempo): D6's tempo lock has engaged by disarm in every case where the take has a grid at all, whereas the arm-time read can predate a tempo dialed in — or derived by the first loop — during the take. The arm-time copy exists for crash salvage, which never gets this pass. |
+| `chains` | The pedals of the tracks as the take ended (SEG-349), so that a reader can name and draw those of a track that was recorded in the take. A list of `{ "channel": 0, "lane": 1, "input": 2, "effects": [ /* see FX entries */ ] }`; no `lane` = the track's own chain. `input` is what the sound in the lane was recorded from, absent when it holds none or that is not known. A lane with neither is left out, and so is the field when nothing is in it. Which switches and settings the take heard is in the log, not here. |
 
 ## Reconciling `armSnapshot` and `disarmSnapshot` for `loops/`
 

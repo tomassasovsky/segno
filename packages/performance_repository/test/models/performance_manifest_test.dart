@@ -801,9 +801,17 @@ void main() {
             multiple: 1,
           ),
         ],
+        chains: [
+          PerformanceEndChain(channel: 3, lane: 1, input: 2),
+          PerformanceEndChain(channel: 3),
+        ],
       );
       final decoded = PerformanceDisarmSnapshot.fromJson(snapshot.toJson());
       expect(decoded.tracks.single.channel, 3);
+      expect(
+        [for (final c in decoded.chains) (c.channel, c.lane, c.input)],
+        [(3, 1, 2), (3, null, null)],
+      );
       // The authoritative export tempo (#281) — the arm-time read can
       // predate D6's lock engaging, this one cannot.
       expect(decoded.tempoBpm, 132);
@@ -814,6 +822,7 @@ void main() {
         'tracks': <dynamic>[],
       });
       expect(decoded.tempoBpm, 0);
+      expect(decoded.chains, isEmpty);
     });
   });
 
