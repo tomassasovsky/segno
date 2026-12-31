@@ -402,9 +402,7 @@ class PretendConsole {
 
   CommandAnswer _addPedal(AddPedal command) {
     final AddPedal(:chain, :index, :look) = command;
-    final kind = kPretendPedals.keys
-        .where((kind) => kPretendPedals[kind]!.look == look)
-        .firstOrNull;
+    final kind = pretendKindOf(look);
     if (kind == null || !_hasChain(chain)) return _notFound;
     final pedals = [..._rig.pedalsOf(chain)];
     if (index < 0 || index > pedals.length) return _invalid;

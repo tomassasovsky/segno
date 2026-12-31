@@ -282,5 +282,36 @@ class _Requests implements CompanionRequests {
   Future<PeaksReply> peaks(String takeId) => _console.peaks(takeId);
 
   @override
+  Future<TakePedalsReply?> takePedals(
+    String takeId, {
+    required String language,
+  }) => _console.takePedals(takeId, language: language);
+
+  @override
+  Future<TakeBoard?> setTakePedals(
+    String takeId,
+    String track,
+    PedalsAsk ask, {
+    required String language,
+  }) => _console.setTakePedals(takeId, track, ask, language: language);
+
+  @override
+  Future<RemadeReply?> remade(
+    String takeId,
+    String track,
+    String name, {
+    required String deviceId,
+  }) => _console.remade(takeId, track, name, deviceId: deviceId);
+
+  @override
+  Future<RemadePiece?> remadePiece(
+    String takeId,
+    String track,
+    String name,
+    int piece, {
+    required String deviceId,
+  }) => _console.remadePiece(takeId, track, name, piece, deviceId: deviceId);
+
+  @override
   Stream<bool> get downloadsPaused => _console.downloadsPaused;
 }

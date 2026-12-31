@@ -10,6 +10,9 @@ decides who may connect and what may be read.
 - `ServedTake` lists the files of a take that a device may download. A request
   reaches these and nothing else: the app runs as root, so no name of a request
   ever becomes a path, and no link in a take is followed.
+- `RemadePiece` says where the console has the piece of a remade sound. The name
+  of a sound can have letters, digits, `_` and `-` only; another one is not
+  found, and the console never hears it.
 
 `HttpCompanionServerClient` serves over `dart:io` on the isolate that binds it.
 
@@ -21,7 +24,8 @@ decides who may connect and what may be read.
 - Files leave at `kDownloadBytesPerSecond`, all devices together, because one
   thread that streams memory at full speed slows the console's audio callback.
   The number is a guess until it is measured on a console.
-- One device has one download. Its newest one ends the one before.
+- One device has one download, and beside it one piece of a remade sound. The
+  newest of each ends the one before.
 - `GuardedServerSocket` limits the open connections, per address and in all, and
   ends the ones above that. Without it a device that is not paired could use up
   the files the console's app may have open.

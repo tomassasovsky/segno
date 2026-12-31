@@ -45,6 +45,43 @@ abstract interface class CompanionConsole {
   /// The picture of a take.
   Future<PeaksReply> takePeaks(String takeId);
 
+  /// The pedals of a take with their texts in [language], or null when there is
+  /// no such take.
+  Future<TakePedalsReply?> takePedals(
+    String takeId, {
+    required String language,
+  });
+
+  /// The board of [track], a `BoardPlace.text`, with the pedals of [ask]. It
+  /// changes nothing on the console. Null when there is no such take or track.
+  ///
+  /// Throws: a [CompanionFormatException] for an [ask] that makes no sense.
+  Future<TakeBoard?> setTakePedals(
+    String takeId,
+    String track,
+    PedalsAsk ask, {
+    required String language,
+  });
+
+  /// How far the remade sound [name] of [track] is, or null when there is no
+  /// such take. Asking puts it in the queue. It is not asked while [takeArmed].
+  Future<RemadeReply?> remade(
+    String takeId,
+    String track,
+    String name, {
+    required String deviceId,
+  });
+
+  /// Where the frames of [piece] of a remade sound are, or null when it is not
+  /// ready.
+  Future<RemadePiece?> remadePiece(
+    String takeId,
+    String track,
+    String name,
+    int piece, {
+    required String deviceId,
+  });
+
   /// Whether the console records a take of the set, or still writes one that
   /// was stopped. It says how things are now to each new listener.
   Stream<bool> get takeArmed;

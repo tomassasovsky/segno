@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:developer';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -34,6 +35,19 @@ class StageConsole implements CompanionConsole {
 
   /// The files of each take, by its id.
   final Map<String, ServedTake> takes = {};
+
+  /// The pedals of every take.
+  TakePedalsReply pedals = const TakePedalsReply({});
+
+  /// The board it answers to other pedals.
+  late TakeBoard board;
+
+  /// The pedals that a device asked for.
+  final List<PedalsAsk> pedalAsks = [];
+
+  /// The file of a remade sound, which is all samples, and how far it is.
+  File? remadeFile;
+  RemadeReply remadeReply = const RemadeReply(.waiting);
 
   /// What the picture of a take waits for.
   Future<void> Function() onPeaks = () async {};
@@ -256,6 +270,51 @@ class StageConsole implements CompanionConsole {
     if (!takes.containsKey(takeId)) return const PeaksRefused(.notFound);
     await onPeaks();
     return PeaksReady(Uint8List(kPeakCount)..[3] = 200);
+  }
+
+  @override
+  Future<TakePedalsReply?> takePedals(
+    String takeId, {
+    required String language,
+  }) async => takes.containsKey(takeId) ? pedals : null;
+
+  @override
+  Future<TakeBoard?> setTakePedals(
+    String takeId,
+    String track,
+    PedalsAsk ask, {
+    required String language,
+  }) async {
+    pedalAsks.add(ask);
+    return pedals.tracks.containsKey(track) ? board : null;
+  }
+
+  @override
+  Future<RemadeReply?> remade(
+    String takeId,
+    String track,
+    String name, {
+    required String deviceId,
+  }) async => takes.containsKey(takeId) ? remadeReply : null;
+
+  @override
+  Future<RemadePiece?> remadePiece(
+    String takeId,
+    String track,
+    String name,
+    int piece, {
+    required String deviceId,
+  }) async {
+    final RemadeReply(:frames, :total, :sampleRate) = remadeReply;
+    final from = piece * kRemadePieceSeconds * sampleRate;
+    final to = min(from + kRemadePieceSeconds * sampleRate, total);
+    return to > frames || from >= to
+        ? null
+        : RemadePiece(
+            path: remadeFile!.path,
+            start: from * 8,
+            bytes: (to - from) * 8,
+          );
   }
 
   @override
