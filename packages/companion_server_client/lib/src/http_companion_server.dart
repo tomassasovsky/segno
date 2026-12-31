@@ -60,7 +60,7 @@ class HttpCompanionServer implements CompanionServer {
     required void Function(String message)? log,
   }) async {
     // A console without IPv6 cannot open `anyIPv6`.
-    final socket = await ServerSocket.bind(InternetAddress.anyIPv4, port);
+    final socket = await RawServerSocket.bind(InternetAddress.anyIPv4, port);
     final server = HttpCompanionServer._(
       GuardedServerSocket(socket),
       requests,

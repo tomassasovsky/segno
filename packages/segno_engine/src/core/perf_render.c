@@ -4427,8 +4427,10 @@ static int le_pr_check_spec(const le_json_value* spec, le_pr_remade* what) {
   const le_json_value* channel = le_json_get(spec, "channel");
   if ((input != NULL) == (channel != NULL)) return 0;
   what->input = input != NULL;
+  /* Not an instrument: its raw recording is one channel, the sum of the two
+   * that its pedals played. */
   if (!le_pr_is_index(what->input ? input : channel, 0,
-                      (what->input ? LE_MAX_MONITORED_INPUTS : LE_MAX_TRACKS) -
+                      (what->input ? LE_INSTRUMENT_SOURCE_BASE : LE_MAX_TRACKS) -
                           1)) {
     return 0;
   }
