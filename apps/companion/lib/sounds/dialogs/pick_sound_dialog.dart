@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:companion/common/dialog_scroll.dart';
 import 'package:companion/common/small_pedals.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
-import 'package:companion/sounds/dialogs/dialog_scroll.dart';
 import 'package:companion/sounds/dialogs/sound_families.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';

@@ -17,13 +17,17 @@ import 'package:crypto/crypto.dart';
 /// How long a request may take to arrive, and its answer to leave.
 const Duration _requestLimit = Duration(seconds: 5);
 
-/// The longest body a request may have.
+/// The longest body a request may have, but for a [PedalsAsk].
 const int _maxBodyBytes = 4 * 1024;
 
 /// How often the console's addresses are read again.
 const Duration _addressesEvery = Duration(seconds: 5);
 
 const Duration _retryAfter = Duration(seconds: 5);
+
+/// What the name of a remade sound and the number of a piece can be.
+final RegExp _remadeName = RegExp(r'^[\w-]+$');
+final RegExp _pieceNumber = RegExp(r'^\d{1,6}$');
 
 final RegExp _bearer = RegExp(r'^Bearer (\S+)$', caseSensitive: false);
 
@@ -161,11 +165,14 @@ class HttpCompanionServer implements CompanionServer {
     }
     final path = _pathOf(request);
     final method = switch (path) {
-      ['pair'] => 'POST',
+      ['pair'] || ['takes', _, 'pedals', _] => 'POST',
       ['hello'] ||
       ['ws'] ||
       ['takes', _, 'peaks'] ||
-      ['takes', _, 'files', ...] => 'GET',
+      ['takes', _, 'files', ...] ||
+      ['takes', _, 'pedals'] ||
+      ['takes', _, 'remade', _, _] ||
+      ['takes', _, 'remade', _, _, _] => 'GET',
       _ => null,
     };
     if (method == null) return _refuse(.notFound);
@@ -204,6 +211,53 @@ class HttpCompanionServer implements CompanionServer {
         if (_downloads.isPaused) return _refuse(.takeRunning);
         await _downloads.send(request, file, deviceId: deviceId);
         return null;
+      case ['takes', final takeId, 'pedals']:
+        // The console may have to read the whole log of the take first.
+        request.response.deadline = null;
+        final pedals = await _requests.takePedals(
+          takeId,
+          language: _languageOf(request),
+        );
+        return pedals == null ? _refuse(.notFound) : _say(pedals);
+      case ['takes', final takeId, 'pedals', final track]:
+        return await _setPedals(request, takeId, track);
+      case ['takes', final takeId, 'remade', final track, final name]:
+        if (!_isRemade(track, name)) return _refuse(.notFound);
+        if (_downloads.isPaused) return _refuse(.takeRunning);
+        final reply = await _requests.remade(
+          takeId,
+          track,
+          name,
+          deviceId: deviceId,
+        );
+        return reply == null ? _refuse(.notFound) : _say(reply);
+      case [
+        'takes',
+        final takeId,
+        'remade',
+        final track,
+        final name,
+        final number,
+      ]:
+        if (!_isRemade(track, name) || !_pieceNumber.hasMatch(number)) {
+          return _refuse(.notFound);
+        }
+        if (_downloads.isPaused) return _refuse(.takeRunning);
+        final piece = await _requests.remadePiece(
+          takeId,
+          track,
+          name,
+          int.parse(number),
+          deviceId: deviceId,
+        );
+        if (piece == null) return _refuse(.notFound);
+        // The player may have forgotten the device since.
+        if (await _requests.deviceOf(token!) == null) {
+          return _refuse(.unknownDevice);
+        }
+        if (_downloads.isPaused) return _refuse(.takeRunning);
+        await _downloads.sendPiece(request, piece, deviceId: deviceId);
+        return null;
       default:
         return await _connect(request, deviceId);
     }
@@ -217,6 +271,23 @@ class HttpCompanionServer implements CompanionServer {
     }
   }
 
+  /// Whether there can be a remade sound [name] of [track]. The console looks
+  /// it up among those it knows; this turns away what cannot be one before the
+  /// console is asked.
+  static bool _isRemade(String track, String name) =>
+      BoardPlace.tryParse(track) != null && _remadeName.hasMatch(name);
+
+  /// The language to answer in, as the WebSocket chooses it.
+  static String _languageOf(HttpRequest request) {
+    try {
+      final language = request.uri.queryParameters['language'];
+      if (kCompanionLanguages.contains(language)) return language!;
+    } on FormatException {
+      // It is none.
+    }
+    return 'en';
+  }
+
   static String? _tokenOf(HttpRequest request) =>
       switch (request.headers[HttpHeaders.authorizationHeader]) {
         [final value] => _bearer.firstMatch(value)?[1],
@@ -224,15 +295,11 @@ class HttpCompanionServer implements CompanionServer {
       };
 
   Future<_Reply> _pair(HttpRequest request, String address) async {
-    final body = await _bodyOf(request);
-    if (body == null) {
-      return _refuse(.badMessage, status: HttpStatus.requestEntityTooLarge);
-    }
+    final body = await _bodyOf(request, limit: _maxBodyBytes);
+    if (body == null) return _refuseLength();
     final PairAsk ask;
     try {
-      ask = PairAsk.fromJson(
-        CompanionCodec.decodeBody(utf8.decode(body, allowMalformed: true)),
-      );
+      ask = PairAsk.fromJson(_decode(body));
     } on CompanionFormatException {
       return _refuse(.badMessage);
     }
@@ -242,18 +309,47 @@ class HttpCompanionServer implements CompanionServer {
     };
   }
 
-  /// The body, or null for one that is too long. Such a one is read to its end
-  /// all the same, or its sender would not hear why; the limit on the request
-  /// ends that.
-  static Future<Uint8List?> _bodyOf(HttpRequest request) async {
+  Future<_Reply> _setPedals(
+    HttpRequest request,
+    String takeId,
+    String track,
+  ) async {
+    if (BoardPlace.tryParse(track) == null) return _refuse(.notFound);
+    final body = await _bodyOf(request, limit: kMaxPedalsAskBytes);
+    if (body == null) return _refuseLength();
+    // The console may have to read the whole log of the take first.
+    request.response.deadline = null;
+    try {
+      final board = await _requests.setTakePedals(
+        takeId,
+        track,
+        PedalsAsk.fromJson(_decode(body)),
+        language: _languageOf(request),
+      );
+      return board == null ? _refuse(.notFound) : _say(board);
+    } on CompanionFormatException {
+      return _refuse(.badMessage);
+    }
+  }
+
+  /// The body, or null for one longer than [limit]. Such a one is read to its
+  /// end all the same, or its sender would not hear why; the limit on the
+  /// request ends that.
+  static Future<Uint8List?> _bodyOf(
+    HttpRequest request, {
+    required int limit,
+  }) async {
     final body = BytesBuilder(copy: false);
     var length = 0;
     await for (final chunk in request) {
       length += chunk.length;
-      if (length <= _maxBodyBytes) body.add(chunk);
+      if (length <= limit) body.add(chunk);
     }
-    return length > _maxBodyBytes ? null : body.takeBytes();
+    return length > limit ? null : body.takeBytes();
   }
+
+  static Map<String, Object?> _decode(Uint8List body) =>
+      CompanionCodec.decodeBody(utf8.decode(body, allowMalformed: true));
 
   /// The file [name] of a take, or null when there is none to send.
   Future<ServedFile?> _fileOf(String takeId, String name) async {
@@ -340,6 +436,9 @@ class HttpCompanionServer implements CompanionServer {
     body: utf8.encode(CompanionCodec.encode(value)),
     type: ContentType.json,
   );
+
+  static _Reply _refuseLength() =>
+      _refuse(.badMessage, status: HttpStatus.requestEntityTooLarge);
 
   static _Reply _refuse(RouteReason reason, {int? status}) =>
       _say(RouteRefusal(reason), status: status ?? reason.status);

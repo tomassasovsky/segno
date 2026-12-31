@@ -17,8 +17,10 @@ dependencies:
     path: ../audio_values
   audio_values_engine:
     path: ../audio_values_engine
+  crypto: ^3.0.6
   daw_export:
     path: ../daw_export
+  equatable: ^3.0.0
   meta: ^1.16.0
   operation_guards:
     path: ../operation_guards

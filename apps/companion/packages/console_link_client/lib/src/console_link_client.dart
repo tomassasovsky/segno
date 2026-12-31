@@ -52,6 +52,52 @@ abstract interface class ConsoleLinkClient {
     required TakeFileInfo file,
     required String to,
   });
+
+  /// The pedals of the tracks of a take, with their texts in [language].
+  Future<TakePedalsReply> takePedals(
+    ConsoleAccess access,
+    String takeId, {
+    required String language,
+  });
+
+  /// The board of [track], a `BoardPlace.text`, with the pedals of [ask]. The
+  /// take stays as it is.
+  ///
+  /// Throws: a [NotFound] when there is no such take or track, a [BadReply]
+  /// when [ask] makes no sense to the console.
+  Future<TakeBoard> setTakePedals(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required PedalsAsk ask,
+    required String language,
+  });
+
+  /// How far the remade sound [name] of [track] is. Asking puts it in the
+  /// console's queue.
+  ///
+  /// Throws: a [TakeRunning] while the console records.
+  Future<RemadeReply> remade(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required String name,
+  });
+
+  /// The bytes of [piece] of a remade sound, from 0: left and right as 32-bit
+  /// floats, little-endian. To stop, cancel the subscription.
+  ///
+  /// The console sends this device one at a time: another one ends it.
+  ///
+  /// Throws, in the stream: a [NotFound] when it is not ready, a [TakeRunning]
+  /// while the console records, a [NoConsole] when it is cut.
+  Stream<List<int>> remadePiece(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required String name,
+    required int piece,
+  });
 }
 
 /// An open link.

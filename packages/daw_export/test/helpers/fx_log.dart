@@ -16,9 +16,15 @@ abstract final class FxLog {
     int type,
   ) => _entry(frame, 20, _fx(channel, lane, slot, type));
 
-  /// `LE_CMD_SET_LANE_FX_COUNT`.
-  static RawLogEntry laneCount(int frame, int channel, int lane, int count) =>
-      _entry(frame, 21, _fx(channel, lane, count, 0));
+  /// `LE_CMD_SET_LANE_FX_COUNT`: [count] entries, the first [pre] of them from
+  /// before the recording.
+  static RawLogEntry laneCount(
+    int frame,
+    int channel,
+    int lane,
+    int count, {
+    int pre = 0,
+  }) => _entry(frame, 21, _fx(channel, lane, count, pre));
 
   /// `LE_PLOG_SET_LANE_FX_PARAM`: setting [param] of [slot] to [value].
   static RawLogEntry laneParam(
@@ -54,7 +60,8 @@ abstract final class FxLog {
   }
 
   /// `LE_PLOG_LANE_FX_ENTRY`: a recipe put [type] in [slot], as a new entry
-  /// ([renewed]) or the one that was there.
+  /// ([renewed]) or the one that was there. [rack] is its `le_fx_rack_edge`
+  /// bits.
   static RawLogEntry laneEntry(
     int frame,
     int channel,
@@ -67,6 +74,7 @@ abstract final class FxLog {
     int input = 0,
     double placement = 0,
     double level = 1,
+    int rack = 0,
   }) {
     final b = ByteData(16)
       ..setUint8(0, channel)
@@ -75,6 +83,7 @@ abstract final class FxLog {
       ..setUint8(3, (on ? 1 : 0) | (renewed ? 2 : 0) | (chainOn ? 8 : 0))
       ..setUint8(4, input)
       ..setUint8(6, type)
+      ..setUint8(7, rack)
       ..setFloat32(8, placement, Endian.little)
       ..setFloat32(12, level, Endian.little);
     return _entry(frame, 335, b);

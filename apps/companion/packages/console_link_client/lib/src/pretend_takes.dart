@@ -18,9 +18,24 @@ const List<PretendTake> kPretendTakes = [
     loops: 7,
     sampleRate: _rate,
     tracks: [
-      PretendTrack('Drums', loops: {0, 1, 2, 3, 5, 6}),
-      PretendTrack('Bass', loops: {1, 2, 3, 4, 5, 6}, pan: -0.25),
-      PretendTrack('Keys', loops: {2, 3, 4, 5, 6}, muted: {5}, pan: 0.5),
+      PretendTrack('Drums', loops: {0, 1, 2, 3, 5, 6}, pedals: 'comp eq'),
+      PretendTrack(
+        'Bass',
+        loops: {1, 2, 3, 4, 5, 6},
+        pan: -0.25,
+        pedals: 'overdrive',
+      ),
+      PretendTrack(
+        'Keys',
+        loops: {2, 3, 4, 5, 6},
+        muted: {5},
+        pan: 0.5,
+        pedals: 'tremolo reverb',
+        presses: [
+          (loop: 3, pedal: 0, on: false),
+          (loop: 6, pedal: 0, on: true),
+        ],
+      ),
     ],
   ),
   PretendTake(
@@ -31,9 +46,15 @@ const List<PretendTake> kPretendTakes = [
     loops: 10,
     sampleRate: _rate,
     tracks: [
-      PretendTrack('Bass', loops: {0, 1, 2, 3, 4, 5, 8, 9}),
+      PretendTrack('Bass', loops: {0, 1, 2, 3, 4, 5, 8, 9}, pedals: 'comp'),
       PretendTrack('Drums', loops: {2, 3, 4, 5, 6, 7, 8, 9}),
-      PretendTrack('Lead', loops: {4, 5, 8}, pan: 0.3),
+      PretendTrack(
+        'Lead',
+        loops: {4, 5, 8},
+        pan: 0.3,
+        pedals: 'overdrive delay',
+        presses: [(loop: 8, pedal: 1, on: true)],
+      ),
     ],
   ),
   PretendTake(
@@ -44,8 +65,17 @@ const List<PretendTake> kPretendTakes = [
     loops: 8,
     sampleRate: _rate,
     tracks: [
-      PretendTrack('Guitar', loops: {0, 1, 2, 3, 4, 5, 6, 7}),
-      PretendTrack('Voice', loops: {2, 3, 6}, muted: {6}),
+      PretendTrack(
+        'Guitar',
+        loops: {0, 1, 2, 3, 4, 5, 6, 7},
+        pedals: 'overdrive spring',
+      ),
+      PretendTrack(
+        'Voice',
+        loops: {2, 3, 6},
+        muted: {6},
+        pedals: 'gate reverb',
+      ),
     ],
   ),
 ];
