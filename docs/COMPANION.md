@@ -274,6 +274,10 @@ a scripted one. These are the checks to do, in this order.
    grow. If the download adds any, lower `kDownloadBytesPerSecond` in
    `packages/companion_server_client/lib/src/take_downloads.dart` until it does
    not, and write the number down.
+   `packages/companion_server_client/tool/link_load.dart` makes such traffic
+   without the app, plain and encrypted. Compile it for the console with
+   `dart compile exe --target-os=linux --target-arch=arm64`, run `serve` there
+   and `get` or `connect` on a computer.
 4. **A take during a download.** Start a download, then arm a take. The
    download stops, and the take has no gaps (`overrun_count` is 0).
 5. **Wi-Fi off in the middle of a set.** The loops go on. The pages dim within
