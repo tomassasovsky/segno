@@ -2,15 +2,15 @@
 """Version every local asset reference in the site by content hash.
 
 Each reference to a file under site/public with an extension nginx caches
-(css, webp, jpg, png, svg, woff2) gets `?v=<first 8 hex of its sha256>`, so
+(css, js, mp4, webp, jpg, png, svg, woff2) gets `?v=<first 8 hex of its sha256>`, so
 nginx can cache assets for a year and a changed file still reaches visitors
 at once.
 
     python3 site/stamp.py           rewrite the references in place
     python3 site/stamp.py --check   exit 1 if any reference is stale (CI)
 
-styles.css is stamped before the pages because its own hash covers the
-font references inside it. The devlog pages and feed.xml are stamped here and
+The style sheets and home.js are stamped before the pages because their own
+hashes cover the references inside them. The devlog pages and feed.xml are stamped here and
 by build_log.py, so either script leaves them current.
 """
 
@@ -20,9 +20,9 @@ import re
 import sys
 
 PUBLIC = pathlib.Path(__file__).resolve().parent / "public"
-# styles.css first: the pages reference it, so its hash must be final. The
+# The files the pages reference come first, so their hashes are final. The
 # devlog output (build_log.py) is stamped too, so one run covers every page.
-FILES = ["styles.css", "index.html", "404.html", "feed.xml"] + sorted(
+FILES = ["styles.css", "home.css", "home.js", "index.html", "404.html", "feed.xml"] + sorted(
     str(p.relative_to(PUBLIC)) for p in PUBLIC.glob("log/**/index.html")
 )
 # A relative or root-relative path, or a URL on the site's own host (og:image),
@@ -30,7 +30,7 @@ FILES = ["styles.css", "index.html", "404.html", "feed.xml"] + sorted(
 # name a file under public/ are left alone.
 ASSET = re.compile(
     r"(?P<prefix>https://segno\.aquiles\.dev/|(?<![\w./:-])/?)"
-    r"(?P<path>[\w-][\w./-]*\.(?:css|webp|jpg|png|svg|woff2))"
+    r"(?P<path>[\w-][\w./-]*\.(?:css|js|mp4|webp|jpg|png|svg|woff2))"
     r"(?:\?v=[0-9a-f]*)?"
 )
 
