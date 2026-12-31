@@ -26,7 +26,7 @@ class TakesArea extends BridgeArea {
   final LogSink log;
 
   final _boards = TakeBoards();
-  ({String takeId, Future<List<TakeTrackPedals>> tracks})? _pedals;
+  ({String takeId, Future<List<TakeSourcePedals>> tracks})? _pedals;
 
   final _listed = StreamController<void>.broadcast();
   List<CaptureSummary> _captures = const [];
@@ -173,7 +173,7 @@ class TakesArea extends BridgeArea {
     final capture = await _find(takeId);
     if (capture == null) return null;
     for (final pedals in await _pedalsOf(capture)) {
-      if (BoardPlace.track(pedals.channel).text == track) {
+      if (TakeBoards.placeOf(pedals) == track) {
         return _boards.boardWith(takeId, pedals, ask, l10n);
       }
     }
@@ -249,7 +249,7 @@ class TakesArea extends BridgeArea {
   /// The pedals of [capture]. Those of the last take are kept: a finished take
   /// does not change, and each turn of a knob asks for them. A take that did
   /// not read is read again the next time.
-  Future<List<TakeTrackPedals>> _pedalsOf(CaptureSummary capture) {
+  Future<List<TakeSourcePedals>> _pedalsOf(CaptureSummary capture) {
     if (_pedals case (:final takeId, :final tracks)
         when takeId == capture.takeId) {
       return tracks;
@@ -259,8 +259,8 @@ class TakesArea extends BridgeArea {
     return tracks;
   }
 
-  Future<List<TakeTrackPedals>> _readPedals(CaptureSummary capture) async {
-    var tracks = const <TakeTrackPedals>[];
+  Future<List<TakeSourcePedals>> _readPedals(CaptureSummary capture) async {
+    var tracks = const <TakeSourcePedals>[];
     try {
       return tracks = await performance.readPedals(capture);
     } finally {

@@ -15,7 +15,9 @@ export 'package:daw_export/daw_export.dart'
         DawTrack,
         DawTrackKind,
         RecordedPedal,
+        TakeInputPedals,
         TakeLanePedals,
+        TakeSourcePedals,
         TakeTrackPedals,
         liveProjectInfoFolder;
 

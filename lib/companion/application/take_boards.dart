@@ -17,6 +17,8 @@ import 'package:performance_repository/performance_repository.dart'
         RecordedPedal,
         RemakeLane,
         RemakeMove,
+        TakeInputPedals,
+        TakeSourcePedals,
         TakeTrackPedals,
         TrackRemake;
 import 'package:segno/companion/application/board_infos.dart';
@@ -36,20 +38,21 @@ class TakeBoards {
 
   final _remakes = <(String, String, String), TrackRemake>{};
 
-  /// The boards of [tracks] as the take has them, by the `BoardPlace.text` of
-  /// the track. [takeId] is the take.
+  /// How messages name [track], a `BoardPlace.text`.
+  static String placeOf(TakeSourcePedals track) => switch (track) {
+    TakeTrackPedals(:final channel) => BoardPlace.track(channel),
+    TakeInputPedals(:final input) => BoardPlace.input(input),
+  }.text;
+
+  /// The boards of [tracks] as the take has them, by their [placeOf]. [takeId]
+  /// is the take.
   Map<String, TakeBoard> boardsOf(
     String takeId,
-    List<TakeTrackPedals> tracks,
+    List<TakeSourcePedals> tracks,
     AppLocalizations l10n,
   ) => {
     for (final track in tracks)
-      BoardPlace.track(track.channel).text: _boardOf(
-        takeId,
-        track,
-        _Pedals.of(track),
-        l10n,
-      ),
+      placeOf(track): _boardOf(takeId, track, _Pedals.of(track), l10n),
   };
 
   /// The board of [track] with the pedals of [ask].
@@ -57,12 +60,12 @@ class TakeBoards {
   /// Throws: a [CompanionFormatException] for an [ask] that makes no sense.
   TakeBoard boardWith(
     String takeId,
-    TakeTrackPedals track,
+    TakeSourcePedals track,
     PedalsAsk ask,
     AppLocalizations l10n,
   ) => _boardOf(takeId, track, _Pedals.of(track).changedBy(ask), l10n);
 
-  /// What makes the sound [name] of [track], a `BoardPlace.text`, or null when
+  /// What makes the sound [name] of [track], a [placeOf], or null when
   /// its pedals are not known, or not any more.
   TrackRemake? remakeOf(String takeId, String track, String name) {
     final key = (takeId, track, name);
@@ -73,7 +76,7 @@ class TakeBoards {
 
   TakeBoard _boardOf(
     String takeId,
-    TakeTrackPedals track,
+    TakeSourcePedals track,
     _Pedals pedals,
     AppLocalizations l10n,
   ) {
@@ -97,10 +100,11 @@ class TakeBoards {
 
   /// The names of the sound of [track] through [pedals], or null when the
   /// files of the take are that.
-  RemadeNames? _soundOf(String takeId, TakeTrackPedals track, _Pedals pedals) {
+  RemadeNames? _soundOf(String takeId, TakeSourcePedals track, _Pedals pedals) {
     final taken = _Pedals.of(track);
     // No file of an older take goes through the pedals of the whole track.
     final isUnheard =
+        track is TakeTrackPedals &&
         !track.ownLogged &&
         taken.chains.last.pedals.any((pedal) => pedal.entry.effectiveEnabled);
     if (!isUnheard &&
@@ -108,27 +112,37 @@ class TakeBoards {
       return null;
     }
 
+    final effects = pedals.chains.last.effects;
+    final moves = [for (final chain in pedals.chains) ...chain.moves];
     String keep({required bool isUnmuted}) {
-      final remake = TrackRemake(
-        channel: track.channel,
-        isUnmuted: isUnmuted,
-        // The app places it as it does the recorded sound.
-        isCentred: track.isTogether,
-        lanes: [
-          for (final (i, chain) in pedals.chains.indexed)
-            if (chain.lane case final lane?)
-              RemakeLane(
-                lane: lane,
-                // Its recording may hold the sound of the pedals that came
-                // with it.
-                isClean: !chain.hasPrintOf(taken.chains[i]),
-                effects: chain.effects,
-              ),
-        ],
-        effects: pedals.chains.last.effects,
-        moves: [for (final chain in pedals.chains) ...chain.moves],
-      );
-      final key = (takeId, BoardPlace.track(track.channel).text, remake.name);
+      final remake = switch (track) {
+        // What was not heard of it live is not to be heard now either.
+        TakeInputPedals(:final input) => TrackRemake.live(
+          input: input,
+          effects: effects,
+          moves: moves,
+        ),
+        TakeTrackPedals(:final channel, :final isTogether) => TrackRemake(
+          channel: channel,
+          isUnmuted: isUnmuted,
+          // The app places it as it does the recorded sound.
+          isCentred: isTogether,
+          lanes: [
+            for (final (i, chain) in pedals.chains.indexed)
+              if (chain.lane case final lane?)
+                RemakeLane(
+                  lane: lane,
+                  // Its recording may hold the sound of the pedals that came
+                  // with it.
+                  isClean: !chain.hasPrintOf(taken.chains[i]),
+                  effects: chain.effects,
+                ),
+          ],
+          effects: effects,
+          moves: moves,
+        ),
+      };
+      final key = (takeId, placeOf(track), remake.name);
       _remakes
         ..remove(key)
         ..[key] = remake;
@@ -220,11 +234,12 @@ class _Chain {
 
   final FxDestination destination;
 
-  /// The input its lane was recorded from. Null for the track's own chain, and
-  /// when the take does not say.
+  /// The input whose chain it is, or that its lane was recorded from. Null for
+  /// the track's own chain, and when the take does not say.
   final int? input;
   final List<_Pedal> pedals;
 
+  /// The lane whose chain it is, or null for the track's own or an input's.
   int? get lane => switch (destination.part) {
     FxRecordedPart(:final lane) => lane,
     FxWholeTrack() => null,
@@ -271,7 +286,7 @@ class _Pedals {
   const new _(this.chains);
 
   /// The pedals of [track] as the take has them.
-  factory of(TakeTrackPedals track) {
+  factory of(TakeSourcePedals track) {
     final slots = <String>{};
     List<_Pedal> read(FxDestination destination, List<RecordedPedal> pedals) {
       final text = BoardChain(destination, const [], on: true).text;
@@ -301,21 +316,26 @@ class _Pedals {
       int? input,
       List<RecordedPedal> p,
     ) => _Chain(destination, input, read(destination, p));
-    return _Pedals._([
-      for (final lane in track.lanes)
-        chain(
-          FxDestination.recordedTrack(
-            track.channel,
-            part: FxTrackPart.part(lane.lane),
+    return _Pedals._(switch (track) {
+      TakeInputPedals(:final input, :final pedals) => [
+        chain(FxDestination.liveInput(input), input, pedals),
+      ],
+      TakeTrackPedals(:final channel, :final lanes, :final own) => [
+        for (final lane in lanes)
+          chain(
+            FxDestination.recordedTrack(
+              channel,
+              part: FxTrackPart.part(lane.lane),
+            ),
+            lane.input,
+            lane.pedals,
           ),
-          lane.input,
-          lane.pedals,
-        ),
-      chain(FxDestination.recordedTrack(track.channel), null, track.own),
-    ]);
+        chain(FxDestination.recordedTrack(channel), null, own),
+      ],
+    });
   }
 
-  /// Those of its lanes, and then the track's own.
+  /// Those of its lanes, and then the track's own, or that of the input.
   final List<_Chain> chains;
 
   /// The board they are on, as the console's Sound page lays it out.
@@ -332,7 +352,7 @@ class _Pedals {
       for (final run in boardRuns(ChainSpot(chains.last.destination), inputs))
         (
           // One cable needs no number to tell it from others.
-          input: inputs.length == 1 ? chains.first.input : run.input,
+          input: inputs.length < 2 ? chains.first.input : run.input,
           chains: [for (final each in run.chains) shown[each]!],
         ),
     ];
