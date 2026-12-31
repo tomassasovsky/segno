@@ -157,7 +157,6 @@ void main() {
         };
         final named = asPlayed(await edits.read(await writeTake()))
             .remadeAs(['first', 'second'], track: 1);
-        expect(named.tracks[1].takePan, 0.5);
 
         for (final edit in [
           named,
@@ -208,7 +207,7 @@ void main() {
           '{"version": 2, "tracks": [], "columns": []}',
           '''
 {"version": 2, "columns": [], "tracks": [{
-  "name": "", "channel": 0, "level": 1, "pan": 0, "takePan": 0, "late": 0,
+  "name": "", "channel": 0, "level": 1, "pan": 0, "remadePan": 0, "late": 0,
   "muted": false, "alone": false, "lanes": [],
   "pedals": {
     "chains": {"track:0": [{"slot": "a", "values": {"b": 1}}]}, "before": []

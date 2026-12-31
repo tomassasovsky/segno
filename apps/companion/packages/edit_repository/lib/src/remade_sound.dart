@@ -72,14 +72,13 @@ Set<int> _piecesOf(TakeEdit edit, int track, String name) {
   };
 }
 
-/// All of the sound [name] as one lane, whether it is here or not. The place
-/// that the track had in the take is in it.
+/// All of the sound [name] as one lane, whether it is here or not.
 EditLane _laneOf(TakeEdit edit, int track, String name) => EditLane(
   files: [
     for (var piece = 0; piece < edit.pieceCount; piece++)
       _pathOf(edit, track, name, piece),
   ],
-  pan: -edit.tracks[track].takePan,
+  pan: edit.tracks[track].remadePan,
 );
 
 /// What the track at [track] of [edit] sounds like through its changed pedals,

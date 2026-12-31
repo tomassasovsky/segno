@@ -389,6 +389,8 @@ void main() {
           (0, -0.5),
           (1, 0.5),
         ]);
+        // Its lanes are apart, so it has no place of its own.
+        expect(tracks.map((t) => t.pan), [null, 0.5, 0]);
         expect(tracks[1].lanes.single.pan, 0.5);
         expect(tracks[2].playing, isEmpty);
       });

@@ -121,6 +121,14 @@ class TakeTrack {
   /// Its lanes, by index.
   final List<TakeLane> lanes;
 
+  /// The place that all of its [lanes] have, or null when they are apart.
+  double? get pan => switch (lanes) {
+    [TakeLane(:final pan), ...final others]
+        when others.every((lane) => (lane.pan - pan).abs() < 1e-6) =>
+      pan,
+    _ => null,
+  };
+
   /// When its loop ran, heard or not. Empty when the log cannot tell.
   final List<FrameRange> playing;
 

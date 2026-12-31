@@ -96,7 +96,7 @@ class EditTrack extends Equatable {
     this.pedals,
     this.level = 1,
     this.pan = 0,
-    this.takePan = 0,
+    this.remadePan = 0,
     this.late = 0,
     this.muted = false,
     this.alone = false,
@@ -127,9 +127,9 @@ class EditTrack extends Equatable {
   /// [EditLane.pan].
   final double pan;
 
-  /// The [pan] it had in the take. Its files do not have it in them, and a
-  /// remade sound does.
-  final double takePan;
+  /// Where a remade sound of it is beside [pan], as the [EditLane.pan] of a
+  /// lane. The places of its lanes are in that sound when they are apart.
+  final double remadePan;
 
   /// How many frames later it sounds than it was played. Less than 0 is
   /// earlier.
@@ -191,7 +191,7 @@ class EditTrack extends Equatable {
     pedals: pedals,
     level: level ?? this.level,
     pan: pan ?? this.pan,
-    takePan: takePan,
+    remadePan: remadePan,
     late: late ?? this.late,
     muted: muted ?? this.muted,
     alone: alone ?? this.alone,
@@ -206,7 +206,7 @@ class EditTrack extends Equatable {
     pedals,
     level,
     pan,
-    takePan,
+    remadePan,
     late,
     muted,
     alone,
