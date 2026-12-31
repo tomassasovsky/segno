@@ -262,25 +262,25 @@ final Map<String, StateValue> stateExamples = {
 };
 
 /// The body of every route.
-const Map<String, WireValue> bodyExamples = {
-  'http_hello': HelloReply(
+final Map<String, WireValue> bodyExamples = {
+  'http_hello': const HelloReply(
     consoleId: '9f8e7d6c5b4a39281706f5e4d3c2b1a0',
     consoleName: 'Segno',
     pairing: true,
   ),
-  'http_pair_ask': PairAsk(
+  'http_pair_ask': const PairAsk(
     code: '042917',
     deviceName: "Ana's tablet",
     installId: 'install-1',
   ),
-  'http_pair_accepted': PairAccepted(
+  'http_pair_accepted': const PairAccepted(
     consoleId: '9f8e7d6c5b4a39281706f5e4d3c2b1a0',
     consoleName: 'Segno',
     deviceId: 'device-1',
     token: 'not-a-real-token',
   ),
-  'http_refusal': RouteRefusal(RouteReason.wrongCode),
-  'http_take_files': TakeFilesReply(
+  'http_refusal': const RouteRefusal(RouteReason.wrongCode),
+  'http_take_files': const TakeFilesReply(
     sampleRate: 48000,
     files: [
       TakeFileInfo(
@@ -296,7 +296,33 @@ const Map<String, WireValue> bodyExamples = {
       ),
     ],
   ),
+  'http_take_pedals': TakePedalsReply({'track:0': _takeBoard}),
+  'http_pedals_ask': const PedalsAsk({
+    'loop:0:0': [
+      TakePedal('1f2e3d4c-1'),
+      TakePedal('1f2e3d4c-2', on: false, values: {0: 0.25, 4: 1}),
+    ],
+    'track:0': [TakePedal('new-1', look: 'Spring reverb')],
+  }),
+  'http_take_board': _takeBoard,
+  'http_remade': const RemadeReply(
+    RemadeState.making,
+    frames: 960000,
+    total: 9216000,
+    sampleRate: 48000,
+  ),
 };
+
+/// The board of the live track 0, as a take would have it.
+final _takeBoard = TakeBoard(
+  board: stateExamples['board/track:0']! as BoardInfo,
+  knobs: stateExamples['knobs/track:0']! as KnobsInfo,
+  presses: const [
+    PedalPress(frame: 96000, slot: '1f2e3d4c-1', on: false),
+    PedalPress(frame: 192000, slot: '1f2e3d4c-1', on: true),
+  ],
+  sound: const RemadeNames(played: '5d41402a', unmuted: '5d41402a-unmuted'),
+);
 
 /// Reads the body [name] of [bodyExamples].
 WireValue decodeBody(String name, String body) {
@@ -307,6 +333,10 @@ WireValue decodeBody(String name, String body) {
     'http_pair_accepted' => PairAccepted.fromJson(json),
     'http_refusal' => RouteRefusal.fromJson(json),
     'http_take_files' => TakeFilesReply.fromJson(json),
+    'http_take_pedals' => TakePedalsReply.fromJson(json),
+    'http_pedals_ask' => PedalsAsk.fromJson(json),
+    'http_take_board' => TakeBoard.fromJson(json),
+    'http_remade' => RemadeReply.fromJson(json),
     _ => throw ArgumentError.value(name),
   };
 }
