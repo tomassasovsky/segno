@@ -15,7 +15,7 @@ import 'package:daw_export/src/take_timeline.dart';
 abstract final class TakeTimelineReader {
   /// The version of `events.log` whose codes this reader knows. A newer one may
   /// mean something else by them.
-  static const int newestLogVersion = 30;
+  static const int newestLogVersion = 31;
 
   /// The version that brought `LE_PLOG_FX_TEMPO`.
   static const int _firstTempoVersion = 14;

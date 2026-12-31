@@ -36716,8 +36716,9 @@ static void test_fx_enable_fingerprint(void) {
 }
 
 /* Plog emission [R3]: all four enable setters push their pinned payloads
- * (codes 310 and 311, an input's with its own lane) through the control-side ring into events.log during an
- * armed capture, tagged with the current capture frame. */
+ * (codes 310 and 311, an input's with its own lane) through the control-side
+ * ring into events.log during an armed capture, tagged with the current
+ * capture frame. */
 static void test_fx_enable_plog_events(void) {
   printf("test_fx_enable_plog_events\n");
   le_engine* e = make_configured_engine();
