@@ -28,11 +28,13 @@ import 'package:performance_repository/src/models/performance_chains.dart';
 import 'package:performance_repository/src/models/performance_manifest.dart';
 import 'package:performance_repository/src/models/performance_names.dart';
 import 'package:performance_repository/src/models/recording_format.dart';
+import 'package:performance_repository/src/models/remade_sound.dart';
 import 'package:performance_repository/src/models/saved_audio.dart';
 import 'package:performance_repository/src/models/unfinalized_capture.dart';
 import 'package:performance_repository/src/performance_capture_status.dart';
 import 'package:performance_repository/src/performance_exception.dart';
 import 'package:performance_repository/src/performance_slug.dart';
+import 'package:performance_repository/src/remade_sounds.dart';
 import 'package:performance_repository/src/take_recovery.dart';
 import 'package:segno_engine/segno_engine.dart'
     hide AuditionStart, EngineResult, PerfStopReason, TrackState;
@@ -70,7 +72,9 @@ class PerformanceRepository {
   /// trusts a take's files. The composition root supplies it. An empty id
   /// trusts only the checkpoint. [_log] receives one line for each
   /// finalize or salvage that does not finish, saying why (#1842), and for
-  /// each arm snapshot a start puts back (#1853).
+  /// each arm snapshot a start puts back (#1853). [_cacheRoot] resolves the
+  /// app's cache folder on internal storage, where [remadeSound] keeps its
+  /// files; without one every remade sound fails.
   new({
     required this._engine,
     required this._exportsRoot,
@@ -83,6 +87,7 @@ class PerformanceRepository {
     this._reserveBytes,
     this._partBytes = RecordedPartWriter.defaultPartBytes,
     this._log,
+    this._cacheRoot = _noCacheRoot,
   });
 
   final AudioEngine _engine;
@@ -95,6 +100,10 @@ class PerformanceRepository {
   final int _partBytes;
   final String Function() _bootId;
   final void Function(String message)? _log;
+  final Future<String> Function() _cacheRoot;
+
+  static Future<String> _noCacheRoot() async =>
+      throw const FileSystemException('no cache folder');
 
   /// How long a take runs with nothing happening (no press, no transport
   /// change, no edit, no input above the playing level) before it stops on
@@ -217,7 +226,33 @@ class PerformanceRepository {
 
   void _notifyCapturesChanged() {
     if (!_capturesChanged.isClosed) _capturesChanged.add(null);
+    _wakeTakeWork();
+  }
+
+  /// Whether nothing is recorded, finalized or rendered now, so that the
+  /// listening copies and the remade sounds may be made.
+  bool _mayWorkOnTakes() =>
+      _armedDir == null &&
+      !_armInFlight &&
+      _finalizesInFlight == 0 &&
+      renderProgress.done;
+
+  /// Whether [bytes] can be written at [path] and leave what a new take needs.
+  bool _hasRoomBesideTake(String path, int bytes) {
+    final free = volumeSpace(path)?.freeBytes;
+    // A platform that cannot answer must not be read as "no space".
+    return free == null ||
+        free - bytes >= minimumFreeBytesToArm + lowDiskThresholdBytes;
+  }
+
+  void _wakeTakeWork() {
     _listeningCopies.wake();
+    _remadeSounds.wake();
+  }
+
+  void _interruptTakeWork() {
+    _listeningCopies.interrupt();
+    _remadeSounds.interrupt();
   }
 
   late final ListeningCopies _listeningCopies = ListeningCopies(
@@ -225,17 +260,8 @@ class PerformanceRepository {
     takes: listCaptures,
     folder: listeningDirName,
     hasCopy: (take) => _listeningCopyOf(take.path, take.parts).isNotEmpty,
-    mayWork: () =>
-        _armedDir == null &&
-        !_armInFlight &&
-        _finalizesInFlight == 0 &&
-        renderProgress.done,
-    hasRoom: (path, bytes) {
-      final free = volumeSpace(path)?.freeBytes;
-      // A platform that cannot answer must not be read as "no space".
-      return free == null ||
-          free - bytes >= minimumFreeBytesToArm + lowDiskThresholdBytes;
-    },
+    mayWork: _mayWorkOnTakes,
+    hasRoom: _hasRoomBesideTake,
     onMade: () {
       if (!_capturesChanged.isClosed) _capturesChanged.add(null);
     },
@@ -252,6 +278,53 @@ class PerformanceRepository {
   /// loops play. An [arm] stops it and never waits for it, and it takes no
   /// space that a new take needs. To call once, after [runBootRecovery].
   void makeListeningCopies() => _listeningCopies.start();
+
+  late final RemadeSounds _remadeSounds = RemadeSounds(
+    engine: _engine,
+    folder: () async => '${await _cacheRoot()}/$remadeDirName',
+    mayWork: _mayWorkOnTakes,
+    hasRoom: _hasRoomBesideTake,
+    now: _now,
+    onFailed: (dir, why) =>
+        _warn(dir, 'has no remade sound of a track: ${why.name}'),
+    poll: _bootRecoveryPollInterval,
+  );
+
+  /// The folder in the app's cache folder that holds the remade sounds. The
+  /// app empties it when it starts.
+  static const String remadeDirName = 'remade';
+
+  /// The looper track [channel] of [take] as it was heard, but through the
+  /// pedals of [spec] (SEG-349): puts the sound in the queue when it is not
+  /// there, and says how far it is. The take stays as it was played.
+  ///
+  /// [name] is a digest the caller makes: the same name is always the same
+  /// sound of that track, and asking for it again never begins it again. [spec]
+  /// is the JSON that `EnginePerformanceCapture.remakeBegin` reads.
+  ///
+  /// [owner] is whoever waits for it. Another sound of the track that only
+  /// that owner waits for is given up, so one that wants two at once asks as
+  /// two owners. No other sound is ever stopped.
+  ///
+  /// One is made at a time, while nothing is recorded, finalized or rendered,
+  /// also while loops play. An [arm] stops it and never waits for it, and it
+  /// takes no space that a new take needs. One that failed or had no room is
+  /// tried again when it is asked for a few seconds later, or once a take was
+  /// recorded, rendered, renamed or deleted. The sounds asked for longest ago
+  /// are removed when all take more than 2 GB, and a take's when it is deleted.
+  RemadeSound remadeSound(
+    CaptureSummary take, {
+    required int channel,
+    required String name,
+    required String spec,
+    required String owner,
+  }) => _remadeSounds.ask(
+    take,
+    channel: channel,
+    name: name,
+    spec: spec,
+    owner: owner,
+  );
 
   /// Tells [capturesChanged] once the render in the slot has ended, or has
   /// left the slot to another take's.
@@ -493,7 +566,7 @@ class PerformanceRepository {
     if (status == PerformanceCaptureStatus.armed) _lastTake = _armedDir;
     _status = status;
     if (!_statusController.isClosed) _statusController.add(status);
-    _listeningCopies.wake();
+    _wakeTakeWork();
   }
 
   /// Sets the capture policy the next [arm] freezes for its take (accepted
@@ -557,7 +630,7 @@ class PerformanceRepository {
     final busy = armBusy;
     if (busy != null) return _refuseArm(PerformanceArmBusyRefusal(busy));
     _armInFlight = true;
-    _listeningCopies.interrupt();
+    _interruptTakeWork();
     final finished = Completer<void>();
     _armFinished = finished;
     try {
@@ -572,7 +645,7 @@ class PerformanceRepository {
       _armInFlight = false;
       _armFinished = null;
       finished.complete();
-      _listeningCopies.wake();
+      _wakeTakeWork();
     }
   }
 
@@ -1302,6 +1375,7 @@ class PerformanceRepository {
       _withFreeFiles(directory, () => _discardNow(directory));
 
   Future<void> _discardNow(String directory) async {
+    _remadeSounds.removeOf(directory);
     if (_renderDir == directory && !renderProgress.done) {
       _engine.renderCancel();
     }
@@ -1363,7 +1437,12 @@ class PerformanceRepository {
   /// from the take's own later disarm. Armed state is re-checked before
   /// every capture and again before each move; whatever is skipped waits
   /// for the next boot.
-  Future<void> runBootRecovery() => _sweep(const {});
+  ///
+  /// It also removes the remade sounds of the last start ([remadeSound]).
+  Future<void> runBootRecovery() {
+    _remadeSounds.start();
+    return _sweep(const {});
+  }
 
   /// [runBootRecovery], salvaging the bundles in [retry] even though they
   /// are marked failed ([retryUnrecovered]).
@@ -1845,6 +1924,7 @@ class PerformanceRepository {
     final target = '${_dirname(dir)}/$slug';
     try {
       Directory(dir).renameSync(target);
+      _remadeSounds.moved(dir, target);
       _syncRenamedDirectory(target);
     } finally {
       guard.release();
@@ -2185,13 +2265,14 @@ class PerformanceRepository {
       _withFreeFiles(capture.path, () => _deleteNow(capture));
 
   /// Runs [change] on the take in [dir] once no listening copy is written
-  /// into it.
+  /// into it and no remade sound is read from it.
   Future<T> _withFreeFiles<T>(String dir, Future<T> Function() change) async {
-    await _listeningCopies.hold(dir);
+    await Future.wait([_listeningCopies.hold(dir), _remadeSounds.hold(dir)]);
     try {
       return await change();
     } finally {
       _listeningCopies.release();
+      _remadeSounds.release();
     }
   }
 
@@ -2213,6 +2294,7 @@ class PerformanceRepository {
         Directory(doomed).deleteSync(recursive: true);
       }
       Directory(dir).renameSync(doomed);
+      _remadeSounds.removeOf(dir);
       debugBeforeDeleting?.call(doomed);
       try {
         Directory(doomed).deleteSync(recursive: true);
@@ -2643,7 +2725,7 @@ class PerformanceRepository {
       // Decremented only after renderBegin: the render poll takes over
       // [arm]'s refusal from here with no uncovered gap between the two.
       _finalizesInFlight--;
-      _listeningCopies.wake();
+      _wakeTakeWork();
     }
   }
 
@@ -2726,7 +2808,7 @@ class PerformanceRepository {
   bool _beginRender(String dir) {
     if (!_engine.renderBegin(dir).isOk) return false;
     _renderDir = dir;
-    _listeningCopies.interrupt();
+    _interruptTakeWork();
     unawaited(_watchRender());
     return true;
   }
@@ -3518,6 +3600,7 @@ class PerformanceRepository {
   void dispose() {
     _disposed = true;
     _listeningCopies.dispose();
+    _remadeSounds.dispose();
     unawaited(_statusController.close());
     unawaited(_armRefusals.close());
     unawaited(_capturesChanged.close());
