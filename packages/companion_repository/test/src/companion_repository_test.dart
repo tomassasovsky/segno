@@ -265,6 +265,38 @@ void main() {
       });
     });
 
+    test('passes on what is asked about the pedals of a take', () {
+      inFakeTime((rig) {
+        rig.start();
+        final CompanionRequests(
+          :takePedals,
+          :setTakePedals,
+          :remade,
+          :remadePiece,
+        ) = rig.requests;
+        const ask = PedalsAsk({'loop:0:0': []});
+        final found = <Object?>[];
+        for (final answer in <Future<Object?>>[
+          takePedals('take-1', language: 'es'),
+          takePedals('take-2', language: 'es'),
+          setTakePedals('take-1', 'track:0', ask, language: 'es'),
+          remade('take-1', 'track:0', '5d41402a', deviceId: 'tablet'),
+          remadePiece('take-1', 'track:0', '5d41402a', 3, deviceId: 'tablet'),
+        ]) {
+          unawaited(answer.then(found.add));
+          rig.settle();
+        }
+
+        expect(found, [
+          pedals('es'),
+          null,
+          boardOf('track:0 es loop:0:0'),
+          const RemadeReply(RemadeState.waiting),
+          const RemadePiece(path: '/cache/a.wav', start: 44, bytes: 3),
+        ]);
+      });
+    });
+
     test('needs neither a clock nor a log', () async {
       final repository = CompanionRepository(
         server: FakeServerClient(),
