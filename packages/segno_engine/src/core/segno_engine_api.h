@@ -4903,6 +4903,57 @@ LE_EXPORT int32_t le_perf_render_track_status(le_engine* engine,
  * Returns LE_OK, or LE_ERR_INVALID for a null engine. */
 LE_EXPORT int32_t le_perf_render_cancel(le_engine* engine);
 
+/* ---- a track of a take with other pedals (SEG-349) ----
+ * Renders one looper track of a finished take again, as it was heard but
+ * through the pedals of a spec: what stems/heard/track<c>.wav is, sample for
+ * sample when the spec holds the pedals of the take. */
+
+/* Begins writing the track to `out`, a stereo float WAV as long as the take,
+ * on a worker thread that reads only the files in `capture_dir`. `spec` is
+ * JSON, without exponents in its numbers:
+ *
+ *   {"channel": 0,
+ *    "unmuted": false,
+ *    "lanes": [{"lane": 0, "clean": false, "chainEnabled": true,
+ *               "effects": [...]}],
+ *    "track": {"chainEnabled": true, "effects": [...]},
+ *    "moves": [[frame, lane, slot, param, value], ...]}
+ *
+ * `effects` are entries of performance.json's own shape. The chains stand from
+ * the start of the take; a lane that is not listed has none. `moves` are the
+ * switches and settings that change after that, in order: lane -1 is the
+ * track's own chain, param -1 the switch of the slot, and slot -1 with it the
+ * switch of the chain. All that the take logged of the track's pedals is left
+ * out, and everything else of it stays. `unmuted` leaves out the mutes of its
+ * lanes and other tracks' solo too. `clean` plays a lane from its clean
+ * recording where the take has the sound of its pedals recorded as well.
+ * Settings are 0..1. A spec with a value or a type that no pedal can have is
+ * refused whole.
+ *
+ * A file that is at `out` is removed first. Until the new one is whole it is
+ * `out`.part. A reader may read there the frames
+ * that le_perf_remake_poll tells, behind a header of 44 bytes without sizes.
+ *
+ * Returns LE_OK once the thread runs, LE_ERR_INVALID for a bad argument, and
+ * LE_ERR_ALREADY_RUNNING until the last remake, cancelled or not, is done. */
+LE_EXPORT int32_t le_perf_remake_begin(le_engine* engine,
+                                       const char* capture_dir,
+                                       const char* spec, const char* out);
+
+/* `*done` (may be NULL) is 0 while the worker runs and 1 when it has stopped
+ * or never ran; `*frames` (may be NULL) is how many frames can be read. Once
+ * done, returns how the last remake ended: LE_OK when the file is in place,
+ * LE_ERR_NOT_READY when it was cancelled, LE_ERR_INVALID when the take or the
+ * spec could not be read, a lane of it could not be set up or the take is too
+ * long for one file, LE_ERR_DEVICE when memory or the disk ran short. Nothing
+ * is left unless it is LE_OK, and `*frames` is 0 then. */
+LE_EXPORT int32_t le_perf_remake_poll(le_engine* engine, int32_t* done,
+                                      uint64_t* frames);
+
+/* Asks the worker to stop and returns at once; it stops within a block, or
+ * after the file it is loading. A no-op when it does not run. */
+LE_EXPORT int32_t le_perf_remake_cancel(le_engine* engine);
+
 /* ---- the listening copy of a recording (SEG-350) ----
  * The main recording is kept as it was played: quieter than released music,
  * with peaks over full scale. The listening copy is what is heard and passed

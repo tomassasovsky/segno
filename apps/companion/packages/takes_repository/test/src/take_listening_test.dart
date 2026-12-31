@@ -183,6 +183,36 @@ void main() {
         });
       });
 
+      test('plays a track with pedals of its own through them, where the file '
+          'has it', () async {
+        console = await TakeConsole.at(
+          '${root.path}/pedals',
+          bassHasPedals: true,
+        );
+        takes = TakesRepository(
+          link: console,
+          documents: FakeDocumentStore(root: '${root.path}/device'),
+          player: player,
+          sharing: FakeShareClient(),
+        );
+        await get();
+        lengths['${root.path}/device/take-take-1/stems/heard/track1.wav'] =
+            _end;
+        await takes.setBalance('take-1', _quietBass);
+
+        await takes.listen('take-1');
+
+        expect(plans(), {
+          'track0-lane0.wav': _voice,
+          'track1.wav': const VoicePlan(
+            at: Duration.zero,
+            from: Duration.zero,
+            length: _end,
+            levels: [VoiceLevel(Duration.zero, 0.5)],
+          ),
+        });
+      });
+
       test('plays the mix of a take without stems, balanced or '
           'not', () async {
         console.coming.add('stems/');

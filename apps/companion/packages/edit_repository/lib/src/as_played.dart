@@ -205,13 +205,16 @@ int? _nearest(List<_Span> spans, int index, List<bool> those) {
 EditTrack _trackOf(
   int channel,
   TakeTrack? track,
-  List<EditLane> lanes, {
+  EditStems stems, {
   required double level,
 }) {
-  // The track is where its first lane is, and the others are beside it.
-  final pan = lanes.first.pan;
+  final (:heard, :lanes) = stems;
+  // The track is where its first lane is, and the others are beside it. What
+  // was heard of all of them together has their places in it.
+  final pan = heard == null ? lanes.first.pan : 0.0;
   return EditTrack(
     name: track?.name ?? 'Track ${channel + 1}',
+    heard: heard,
     lanes: [
       for (final lane in lanes)
         EditLane(files: lane.files, dry: lane.dry, pan: lane.pan - pan),

@@ -35,13 +35,35 @@ void main() {
         expect(take.inputs, {
           0: ['input-0-001.wav'],
         });
-        expect(take.tracks[1], const [
+        expect(take.tracks[1]!.heard, isNull);
+        expect(take.tracks[1]!.lanes, const [
           EditLane(
             files: ['stems/wet/track1-lane0.wav'],
             dry: 'stems/dry/track1-lane0.wav',
             pan: 0.5,
           ),
         ]);
+      });
+
+      test('gives what was heard of a track with pedals of its own, whose '
+          'lanes need not be here', () async {
+        final source = await writeTake(pedalsTake);
+        Directory('${source.folder}/stems/wet').deleteSync(recursive: true);
+
+        final take = await edits.read(source);
+
+        expect(take.tracks[0]!.heard, 'stems/heard/track0.wav');
+        final track = asPlayed(take).tracks.first;
+        // Its place is in the file, and that of the dry lane beside it.
+        expect(track.pan, 0);
+        expect(track.lanes.single.pan, -0.5);
+      });
+
+      test('has no track whose file with its pedals is not here', () async {
+        final source = await writeTake(pedalsTake);
+        Directory('${source.folder}/stems/heard').deleteSync(recursive: true);
+
+        expect((await edits.read(source)).tracks, isEmpty);
       });
 
       test('has no tracks when only the mix is here', () async {
@@ -67,7 +89,7 @@ void main() {
         final take = await edits.read(source);
 
         expect(take.tracks.keys, [1]);
-        expect(take.tracks[1]!.single.dry, isNull);
+        expect(take.tracks[1]!.lanes.single.dry, isNull);
       });
 
       test('has no tracks without a readable list of stems', () async {
@@ -111,6 +133,16 @@ void main() {
         expect(documents.documents['edit-take-1'], isNot(contains('/takes/')));
         const moved = EditSource(takeId: 'take-1', folder: '/elsewhere');
         expect((await edits.open(moved))!.source, moved);
+      });
+
+      test('give back a track with pedals of its own', () async {
+        final edit = asPlayed(await edits.read(await writeTake(pedalsTake)));
+
+        await edits.save(edit);
+
+        final opened = await edits.open(edit.source);
+        expect(opened, edit);
+        expect(opened!.tracks.first.heard, 'stems/heard/track0.wav');
       });
 
       test('know whether there is one', () async {
@@ -281,6 +313,28 @@ void main() {
                     255)
                 .round(),
         ]);
+      });
+
+      test('has the peaks of a track through its pedals', () async {
+        final source = await writeTake(pedalsTake);
+        final edit = asPlayed(await edits.read(source));
+        // A take that was fetched has no stems of such a track's lanes.
+        await Directory('${source.folder}/stems/wet').delete(recursive: true);
+
+        final picture = await edits.picture(edit, track: 0);
+
+        final heard = Wav.recorded('${source.folder}/stems/heard/track0.wav')
+            .samples;
+        expect(picture.peaks, [
+          for (var at = 0; at < heard.length; at += 160)
+            (heard
+                        .sublist(at, math.min(at + 160, heard.length))
+                        .map((sample) => sample.abs())
+                        .reduce(math.max) *
+                    255)
+                .round(),
+        ]);
+        expect(picture.peaks.reduce(math.max), greaterThan(20));
       });
 
       test('has what was muted from the dry stem', () async {

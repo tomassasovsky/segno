@@ -316,6 +316,7 @@ void main() {
       'stems/stems.json': 20,
       'stems/wet/track0-lane0.wav': 30,
       'stems/wet/master.wav': 40,
+      'stems/heard/track0.wav': 60,
       'stems/dry/track0-lane0.wav': 50,
     };
 
@@ -347,6 +348,7 @@ void main() {
         'stems/stems.json',
         'stems/wet/master.wav',
         'stems/wet/track0-lane0.wav',
+        'stems/heard/track0.wav',
         'stems/dry/track0-lane0.wav',
       ]);
       expect(capture.stemsReady, isTrue);
@@ -360,6 +362,7 @@ void main() {
             20 +
             40 +
             30 +
+            60 +
             50,
       );
     });

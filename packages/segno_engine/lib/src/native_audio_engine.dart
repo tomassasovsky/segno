@@ -2979,6 +2979,51 @@ class NativeAudioEngine implements AudioEngine {
     le_perf_loudness_cancel(_engine);
   }
 
+  @override
+  EngineResult remakeBegin(
+    String captureDir, {
+    required String spec,
+    required String out,
+  }) {
+    _checkAlive();
+    return using(
+      (arena) => EngineResult.fromCode(
+        le_perf_remake_begin(
+          _engine,
+          captureDir.toNativeUtf8(allocator: arena).cast(),
+          spec.toNativeUtf8(allocator: arena).cast(),
+          out.toNativeUtf8(allocator: arena).cast(),
+        ),
+      ),
+    );
+  }
+
+  @override
+  int remakeFrames() {
+    _checkAlive();
+    return using((arena) {
+      final frames = arena<Uint64>();
+      le_perf_remake_poll(_engine, nullptr, frames);
+      return frames.value;
+    });
+  }
+
+  @override
+  EngineResult? remakeResult() {
+    _checkAlive();
+    return using((arena) {
+      final done = arena<Int32>();
+      final result = le_perf_remake_poll(_engine, done, nullptr);
+      return done.value == 0 ? null : EngineResult.fromCode(result);
+    });
+  }
+
+  @override
+  void remakeCancel() {
+    _checkAlive();
+    le_perf_remake_cancel(_engine);
+  }
+
   /// What [auditionStartFile] waits for before its one retry: longer than
   /// one audio block, so the voice has handed back the preview before last.
   /// A test that pumps the engine itself replaces it.

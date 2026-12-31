@@ -47,6 +47,10 @@ typedef struct le_engine le_engine; /* opaque; full definition in engine_private
  * model as `engine->perf.drain`. */
 typedef struct le_perf_render le_perf_render;
 
+/* Stops the remake in hand (le_perf_remake_begin, engine->perf_remake) and
+ * waits for its thread. For le_engine_destroy. */
+void le_perf_remake_shutdown(le_engine* engine);
+
 /* le_perf_render_begin/poll/track_status/cancel are the public API for this
  * module (declared with LE_EXPORT in segno_engine_api.h, the single source
  * of truth for the FFI surface — redeclaring them here without LE_EXPORT

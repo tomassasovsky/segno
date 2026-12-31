@@ -14,6 +14,7 @@ class FakeAudioEngine
         SimulatedInstruments,
         SimulatedClockSync,
         SimulatedListeningCopy,
+        SimulatedRemake,
         CopiedHolds
     implements AudioEngine {
   // The audition voice (#1178): inert here.

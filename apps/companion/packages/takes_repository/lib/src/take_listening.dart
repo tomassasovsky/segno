@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -242,16 +241,10 @@ class TakeListening {
   }
 
   Future<List<_Part>> _tracksOf(TakeFolder folder, {required int run}) async {
-    final (:stems, :pans) = await Isolate.run(() => _stemsOf(folder.path));
+    final stems = await Isolate.run(() => _stemsOf(folder.path));
     return [
-      for (final (:channel, :lane, :file) in stems)
-        ...await _load(
-          folder,
-          [file],
-          run: run,
-          pan: pans[(channel, lane)] ?? 0,
-          channel: channel,
-        ),
+      for (final (:channel, :file, :pan) in stems)
+        ...await _load(folder, [file], run: run, pan: pan, channel: channel),
     ];
   }
 
@@ -302,42 +295,26 @@ class TakeListening {
   }
 }
 
-typedef _Stem = ({int channel, int lane, String file});
+typedef _Stem = ({int channel, String file, double pan});
 
-/// The wet stems of the take at [path] and where each lane is from left to
-/// right, which no stem has. Reading its log takes a while.
-({List<_Stem> stems, Map<(int, int), double> pans}) _stemsOf(String path) {
+/// What each looper track of the take at [path] sounds from, and its place left
+/// or right, which no stem of a lane has in it. Reading its log takes a while.
+List<_Stem> _stemsOf(String path) {
   final timeline = TakeTimelineReader.read(path);
-  return (
-    stems: [
-      for (final lane in _lanesIn(File('$path/${TakeFileNames.stemIndex}')))
-        if (lane
-            case {
-              'channel': final int channel,
-              'lane': final int lane,
-              'wet': final String file,
-            }
-            when TakeFileNames.isWetStem(file))
-          (channel: channel, lane: lane, file: file),
-    ],
-    pans: {
-      for (final track in timeline?.tracks ?? const <TakeTrack>[])
-        for (final lane in track.lanes) (track.channel, lane.lane): lane.pan,
-    },
-  );
-}
-
-List<Object?> _lanesIn(File index) {
-  try {
-    return switch (jsonDecode(index.readAsStringSync())) {
-      {'lanes': final List<Object?> lanes} => lanes,
-      _ => const [],
-    };
-  } on FormatException {
-    return const [];
-  } on FileSystemException {
-    return const [];
-  }
+  final pans = {
+    for (final track in timeline?.tracks ?? const <TakeTrack>[])
+      for (final lane in track.lanes) (track.channel, lane.lane): lane.pan,
+  };
+  return [
+    for (final TakeStems(:channel, :heard, :lanes) in TakeStemsReader.read(
+      path,
+    ))
+      if (heard != null)
+        (channel: channel, file: heard, pan: 0)
+      else
+        for (final LaneStems(:lane, :wet) in lanes)
+          (channel: channel, file: wet, pan: pans[(channel, lane)] ?? 0),
+  ];
 }
 
 /// A file of a take and where it is in it.

@@ -13,5 +13,6 @@ export 'src/event_log_reader.dart';
 export 'src/fx_chains.dart';
 export 'src/manifest_reader.dart';
 export 'src/segno_vst3_plugins.dart';
+export 'src/take_stems.dart';
 export 'src/take_timeline.dart';
 export 'src/take_timeline_reader.dart';

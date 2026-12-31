@@ -201,6 +201,7 @@ export 'src/simulated_clock_sync.dart' show SimulatedClockSync;
 export 'src/simulated_instruments.dart'
     show SimulatedInstruments, SimulatedVoice;
 export 'src/simulated_listening_copy.dart' show SimulatedListeningCopy;
+export 'src/simulated_remake.dart' show SimulatedRemake;
 export 'src/storage_io.dart'
     show
         DartIoEntries,

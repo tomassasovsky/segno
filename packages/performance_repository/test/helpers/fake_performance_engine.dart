@@ -40,6 +40,7 @@ class FakePerformanceEngine
         SimulatedInstruments,
         SimulatedClockSync,
         SimulatedListeningCopy,
+        SimulatedRemake,
         CopiedHolds
     implements AudioEngine {
   new({this.sampleRate = 48000});
