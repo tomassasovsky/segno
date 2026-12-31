@@ -11854,7 +11854,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 30
+#define LE_TEST_EVENTS_VERSION 31
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -15732,9 +15732,9 @@ static void test_perf_events_log_command_storm_no_loss(void) {
 }
 
 /* Acceptance criterion: FX param sweeps are logged with monotonic frames.
- * A lane parameter is logged by the callback at the frame it first applies
- * it (#887 part 4): a value set before a block is that block's first frame,
- * exactly. Monitor parameters are still logged by their setter. */
+ * A lane's or an input's parameter is logged by the callback at the frame it
+ * first applies it (#887 part 4): a value set before a block is that block's
+ * first frame, exactly. */
 static void test_perf_events_log_fx_param_sweep_monotonic_frames(void) {
   printf("test_perf_events_log_fx_param_sweep_monotonic_frames\n");
   le_engine* e = make_configured_engine();
@@ -15745,6 +15745,7 @@ static void test_perf_events_log_fx_param_sweep_monotonic_frames(void) {
   CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE) == LE_OK);
   CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
   CHECK(le_engine_set_monitor_input_fx(e, 0, 0, LE_FX_DELAY) == LE_OK);
+  CHECK(le_engine_set_monitor_input_fx_count(e, 0, 1) == LE_OK);
   drain(e);
 
   const int sweeps = 10;
@@ -15805,6 +15806,7 @@ static void test_perf_events_log_fx_param_sweep_monotonic_frames(void) {
       continue;
     }
     if (seen_mon > 0) CHECK(entry.frame >= last_mon_frame);
+    CHECK(entry.frame == (uint64_t)seen_mon * LOOP_N);
     last_mon_frame = entry.frame;
     CHECK(entry.cmd.fx.channel == 0);
     CHECK(LE_PLOG_FX_PARAM_INDEX(entry.cmd.fx.index) == 0);
@@ -43521,6 +43523,7 @@ int main(void) {
   SHARD(test_perf_autostop_playing_never_stops);
   SHARD(test_perf_autostop_hum_does_not_count);
   SHARD(test_perf_autostop_event_restarts_the_period);
+  SHARD(test_perf_autostop_input_heard_is_no_event);
   SHARD(test_perf_autostop_length_limit);
   SHARD(test_perf_autostop_unattended_loop_stops);
   SHARD(test_perf_autostop_refuses_negative_times);

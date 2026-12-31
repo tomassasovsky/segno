@@ -1174,7 +1174,8 @@ static void le_pd_fold_late(le_perf_drain* d) {
  * logs on its own while nobody plays: a loop top's musical-time anchor, an
  * overdub pass retiring, a take's own start and end, the arm, a held
  * transport, a fade's callback image, a source the callback applied or
- * whose length or span it set, a lane's heard source. A change of the track
+ * whose length or span it set, a lane's heard source, how an input is heard
+ * (a press that changes it is logged beside it). A change of the track
  * inputs are heard through counts: it can follow a selection, which leaves
  * no other fact. */
 static int le_pd_player_event(int32_t code) {
@@ -1198,6 +1199,7 @@ static int le_pd_player_event(int32_t code) {
     case LE_PLOG_TRACK_GATE:
     case LE_PLOG_CLOCK_TRANSPORT:
     case LE_PLOG_CLOCK_LOST:
+    case LE_PLOG_INPUT_HEARD:
       return 0;
     default:
       return 1;
