@@ -388,6 +388,7 @@ typedef struct le_pr_manifest {
    * and every chain of that is read from it instead of the arm snapshot. */
   const le_json_value* spec;
   int spec_unmuted;           /* nothing of the track is muted */
+  int spec_centred;           /* no lane of it is panned */
   const _Atomic int* running; /* a remake's: 0 also ends its loading */
 } le_pr_manifest;
 
@@ -3241,7 +3242,9 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
   w->muted = le_json_bool(
       le_json_get(arm_lane, "muted"),
       lane == 0 ? le_json_bool(le_json_get(arm_track, "muted"), 0) : 0);
-  w->pan = (float)le_json_number(le_json_get(arm_lane, "pan"), 0);
+  w->pan = m->spec_centred
+               ? 0.0f
+               : (float)le_json_number(le_json_get(arm_lane, "pan"), 0);
   /* A lane the arm did not list starts as le_lane_reset leaves it: routed
    * to the first pair. (The snapshot writes every listed lane's mask; a
    * listed lane without one reads output 0, as it always has.) */
@@ -3357,8 +3360,10 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
       }
       switch (cmd->code) {
         case LE_CMD_SET_LANE_PAN:
-          if (cmd->lanef.channel == channel && cmd->lanef.lane == lane)
+          if (!m->spec_centred && cmd->lanef.channel == channel &&
+              cmd->lanef.lane == lane) {
             w->pan = cmd->lanef.value;
+          }
           break;
         case LE_CMD_SET_OUTPUT_MASK: /* lane 0's */
           if (lane == 0 && cmd->trackmask.channel == channel)
@@ -4572,6 +4577,7 @@ static int32_t le_pr_remake(le_perf_render* r) {
   if (status == LE_OK) {
     manifest.spec = spec;
     manifest.spec_unmuted = le_json_bool(le_json_get(spec, "unmuted"), 0);
+    manifest.spec_centred = le_json_bool(le_json_get(spec, "centred"), 0);
     manifest.running = &r->running;
     const int32_t lane_count = le_pr_channel_lanes(&manifest, channel);
     le_pr_channel_run* lanes = (le_pr_channel_run*)calloc(
