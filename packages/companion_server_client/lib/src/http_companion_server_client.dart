@@ -7,7 +7,7 @@ import 'package:companion_server_client/src/http_companion_server.dart';
 /// The [CompanionServerClient] over `dart:io`.
 class HttpCompanionServerClient implements CompanionServerClient {
   /// Creates an [HttpCompanionServerClient]. What goes wrong while it answers
-  /// goes to [_log], without a code or a token.
+  /// goes to [_log], without a proof or a token.
   const new({this._log});
 
   final void Function(String message)? _log;

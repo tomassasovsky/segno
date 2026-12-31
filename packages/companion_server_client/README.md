@@ -19,7 +19,7 @@ decides who may connect and what may be read.
 - It speaks TLS 1.3 only, with the certificate and the key that `bind` is given.
 - A request that breaks, stalls or is not HTTP ends its own connection and
   nothing else. Its `log` gets the type of an error, never its text, which can
-  hold a code or a token.
+  hold a proof or a token.
 - It asks the console for the next message only when the device's socket takes
   it. A device that takes nothing or says nothing for 6 s is cut.
 - Files leave at `kDownloadBytesPerSecond`, all devices together, because one

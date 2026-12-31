@@ -403,11 +403,10 @@ void main() {
         final lost = rig.finish(app) as PairAccepted;
         rig.wait(1000);
         final shown = rig.state.code;
-        final again = rig.finish(app) as PairAccepted;
 
-        expect(again.token, isNot(lost.token));
-        expect(rig.deviceOf(lost.token), isNull);
-        expect(rig.deviceOf(again.token), again.deviceId);
+        // The same, whichever of the two the device kept.
+        expect(rig.finish(app), lost);
+        expect(rig.deviceOf(lost.token), lost.deviceId);
         expect(rig.state.devices, hasLength(1));
         expect(rig.state.code, shown, reason: 'nobody used the new code');
       });
@@ -424,6 +423,21 @@ void main() {
         expect(rig.finish(app), isA<PairAccepted>());
         rig.wait(1);
         expect(rig.finish(app), wrongCode);
+      });
+    });
+
+    test('pairs a device anew with one record and another token', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.openPairing();
+        final before = rig.pair() as PairAccepted;
+        rig.wait(1000);
+        final after = rig.pair() as PairAccepted;
+
+        expect(after.deviceId, before.deviceId);
+        expect(rig.deviceOf(before.token), isNull);
+        expect(rig.deviceOf(after.token), after.deviceId);
+        expect(rig.state.devices, hasLength(1));
       });
     });
 
@@ -511,6 +525,23 @@ void main() {
           rig.settle();
         }
         expect(rig.finish(app), wrongCode);
+      });
+    });
+
+    test('begins none while it is being turned off', () {
+      inFakeTime((rig) {
+        rig.start();
+        final link = rig.online()..stall();
+        rig.console.change({StateKeys.click: click(0.5)});
+        rig
+          ..wait(1000)
+          ..repository.openPairing();
+        unawaited(rig.repository.setEnabled(enabled: false));
+        rig.settle();
+
+        // That device does not go, and the port is still there.
+        expect(link.isClosed, isFalse);
+        expect(rig.pair(), const PairRefused(.pairingClosed));
       });
     });
 

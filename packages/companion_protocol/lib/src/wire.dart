@@ -18,7 +18,7 @@ class CompanionFormatException implements Exception {
   const new(this.what);
 
   /// The field or the part that is wrong. Never its content, which can be a
-  /// pairing code or a token.
+  /// proof or a token.
   final String what;
 
   @override

@@ -109,8 +109,8 @@ The rules of an exchange:
   all. They count at `start`, so starting and giving up is not free.
 - An exchange lives 30 seconds from its `start`. A wrong proof ends it.
 - The first good `finish` renews the code and ends the exchanges that have not finished. The same
-  exchange may repeat it until its time is over, for an answer lost on the way, and gets a fresh
-  token. This replaces the reuse of the code in `pairing_codes.dart`. The app sends it up to three
+  exchange may repeat it until its time is over, for an answer lost on the way, and gets the same
+  answer. This replaces the reuse of the code in `pairing_codes.dart`. The app sends it up to three
   times.
 - Closing the page or turning the switch off ends all exchanges. Forgetting a device ends its own.
 
@@ -369,7 +369,7 @@ implements `bind`. "The link packages" are `PROTO`, `SERVER`, `REPO`, `LINK`, `A
 
 ### Phase 6: the code exchange, and the words
 
-- **Status:** Not started
+- **Status:** In review
 - **Scope:** `/pair/start` and `/pair/finish` replace `/pair`. The texts say that the link is
   encrypted.
 - **Files touched:** `PROTO/lib/src/route_bodies.dart` and fixtures,

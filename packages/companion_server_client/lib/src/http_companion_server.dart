@@ -134,7 +134,7 @@ class HttpCompanionServer implements CompanionServer {
         onError: _report,
       );
 
-  // Only its type: the text of an error can quote a code or a token.
+  // Only its type: the text of an error can quote a proof or a token.
   void _report(Object error, StackTrace stackTrace) =>
       _log?.call('companion server: ${error.runtimeType}\n$stackTrace');
 

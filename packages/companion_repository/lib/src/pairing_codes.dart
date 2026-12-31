@@ -42,7 +42,7 @@ class PairingCodes {
   final Map<String, int> _tries = {};
 
   /// The exchanges by their ids. The limit on tries keeps them few.
-  final Map<String, _Exchange> _exchanges = {};
+  final Map<String, OpenExchange> _exchanges = {};
 
   /// The code now, or null while the page is closed.
   String? get code => _code;
@@ -70,7 +70,7 @@ class PairingCodes {
 
   /// Ends the exchange that [installId] paired with.
   void forget(String installId) =>
-      _exchanges.removeWhere((_, exchange) => exchange.pairedBy == installId);
+      _exchanges.removeWhere((_, exchange) => exchange._pairedBy == installId);
 
   /// Begins an exchange with the device at [address], over a connection that
   /// shows [certificateDer], or says why not.
@@ -100,35 +100,35 @@ class PairingCodes {
       return const PairRefused(.badMessage);
     }
     final id = _newId();
-    _exchanges[id] = _Exchange(
+    _exchanges[id] = OpenExchange._(
       proofs,
       endsAt: now + _exchangeLifetime.inMicroseconds,
     );
     return PairStarted(exchangeId: id, message: exchange.message);
   }
 
-  /// The console's proof for a device that had the code, or null for one that
-  /// had not. The first good [ask] of an exchange uses the code up. The same
-  /// device may repeat it, because the answer may have been lost on the way.
-  Uint8List? finish(PairFinishAsk ask) {
+  /// The exchange of a device that had the code, or null for one that had not.
+  /// The first good [ask] of an exchange uses the code up. The same device may
+  /// repeat it, because the answer may have been lost on the way.
+  OpenExchange? finish(PairFinishAsk ask) {
     _endOldExchanges();
     final exchange = _exchanges[ask.exchangeId];
     if (exchange == null) return null;
-    if (!exchange.proofs.isTheirs(ask.proof)) {
+    if (!exchange._proofs.isTheirs(ask.proof)) {
       _exchanges.remove(ask.exchangeId);
       return null;
     }
-    if (exchange.pairedBy == null) {
-      exchange.pairedBy = ask.installId;
-      _exchanges.removeWhere((_, other) => other.pairedBy == null);
+    if (exchange._pairedBy == null) {
+      exchange._pairedBy = ask.installId;
+      _exchanges.removeWhere((_, other) => other._pairedBy == null);
       _renew();
     }
-    return exchange.pairedBy == ask.installId ? exchange.proofs.mine : null;
+    return exchange._pairedBy == ask.installId ? exchange : null;
   }
 
   void _endOldExchanges() {
     final now = _now();
-    _exchanges.removeWhere((_, exchange) => now >= exchange.endsAt);
+    _exchanges.removeWhere((_, exchange) => now >= exchange._endsAt);
   }
 
   void _renew() {
@@ -141,14 +141,21 @@ class PairingCodes {
 }
 
 /// An exchange that has begun.
-class _Exchange {
-  new(this.proofs, {required this.endsAt});
+class OpenExchange {
+  new _(this._proofs, {required this._endsAt});
 
-  final PairingProofs proofs;
+  final PairingProofs _proofs;
 
   /// When it ends, in µs.
-  final int endsAt;
+  final int _endsAt;
 
   /// The install id of the device that it paired, or null before that.
-  String? pairedBy;
+  String? _pairedBy;
+
+  /// What the device got. Every repeat gets the same: a first one that arrives
+  /// last must not take away what the device kept.
+  PairAccepted? accepted;
+
+  /// The console's proof that it has the code.
+  Uint8List get proof => _proofs.mine;
 }

@@ -9,9 +9,9 @@ the app's link client and its repositories under `apps/companion`.
   to it.
 - `StateValue`, what each key of the console's state holds. `StateKeys` has the
   keys and `BoardPlace` the names of the places pedals are in.
-- The bodies of the HTTP routes: `HelloReply`, `PairStartAsk`, `PairFinishAsk`,
-  `TakeFilesReply`, `TakePedalsReply`, `PedalsAsk`, `TakeBoard`, `RemadeReply`
-  and `RouteRefusal`.
+- The bodies of the HTTP routes: `HelloReply`, `PairStartAsk`, `PairStarted`,
+  `PairFinishAsk`, `PairFinished`, `TakeFilesReply`, `TakePedalsReply`,
+  `PedalsAsk`, `TakeBoard`, `RemadeReply` and `RouteRefusal`.
 - `CompanionCodec`, their JSON.
 - `ClockSync` and `LoopAnchor`, to draw a playhead of the console on another
   clock.
@@ -37,7 +37,7 @@ why.
 
 A frame that is not the protocol throws a `CompanionFormatException`, and nothing
 else, whatever the other side sent. The exception names the field, never its
-content, which can be a pairing code or a token.
+content, which can be a proof or a token.
 
 - Fields nobody knows are ignored, and so are unknown keys of the state.
 - An unknown message of the console reads as null. An unknown command reads as an

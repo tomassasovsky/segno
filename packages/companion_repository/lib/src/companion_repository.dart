@@ -257,10 +257,27 @@ class CompanionRepository {
 
   // The devices.
 
+  PairStartReply _startPairing(PairStartAsk ask, {required String address}) {
+    // Until the port is free, somebody may still knock.
+    if (_leaving != null) return const PairRefused(.pairingClosed);
+    return _codes.start(
+      ask,
+      address: address,
+      certificateDer: _settings.certificate!.der,
+    );
+  }
+
   Future<PairFinishReply> _finishPairing(PairFinishAsk ask) async {
     if (_codes.code == null) return const PairRefused(.pairingClosed);
-    final proof = _codes.finish(ask);
-    if (proof == null) return const PairRefused(.wrongCode);
+    final exchange = _codes.finish(ask);
+    if (exchange == null) return const PairRefused(.wrongCode);
+    final accepted = exchange.accepted ??= _accept(ask);
+    await _save();
+    return PairFinished(proof: exchange.proof, accepted: accepted);
+  }
+
+  /// Makes the device of [ask] a paired one, with a new token.
+  PairAccepted _accept(PairFinishAsk ask) {
     final token = base64UrlEncode(_bytes(32));
     final others = [
       for (final device in _settings.devices)
@@ -278,14 +295,10 @@ class CompanionRepository {
     );
     _change(devices: [...others, device]);
     _publish();
-    await _save();
-    return PairFinished(
-      proof: proof,
-      accepted: PairAccepted(
-        consoleName: consoleName,
-        deviceId: device.id,
-        token: token,
-      ),
+    return PairAccepted(
+      consoleName: consoleName,
+      deviceId: device.id,
+      token: token,
     );
   }
 
@@ -370,11 +383,7 @@ class _Requests implements CompanionRequests {
 
   @override
   PairStartReply startPairing(PairStartAsk ask, {required String address}) =>
-      _repository._codes.start(
-        ask,
-        address: address,
-        certificateDer: _repository._settings.certificate!.der,
-      );
+      _repository._startPairing(ask, address: address);
 
   @override
   Future<PairFinishReply> finishPairing(PairFinishAsk ask) =>
