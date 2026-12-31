@@ -18,8 +18,8 @@ class FoundConsole extends Equatable {
   /// console comes from the console.
   final String name;
 
-  /// Its IP address, one of version 4 when it has one: the others it announces
-  /// may not work without the name of a network card.
+  /// Its IP address of version 4, or else its name on the network, such as
+  /// `segno.local`, or else another address.
   final String host;
 
   /// The port it listens on.

@@ -78,7 +78,7 @@ class _Search {
         unawaited(_resolve(service));
       case BonsoirDiscoveryServiceResolvedEvent(:final service) ||
           BonsoirDiscoveryServiceUpdatedEvent(:final service):
-        final host = _hostOf(service.hostAddresses);
+        final host = _hostOf(service);
         if (host == null) return;
         final console = FoundConsole(
           name: service.name,
@@ -104,14 +104,17 @@ class _Search {
     }
   }
 
-  /// The address to reach a console at: one of version 4 before any other. One
-  /// of version 6 for a single wire says nothing without the network card.
-  static String? _hostOf(List<String> hosts) {
+  /// Where to reach a console: its address of version 4 before anything else.
+  ///
+  /// iOS gives the first address it hears, often only the one of version 6,
+  /// where a console does not listen. The name of the console leads to all of
+  /// them. An address for a single wire says nothing without the network card.
+  static String? _hostOf(BonsoirService service) {
     final addresses = [
-      for (final host in hosts) ?InternetAddress.tryParse(host),
+      for (final host in service.hostAddresses) ?InternetAddress.tryParse(host),
     ];
-    return (addresses.where((a) => a.type == .IPv4).firstOrNull ??
-            addresses.where((a) => !a.isLinkLocal).firstOrNull)
-        ?.address;
+    return addresses.where((a) => a.type == .IPv4).firstOrNull?.address ??
+        service.hostname?.replaceFirst(RegExp(r'\.$'), '') ??
+        addresses.where((a) => !a.isLinkLocal).firstOrNull?.address;
   }
 }

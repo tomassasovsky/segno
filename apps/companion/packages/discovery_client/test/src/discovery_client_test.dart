@@ -23,11 +23,13 @@ void main() {
     BonsoirService service({
       String name = 'segno',
       List<String> addresses = const [],
+      String? hostname,
     }) => BonsoirService(
       name: name,
       type: '_segno._tcp',
       port: 7346,
       hostAddresses: addresses,
+      hostname: hostname,
     );
 
     Future<StreamSubscription<List<FoundConsole>>> listen() async {
@@ -95,12 +97,31 @@ void main() {
         BonsoirDiscoveryServiceResolvedEvent(
           service: service(
             addresses: ['fe80::1', '2001:db8::5', '10.0.0.5', '10.0.0.6'],
+            hostname: 'segno.local.',
           ),
         ),
       );
       await pumpEventQueue();
 
       expect(heard.last, [_segno]);
+    });
+
+    test('takes the name of a console that gives no address of '
+        'version 4', () async {
+      await listen();
+      events.add(
+        BonsoirDiscoveryServiceResolvedEvent(
+          service: service(
+            addresses: ['2001:db8::5'],
+            hostname: 'segno.local.',
+          ),
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(heard.last, [
+        const FoundConsole(name: 'segno', host: 'segno.local', port: 7346),
+      ]);
     });
 
     test('takes version 6 when there is nothing else, but not an address '
