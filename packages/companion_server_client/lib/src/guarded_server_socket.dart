@@ -4,9 +4,18 @@ import 'dart:io';
 import 'package:companion_server_client/src/raw_socket_adapter.dart';
 import 'package:companion_server_client/src/take_downloads.dart';
 
-/// `SOL_SOCKET` and `SO_MAX_PACING_RATE` of Linux.
-const int _solSocket = 1;
-const int _soMaxPacingRate = 47;
+/// Has Linux send evenly on a connection: `SO_MAX_PACING_RATE`, 47, of
+/// `SOL_SOCKET`, 1.
+///
+/// A device that reads slowly leaves megabytes waiting in the system, which
+/// would send a part of them at full speed each time the device takes some.
+/// With those bursts the audio thread woke late about once a second, and now
+/// and then the sound dropped out (SEG-324).
+final RawSocketOption evenSending = RawSocketOption.fromInt(
+  1,
+  47,
+  kDownloadBytesPerSecond,
+);
 
 /// How many connections one address may have open.
 ///
@@ -81,23 +90,13 @@ class GuardedServerSocket extends Stream<Socket> implements ServerSocket {
     return true;
   }
 
-  /// Has the system send evenly. A device that reads slowly leaves megabytes
-  /// waiting in the system, which would send a part of them at full speed each
-  /// time the device takes some. With those bursts the audio thread woke late
-  /// about once a second, and now and then the sound dropped out (SEG-324).
-  ///
-  /// False when the device has just reset the connection.
+  /// Sets [evenSending]. False when the system refuses it, or when the socket
+  /// is closed.
   static bool _pace(RawSocket socket) {
     // The number is Linux's own. Only a console plays while it sends.
     if (!Platform.isLinux) return true;
     try {
-      socket.setRawOption(
-        RawSocketOption.fromInt(
-          _solSocket,
-          _soMaxPacingRate,
-          kDownloadBytesPerSecond,
-        ),
-      );
+      socket.setRawOption(evenSending);
       return true;
     } on Exception {
       return false;

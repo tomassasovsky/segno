@@ -23,7 +23,9 @@ decides who may connect and what may be read.
   it. A device that takes nothing or says nothing for 6 s is cut.
 - Files leave at `kDownloadBytesPerSecond`, all devices together, because one
   thread that streams memory at full speed slows the console's audio callback.
-  At this speed the console's sound had no dropouts (31 December 2026, SEG-324).
+  Measured on a console with `tool/link_load.dart`, plain and encrypted, while
+  loops played: with the even sending below, no dropouts at this speed
+  (31 December 2026, SEG-324).
 - On Linux the system sends evenly on each connection, no faster than that. A
   slow device otherwise gets the waiting data in bursts, and with those the
   audio thread wakes late.

@@ -24,8 +24,13 @@ class _FakeSocket extends Fake implements RawSocket {
     return InternetAddress(_host);
   }
 
+  /// The system takes no option for it.
+  bool isRefusing = false;
+
   @override
-  void setRawOption(RawSocketOption option) {}
+  void setRawOption(RawSocketOption option) {
+    if (isRefusing) throw const OSError('Protocol not available', 92);
+  }
 
   @override
   bool readEventsEnabled = true;
@@ -243,6 +248,13 @@ void main() {
       // The good connection may still be open.
       expect(seen.where(_isFileOpen).length, lessThanOrEqualTo(1));
     }, testOn: 'mac-os || linux');
+
+    test('ends a connection that the system cannot send evenly on', () {
+      final socket = _FakeSocket('10.0.0.9')..isRefusing = true;
+      under.arriving.add(socket);
+
+      expect((socket.isClosed, admitted), (true, isEmpty));
+    }, testOn: 'linux');
 
     test('has the system send evenly to each device', () async {
       final socket = await RawServerSocket.bind(
