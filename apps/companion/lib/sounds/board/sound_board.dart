@@ -87,7 +87,7 @@ class const _Board({
     final shown = state.inputs[state.shownInput];
     return PedalBoard(
       size: size,
-      pedals: state.pedals,
+      pedals: state.cable.pedals,
       sourceIcon: shown?.source.icon ?? CompanionIcons.loop,
       sourceName: shown?.name ?? context.l10n.soundsLoop,
       speaker: _Speaker(sizes: sizes, color: color),

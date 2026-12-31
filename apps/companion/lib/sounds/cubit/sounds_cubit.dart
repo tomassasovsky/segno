@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bloc/bloc.dart';
+import 'package:companion/pedals/board/board_cable.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:equatable/equatable.dart';
@@ -309,18 +310,10 @@ class SoundsCubit extends Cubit<SoundsState> {
   /// Puts a new pedal at the end of the board: on the cable that all inputs of
   /// a track share, when it has several. [look] is that of its choice.
   void addPedal(String look) {
-    final end = _board?.runs.lastOrNull;
-    final chain = end?.chains.lastOrNull;
-    if (end == null || chain == null) return;
+    final end = state.cable.end;
+    if (end == null) return;
     unawaited(
-      _console.send(
-        AddPedal(
-          chain: chain,
-          // The cable can run through the chain of an input first.
-          index: end.pedals.where((pedal) => pedal.chain == chain).length,
-          look: look,
-        ),
-      ),
+      _console.send(AddPedal(chain: end.chain, index: end.index, look: look)),
     );
   }
 
@@ -332,8 +325,14 @@ class SoundsCubit extends Cubit<SoundsState> {
   /// Moves [pedal] along the cable that shows, so that [to] of its other pedals
   /// stand before it. It is there at once, until the console answers.
   Future<void> movePedal(PedalInfo pedal, int to) async {
-    final move = state.moveOf(pedal, to);
-    if (move == null) return;
+    final place = state.cable.placeOf(pedal, to);
+    if (place == null) return;
+    final move = MovePedal(
+      chain: pedal.chain,
+      slot: pedal.slot,
+      to: place.chain,
+      index: place.index,
+    );
     _moves.add(move);
     _show();
     await _console.send(move);
