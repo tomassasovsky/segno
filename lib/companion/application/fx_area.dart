@@ -3,6 +3,7 @@ import 'package:companion_protocol/companion_protocol.dart'
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/companion/application/board_infos.dart';
 import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/effect_boards.dart';
