@@ -66,13 +66,13 @@ messages (`HelloReply`, `PairAccepted`, `Welcome`). The app computes the id from
 instead of believing what the other side says.
 
 The app opens a new connection for each request, so the check belongs to each call:
-`ConsoleAccess` carries the expected id, and each call has its own `HttpClient` with a
-`badCertificateCallback` that knows it.
+`ConsoleAccess` carries the expected id, and each call has its own `HttpClient` that knows it.
 
 - The app stores one token per id, as it does today.
-- It sends a token only over a connection whose certificate gives that id. `dart:io` checks this
-  during the TLS handshake (`badCertificateCallback` with an empty trust store), before the app
-  sends its first byte.
+- It sends a token only over a connection whose certificate gives that id. The app compares
+  `SecureSocket.peerCertificate` after the handshake and before its first byte. It does not compare
+  in `onBadCertificate`: the other side can send several certificates, and that callback hears of
+  one that is not trusted, which need not be the one whose key it has.
 - A different certificate is a different console. No "the certificate changed" warning exists,
   because there is nothing for the player to decide.
 
@@ -145,11 +145,15 @@ download at the speed of `SecureSocket`.
 - `GuardedServerSocket` accepts from a `RawServerSocket`. A small class, `RawSocketAdapter`, gives
   `HttpServer` the `Socket` it needs. It works over a plain and a TLS socket alike.
 - A handshake has 2.5 seconds in all.
+- The app ends its own handshake the same way when the console goes silent, so `RawSocketAdapter` is
+  a package of its own, `packages/raw_socket_adapter`, that both sides use.
 - The limits of 24, 48 and 144 connections count handshakes and open TLS connections.
 - Strangers may begin 10 handshakes a second per address and 20 in all. Addresses that a paired
   device has used since the server opened are exempt; right after a restart nobody is.
 - The limit on strangers' requests (`stranger_requests.dart`) stays as it is.
-- TCP keepalive is on, so a device that left the network does not keep its place.
+- A connection that ends goes on until the device has its last encrypted bytes, or for 10 seconds.
+- There is no TCP keepalive. The limits on silence that the server has end a device that left the
+  network sooner than keepalive would.
 
 ### 6. An older console or an older app
 
@@ -298,8 +302,8 @@ implements `bind`. "The link packages" are `PROTO`, `SERVER`, `REPO`, `LINK`, `A
 
 ### Phase 1: measure on the console
 
-- **Status:** Started. The first run, 31 December, gave no rate that passes: SEG-324 has the numbers.
-  A second run has to tell encryption from a slow reader
+- **Status:** Done, PRs 2487 and 2510. No dropouts at 16 MB/s, plain or encrypted, once the system
+  sends evenly. SEG-324 has the numbers of the three runs
 - **Scope:** The load tool, its run on the console, and the numbers on SEG-324. First, because the
   result can change the download rate or stop the plan. It covers the sound, not yet the screen.
 - **Files touched:** `SERVER/tool/link_load.dart`, `docs/COMPANION.md`
@@ -309,7 +313,7 @@ implements `bind`. "The link packages" are `PROTO`, `SERVER`, `REPO`, `LINK`, `A
 
 ### Phase 2: the package for certificates and the code
 
-- **Status:** In review, PR 2490
+- **Status:** Done, PR 2490
 - **Scope:** `packages/pairing_crypto` around `boring`, used by nobody yet.
 - **Files touched:** `packages/pairing_crypto/**`, `tool/run_package_tests.sh`,
   `.github/workflows/main.yaml`
@@ -320,7 +324,7 @@ implements `bind`. "The link packages" are `PROTO`, `SERVER`, `REPO`, `LINK`, `A
 
 ### Phase 3: the console's certificate, and the image
 
-- **Status:** Not started
+- **Status:** Built, PR 2504
 - **Scope:** The console makes and saves its certificate, and its `consoleId` becomes the
   certificate's fingerprint. The id is still sent in the messages. The appliance build carries the
   new library and its licence.
@@ -336,8 +340,8 @@ implements `bind`. "The link packages" are `PROTO`, `SERVER`, `REPO`, `LINK`, `A
 
 ### Phase 4: accept connections from raw sockets
 
-- **Status:** Not started
-- **Scope:** `GuardedServerSocket` over `RawServerSocket`, with `RawSocketAdapter` and keepalive.
+- **Status:** Done, PR 2506
+- **Scope:** `GuardedServerSocket` over `RawServerSocket`, with `RawSocketAdapter`.
   Still plain HTTP; nothing changes for the app.
 - **Files touched:** `SERVER/lib/src/{guarded_server_socket,http_companion_server,companion_server_client}.dart`,
   `SERVER/lib/src/raw_socket_adapter.dart`
@@ -347,7 +351,7 @@ implements `bind`. "The link packages" are `PROTO`, `SERVER`, `REPO`, `LINK`, `A
 
 ### Phase 5: TLS on both sides
 
-- **Status:** Not started
+- **Status:** In review
 - **Scope:** The server speaks only TLS, with the handshake's time and rate limits. The app computes
   the id from the certificate and checks it on each call. `consoleId` leaves the messages; protocol
   2. Both sides change in one PR because neither works without the other.

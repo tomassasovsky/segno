@@ -65,11 +65,7 @@ class FakeRequests implements CompanionRequests {
   @override
   HelloReply hello() {
     if (failure case final failure?) throw failure;
-    return const HelloReply(
-      consoleId: 'c0',
-      consoleName: 'Segno',
-      pairing: true,
-    );
+    return const HelloReply(consoleName: 'Segno', pairing: true);
   }
 
   @override

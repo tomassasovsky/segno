@@ -15,11 +15,15 @@ class HttpCompanionServerClient implements CompanionServerClient {
   @override
   Future<CompanionServer> bind({
     required int port,
+    required String certificate,
+    required String privateKey,
     required CompanionRequests requests,
   }) async {
     try {
       return await HttpCompanionServer.open(
         port: port,
+        certificate: certificate,
+        privateKey: privateKey,
         requests: requests,
         log: _log,
       );

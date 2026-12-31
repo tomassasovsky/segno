@@ -56,7 +56,11 @@ void main() {
           ]);
           expect(
             rig.app.access,
-            const ConsoleAccess(address: home, token: 'secret'),
+            const ConsoleAccess(
+              address: home,
+              consoleId: 'console-1',
+              token: 'secret',
+            ),
           );
           expect(
             rig.console.link.sent.first,
@@ -770,7 +774,10 @@ void main() {
       for (final (end, refusal) in [
         (const LinkEnd(reason: ByeReason.replaced), ConsoleRefusal.replaced),
         (
-          const LinkEnd(reason: ByeReason.wrongVersion, protocol: 2),
+          const LinkEnd(
+            reason: ByeReason.wrongVersion,
+            protocol: kCompanionProtocolVersion + 1,
+          ),
           ConsoleRefusal.appTooOld,
         ),
         (
@@ -907,9 +914,7 @@ void main() {
           rig.console.greets = false;
           unawaited(rig.app.load());
           rig.wait(10);
-          rig.console.link.say(
-            const Welcome(consoleId: 'console-1', consoleName: '', boot: 'b'),
-          );
+          rig.console.link.say(const Welcome(consoleName: '', boot: 'b'));
 
           rig.console.link.say(const Patch(revision: 1, state: {}));
 

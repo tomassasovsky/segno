@@ -12,7 +12,11 @@ List<Future<Object?> Function()> _calls(
   ConsoleLinkClient client,
   ConsoleAddress address,
 ) {
-  final access = ConsoleAccess(address: address, token: 'secret-token');
+  final access = ConsoleAccess(
+    address: address,
+    consoleId: 'console-1',
+    token: 'secret-token',
+  );
   return [
     () => client.hello(address),
     () => client.pair(
@@ -44,22 +48,43 @@ List<Future<Object?> Function()> _calls(
 
 void main() {
   group(ConsoleAccess, () {
-    test('is another one for another token', () {
-      const access = ConsoleAccess(address: _segno, token: 'secret-token');
+    test('is another one for another token or another console', () {
+      const access = ConsoleAccess(
+        address: _segno,
+        consoleId: 'console-1',
+        token: 'secret-token',
+      );
       final again = ConsoleAccess(
         address: ConsoleAddress(_segno.host, _segno.port),
+        consoleId: 'console-1',
         token: 'secret-token',
       );
 
       expect(again, access);
       expect(
-        const ConsoleAccess(address: _segno, token: 'other-token'),
+        const ConsoleAccess(
+          address: _segno,
+          consoleId: 'console-1',
+          token: 'other-token',
+        ),
+        isNot(access),
+      );
+      expect(
+        const ConsoleAccess(
+          address: _segno,
+          consoleId: 'console-2',
+          token: 'secret-token',
+        ),
         isNot(access),
       );
     });
 
     test('never prints its token', () {
-      const access = ConsoleAccess(address: _segno, token: 'secret-token');
+      const access = ConsoleAccess(
+        address: _segno,
+        consoleId: 'console-1',
+        token: 'secret-token',
+      );
 
       expect('$access', contains('segno.local'));
       expect('$access', isNot(contains('secret-token')));
@@ -124,7 +149,11 @@ void main() {
         installId: 'install-1',
       );
       final link = await client.open(
-        ConsoleAccess(address: _segno, token: paired.token),
+        ConsoleAccess(
+          address: _segno,
+          consoleId: paired.consoleId,
+          token: paired.reply.token,
+        ),
         hello: _hello,
       );
 

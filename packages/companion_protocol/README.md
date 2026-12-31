@@ -52,7 +52,7 @@ raise `kCompanionProtocolVersion`. The fields of `ClientHello`, `ServerBye` and
 `HelloReply` stay the same in every version, so that two versions can still tell
 each other apart.
 
-`test/fixtures/v1` has one file for each message, command, state value and body.
+`test/fixtures/v2` has one file for each message, command, state value and body.
 Both sides test against these files.
 
 ## Testing

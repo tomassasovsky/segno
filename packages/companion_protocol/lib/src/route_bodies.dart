@@ -60,7 +60,6 @@ class RouteRefusal extends WireValue {
 class HelloReply extends WireValue {
   /// Creates a [HelloReply].
   const new({
-    required this.consoleId,
     required this.consoleName,
     required this.pairing,
     this.protocol = kCompanionProtocolVersion,
@@ -69,16 +68,12 @@ class HelloReply extends WireValue {
   /// Reads a [HelloReply].
   factory fromJson(Map<String, Object?> json) => HelloReply(
     protocol: json.read('protocol'),
-    consoleId: json.read('consoleId'),
     consoleName: json.read('consoleName'),
     pairing: json.read('pairing'),
   );
 
   /// The version the console speaks.
   final int protocol;
-
-  /// The console's id, which never changes.
-  final String consoleId;
 
   /// The console's name.
   final String consoleName;
@@ -89,13 +84,12 @@ class HelloReply extends WireValue {
   @override
   Map<String, Object?> toJson() => {
     'protocol': protocol,
-    'consoleId': consoleId,
     'consoleName': consoleName,
     'pairing': pairing,
   };
 
   @override
-  List<Object?> get props => [protocol, consoleId, consoleName, pairing];
+  List<Object?> get props => [protocol, consoleName, pairing];
 }
 
 /// A device that asks to be paired.
@@ -154,7 +148,6 @@ sealed class PairReply extends WireValue {
 final class PairAccepted extends PairReply {
   /// Creates a [PairAccepted].
   const new({
-    required this.consoleId,
     required this.consoleName,
     required this.deviceId,
     required this.token,
@@ -162,14 +155,10 @@ final class PairAccepted extends PairReply {
 
   /// Reads a [PairAccepted].
   factory fromJson(Map<String, Object?> json) => PairAccepted(
-    consoleId: json.read('consoleId'),
     consoleName: json.read('consoleName'),
     deviceId: json.read('deviceId'),
     token: json.read('token'),
   );
-
-  /// The console's id.
-  final String consoleId;
 
   /// The console's name.
   final String consoleName;
@@ -182,14 +171,13 @@ final class PairAccepted extends PairReply {
 
   @override
   Map<String, Object?> toJson() => {
-    'consoleId': consoleId,
     'consoleName': consoleName,
     'deviceId': deviceId,
     'token': token,
   };
 
   @override
-  List<Object?> get props => [consoleId, consoleName, deviceId, token];
+  List<Object?> get props => [consoleName, deviceId, token];
 
   @override
   String toString() => 'PairAccepted($consoleName, $deviceId)';

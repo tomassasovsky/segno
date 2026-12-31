@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:companion_server_client/src/raw_socket_adapter.dart';
+import 'package:companion_server_client/src/stranger_rate.dart';
 import 'package:companion_server_client/src/take_downloads.dart';
+import 'package:raw_socket_adapter/raw_socket_adapter.dart';
 
 /// Has Linux send evenly on a connection: `SO_MAX_PACING_RATE`, 47, of
 /// `SOL_SOCKET`, 1.
@@ -35,18 +36,40 @@ const int kMaxStrangerConnections = 2 * kMaxConnectionsPerAddress;
 const int kMaxConnections =
     kMaxStrangerConnections + 4 * kMaxConnectionsPerAddress;
 
-/// The [ServerSocket] under the HTTP server. It ends each connection above the
-/// limits as soon as it arrives, so that no device on the network can use up
-/// the files the console's app may have open.
+/// How long a device may take for the TLS handshake. The app waits 3 s for a
+/// connection.
+const Duration kHandshakeLimit = Duration(milliseconds: 2500);
+
+/// Makes an encrypted connection of one that was accepted.
+typedef Handshake = Future<RawSocket> Function(RawSocket socket);
+
+/// The [ServerSocket] under the HTTP server. It passes on each connection once
+/// that is encrypted, and ends one whose handshake takes too long. It ends each
+/// one above the limits as soon as it arrives, so that no device on the network
+/// can use up the files the console's app may have open.
 ///
-/// The strangers have a limit of their own, so they never keep out a paired
+/// The strangers have limits of their own, so they never keep out a paired
 /// device from an address it has used since the server opened. A paired device
 /// that comes from a new address is a stranger until its first request.
 class GuardedServerSocket extends Stream<Socket> implements ServerSocket {
-  /// Creates a [GuardedServerSocket] over [_socket].
-  new(this._socket);
+  /// Creates a [GuardedServerSocket] over [_socket], which does [_handshake]
+  /// on each connection. Its time is [elapsed].
+  new(
+    this._socket, {
+    required this._handshake,
+    required Duration Function() elapsed,
+  }) : _strangers = StrangerRate(
+         elapsed,
+         perAddress: kMaxStrangerHandshakesPerAddress,
+         inAll: kMaxStrangerHandshakes,
+       );
 
   final RawServerSocket _socket;
+  final Handshake _handshake;
+  final StrangerRate _strangers;
+
+  /// The connections that are in their handshake, and what ends each.
+  final Map<RawSocket, Timer> _shaking = {};
 
   /// The address of each connection that may still be open.
   final Map<RawSocket, String> _open = {};
@@ -63,7 +86,7 @@ class GuardedServerSocket extends Stream<Socket> implements ServerSocket {
     bool? cancelOnError,
   }) => _socket
       .where(_admit)
-      .map<Socket>(RawSocketAdapter.new)
+      .transform(StreamTransformer.fromHandlers(handleData: _encrypt))
       .listen(
         (socket) {
           try {
@@ -79,10 +102,35 @@ class GuardedServerSocket extends Stream<Socket> implements ServerSocket {
         cancelOnError: cancelOnError,
       );
 
+  /// Does the handshake on [socket], and then passes it on to [encrypted].
+  Future<void> _encrypt(RawSocket socket, EventSink<Socket> encrypted) async {
+    _shaking[socket] = Timer(kHandshakeLimit, () => _giveUp(socket));
+    final RawSocket over;
+    try {
+      over = await _handshake(socket);
+    } on Exception {
+      return _giveUp(socket);
+    }
+    final limit = _shaking.remove(socket);
+    // It was given up at the last moment.
+    if (limit == null) return;
+    limit.cancel();
+    encrypted.add(RawSocketAdapter(over, under: socket));
+  }
+
+  /// Ends [socket] in its handshake.
+  void _giveUp(RawSocket socket) {
+    _shaking.remove(socket)?.cancel();
+    unawaited(socket.close());
+  }
+
   /// Whether [socket] may go on. It ends one that may not.
   bool _admit(RawSocket socket) {
     final address = _addressOf(socket);
-    if (address == null || _isFull(address) || !_pace(socket)) {
+    if (address == null ||
+        _isFull(address) ||
+        !_paired.contains(address) && !_strangers.allows(address) ||
+        !_pace(socket)) {
       unawaited(socket.close());
       return false;
     }
@@ -147,6 +195,7 @@ class GuardedServerSocket extends Stream<Socket> implements ServerSocket {
 
   @override
   Future<ServerSocket> close() async {
+    [..._shaking.keys].forEach(_giveUp);
     await _socket.close();
     return this;
   }

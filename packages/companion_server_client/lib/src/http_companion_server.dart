@@ -10,7 +10,7 @@ import 'package:companion_server_client/src/guarded_server_socket.dart';
 import 'package:companion_server_client/src/metered_socket.dart';
 import 'package:companion_server_client/src/served_take.dart';
 import 'package:companion_server_client/src/socket_companion_connection.dart';
-import 'package:companion_server_client/src/stranger_requests.dart';
+import 'package:companion_server_client/src/stranger_rate.dart';
 import 'package:companion_server_client/src/take_downloads.dart';
 import 'package:crypto/crypto.dart';
 
@@ -34,11 +34,20 @@ final RegExp _bearer = RegExp(r'^Bearer (\S+)$', caseSensitive: false);
 /// What a route answers.
 typedef _Reply = ({int status, Uint8List body, ContentType type});
 
-/// The [CompanionServer] over `dart:io`.
+/// The [CompanionServer] over `dart:io`. It speaks TLS only.
 class HttpCompanionServer implements CompanionServer {
-  new _(this._socket, this._requests, this._log)
-    : _http = HttpServer.listenOn(_socket),
-      port = _socket.port {
+  new _(
+    this._socket,
+    this._requests,
+    this._log, {
+    required Duration Function() elapsed,
+  }) : _http = HttpServer.listenOn(_socket),
+       port = _socket.port,
+       _strangers = StrangerRate(
+         elapsed,
+         perAddress: kMaxStrangerRequestsPerAddress,
+         inAll: kMaxStrangerRequests,
+       ) {
     // Now, so that it knows before the first request whether to wait.
     _downloads = TakeDownloads(
       paused: _requests.downloadsPaused,
@@ -53,18 +62,31 @@ class HttpCompanionServer implements CompanionServer {
   }
 
   /// Opens the server. Throws what `dart:io` throws when the port cannot be
-  /// opened.
+  /// opened, or when it cannot use the certificate.
   static Future<HttpCompanionServer> open({
     required int port,
+    required String certificate,
+    required String privateKey,
     required CompanionRequests requests,
     required void Function(String message)? log,
   }) async {
+    final context = SecurityContext()
+      ..useCertificateChainBytes(utf8.encode(certificate))
+      ..usePrivateKeyBytes(utf8.encode(privateKey))
+      ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3;
     // A console without IPv6 cannot open `anyIPv6`.
     final socket = await RawServerSocket.bind(InternetAddress.anyIPv4, port);
+    final clock = Stopwatch()..start();
+    Duration elapsed() => clock.elapsed;
     final server = HttpCompanionServer._(
-      GuardedServerSocket(socket),
+      GuardedServerSocket(
+        socket,
+        handshake: (socket) => RawSecureSocket.secureServer(socket, context),
+        elapsed: elapsed,
+      ),
       requests,
       log,
+      elapsed: elapsed,
     );
     await server._readAddresses();
     return server;
@@ -77,10 +99,7 @@ class HttpCompanionServer implements CompanionServer {
   late final TakeDownloads _downloads;
   final Set<SocketCompanionConnection> _links = {};
   late final Timer _addressTimer;
-  final Stopwatch _clock = Stopwatch()..start();
-  late final StrangerRequests _strangers = StrangerRequests(
-    () => _clock.elapsed,
-  );
+  final StrangerRate _strangers;
   bool _isClosed = false;
 
   @override
@@ -154,7 +173,7 @@ class HttpCompanionServer implements CompanionServer {
     final deviceId = token == null ? null : await _requests.deviceOf(token);
     if (deviceId != null) {
       _socket.trust(address);
-    } else if (!_strangers.mayAnswer(address)) {
+    } else if (!_strangers.allows(address)) {
       // To say why would be as much work as to answer.
       request.response.deadline = Duration.zero;
       return null;

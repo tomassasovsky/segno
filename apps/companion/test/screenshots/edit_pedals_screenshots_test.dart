@@ -47,7 +47,11 @@ void main() {
     final edits = ScriptedEdits(edit: drawnMix(), pictureOf: drawnPicture);
     final console = ScriptedConsole()..say(StateKeys.shelf, drawnShelf);
     when(() => console.access).thenReturn(
-      const ConsoleAccess(address: ConsoleAddress.pretend, token: 'token'),
+      const ConsoleAccess(
+        address: ConsoleAddress.pretend,
+        consoleId: 'pretend',
+        token: 'token',
+      ),
     );
     if (!isLinked) {
       console.state = const ConsoleState(link: ConsoleLinkStatus.searching);

@@ -31,6 +31,8 @@ class FakeCompanionServer implements CompanionServerClient, CompanionServer {
   @override
   Future<CompanionServer> bind({
     required int port,
+    required String certificate,
+    required String privateKey,
     required CompanionRequests requests,
   }) async {
     binds++;

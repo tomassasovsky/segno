@@ -6,12 +6,22 @@ import 'dart:typed_data';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_server_client/companion_server_client.dart';
 import 'package:companion_server_client/src/guarded_server_socket.dart';
-import 'package:companion_server_client/src/stranger_requests.dart';
+import 'package:companion_server_client/src/stranger_rate.dart';
 import 'package:test/test.dart';
 
 import '../helpers/helpers.dart';
 
 typedef _Answer = ({int status, HttpHeaders headers, List<int> body});
+
+/// The first message of a device in a TLS handshake.
+Future<Uint8List> _firstMessage() async {
+  final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  SecureSocket.connect(server.address, server.port).ignore();
+  final socket = await server.first;
+  final message = await socket.first;
+  socket.destroy();
+  return message;
+}
 
 void main() {
   group(HttpCompanionServerClient, () {
@@ -23,9 +33,8 @@ void main() {
     setUp(() async {
       requests = FakeRequests();
       log = [];
-      server = await HttpCompanionServerClient(log: log.add)
-          .bind(port: 0, requests: requests);
-      http = HttpClient();
+      server = await openServer(requests, log: log.add);
+      http = tlsClient();
     });
 
     tearDown(() async {
@@ -59,7 +68,7 @@ void main() {
         });
 
     final pairAsk = utf8.encode(
-      File('../companion_protocol/test/fixtures/v1/http_pair_ask.json')
+      File('../companion_protocol/test/fixtures/v2/http_pair_ask.json')
           .readAsStringSync(),
     );
 
@@ -72,12 +81,20 @@ void main() {
         expect(server.addresses, isNot(contains('127.0.0.1')));
       });
 
+      test('shows the certificate it was given', () async {
+        final socket = await SecureSocket.connect(
+          '127.0.0.1',
+          server.port,
+          onBadCertificate: (_) => true,
+        );
+        addTearDown(socket.destroy);
+
+        expect(socket.peerCertificate!.der, certificate.der);
+      });
+
       test('throws a $CompanionBindException for a taken port', () async {
         await expectLater(
-          const HttpCompanionServerClient().bind(
-            port: server.port,
-            requests: requests,
-          ),
+          openServer(requests, port: server.port),
           throwsA(
             isA<CompanionBindException>().having(
               (e) => '$e',
@@ -92,10 +109,7 @@ void main() {
         final port = server.port;
         await server.close();
 
-        server = await const HttpCompanionServerClient().bind(
-          port: port,
-          requests: requests,
-        );
+        server = await openServer(requests, port: port);
 
         expect(server.port, port);
         await expectAnswers();
@@ -131,7 +145,6 @@ void main() {
     group('pair', () {
       test('pairs with what the device sent', () async {
         const accepted = PairAccepted(
-          consoleId: 'c0',
           consoleName: 'Segno',
           deviceId: 'tablet',
           token: 'new-token',
@@ -361,17 +374,18 @@ void main() {
         await requests.nextLink();
         var isLinked = true;
         unawaited(tablet.ended.whenComplete(() => isLinked = false));
-        final flood = [
-          for (var i = 0; i < 300; i++) await RawClient.connect(server.port),
-        ];
-        var ended = 0;
-        for (final client in flood) {
-          unawaited(client.ended.whenComplete(() => ended++));
+        final flood = <RawClient>[];
+        for (var i = 0; i < 300; i++) {
+          try {
+            flood.add(await RawClient.connect(server.port));
+          } on IOException {
+            // It was ended before its handshake.
+          }
         }
         await Future<void>.delayed(const Duration(milliseconds: 500));
 
         // The link is one of those that stay.
-        expect(300 - ended, lessThan(kMaxConnectionsPerAddress));
+        expect(flood, hasLength(kMaxConnectionsPerAddress - 1));
         expect(isLinked, isTrue);
 
         for (final client in flood) {
@@ -389,9 +403,7 @@ void main() {
           try {
             await ask('/hello', token: null);
             answers++;
-          } on HttpException {
-            // It was dropped.
-          } on SocketException {
+          } on IOException {
             // It was dropped.
           }
           // A paired device is always answered.
@@ -403,6 +415,36 @@ void main() {
           answers,
           lessThanOrEqualTo(seconds * kMaxStrangerRequestsPerAddress),
         );
+      });
+
+      test('while devices begin a handshake and go silent', () async {
+        final clock = Stopwatch()..start();
+        final whole = await _firstMessage();
+        final silent = <Future<void>>[];
+        for (final said in [<int>[], whole.sublist(0, 1), whole]) {
+          final socket = await Socket.connect('127.0.0.1', server.port);
+          addTearDown(socket.destroy);
+          socket.add(said);
+          silent.add(socket.drain<void>());
+        }
+        await expectAnswers();
+        expect(clock.elapsed, lessThan(kHandshakeLimit));
+
+        await silent.wait;
+        expect(
+          clock.elapsed,
+          allOf(greaterThan(kHandshakeLimit), lessThan(kHandshakeLimit * 2)),
+        );
+      });
+
+      test('and says nothing to a device that does not encrypt', () async {
+        final socket = await Socket.connect('127.0.0.1', server.port);
+        addTearDown(socket.destroy);
+        socket.write('GET /hello HTTP/1.1\r\nHost: segno\r\n\r\n');
+
+        final heard = await socket.expand((bytes) => bytes).toList();
+        expect(latin1.decode(heard), isNot(contains('HTTP')));
+        await expectAnswers();
       });
 
       test('and drops a request that does not arrive in 5 s', () async {

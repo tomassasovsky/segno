@@ -9,6 +9,7 @@ import 'package:console_link_client/src/console_link_client.dart';
 import 'package:console_link_client/src/link_exception.dart';
 import 'package:console_link_client/src/part_file.dart';
 import 'package:console_link_client/src/socket_console_link.dart';
+import 'package:raw_socket_adapter/raw_socket_adapter.dart';
 
 /// How long a console may take to be reached, to answer, and to send the next
 /// bytes of a file.
@@ -21,39 +22,108 @@ const Duration _bytesLimit = Duration(seconds: 10);
 /// gigabyte.
 const Duration _takeLimit = Duration(seconds: 30);
 
-/// The [ConsoleLinkClient] of a real console, over `dart:io`.
+/// The [ConsoleLinkClient] of a real console, over `dart:io`. Every connection
+/// is encrypted, and its certificate says which console it is.
 class SocketConsoleLinkClient implements ConsoleLinkClient {
-  /// Creates a [SocketConsoleLinkClient].
-  ///
-  /// A client given as [http] can bring its own connections, such as those a
-  /// console opened over a cable.
-  new({HttpClient? http}) : _http = http ?? HttpClient() {
-    _http
-      ..connectionTimeout = _connectLimit
-      // A file comes as it is, so that its parts fit together.
-      ..autoUncompress = false
-      // The console is on this network, whatever proxy the device uses.
-      ..findProxy = (_) => 'DIRECT';
+  /// A console signs its certificate itself, so no authority is asked.
+  static final SecurityContext _noAuthorities = SecurityContext();
+
+  /// Opens the connections of one call. Each one tells [onConnected] the id of
+  /// the console it reached, and is ended when that is not [consoleId], before
+  /// anything is sent on it.
+  static HttpClient _httpFor({
+    String? consoleId,
+    void Function(String consoleId)? onConnected,
+  }) => HttpClient()
+    ..connectionTimeout = _connectLimit
+    // A file comes as it is, so that its parts fit together.
+    ..autoUncompress = false
+    // The console is on this network, whatever proxy the device uses.
+    ..findProxy = ((_) => 'DIRECT')
+    ..connectionFactory = (uri, _, _) =>
+        _connect(uri, consoleId: consoleId, onConnected: onConnected);
+
+  /// Begins a connection. It keeps the one under the encryption, because
+  /// closing that is the only way to give up on a console that goes silent in
+  /// the handshake.
+  static Future<ConnectionTask<Socket>> _connect(
+    Uri uri, {
+    required String? consoleId,
+    required void Function(String consoleId)? onConnected,
+  }) async {
+    final connecting = await RawSocket.startConnect(uri.host, uri.port);
+    RawSocket? under;
+
+    Future<Socket> encrypted() async {
+      final socket = under = await connecting.socket;
+      final over = await RawSecureSocket.secure(
+        socket,
+        context: _noAuthorities,
+        // Not here: a console can send more certificates than its own, and this
+        // hears of one that is not trusted, whichever that is. The one whose
+        // key the console has is looked at below.
+        onBadCertificate: (_) => true,
+      );
+      final id = _consoleIdOf(over);
+      if (id == null || consoleId != null && id != consoleId) {
+        unawaited(socket.close());
+        throw const HandshakeException('Another console');
+      }
+      onConnected?.call(id);
+      return RawSocketAdapter(over, under: socket);
+    }
+
+    return ConnectionTask.fromSocket(encrypted(), () {
+      connecting.cancel();
+      unawaited(under?.close());
+    });
   }
 
-  final HttpClient _http;
+  /// The id of the console at the other end, or null when it is gone already.
+  static String? _consoleIdOf(RawSecureSocket socket) {
+    try {
+      final certificate = socket.peerCertificate;
+      return certificate == null ? null : consoleIdOf(certificate.der);
+      // `dart:io` throws an error for a connection that was just reset.
+    } on Object {
+      return null;
+    }
+  }
 
   @override
-  Future<HelloReply> hello(ConsoleAddress address) =>
-      _askJson(address, const ['hello'], HelloReply.fromJson);
+  Future<FromConsole<HelloReply>> hello(ConsoleAddress address) =>
+      _askWho(address, const ['hello'], HelloReply.fromJson);
 
   @override
-  Future<PairAccepted> pair(
+  Future<FromConsole<PairAccepted>> pair(
     ConsoleAddress address, {
     required String code,
     required String deviceName,
     required String installId,
-  }) => _askJson(
+  }) => _askWho(
     address,
     const ['pair'],
     PairAccepted.fromJson,
     body: PairAsk(code: code, deviceName: deviceName, installId: installId),
   );
+
+  /// Asks a console that can be any, and says which one it is.
+  Future<FromConsole<T>> _askWho<T extends WireValue>(
+    ConsoleAddress address,
+    List<String> path,
+    T Function(Map<String, Object?> json) read, {
+    WireValue? body,
+  }) async {
+    late String consoleId;
+    final reply = await _askJson(
+      address,
+      path,
+      read,
+      body: body,
+      onConnected: (id) => consoleId = id,
+    );
+    return (consoleId: consoleId, reply: reply);
+  }
 
   @override
   Future<ConsoleLink> open(
@@ -62,11 +132,11 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
   }) async {
     final address = access.address;
     final connecting = WebSocket.connect(
-      '${_uri(address, const ['ws'], scheme: 'ws')}',
+      '${_uri(address, const ['ws'], scheme: 'wss')}',
       headers: _headersOf(access),
       // The messages are small, and packing them costs the console time.
       compression: CompressionOptions.compressionOff,
-      customClient: _http,
+      customClient: _httpFor(consoleId: access.consoleId),
     );
     try {
       final socket = await connecting.timeout(_answerLimit);
@@ -288,6 +358,7 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     ConsoleAccess? access,
     WireValue? body,
     String? language,
+    void Function(String consoleId)? onConnected,
     Duration limit = _answerLimit,
   }) async {
     final reply = await _ask(
@@ -296,6 +367,7 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
       access: access,
       body: body,
       language: language,
+      onConnected: onConnected,
       limit: limit,
     );
     try {
@@ -313,6 +385,7 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     ConsoleAccess? access,
     WireValue? body,
     String? language,
+    void Function(String consoleId)? onConnected,
     Duration limit = _answerLimit,
   }) => _orNoConsole(() async {
     final request = await _request(
@@ -321,6 +394,7 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
       access: access,
       body: body,
       language: language,
+      onConnected: onConnected,
     );
     try {
       final response = await request.close().timeout(limit);
@@ -350,13 +424,18 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     ConsoleAccess? access,
     WireValue? body,
     String? language,
+    void Function(String consoleId)? onConnected,
   }) async {
-    final request = await _http.openUrl(
+    final http = _httpFor(
+      consoleId: access?.consoleId,
+      onConnected: onConnected,
+    );
+    final request = await http.openUrl(
       body == null ? 'GET' : 'POST',
       _uri(address, path, language: language),
     );
     request
-      // The token goes nowhere but to this address.
+      // The token goes nowhere but to this console.
       ..followRedirects = false
       // A connection kept from before the device slept is dead, and nothing
       // says so before a request is lost on it.
@@ -382,7 +461,7 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
   static Uri _uri(
     ConsoleAddress address,
     List<String> path, {
-    String scheme = 'http',
+    String scheme = 'https',
     String? language,
   }) {
     final ConsoleAddress(:host, :port) = address;

@@ -19,6 +19,7 @@ class TakesConsole extends ScriptedConsole {
   @override
   ConsoleAccess? access = const ConsoleAccess(
     address: ConsoleAddress('192.168.1.20', 7346),
+    consoleId: 'console-1',
     token: 'token',
   );
 

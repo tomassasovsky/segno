@@ -16,6 +16,7 @@ decides who may connect and what may be read.
 
 `HttpCompanionServerClient` serves over `dart:io` on the isolate that binds it.
 
+- It speaks TLS 1.3 only, with the certificate and the key that `bind` is given.
 - A request that breaks, stalls or is not HTTP ends its own connection and
   nothing else. Its `log` gets the type of an error, never its text, which can
   hold a code or a token.
@@ -33,12 +34,15 @@ decides who may connect and what may be read.
   newest of each ends the one before.
 - `GuardedServerSocket` limits the open connections, per address and in all, and
   ends the ones above that. Without it a device that is not paired could use up
-  the files the console's app may have open.
-- `RawSocketAdapter` gives the HTTP server each connection as a `Socket`. The
-  server accepts `RawSocket`s itself, because only those can be ended in the
-  middle of a TLS handshake (SEG-324).
-- `StrangerRequests` limits how many requests a second it answers without a
-  paired device's token. It drops the others without an answer.
+  the files the console's app may have open. It encrypts each connection before
+  the server hears of it, and ends a handshake that takes longer than 2.5 s.
+- [`RawSocketAdapter`](../raw_socket_adapter) gives the HTTP server each
+  connection as a `Socket`. The server accepts `RawSocket`s itself, because only
+  those can be ended in the middle of a TLS handshake (SEG-324).
+- `StrangerRate` limits what devices that are not paired cost the console each
+  second: the handshakes from an address that no paired device has used, and the
+  requests without a paired device's token. It drops the others without an
+  answer.
 
 ## Testing
 
