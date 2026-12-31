@@ -61,7 +61,7 @@ class const _Fetching({
         liveRegion: true,
         child: Text(
           switch (fetch.halt) {
-            DownloadHalt.recording => l10n.editDryRecording,
+            DownloadHalt.recording => l10n.editWaitsForRecording,
             DownloadHalt.console => l10n.editDryNeedsConsole(name),
             _ => l10n.editDryGetting(name),
           },

@@ -11,6 +11,7 @@ import 'package:take_player_client/take_player_client.dart';
 import 'package:take_player_client/testing.dart';
 
 import '../helpers/grid.dart';
+import '../helpers/remade.dart';
 import '../helpers/takes.dart';
 
 class _MockDocumentStore extends Mock implements DocumentStore;
@@ -729,44 +730,18 @@ void main() {
         tracks: edit.tracks,
         columns: edit.columns,
       );
-      final sounds = {
-        for (final path in _filesOf(here).keys)
-          path: [
-            for (var frame = 0; frame < edit.frames; frame++)
-              (random.nextDouble() - 0.5) / 4,
-          ],
-      };
-      for (final MapEntry(key: path, value: samples) in sounds.entries) {
-        writeWav(path, samples, sampleRate: _rate);
+      for (final path in _filesOf(here).keys) {
+        writeWav(path, [
+          for (var frame = 0; frame < edit.frames; frame++)
+            (random.nextDouble() - 0.5) / 4,
+        ], sampleRate: _rate);
       }
       openWith(_filesOf(here));
 
       await edits.play(here, fromColumn: 0);
       // Up to where it ends by itself, which forgets the voices.
       run(0, here.length - 40);
-      final played = List<double>.filled(here.length * 2, 0);
-      int frameOf(Duration time) =>
-          (time.inMicroseconds * _rate / Duration.microsecondsPerSecond)
-              .round();
-      for (final (:source, :plan) in player.voices) {
-        final far = math.cos(plan.pan.abs() * math.pi / 2);
-        final run = EditRun(
-          at: frameOf(plan.at),
-          from: frameOf(plan.from),
-          length: frameOf(plan.length),
-          levels: [
-            for (final level in plan.levels)
-              (at: frameOf(level.at), gain: level.gain),
-          ],
-        );
-        for (var frame = 0; frame < run.length; frame++) {
-          final sample =
-              sounds[source.path]![run.from + frame] * run.gainAt(frame);
-          final at = (run.at + frame) * 2;
-          played[at] += sample * (plan.pan > 0 ? far : 1);
-          played[at + 1] += sample * (plan.pan < 0 ? far : 1);
-        }
-      }
+      final played = heardOf(player.voices, length: here.length);
 
       final mixdown = await edits
           .render(here, to: folder.path, name: 'Song', kind: MixdownKind.song)

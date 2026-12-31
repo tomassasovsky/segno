@@ -20,23 +20,50 @@
 <meta property="og:image:alt" content="Computer-rendered picture of the Segno console, playing four loops.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="fonts/InstrumentSans.woff2?v=8f156840" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="home.css?v=a7e5eca8">
-<script src="home.js?v=537433c1" defer></script>
+<link rel="stylesheet" href="home.css?v=260df528">
+<script src="home.js?v=11cc5e2e" defer></script>
 </head>
 <body>
-<a class="skip" href="#connect">Skip the film</a>
+<a class="skip" href="#listen">Skip the film</a>
 <svg class="sprite" aria-hidden="true">
   <symbol id="glyph" viewBox="0 0 1024 1024">
     <path transform="matrix(0.88590331 0 0 -0.88590331 266.60478372 836.24061069)" fill="currentColor" d="M135 665C141 665 148 663 151 652L153 645C160 618 175 559 226 559C267 559 295 583 295 626C295 641 292 657 287 673C271 719 204 736 153 736C83 736 4 650 4 551C4 527 9 502 20 477C52 404 197 315 205 312C209 310 211 308 211 304C211 300 209 295 205 288C198 274 54 15 54 15C52 11 51 6 51 2C51 -14 63 -27 79 -27C89 -27 99 -21 104 -12C104 -12 259 268 262 274C262 273 270 279 274 279C289 276 489 217 489 122C489 83 465 57 431 52L428 51C407 51 390 65 390 96V107C390 145 365 173 337 173C333 173 329 172 325 171C288 162 254 146 254 106C254 45 316 -8 375 -8C388 -8 402 -6 417 -1C497 26 550 91 550 174C550 183 549 193 548 203C533 313 375 402 363 408C351 415 346 419 346 424C346 426 347 428 348 430C353 438 508 717 508 717C511 722 512 726 512 731C512 747 499 759 484 759C474 759 464 754 459 745C459 745 300 458 294 449C291 444 289 441 285 441C282 441 279 442 275 444C266 447 115 505 89 550C83 561 75 582 75 603C75 630 87 658 129 665ZM415 466C415 435 441 409 472 409C504 409 529 435 529 466C529 498 504 523 472 523C441 523 415 498 415 466ZM140 264C140 295 115 321 83 321C52 321 26 295 26 264C26 232 52 207 83 207C115 207 140 232 140 264Z"/>
   </symbol>
 </svg>
-<header><a href="#top" aria-label="Segno, back to top"><svg><use href="#glyph"/></svg></a><nav aria-label="Sections"><a href="#connect">Ports</a><a href="#app">App</a><a href="#source">GitHub</a></nav></header>
+<header><a href="#top" aria-label="Segno, back to top"><svg><use href="#glyph"/></svg></a><nav aria-label="Sections"><a href="#listen">Listen</a><a href="#app">App</a><a href="#connect">Ports</a><a href="#source">GitHub</a></nav></header>
 <main>
 <section class="tour" id="top" aria-label="A guided look at Segno">
   <video id="film" muted loop playsinline autoplay preload="auto" aria-label="The console plays in a dark studio. The camera moves in on its pedals, screens and knob, then goes round to the connectors on the back."></video>
   <div class="say" id="lines"><h1 class="on">A live looper you play with your feet</h1></div>
   <div class="bar"><a class="btn" href="https://github.com/tomassasovsky/segno">See it on GitHub</a><button id="hold" type="button" hidden aria-label="Pause the film"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pa" d="M8 5v14M16 5v14"/><path class="pl" d="M8 5l11 7-11 7z"/></svg></button></div>
   <p class="cap">Computer-rendered. The screens are the real software.</p>
+</section>
+
+<section class="hear" id="listen" aria-label="Hear a song build up">
+  <video id="song" poster="img/hear.jpg?v=b63c5631" playsinline preload="none" aria-label="The console alone. Four loops are recorded one after the other: guitar, congas, shaker and bass. The lights and both screens follow."></video>
+  <div class="say" id="said"><h2 class="on">Hear four loops become a song</h2></div>
+  <button id="listenTo" type="button" aria-label="Play the song, with sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pa" d="M8 5v14M16 5v14"/><path class="pl" d="M8 5l11 7-11 7z"/></svg><span>Play with sound</span></button>
+  <ol class="steps" id="steps"><li>Guitar</li><li>Congas</li><li>Shaker</li><li>Bass</li></ol>
+  <p class="cap">Computer-rendered. The music is library recordings of real players, looped on Segno’s sound engine.</p>
+</section>
+
+<section class="specs" id="specs">
+  <div class="lead"><h2>Eight tracks at your feet</h2><p>Record, layer, undo, and bring any track in or out. Your hands stay on your instrument.</p></div>
+  <div class="map"><ul class="up"><li><b>7-inch screen</b>The current loop</li><li><b>15.6-inch screen</b>Four tracks side by side</li></ul><img src="img/top.webp?v=a0d7d0f7" width="2200" height="1125" decoding="sync" alt="The console from above while four loops play: two screens, a knob with a light ring and ten pedals, each with a light"><ul><li><b>Record</b>and layer</li><li><b>Undo</b>the last layer</li><li><b>Track pedals</b>Two banks of four</li></ul></div>
+</section>
+
+<section class="fx" id="effects">
+  <div class="lead"><h2>Same loop, new sound</h2><p>Press a pedal and the guitar changes. Effects and instruments are built into the console.</p></div>
+  <div class="board" id="board"><button type="button" aria-pressed="false" data-fx="drive" aria-label="Drive"><img src="img/pedal-drive.webp?v=fac6076a" width="480" height="707" decoding="sync" alt=""></button><button type="button" aria-pressed="false" data-fx="echo" aria-label="Echo"><img src="img/pedal-echo.webp?v=672e40f9" width="480" height="707" decoding="sync" alt=""></button><button type="button" aria-pressed="false" data-fx="octaver" aria-label="Octaver"><img src="img/pedal-octaver.webp?v=ee04fc4b" width="480" height="707" decoding="sync" alt=""></button><button type="button" aria-pressed="false" data-fx="tremolo" aria-label="Tremolo"><img src="img/pedal-tremolo.webp?v=3681b9d6" width="480" height="707" decoding="sync" alt=""></button></div>
+  <div class="go"><button class="btn line" id="loop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pa" d="M8 5v14M16 5v14"/><path class="pl" d="M8 5l11 7-11 7z"/></svg><span>Play the loop</span></button></div>
+  <p class="cap">The pedals and the sound are Segno’s own. The loop is made from library recordings.</p>
+</section>
+
+<section class="app" id="app">
+  <h2>Finish it on your phone or tablet</h2>
+  <div class="devices"><img class="tab" src="img/edit.webp?v=f5a1e2e6" width="1800" height="1257" decoding="sync" alt="The companion app's editor on a tablet"><img class="ph" src="img/phone.webp?v=897bc13b" width="900" height="1950" decoding="sync" alt="The companion app's mixer on a phone"></div>
+  <ul class="can"><li><b>Mix</b>every track while you play</li><li><b>Edit</b>cut, repeat and move the parts</li><li><b>Send</b>the song, or each track</li></ul>
+  <p class="cap">The companion app is early, and on Android only. The console also exports to Ableton Live.</p>
 </section>
 
 <section class="rear" id="connect">
@@ -47,28 +74,17 @@
   </div>
 </section>
 
-<section class="app" id="app">
-  <h2>Mix from your phone or tablet</h2>
-  <div class="devices"><img class="tab" src="img/edit.webp?v=f5a1e2e6" width="1800" height="1257" decoding="sync" alt="The companion app's editor on a tablet"><img class="ph" src="img/phone.webp?v=897bc13b" width="900" height="1950" decoding="sync" alt="The companion app's mixer on a phone"></div>
-  <p class="cap">The companion app is early, and on Android only.</p>
-</section>
-
 <section class="flutter">
   <div><img src="img/flutter.webp?v=e9bc6d9a" width="332" height="404" decoding="sync" alt=""><h2>Built with Flutter</h2><p>One toolkit draws both screens of the console and the companion app.</p></div>
-  <img class="dash" id="dash" src="img/dash-still.webp?v=efafad96" decoding="sync" width="600" height="675" alt="Dash, the Flutter mascot, hops in and waves">
-</section>
-
-<section class="specs" id="specs">
-  <div class="lead"><h2>Eight tracks at your feet</h2><p>Effects, instruments and recording are built in. Each part exports to Ableton Live.</p></div>
-  <div class="map"><ul class="up"><li><b>7-inch screen</b>The current loop</li><li><b>15.6-inch screen</b>Four tracks side by side</li></ul><img src="img/top.webp?v=a0d7d0f7" width="2200" height="1125" decoding="sync" alt="The console from above while four loops play: two screens, a knob with a light ring and ten pedals, each with a light"><ul><li><b>Record</b>and layer</li><li><b>Undo</b>the last layer</li><li><b>Track pedals</b>Two banks of four</li></ul></div>
+  <img class="dash" id="dash" src="img/dash-still.webp?v=e1e86a46" decoding="sync" width="750" height="675" alt="Dash, the Flutter mascot, hops in, waves and dances">
 </section>
 
 <section class="end" id="source">
-  <svg aria-hidden="true"><use href="#glyph"/></svg>
-  <h2>Segno is open source</h2>
-  <p>It is in active development</p>
-  <div class="row"><a class="btn" href="https://github.com/tomassasovsky/segno">See it on GitHub</a><a class="btn line" href="log/">Read the devlog</a></div>
-  <footer><p>Segno is made by <a href="https://github.com/tomassasovsky">Tomás Sasovsky</a>.</p><p>Flutter and the related logo are trademarks of Google LLC. We are not endorsed by or affiliated with Google LLC.</p></footer>
+  <div class="by"><h2>Designed and built by Tomás Sasovsky</h2>
+  <p>Hardware, sound engine and apps. Segno is open source and in active development.</p>
+  <div class="row"><a class="btn" href="https://aquiles.dev">See more of my work</a><a class="btn line" href="https://github.com/tomassasovsky/segno">Segno on GitHub</a><a class="btn line" href="log/">Read the devlog</a></div></div>
+  <figure class="real"><img src="img/real.webp?v=5dc5005e" width="1700" height="2267" decoding="sync" alt="A photo of the real console on a rug at dusk, seen from the back corner, with its connectors, pedals and dark screen"><figcaption>Not a render. This is the real one.</figcaption></figure>
+  <footer><p>Flutter and the related logo are trademarks of Google LLC. We are not endorsed by or affiliated with Google LLC.</p></footer>
 </section>
 </main>
 </body>

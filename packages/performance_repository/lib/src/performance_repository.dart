@@ -12,6 +12,8 @@ import 'package:daw_export/daw_export.dart'
         DawTrack,
         EventLogReader,
         FxChainsWriter,
+        TakePedalsReader,
+        TakeTrackPedals,
         buildAls,
         liveProjectInfoFolder;
 import 'package:meta/meta.dart';
@@ -351,6 +353,9 @@ class PerformanceRepository {
   /// The current capture directory, or `null` when not armed.
   String? _armedDir;
   PerformanceArmSnapshot? _armSnapshot;
+
+  /// Reads the pedals as they are now, for the take that is armed.
+  PerformanceChains Function() _chains = PerformanceChains.new;
 
   /// When the current capture was armed, or `null` when not armed. Backs
   /// [disarm]'s double-press guard (D-PEDAL/D-GUARD).
@@ -827,6 +832,7 @@ class PerformanceRepository {
         outputChainEnabled: outputChain.chainEnabled,
       );
       _armSnapshot = finalArm;
+      _chains = currentChains;
       // A pre-arm snapshot cannot truthfully name the callback-selected output
       // or policy. Write only the settled facts, then atomically publish them;
       // a crash or failed write leaves no misleading salvage snapshot. Keep
@@ -986,8 +992,25 @@ class PerformanceRepository {
       // session's.
       tempoBpm: snapshot.tempoBpm,
       tracks: _describeLanes(snapshot, written),
+      chains: _endChains(_chains()),
     );
   }
+
+  /// [chains] as the end of a take records them. An empty one that says nothing
+  /// else is left out.
+  static List<PerformanceEndChain> _endChains(PerformanceChains chains) => [
+    for (final chain in chains.laneChains)
+      if (chain.effects.isNotEmpty || chain.input != null)
+        PerformanceEndChain(
+          channel: chain.channel,
+          lane: chain.lane,
+          input: chain.input,
+          effects: chain.effects,
+        ),
+    for (final chain in chains.trackChains)
+      if (chain.effects.isNotEmpty)
+        PerformanceEndChain(channel: chain.channel, effects: chain.effects),
+  ];
 
   /// The stop in flight. A second one that comes meanwhile (the drive pulled
   /// while the player stops the take) shares it: the engine stops once and
@@ -2546,6 +2569,15 @@ class PerformanceRepository {
     }
     return out;
   }
+
+  /// Which pedals the tracks of [take] had and what was done to them, read off
+  /// the main isolate. None when the take does not read.
+  Future<List<TakeTrackPedals>> readPedals(CaptureSummary take) =>
+      _pedalsIn(take.path);
+
+  // Static, so the isolate's closure captures nothing else.
+  static Future<List<TakeTrackPedals>> _pedalsIn(String dir) =>
+      Isolate.run(() => TakePedalsReader.read(dir));
 
   /// How many columns [takePicture] has.
   static const int pictureColumns = 512;
