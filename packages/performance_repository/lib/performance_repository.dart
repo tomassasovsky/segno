@@ -7,9 +7,17 @@ library;
 export 'package:audio_values/audio_values.dart'
     show AuditionStart, EffectSnapshot, EngineResult, TrackState;
 // The DAW project's tracks, as [PerformanceRepository.writeDawProject]
-// returns them, and the Live Project folder it makes in a take.
+// returns them, the Live Project folder it makes in a take, and the pedals of a
+// take as [PerformanceRepository.readPedals] returns them.
 export 'package:daw_export/daw_export.dart'
-    show DawGroup, DawTrack, DawTrackKind, liveProjectInfoFolder;
+    show
+        DawGroup,
+        DawTrack,
+        DawTrackKind,
+        RecordedPedal,
+        TakeLanePedals,
+        TakeTrackPedals,
+        liveProjectInfoFolder;
 
 export 'src/drive_take.dart' show RecordingDrive;
 export 'src/models/arm_refusal.dart';

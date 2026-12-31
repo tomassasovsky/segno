@@ -660,6 +660,99 @@ void main() {
       expect(engine.perfArmed, isFalse);
     });
 
+    test('keeps the pedals as they are when the take ends', () async {
+      final [arm, end, own] = [
+        for (final type in [
+          TrackEffectType.drive,
+          TrackEffectType.delay,
+          TrackEffectType.reverb,
+        ])
+          EffectSnapshot(BuiltInEffect(type: type).toJson()),
+      ];
+      var chains = PerformanceChains(
+        laneChains: [
+          PerformanceLaneChain(channel: 0, lane: 0, effects: [arm]),
+        ],
+      );
+      expect(await repo.arm(chains: () => chains), EngineResult.ok);
+      final dir = repo.armedDirectory!;
+      writeNativeSidecar(dir, captureFrames: 128);
+      chains = PerformanceChains(
+        laneChains: [
+          PerformanceLaneChain(channel: 0, lane: 0, effects: [end], input: 4),
+          const PerformanceLaneChain(
+            channel: 0,
+            lane: 1,
+            effects: [],
+            input: 5,
+          ),
+          const PerformanceLaneChain(channel: 0, lane: 2, effects: []),
+        ],
+        trackChains: [
+          PerformanceTrackChain(channel: 0, effects: [own]),
+          const PerformanceTrackChain(channel: 1, chainEnabled: false),
+        ],
+      );
+      expect(await repo.disarmAndFinalize(), EngineResult.ok);
+
+      expect(
+        [
+          for (final c in repo.readManifest(dir)!.disarmSnapshot!.chains)
+            (
+              c.channel,
+              c.lane,
+              c.input,
+              [for (final e in c.effects) e.toJson()['type']].join(),
+            ),
+        ],
+        [
+          (0, 0, 4, '${TrackEffectType.delay.code}'),
+          (0, 1, 5, ''),
+          (0, null, null, '${TrackEffectType.reverb.code}'),
+        ],
+      );
+    });
+
+    test('reads which pedals the tracks of a finished take had', () async {
+      EffectSnapshot pedal(TrackEffectType type, String slot) =>
+          EffectSnapshot(BuiltInEffect(type: type, slotId: slot).toJson());
+      engine.seedLane(0, 0, Float32List(128));
+      final chains = PerformanceChains(
+        laneChains: [
+          PerformanceLaneChain(
+            channel: 0,
+            lane: 0,
+            effects: [pedal(TrackEffectType.drive, 'a')],
+            input: 4,
+          ),
+        ],
+        trackChains: [
+          PerformanceTrackChain(
+            channel: 0,
+            effects: [pedal(TrackEffectType.reverb, 'r')],
+          ),
+        ],
+      );
+      expect(await repo.arm(chains: () => chains), EngineResult.ok);
+      writeNativeSidecar(repo.armedDirectory!, captureFrames: 128);
+      expect(await repo.disarmAndFinalize(), EngineResult.ok);
+
+      final take = (await repo.listCaptures()).single;
+      final track = (await repo.readPedals(take)).single;
+      expect(track.channel, 0);
+      expect(
+        [
+          for (final lane in track.lanes)
+            (lane.lane, lane.input, lane.pedals.single.entry['slotId']),
+        ],
+        [(0, 4, 'a')],
+      );
+      expect(track.own.single.entry['slotId'], 'r');
+
+      File('${take.path}/performance.json').deleteSync();
+      expect(await repo.readPedals(take), isEmpty);
+    });
+
     test(
       'empty arm lanes preserve settings without PCM through finalize',
       () async {
