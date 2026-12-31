@@ -3,6 +3,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:console_link_client/src/pretend_effects.dart';
+import 'package:console_link_client/src/pretend_pedals.dart';
 import 'package:meta/meta.dart';
 
 /// A take to write with [writePretendTake]: a few passes of one loop, which its
@@ -72,7 +75,44 @@ class PretendTake {
 
   /// The frames of the whole take. It goes on for a beat after the last loop.
   int get frames => firstLoop + loops * loopFrames + _beatFrames;
+
+  /// The pedals that the track at [channel] was recorded with, as they were
+  /// set when the take began.
+  List<PretendPedal> pedalsOf(int channel) {
+    final PretendTrack(:pedals, :presses) = tracks[channel];
+    return [
+      for (final (index, kind)
+          in pedals.split(' ').where((kind) => kind.isNotEmpty).indexed)
+        PretendPedal.fresh(
+          _slotOf(channel, index),
+          kind,
+          // The first press changes how it was.
+          on:
+              !(presses
+                      .where((press) => press.pedal == index)
+                      .firstOrNull
+                      ?.on ??
+                  false),
+        ),
+    ];
+  }
+
+  /// The switches of [pedalsOf] that moved, in order.
+  List<PedalPress> pressesOf(int channel) => [
+    for (final press in tracks[channel].presses)
+      PedalPress(
+        frame: firstLoop + press.loop * loopFrames,
+        slot: _slotOf(channel, press.pedal),
+        on: press.on,
+      ),
+  ];
+
+  static String _slotOf(int channel, int pedal) => 'take-$channel-$pedal';
 }
+
+/// A switch that moved at the start of a loop: that of a pedal, by its place in
+/// [PretendTrack.pedals].
+typedef PretendPress = ({int loop, int pedal, bool on});
 
 /// A track of a [PretendTake].
 @immutable
@@ -83,6 +123,8 @@ class PretendTrack {
     required this.loops,
     this.muted = const {},
     this.pan = 0,
+    this.pedals = '',
+    this.presses = const [],
     this.hasPedals = false,
   });
 
@@ -97,6 +139,13 @@ class PretendTrack {
 
   /// Its place from -1 (left) to 1 (right).
   final double pan;
+
+  /// What it was recorded with: keys of the pretend console's pedals, with a
+  /// space between them.
+  final String pedals;
+
+  /// The pedals that were switched during the take, in order.
+  final List<PretendPress> presses;
 
   /// Whether it had pedals of the whole track. They make it half as loud, which
   /// is in the file of what was heard of it and in no lane.
@@ -119,15 +168,13 @@ Future<void> writePretendTake(Directory to, PretendTake take) async {
   final frames = take.frames;
   final master = Float32List(frames * 2);
   for (final (channel, track) in take.tracks.indexed) {
-    final loop = _loopOf(take, channel);
-    // A lane has no effects, so a mute is all that tells one from the other.
-    final wet = Float32List(frames);
-    final dry = Float32List(frames);
-    for (final pass in track.loops) {
-      final at = take.firstLoop + pass * take.loopFrames;
-      dry.setAll(at, loop);
-      if (!track.muted.contains(pass)) wet.setAll(at, loop);
-    }
+    final wet = _heardOf(
+      take,
+      channel,
+      pedals: take.pedalsOf(channel),
+      presses: take.pressesOf(channel),
+      muted: true,
+    );
     if (track.hasPedals) {
       final heard = Float32List(frames * 2);
       _mix(wet, into: heard, pan: track.pan, gain: 0.5);
@@ -137,7 +184,10 @@ Future<void> writePretendTake(Directory to, PretendTake take) async {
       _mix(wet, into: master, pan: track.pan);
     }
     await writer.stem('stems/wet/track$channel-lane0.wav', wet);
-    await writer.stem('stems/dry/track$channel-lane0.wav', dry);
+    await writer.stem(
+      'stems/dry/track$channel-lane0.wav',
+      _dryOf(take, channel),
+    );
   }
 
   // What was played to record the first loop.
@@ -176,6 +226,56 @@ Future<void> writePretendTake(Directory to, PretendTake take) async {
           {'channel': channel, 'heard': 'stems/heard/track$channel.wav'},
     ],
   });
+}
+
+/// The track at [channel] of [take] through [pedals] that [presses] switch, in
+/// two channels. Without [muted] it is heard where it was muted too.
+Float32List remakePretendTrack(
+  PretendTake take,
+  int channel, {
+  required List<PretendPedal> pedals,
+  required List<PedalPress> presses,
+  required bool muted,
+}) {
+  final sound = Float32List(take.frames * 2);
+  _mix(
+    _heardOf(take, channel, pedals: pedals, presses: presses, muted: muted),
+    into: sound,
+    pan: take.tracks[channel].pan,
+  );
+  return sound;
+}
+
+Float32List _heardOf(
+  PretendTake take,
+  int channel, {
+  required List<PretendPedal> pedals,
+  required List<PedalPress> presses,
+  required bool muted,
+}) {
+  final heard = playThrough(
+    _dryOf(take, channel),
+    pedals,
+    presses: presses,
+    sampleRate: take.sampleRate,
+  );
+  if (muted) {
+    for (final pass in take.tracks[channel].muted) {
+      final at = take.firstLoop + pass * take.loopFrames;
+      heard.fillRange(at, at + take.loopFrames, 0);
+    }
+  }
+  return heard;
+}
+
+/// What the track at [channel] plays, without pedals and mutes.
+Float32List _dryOf(PretendTake take, int channel) {
+  final loop = _loopOf(take, channel);
+  final dry = Float32List(take.frames);
+  for (final pass in take.tracks[channel].loops) {
+    dry.setAll(take.firstLoop + pass * take.loopFrames, loop);
+  }
+  return dry;
 }
 
 /// One loop of [channel]: a note on each beat that dies away before the next

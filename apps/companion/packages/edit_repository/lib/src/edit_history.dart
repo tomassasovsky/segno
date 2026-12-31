@@ -1,4 +1,6 @@
 import 'package:edit_repository/src/take_edit.dart';
+import 'package:edit_repository/src/track_moves.dart';
+import 'package:edit_repository/src/track_pedals.dart';
 import 'package:equatable/equatable.dart';
 
 /// An edit and the steps that made it, to take back and to do again.
@@ -51,6 +53,37 @@ class EditHistory extends Equatable {
           edit,
         ], _next.sublist(0, _next.length - 1))
       : this;
+
+  /// Says what the track at [track] sounds like through [chains], in every step
+  /// that has them there: the answer of the console is no step of the player.
+  /// With null it is as it was played.
+  EditHistory nameSound(int track, PedalChains chains, RemadeSound? sound) {
+    TakeEdit named(TakeEdit edit) => edit.nameSound(track, chains, sound);
+    return EditHistory._(
+      named(edit),
+      _past.map(named).toList(),
+      _next.map(named).toList(),
+    );
+  }
+
+  /// Puts [pedals] on the track at [track] in every step that has none there.
+  /// They are those of the take, whose files leave out what they do: this is
+  /// no step of the player either.
+  EditHistory hearAs(int track, TrackPedals pedals) {
+    TakeEdit heard(TakeEdit edit) => edit.tracks[track].pedals == null
+        ? edit.copyWith(
+            tracks: [
+              for (final (index, it) in edit.tracks.indexed)
+                if (index == track) it.withPedals(pedals) else it,
+            ],
+          )
+        : edit;
+    return EditHistory._(
+      heard(edit),
+      _past.map(heard).toList(),
+      _next.map(heard).toList(),
+    );
+  }
 
   @override
   List<Object?> get props => [edit, _past, _next];

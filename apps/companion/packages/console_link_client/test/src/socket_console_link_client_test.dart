@@ -327,6 +327,168 @@ void main() {
       });
     });
 
+    group('the pedals of a take', () {
+      const board = TakeBoard(
+        board: BoardInfo(sound: BoardSound(changed: false), runs: []),
+        knobs: KnobsInfo({}),
+        sound: RemadeNames(played: 'a1', unmuted: 'a1-unmuted'),
+      );
+      const ask = PedalsAsk({
+        'track:0': [
+          TakePedal('ñ', look: 'Amp', values: {0: 0.5}),
+        ],
+      });
+
+      Stream<List<int>> piece() => client.remadePiece(
+        access,
+        'take 1',
+        track: 'track:0',
+        name: 'a1',
+        piece: 12,
+      );
+
+      test('are asked for as the protocol says', () async {
+        const pedals = TakePedalsReply({'track:0': board});
+        replyJson(pedals.toJson());
+        expect(
+          await client.takePedals(access, 'take 1', language: 'es'),
+          pedals,
+        );
+
+        String? sent;
+        answer = (request) async {
+          sent = await utf8.decodeStream(request);
+          request.response.write(jsonEncode(board.toJson()));
+          await request.response.close();
+        };
+        expect(
+          await client.setTakePedals(
+            access,
+            'take 1',
+            track: 'track:0',
+            ask: ask,
+            language: 'es',
+          ),
+          board,
+        );
+        expect(PedalsAsk.fromJson(CompanionCodec.decodeBody(sent!)), ask);
+
+        const remade = RemadeReply(.making, frames: 1, total: 2, sampleRate: 3);
+        replyJson(remade.toJson());
+        expect(
+          await client.remade(access, 'take 1', track: 'track:0', name: 'a1'),
+          remade,
+        );
+
+        reply(const [1, 2, 3]);
+        expect(await piece().expand((bytes) => bytes).toList(), [1, 2, 3]);
+
+        expect(
+          [
+            for (final HttpRequest(:method, :uri) in requests)
+              (method, uri.pathSegments.join('/'), uri.query),
+          ],
+          [
+            ('GET', 'takes/take 1/pedals', 'language=es'),
+            ('POST', 'takes/take 1/pedals/track:0', 'language=es'),
+            ('GET', 'takes/take 1/remade/track:0/a1', ''),
+            ('GET', 'takes/take 1/remade/track:0/a1/12', ''),
+          ],
+        );
+        for (final request in requests) {
+          expect(
+            request.headers.value(HttpHeaders.authorizationHeader),
+            'Bearer $_token',
+          );
+        }
+      });
+
+      test('come without a piece that the console refuses', () async {
+        for (final (reason, refusal) in [
+          (RouteReason.notFound, isA<NotFound>()),
+          (RouteReason.takeRunning, isA<TakeRunning>()),
+          (RouteReason.unknownDevice, isA<UnknownDevice>()),
+        ]) {
+          replyJson(RouteRefusal(reason).toJson(), status: reason.status);
+          await expectLater(
+            piece(),
+            emitsInOrder([emitsError(refusal), emitsDone]),
+          );
+        }
+      });
+
+      test('come without the rest of a piece that is cut', () async {
+        answer = (request) async {
+          request.response.contentLength = 100;
+          final socket = await request.response.detachSocket();
+          socket.add(Uint8List(40));
+          await socket.flush();
+          await socket.close();
+        };
+
+        await expectLater(
+          piece().map((bytes) => bytes.length),
+          emitsInOrder([40, emitsError(isA<NoConsole>()), emitsDone]),
+        );
+      });
+
+      test('find $NoConsole when it is not there', () async {
+        await server.close(force: true);
+
+        await expectLater(
+          piece(),
+          emitsInOrder([emitsError(isA<NoConsole>()), emitsDone]),
+        );
+      });
+
+      test(
+        'come no more when nobody listens, though the console hangs',
+        () async {
+          final gone = Completer<void>();
+          answer = (request) async {
+            request.response.contentLength = 100;
+            final socket = await request.response.detachSocket();
+            unawaited(socket.drain<void>().whenComplete(gone.complete));
+            socket.add(Uint8List(40));
+            await socket.flush();
+          };
+          final came = Completer<void>();
+          final hearing = piece().listen((_) => came.complete());
+          await came.future;
+
+          final clock = Stopwatch()..start();
+          await hearing.cancel();
+          await gone.future;
+
+          expect(clock.elapsed, lessThan(const Duration(seconds: 2)));
+        },
+      );
+
+      test('are not asked for when they are not wanted any more', () async {
+        await piece().listen(null).cancel();
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(requests, isEmpty);
+      });
+
+      test('wait for a listener that pauses', () async {
+        reply(const [1, 2, 3]);
+        final heard = <int>[];
+        final hearing = piece().listen(heard.addAll)..pause();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(heard, isEmpty);
+
+        hearing.resume();
+        while (heard.isEmpty) {
+          await pumpEventQueue();
+        }
+        await hearing.cancel();
+
+        expect(heard, [1, 2, 3]);
+      });
+    });
+
     group('a download', () {
       late Directory folder;
       late String to;
