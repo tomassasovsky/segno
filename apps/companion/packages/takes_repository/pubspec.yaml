@@ -23,6 +23,8 @@ dependencies:
     path: ../share_client
   take_player_client:
     path: ../take_player_client
+  wav_codec:
+    path: ../../../../packages/wav_codec
 
 dev_dependencies:
   flutter_test:
