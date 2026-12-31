@@ -103,7 +103,7 @@ flowchart LR
 - **Repositories and clients** (`packages/`). The domain layer between the UI
   and the hardware: looper state, sessions, settings, pedals, MIDI, storage,
   updates, Wi-Fi. Presentation never talks to a data client directly.
-- **Audio engine** (`packages/segno_engine`). A hand-written C engine on
+- **Audio engine** (`packages/segno_engine`). A C engine on
   [miniaudio](https://miniaud.io). The audio callback never allocates or
   blocks; the UI sends commands through a lock-free ring and reads state from
   snapshots. Dart reaches it through FFI.
@@ -160,8 +160,8 @@ installing it on a Raspberry Pi in [docs/RUNNING_ON_RPI.md](docs/RUNNING_ON_RPI.
 Segno is under active development by one person and has not had a stable
 release. The application and engine run on the appliance, and experimental
 images are published as
-[pre-releases](https://github.com/tomassasovsky/segno/releases). The console
-enclosure is designed and awaiting fabrication. Work is tracked in
+[pre-releases](https://github.com/tomassasovsky/segno/releases). The first
+console is built and runs them. Bugs and requests go to
 [GitHub Issues](https://github.com/tomassasovsky/segno/issues), and
 [docs/HISTORY.md](docs/HISTORY.md) records what was built before 2026-12-30.
 
