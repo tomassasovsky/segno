@@ -75,6 +75,10 @@ made. Keep these when you change it:
 - One push of the wheel, a swipe or a key moves one whole part. Each part fits
   the screen, from 375 x 667 up. Below 620 pixels of height the parts may be
   taller, and the page scrolls freely.
+- A phone's browser bars shrink while the visitor scrolls. A part is as tall as
+  the screen without them (`100lvh`), or the next part shows below it. What sits
+  at the bottom edge adds `--b`, so the bars never cover it. Desktop browsers
+  cannot show this: check it in Safari on an iPhone, bars open and shrunk.
 - Nothing is invisible while it loads. `home.js` waits for every picture (four
   seconds at most) before it asks for the film and Dash. The film's
   first picture is the part's background, and Dash stands still until his
@@ -95,6 +99,12 @@ made. Keep these when you change it:
 
 The captions over the film are timed in `home.js` (`LINES`, in seconds). The
 film has no sound: 35 seconds, wide (1920 x 1080) and tall (864 x 1536).
+
+A laptop or desktop screen of more than 2200 real pixels across gets both films
+in 4K (`*-4k.mp4`), and Dash and the song's first picture at about twice the size
+(`*-2x.*`), when the pictures before them came at 2 MB a second or more. Every
+other screen gets the small files. A changed film needs both sizes, with the
+same length.
 
 Sound starts only when the visitor presses something, and stops when they move
 on to another part:
