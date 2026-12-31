@@ -1,20 +1,22 @@
-<!-- cspell:words magick pyftsubset unicodes liga calt tnum healthz -->
+<!-- cspell:words fonttools instancer wdth wght pyftsubset unicodes liga calt tnum healthz -->
 
 # Segno website
 
 The site at <https://segno.aquiles.dev>: one page and a devlog. It is plain
-HTML and CSS with no JavaScript, and the server serves the files in `public/`
-as they are committed.
+HTML and CSS, with one script for the home page, and the server serves the
+files in `public/` as they are committed.
 
 ```
-public/index.html   the page
+public/index.html   the home page
+public/home.css     and home.js, for the home page only
 public/404.html     the not-found page
-public/styles.css   light and dark palettes, phone layout
+public/styles.css   the devlog and the not-found page
 public/robots.txt   and sitemap.xml (written by build_log.py)
 public/log/         the devlog pages (written by build_log.py)
 public/feed.xml     the devlog's RSS feed (written by build_log.py)
-public/img/         console renders, UI captures, the board view (WebP)
-public/fonts/       Inter and JetBrains Mono, subset to Latin-1 (OFL)
+public/media/       the film, wide and tall (MP4)
+public/img/         renders, app captures, the film's first pictures
+public/fonts/       Instrument Sans and JetBrains Mono, subset to Latin-1 (OFL)
 log/                the devlog entries, in Markdown
 nginx.conf          the server block inside the image
 Dockerfile          nginx:alpine with public/ baked in
@@ -58,12 +60,30 @@ follows the rules under [Pictures](#pictures):
 ![What the picture shows.](/img/name-1200.webp "Render of the console design. This is not a photo.")
 ```
 
-HTML in an entry is shown as text, not passed through. The header links and
-the footer are copied from `public/index.html`, so after changing either one,
-run the script.
+HTML in an entry is shown as text, not passed through. The logo and the
+footer's text are copied from `public/index.html`, so after changing either
+one, run the script.
 
 The Site workflow runs `python3 site/build_log.py --check` and fails when the
 committed output does not match the entries.
+
+## Home page
+
+It shows the product, one part per screen, and says nothing about how it was
+made. Keep these when you change it:
+
+- One push of the wheel, a swipe or a key moves one whole part. Each part fits
+  the screen, from 375 x 667 up. Below 620 pixels of height the parts may be
+  taller, and the page scrolls freely.
+- Nothing is invisible while it loads. `home.js` waits for every picture (four
+  seconds at most) before it asks for the film and Dash's hop. The film's
+  first picture is the part's background, and Dash stands still if the hop is
+  not there yet.
+- `nginx.conf` allows no inline script and no `style` attribute.
+- Without JavaScript, or with reduced motion, every part still reads.
+
+The captions over the film are timed in `home.js` (`LINES`, in seconds). The
+film has no sound: 35 seconds, wide (1920 x 1080) and tall (864 x 1536).
 
 ## Asset versions
 
@@ -81,35 +101,32 @@ version.
 ## Preview
 
 ```bash
-python3 -m http.server 8766 --directory site/public
+docker build -t segno-site site && docker run --rm -p 8766:80 segno-site
 ```
+
+Python's `http.server` cannot send part of a file, so the film does not loop
+or seek there.
 
 ## Pictures
 
-Label every picture for what it is. The console renders come from the Fusion
-model, the board view from KiCad, and the interface images from the app's UI
-tests (the `screenshots` artifact of a CI run). None of them is a photo, and
-the page says so. Do not use generated art.
-
-Crop renders so the console sits in the middle of the frame: centre the crop
-on the console's bounding box (the pixels brighter than the black background),
-not on the original frame. To add a render, convert it to WebP at 1200 and
-2000 pixels wide:
-
-```bash
-magick render.png -resize 1200x -strip -quality 80 site/public/img/name-1200.webp
-magick render.png -resize 2000x -strip -quality 80 site/public/img/name-2000.webp
-```
+Label every picture for what it is. The console on the home page is
+computer-rendered from the design, its screens are the app's own, and the page
+says so. The pictures of the app come from its UI tests. None of them is a
+photo. Do not use generated art.
 
 ## Fonts
 
-The fonts are subset from `assets/fonts` to keep the page small. Regenerate
-them after adding characters outside Latin-1:
+The fonts are subset to keep the pages small. JetBrains Mono comes from
+`assets/fonts`; Instrument Sans is the variable font from
+[Google Fonts](https://github.com/google/fonts/tree/main/ofl/instrumentsans),
+kept at its normal width. Regenerate them after adding characters outside
+Latin-1:
 
 ```bash
-pyftsubset assets/fonts/Inter-Regular.ttf --flavor=woff2 \
+fonttools varLib.instancer "InstrumentSans[wdth,wght].ttf" wdth=100 -o InstrumentSans.ttf
+pyftsubset InstrumentSans.ttf --flavor=woff2 \
   --unicodes="U+0020-007E,U+00A0-00FF,U+2013,U+2014,U+2018,U+2019,U+201C,U+201D,U+2026,U+2192,U+00D7" \
-  --layout-features='kern,liga,calt,tnum' --output-file=site/public/fonts/Inter-Regular.woff2
+  --layout-features='kern,liga,calt,tnum' --output-file=site/public/fonts/InstrumentSans.woff2
 ```
 
 WOFF2 output needs the `brotli` Python package next to `fonttools`.

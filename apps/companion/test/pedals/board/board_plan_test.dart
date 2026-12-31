@@ -1,6 +1,6 @@
 import 'dart:ui';
 
-import 'package:companion/sounds/board/board_plan.dart';
+import 'package:companion/pedals/board/board_plan.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pedal_art/pedal_art.dart';
 
