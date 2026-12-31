@@ -3,6 +3,10 @@ import 'package:edit_repository/src/edit_source.dart';
 import 'package:edit_repository/src/take_edit.dart';
 import 'package:equatable/equatable.dart';
 
+/// The files of a looper track: [EditTrack.heard], and its lanes. Here the pan
+/// of a lane is its whole place.
+typedef EditStems = ({String? heard, List<EditLane> lanes});
+
 /// What a take is made of: its loops and tracks over time, and the files they
 /// are in.
 class EditTake {
@@ -24,9 +28,8 @@ class EditTake {
   /// The files of what came out of the console, one after the other in time.
   final List<String> mix;
 
-  /// The lanes of each looper track with a stem, by its channel. Here the pan
-  /// of a lane is its whole place.
-  final Map<int, List<EditLane>> tracks;
+  /// What each looper track with a stem is in, by its channel.
+  final Map<int, EditStems> tracks;
 
   /// The files of each input as it was heard, by its id, one after the other in
   /// time.

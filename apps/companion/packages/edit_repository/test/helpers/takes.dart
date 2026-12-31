@@ -21,6 +21,20 @@ const pretendTake = PretendTake(
   ],
 );
 
+/// Two loops of a bass with pedals of the whole track, left of the middle, that
+/// is muted in the second one.
+const pedalsTake = PretendTake(
+  id: '5e60a7e0000000000000000000000003',
+  name: 'Low',
+  at: '2026-12-20T21:14:00.000Z',
+  bpm: 120,
+  loops: 2,
+  sampleRate: 8000,
+  tracks: [
+    PretendTrack('Bass', loops: {0, 1}, muted: {1}, pan: -0.5, hasPedals: true),
+  ],
+);
+
 /// A folder that is gone after the test.
 Future<Directory> temporaryFolder() async {
   final folder = await Directory.systemTemp.createTemp('edit');

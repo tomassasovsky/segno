@@ -5,7 +5,9 @@ enum MixdownKind {
   /// All of it as one file.
   song,
 
-  /// Every track on its own, without its place left and right.
+  /// Every track on its own, without its place left and right. Where pedals of
+  /// the whole track were heard, its lanes keep their places: those are in the
+  /// sound of the pedals.
   everyTrack,
 }
 

@@ -67,11 +67,23 @@ class TakeOrder {
       ];
     }
     final everyTrack = bringsTracks(listed);
+    final heard = {
+      for (final file in listed) ?TakeFileNames.heardChannelOf(file.name),
+    };
+    // One track or input as it was heard. The lanes of a track with a file of
+    // its own are in that.
+    bool isOneSound(String name) =>
+        TakeFileNames.inputOf(name) != null ||
+        TakeFileNames.heardChannelOf(name) != null ||
+        switch (TakeFileNames.wetChannelOf(name)) {
+          final channel? => !heard.contains(channel),
+          null => false,
+        };
     return [
       for (final file in listed)
         if (TakeFileNames.isMix(file.name) ||
             everyTrack &&
-                (TakeFileNames.isOneSound(file.name) ||
+                (isOneSound(file.name) ||
                     dry.contains(TakeFileNames.dryChannelOf(file.name))))
           file,
     ];

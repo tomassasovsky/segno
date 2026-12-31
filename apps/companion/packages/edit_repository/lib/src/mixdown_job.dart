@@ -116,15 +116,20 @@ class _TrackSound {
   const new _(this._lanes);
 
   factory open(TakeEdit edit, int track, {required bool isPlaced}) {
-    final EditTrack(:lanes, :pan) = edit.tracks[track];
+    final EditTrack(:lanes, :wet, :pan, :heard) = edit.tracks[track];
     final sounds = soundsOf(edit, track, within: (from: 0, to: edit.length));
     final opened = <_LaneSound>[];
-    for (final lane in lanes) {
-      final place = isPlaced ? (pan + lane.pan).clamp(-1.0, 1.0) : 0.0;
-      final far = math.cos(place.abs() * math.pi / 2);
-      for (final dry in [false, true]) {
-        final runs = sounds.where((run) => run.dry == dry).toList();
-        if (runs.isEmpty) continue;
+    for (final dry in [false, true]) {
+      final runs = sounds.where((run) => run.dry == dry).toList();
+      if (runs.isEmpty) continue;
+      for (final lane in dry ? lanes : wet) {
+        final place = switch (isPlaced) {
+          true => (pan + lane.pan).clamp(-1.0, 1.0),
+          // The places of the lanes are in what was heard, so they are in what
+          // is brought in beside it.
+          false => dry && heard != null ? lane.pan : 0.0,
+        };
+        final far = math.cos(place.abs() * math.pi / 2);
         final files = dry ? [?lane.dry] : lane.files;
         if (files.isEmpty) throw EditSourceException(edit.source.takeId);
         opened.add((
@@ -144,7 +149,8 @@ class _TrackSound {
   static final Float64List _left = Float64List(MixdownJob._framesAtOnce);
   static final Float64List _right = Float64List(MixdownJob._framesAtOnce);
 
-  bool get isMono => _lanes.every((lane) => lane.recording.isMono);
+  bool get isMono =>
+      _lanes.every((lane) => lane.recording.isMono && lane.left == lane.right);
 
   /// Adds the frames of the song from [at] on to [left] and [right].
   void addTo(Float64List left, Float64List right, int at, int frames) {

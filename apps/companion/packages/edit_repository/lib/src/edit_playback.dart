@@ -105,7 +105,8 @@ class EditPlayback {
     // A lane has no file when the take came without it.
     final first = files.tracks
         .expand((lanes) => lanes)
-        .expand((lane) => lane.wet)
+        .where((lane) => !lane.dry)
+        .expand((lane) => lane.parts)
         .firstOrNull;
     if (first == null || pass.end == 0) return _column.add(null);
     final playing = _playing = _Playing(
@@ -285,21 +286,26 @@ class EditPlayback {
         return cell.on && cell.dry;
       });
       final lanes = <_Lane>[];
-      for (final lane in track.lanes) {
-        final wet = <_Part>[];
-        for (final file in lane.files) {
+      for (final (lane, :dry) in [
+        for (final lane in track.wet) (lane, dry: false),
+        if (isDry)
+          for (final lane in track.lanes) (lane, dry: true),
+      ]) {
+        if (dry && lane.dry == null) throw EditSourceException(takeId);
+        final parts = <_Part>[];
+        for (final file in dry ? [lane.dry!] : lane.files) {
           if (run != _run) return null;
-          final start = wet.isEmpty ? 0 : wet.last.start + wet.last.length;
-          wet.add(await open('$folder/$file', start: start));
+          final last = parts.lastOrNull;
+          final start = last == null ? 0 : last.start + last.length;
+          parts.add(await open('$folder/$file', start: start));
         }
-        if (run != _run) return null;
-        if (isDry && lane.dry == null) throw EditSourceException(takeId);
         lanes.add((
-          wet: wet,
-          dry: [if (isDry) await open('$folder/${lane.dry}')],
+          parts: parts,
+          dry: dry,
           pan: (track.pan + lane.pan).clamp(-1, 1),
         ));
       }
+      if (run != _run) return null;
       tracks.add(lanes);
     }
     final clickPath = click ? await _clicks(edit) : null;
@@ -349,9 +355,9 @@ class EditPlayback {
 /// What the player is to go on with. Without a frame it stays where it is.
 typedef _Wanted = ({TakeEdit edit, EditLoop? loop, bool click, int? frame});
 
-/// The files of an edit: the lanes of each track, and the clicks.
+/// The files of an edit: what each track sounds from, and the clicks.
 typedef _Files = ({List<List<_Lane>> tracks, PlayerSource? clicks});
-typedef _Lane = ({List<_Part> wet, List<_Part> dry, double pan});
+typedef _Lane = ({List<_Part> parts, bool dry, double pan});
 
 /// A file, and where it is in the recording it is a part of.
 typedef _Part = ({PlayerSource source, int start, int length});
@@ -446,8 +452,9 @@ class _Pass {
         rise: rise,
       );
       for (final run in runs) {
-        for (final (:wet, :dry, :pan) in lanes) {
-          for (final (:source, :start, :length) in run.dry ? dry : wet) {
+        for (final (:parts, :dry, :pan) in lanes) {
+          if (dry != run.dry) continue;
+          for (final (:source, :start, :length) in parts) {
             final from = math.max(run.from, start);
             final to = math.min(run.from + run.length, start + length);
             if (from >= to) continue;

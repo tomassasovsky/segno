@@ -11,10 +11,14 @@ class TakeConsole extends FakeConsoleLinkClient {
   new _(this.folder);
 
   /// Creates a [TakeConsole] that writes its take at [path]: 6.75 seconds, with
-  /// a second part of the mix from 4.25125 on.
-  static Future<TakeConsole> at(String path) async {
+  /// a second part of the mix from 4.25125 on. With [bassHasPedals] the second
+  /// track had pedals of the whole track.
+  static Future<TakeConsole> at(
+    String path, {
+    bool bassHasPedals = false,
+  }) async {
     final folder = await Directory(path).create();
-    await writePretendTake(folder, _take);
+    await writePretendTake(folder, bassHasPedals ? _pedals : _take);
     return TakeConsole._(folder);
   }
 
@@ -29,6 +33,19 @@ class TakeConsole extends FakeConsoleLinkClient {
       PretendTrack('Bass', loops: {1}, pan: -0.25),
     ],
     sampleRate: 800,
+  );
+
+  static final _pedals = PretendTake(
+    id: _take.id,
+    name: _take.name,
+    at: _take.at,
+    bpm: _take.bpm,
+    loops: _take.loops,
+    tracks: [
+      _take.tracks.first,
+      const PretendTrack('Bass', loops: {1}, pan: -0.25, hasPedals: true),
+    ],
+    sampleRate: _take.sampleRate,
   );
 
   /// Where the console has the take.

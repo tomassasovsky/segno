@@ -18,7 +18,12 @@ const _take = PretendTake(
   sampleRate: 8000,
   tracks: [
     PretendTrack('Drums', loops: {0, 1, 2, 3, 5, 6}),
-    PretendTrack('Bass', loops: {1, 2, 3, 4, 5, 6}, pan: -0.25),
+    PretendTrack(
+      'Bass',
+      loops: {1, 2, 3, 4, 5, 6},
+      pan: -0.25,
+      hasPedals: true,
+    ),
     PretendTrack('Keys', loops: {2, 3, 4, 5, 6}, muted: {5}, pan: 0.5),
   ],
 );
@@ -101,6 +106,21 @@ void main() {
       expect(loudest('dry'), greaterThan(0.1));
     });
 
+    test('writes what was heard of a track with pedals, half as loud', () {
+      final files = _filesIn(folder);
+      final heard = _samples(files['stems/heard/track1.wav']!, header: 44);
+      final wet = _samples(files['stems/wet/track1-lane0.wav']!, header: 44);
+      double loudest(Iterable<double> samples) => samples.reduce(math.max);
+
+      expect(heard, hasLength(wet.length * 2));
+      final [left, right] = [
+        for (final side in [0, 1])
+          loudest([for (var i = side; i < heard.length; i += 2) heard[i]]),
+      ];
+      expect(left, greaterThan(right));
+      expect(left, inInclusiveRange(loudest(wet) / 4, loudest(wet) * 0.75));
+    });
+
     test('writes a take without columns when no loop goes round', () async {
       final empty = await Directory('${folder.path}/empty').create();
       await writePretendTake(
@@ -137,6 +157,7 @@ void main() {
           'stems/stems.json',
           for (final part in parts) part['file'],
           for (final lane in stems) ...[lane['wet'], lane['dry']],
+          'stems/heard/track1.wav',
         ]),
       );
       expect(parts, hasLength(3));
@@ -166,7 +187,8 @@ void main() {
 
       expect(master, hasLength(_take.frames * 2));
       expect(stems.first, hasLength(_take.frames));
-      final far = [1.0, math.cos(math.pi / 8), 1.0];
+      // The second has pedals, which make it half as loud.
+      final far = [1.0, math.cos(math.pi / 8) / 2, 1.0];
       for (var frame = 0; frame < _take.frames; frame += 97) {
         final right =
             input[frame * 2 + 1] +

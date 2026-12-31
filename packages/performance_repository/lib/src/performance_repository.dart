@@ -2118,7 +2118,7 @@ class PerformanceRepository {
           ),
       if (_hasEveryStem(dir)) ...[
         (name: _stemIndex, path: _stemIndex),
-        for (final folder in const ['stems/wet', 'stems/dry'])
+        for (final folder in const ['stems/wet', 'stems/heard', 'stems/dry'])
           for (final name in _wavsIn(dir, folder)) (name: name, path: name),
       ],
     ];

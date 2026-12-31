@@ -83,6 +83,7 @@ class PretendTrack {
     required this.loops,
     this.muted = const {},
     this.pan = 0,
+    this.hasPedals = false,
   });
 
   /// Its name.
@@ -96,12 +97,16 @@ class PretendTrack {
 
   /// Its place from -1 (left) to 1 (right).
   final double pan;
+
+  /// Whether it had pedals of the whole track. They make it half as loud, which
+  /// is in the file of what was heard of it and in no lane.
+  final bool hasPedals;
 }
 
 /// Writes [take] to the folder [to] with the files of a finished take that a
 /// companion can download: the manifest, the event log, the master in two parts
-/// that meet in the middle of a loop, one input as heard, and a wet and a dry
-/// stem for each track.
+/// that meet in the middle of a loop, one input as heard, a wet and a dry stem
+/// for each track, and what was heard of one with pedals of its own.
 ///
 /// The same take always gives the same bytes. The parts have no digest in the
 /// manifest.
@@ -109,12 +114,13 @@ Future<void> writePretendTake(Directory to, PretendTake take) async {
   final writer = _TakeWriter(to, take);
   await Directory('${to.path}/stems/wet').create(recursive: true);
   await Directory('${to.path}/stems/dry').create();
+  await Directory('${to.path}/stems/heard').create();
 
   final frames = take.frames;
   final master = Float32List(frames * 2);
   for (final (channel, track) in take.tracks.indexed) {
     final loop = _loopOf(take, channel);
-    // It has no effects, so a mute is all that tells one from the other.
+    // A lane has no effects, so a mute is all that tells one from the other.
     final wet = Float32List(frames);
     final dry = Float32List(frames);
     for (final pass in track.loops) {
@@ -122,7 +128,14 @@ Future<void> writePretendTake(Directory to, PretendTake take) async {
       dry.setAll(at, loop);
       if (!track.muted.contains(pass)) wet.setAll(at, loop);
     }
-    _mix(wet, into: master, pan: track.pan);
+    if (track.hasPedals) {
+      final heard = Float32List(frames * 2);
+      _mix(wet, into: heard, pan: track.pan, gain: 0.5);
+      await writer.stem('stems/heard/track$channel.wav', heard, channels: 2);
+      _mix(wet, into: master, pan: track.pan, gain: 0.5);
+    } else {
+      _mix(wet, into: master, pan: track.pan);
+    }
     await writer.stem('stems/wet/track$channel-lane0.wav', wet);
     await writer.stem('stems/dry/track$channel-lane0.wav', dry);
   }
@@ -157,6 +170,11 @@ Future<void> writePretendTake(Directory to, PretendTake take) async {
           'wet': 'stems/wet/track$channel-lane0.wav',
         },
     ],
+    'tracks': [
+      for (final (channel, track) in take.tracks.indexed)
+        if (track.hasPedals)
+          {'channel': channel, 'heard': 'stems/heard/track$channel.wav'},
+    ],
   });
 }
 
@@ -184,10 +202,15 @@ Float32List _loopOf(PretendTake take, int channel) {
 
 /// Adds the mono [from] to the stereo [into], with the console's pan law: the
 /// near side stays as it is.
-void _mix(Float32List from, {required Float32List into, required double pan}) {
+void _mix(
+  Float32List from, {
+  required Float32List into,
+  required double pan,
+  double gain = 1,
+}) {
   final far = math.cos(pan.abs() * math.pi / 2);
-  final left = pan > 0 ? far : 1.0;
-  final right = pan < 0 ? far : 1.0;
+  final left = gain * (pan > 0 ? far : 1.0);
+  final right = gain * (pan < 0 ? far : 1.0);
   for (var frame = 0; frame < from.length; frame++) {
     into[frame * 2] += from[frame] * left;
     into[frame * 2 + 1] += from[frame] * right;
@@ -239,7 +262,7 @@ Map<String, Object?> _manifest(
 /// (`docs/formats/performance-event-log-format.md`), with what tells the loops
 /// and the tracks.
 Uint8List _eventLog(PretendTake take) {
-  const version = 29;
+  const version = 30;
   final log = BytesBuilder()
     ..add('PLEV'.codeUnits)
     ..add(
@@ -336,8 +359,8 @@ class _TakeWriter {
       File('${_to.path}/$name')
           .writeAsString(const JsonEncoder.withIndent('  ').convert(json));
 
-  Future<void> stem(String name, Float32List samples) =>
-      _wav(name, samples, channels: 1);
+  Future<void> stem(String name, Float32List samples, {int channels = 1}) =>
+      _wav(name, samples, channels: channels);
 
   /// A recorded part has the take's id, its stream and its place in it between
   /// the format and the samples.

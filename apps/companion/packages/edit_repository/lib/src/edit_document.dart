@@ -18,6 +18,7 @@ Map<String, Object?> editToJson(TakeEdit edit) => {
       {
         'name': track.name,
         'channel': ?track.channel,
+        'heard': ?track.heard,
         'level': track.level,
         'pan': track.pan,
         'late': track.late,
@@ -84,6 +85,7 @@ EditTrack _track(Object? value) {
   return EditTrack(
     name: _as(json['name']),
     channel: _as(json['channel']),
+    heard: _as(json['heard']),
     level: _number(json['level']),
     pan: _number(json['pan']),
     late: _as(json['late']),

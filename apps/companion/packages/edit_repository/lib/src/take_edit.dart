@@ -90,6 +90,7 @@ class EditTrack extends Equatable {
   const new({
     required this.name,
     required this.lanes,
+    this.heard,
     this.channel,
     this.level = 1,
     this.pan = 0,
@@ -103,6 +104,11 @@ class EditTrack extends Equatable {
 
   /// What it is recorded in. They sound together.
   final List<EditLane> lanes;
+
+  /// The file with all [lanes] as they were heard, when the track had pedals of
+  /// its own: they are in no lane. It has the places of the lanes in it, and is
+  /// null for a track without such pedals.
+  final String? heard;
 
   /// The looper track it was, from 0, or null for one that was played live.
   final int? channel;
@@ -127,6 +133,15 @@ class EditTrack extends Equatable {
   /// Whether it was played live. A loop comes round again, and this does not.
   bool get isLive => channel == null;
 
+  /// What it sounds from, together: [heard], or its lanes without that. For a
+  /// cell that is dry it is the [EditLane.dry] of the lanes.
+  List<EditLane> get wet => switch (heard) {
+    final heard? => [
+      EditLane(files: [heard]),
+    ],
+    null => lanes,
+  };
+
   /// This track with other values.
   EditTrack copyWith({
     double? level,
@@ -137,6 +152,7 @@ class EditTrack extends Equatable {
   }) => EditTrack(
     name: name,
     lanes: lanes,
+    heard: heard,
     channel: channel,
     level: level ?? this.level,
     pan: pan ?? this.pan,
@@ -149,6 +165,7 @@ class EditTrack extends Equatable {
   List<Object?> get props => [
     name,
     lanes,
+    heard,
     channel,
     level,
     pan,

@@ -101,6 +101,27 @@ void main() {
         );
       });
 
+      test('brings what was heard of a track with pedals of its own in place '
+          'of its lanes', () async {
+        console = await TakeConsole.at(
+          '${root.path}/pedals',
+          bassHasPedals: true,
+        );
+        takes = start();
+
+        await get(TakeFiles.everyTrack);
+
+        expect(
+          console.names,
+          unorderedEquals([
+            ..._mix,
+            'input-0-001.wav',
+            'stems/wet/track0-lane0.wav',
+            'stems/heard/track1.wav',
+          ]),
+        );
+      });
+
       test('brings only what is not here', () async {
         await get(TakeFiles.mix);
         console.asked.clear();
