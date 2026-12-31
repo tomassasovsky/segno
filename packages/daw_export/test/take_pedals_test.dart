@@ -516,7 +516,10 @@ void main() {
   });
 
   test('a log from a newer Segno is not read', () {
-    take(track: _track(effects: [_drive('a')]), version: 31);
+    take(
+      track: _track(effects: [_drive('a')]),
+      version: TakeTimelineReader.newestLogVersion + 1,
+    );
     expect(TakePedalsReader.read(dir.path), isEmpty);
   });
 

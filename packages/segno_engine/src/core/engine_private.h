@@ -2466,6 +2466,14 @@ typedef struct le_perf_capture {
   uint8_t lane_fx_logged[LE_MAX_TRACKS];
   _Static_assert(LE_MAX_LANES <= 8, "lane_fx_logged holds a bit a lane");
   uint32_t track_fx_logged; /* the same for the Track stage, a bit a track */
+  uint64_t input_fx_logged; /* and for the inputs, a bit an input */
+
+  /* How each captured input is heard, as the log says so far
+   * (LE_PLOG_INPUT_HEARD): the gain on the last frame, and a bit an input for
+   * where it goes and for the chains that run. Audio thread only. */
+  float input_gain[LE_MAX_MONITORED_INPUTS];
+  uint64_t input_open, input_runs;
+  float gate_step; /* le_gate_step_size at the take's rate */
 
   /* A second, control-thread-producer instance for the direct-atomic setters
    * that bypass the command ring entirely (FX/monitor params, the limiter,
