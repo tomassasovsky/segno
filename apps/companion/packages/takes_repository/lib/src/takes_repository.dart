@@ -1,11 +1,14 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/console_link_client.dart';
 import 'package:document_store_client/document_store_client.dart';
 import 'package:share_client/share_client.dart';
 import 'package:take_player_client/take_player_client.dart';
+import 'package:takes_repository/src/known_pedals.dart';
 import 'package:takes_repository/src/local_take.dart';
+import 'package:takes_repository/src/remade_sounds.dart';
 import 'package:takes_repository/src/take_download.dart';
 import 'package:takes_repository/src/take_downloader.dart';
 import 'package:takes_repository/src/take_listening.dart';
@@ -40,6 +43,7 @@ class TakesRepository {
     store: _store,
     pictures: _pictures,
   );
+  late final RemadeSounds _remade = RemadeSounds(link: _link, store: _store);
 
   /// The takes this device knows, and again after each change.
   Stream<List<LocalTake>> get local => _store.takes;
@@ -135,6 +139,95 @@ class TakesRepository {
   /// none, or when it is not here and there is no [access] to a console.
   Future<Uint8List?> peaks(String takeId, {required ConsoleAccess? access}) =>
       _pictures.of(takeId, access: access);
+
+  /// The pedals of each track of a take whose pedals can be changed, by its
+  /// `BoardPlace.text`, with their texts in [language]. Null when the console
+  /// cannot be asked, or does not have the take any more.
+  Future<Map<String, TakeBoard>?> pedals(
+    String takeId, {
+    required ConsoleAccess access,
+    required String language,
+  }) async {
+    try {
+      final reply = await _link.takePedals(access, takeId, language: language);
+      return reply.tracks;
+    } on LinkException {
+      return null;
+    }
+  }
+
+  /// The board of [track] with the pedals of [chains], which has every chain of
+  /// the board. What to give [fetchRemade] to hear them is in it. Null as with
+  /// [pedals]. The take stays as it is.
+  Future<TakeBoard?> changePedals(
+    String takeId, {
+    required ConsoleAccess access,
+    required String track,
+    required Map<String, List<TakePedal>> chains,
+    required String language,
+  }) async {
+    try {
+      return await _link.setTakePedals(
+        access,
+        takeId,
+        track: track,
+        ask: PedalsAsk(chains),
+        language: language,
+      );
+    } on LinkException {
+      return null;
+    }
+  }
+
+  /// What [keepPedals] kept of a take. Nothing is in it when it kept none.
+  Future<KnownPedals> knownPedals(String takeId) async {
+    try {
+      final json = await _documents.read(_pedalsOf(takeId));
+      return json == null ? const KnownPedals() : KnownPedals.fromJson(json);
+    } on DocumentStoreException {
+      return const KnownPedals();
+    } on CompanionFormatException {
+      return const KnownPedals();
+    }
+  }
+
+  /// Keeps what the console said of the pedals of a take, to show them without
+  /// it. When it cannot be written, they show with the console only.
+  Future<void> keepPedals(String takeId, KnownPedals pedals) async {
+    try {
+      await _documents.write(_pedalsOf(takeId), pedals.toJson());
+    } on DocumentStoreException {
+      // The console says them again.
+    }
+  }
+
+  static String _pedalsOf(String takeId) => 'pedals-${TakeStore.safe(takeId)}';
+
+  /// Brings the remade sound [name] of [track], one of [RemadeNames], to a take
+  /// that is here, while somebody listens to it. The piece that has [frame] of
+  /// the take comes first, then those after it, then those before.
+  ///
+  /// Without [access] it says only whether all of it is here. Several can run:
+  /// their pieces take turns.
+  RemadeFetch fetchRemade(
+    String takeId, {
+    required ConsoleAccess? access,
+    required String track,
+    required String name,
+    required int frame,
+  }) => RemadeFetch(
+    _remade,
+    takeId: takeId,
+    access: access,
+    track: track,
+    name: name,
+    frame: frame,
+  );
+
+  /// Removes the remade sounds of a take, of every track, but for those in
+  /// [names].
+  Future<void> keepRemade(String takeId, Set<String> names) =>
+      _remade.keep(takeId, names);
 
   /// Plays a take that is here, trimmed and balanced, from [from] in its trim.
   /// It is balanced only with every track here.
