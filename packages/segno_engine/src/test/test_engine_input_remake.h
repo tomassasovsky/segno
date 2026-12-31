@@ -79,8 +79,10 @@ static inr_take inr_play(const char* name, le_fx_recipe pedals, int events) {
   uint32_t revision = 0;
   CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_MONITOR, 0, 0, ++revision,
                                 &pedals) == LE_OK);
+  /* Silent until the arm: what rings on from before a take is in none of its
+   * recordings. */
+  lst_pump(e, NULL, -1, 2000);
   lst_signal sig[LST_INPUTS] = {{0.0021, 0.3f, 0.0}};
-  lst_pump(e, sig, -1, 2000);
   CHECK(perf_arm_dir_long(e, t.dir) == LE_OK);
   drain(e);
   lst_pump(e, sig, -1, some);
@@ -122,10 +124,11 @@ static inr_take inr_play(const char* name, le_fx_recipe pedals, int events) {
   CHECK(le_engine_set_monitor_input(e, 0, 1) == LE_OK);
   lst_pump(e, sig, -1, some);
   at = inr_now(e);
+  CHECK(le_engine_set_tuner_input(e, 0) == LE_OK);
   CHECK(le_engine_set_tuner_mute(e, 1u) == LE_OK);
   lst_pump(e, sig, -1, some);
   inr_was_silent(&t, e, at);
-  CHECK(le_engine_set_tuner_mute(e, 0u) == LE_OK);
+  CHECK(le_engine_set_tuner_input(e, -1) == LE_OK);
   lst_pump(e, sig, -1, some);
 
   CHECK(le_engine_set_monitor_input_volume(e, 0, 0.5f) == LE_OK);
@@ -137,12 +140,13 @@ static inr_take inr_play(const char* name, le_fx_recipe pedals, int events) {
   CHECK(le_engine_cut_sound(e) == LE_OK);
   lst_pump(e, sig, -1, some);
 
-  /* A take on it while it is muted runs its chain, unheard. */
+  /* A take of what its pedals play runs them while it is muted, unheard. */
   at = inr_now(e);
   CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
   lst_pump(e, sig, -1, some);
   t.restart_at = inr_now(e);
-  CHECK(le_engine_record(e, 0) == LE_OK);
+  le_record_image image = heard_image(1, 1);
+  CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
   lst_pump(e, sig, -1, RST_LEN);
   CHECK(le_engine_record(e, 0) == LE_OK);
   lst_pump(e, sig, -1, some);
@@ -330,6 +334,7 @@ static void test_input_recipes_are_logged(void) {
   int counts = 0;
   int moved = 0;
   int restarts = 0;
+  int with_take = 0;
   for (size_t i = 0; i < entries; ++i) {
     le_perf_log_entry entry;
     decode_log_entry_at(buf, i, &entry);
@@ -355,14 +360,16 @@ static void test_input_recipes_are_logged(void) {
       CHECK(cmd->input_log.input == 0); /* the only one that is captured */
       if (cmd->input_log.flags & LE_PLOG_INPUT_RESTARTED) {
         ++restarts;
-        CHECK(entry.frame >= t.restart_at);
+        with_take |= entry.frame == t.restart_at;
       }
     }
   }
   CHECK(seen == 6);
   CHECK(counts == 2);
   CHECK(moved);
-  printf("  %d restarts\n", restarts);
+  /* With the take on the muted input, and twice under While recording. */
+  CHECK(with_take);
+  CHECK(restarts == 3);
   free(t.live);
 }
 
