@@ -32,10 +32,13 @@ void main() {
       hostname: hostname,
     );
 
-    Future<StreamSubscription<List<FoundConsole>>> listen() async {
-      final search = BonsoirDiscoveryClient(discovery: () => discovery)
-          .find()
-          .listen(heard.add);
+    Future<StreamSubscription<List<FoundConsole>>> listen({
+      bool byName = false,
+    }) async {
+      final search = BonsoirDiscoveryClient(
+        discovery: () => discovery,
+        byName: byName,
+      ).find().listen(heard.add);
       await pumpEventQueue();
       return search;
     }
@@ -106,21 +109,24 @@ void main() {
       expect(heard.last, [_segno]);
     });
 
-    test('takes the name of a console that gives no address of '
-        'version 4', () async {
-      await listen();
-      events.add(
-        BonsoirDiscoveryServiceResolvedEvent(
-          service: service(
-            addresses: ['2001:db8::5'],
-            hostname: 'segno.local.',
+    test('gives one name for a console, whichever address comes first, when '
+        'it goes by name', () async {
+      await listen(byName: true);
+      for (final addresses in [
+        ['fe80::1'],
+        ['fe80::1', '10.0.0.5'],
+      ]) {
+        events.add(
+          BonsoirDiscoveryServiceResolvedEvent(
+            service: service(addresses: addresses, hostname: 'segno.local.'),
           ),
-        ),
-      );
+        );
+      }
       await pumpEventQueue();
 
-      expect(heard.last, [
-        const FoundConsole(name: 'segno', host: 'segno.local', port: 7346),
+      expect(heard, [
+        <FoundConsole>[],
+        [const FoundConsole(name: 'segno', host: 'segno.local', port: 7346)],
       ]);
     });
 
