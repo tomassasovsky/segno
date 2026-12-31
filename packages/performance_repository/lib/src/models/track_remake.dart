@@ -42,7 +42,8 @@ class RemakeMove {
   /// When, in frames from the start of the take.
   final int frame;
 
-  /// The lane whose pedal it is, or null for one of the whole track.
+  /// The lane whose pedal it is, or null for one of the whole track or of an
+  /// input.
   final int? lane;
 
   /// Which pedal of the lane or the track it is.
@@ -59,20 +60,34 @@ class RemakeMove {
 class TrackRemake {
   /// Creates a [TrackRemake].
   new({
-    required this.channel,
+    required int this.channel,
     this.isUnmuted = false,
     this.isCentred = false,
     this.lanes = const [],
     this.effects = const [],
     this.moves = const [],
-  });
+  }) : input = null;
+
+  /// Creates the [TrackRemake] of an input, which was recorded live. It has no
+  /// lanes: [effects] and [moves] are of its own pedals.
+  new live({
+    required int this.input,
+    this.effects = const [],
+    this.moves = const [],
+  }) : channel = null,
+       isUnmuted = false,
+       isCentred = false,
+       lanes = const [];
 
   /// Another number whenever the engine makes another sound out of the same
   /// pedals: what somebody kept of the old one is not taken for the new.
   static const _render = 2;
 
-  /// The looper track.
-  final int channel;
+  /// The looper track, or null for an input.
+  final int? channel;
+
+  /// The input, or null for a looper track.
+  final int? input;
 
   /// Whether to leave out the mutes of the track, and the solo of others.
   final bool isUnmuted;
@@ -84,8 +99,8 @@ class TrackRemake {
   /// Its lanes that have pedals.
   final List<RemakeLane> lanes;
 
-  /// The pedals of the whole track, in their order, as they stand when the take
-  /// begins.
+  /// The pedals of the whole track or the input, in their order, as they stand
+  /// when the take begins.
   final List<EffectSnapshot> effects;
 
   /// What changes after that. Those of one frame are in their order.
@@ -99,14 +114,19 @@ class TrackRemake {
 
   /// It all as `EnginePerformanceCapture.remakeBegin` reads it.
   late final String spec = jsonEncode({
-    'channel': channel,
-    'unmuted': isUnmuted,
-    'centred': isCentred,
-    'lanes': [
-      for (final RemakeLane(:lane, :isClean, :effects) in lanes)
-        {'lane': lane, 'clean': isClean, 'effects': _heard(effects)},
-    ],
-    'track': {'effects': _heard(effects)},
+    if (input != null) ...{
+      'input': input,
+      'effects': _heard(effects),
+    } else ...{
+      'channel': channel,
+      'unmuted': isUnmuted,
+      'centred': isCentred,
+      'lanes': [
+        for (final RemakeLane(:lane, :isClean, :effects) in lanes)
+          {'lane': lane, 'clean': isClean, 'effects': _heard(effects)},
+      ],
+      'track': {'effects': _heard(effects)},
+    },
     'moves': [
       for (final (_, move)
           in moves.indexed.toList()

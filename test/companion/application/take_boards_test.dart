@@ -136,6 +136,45 @@ void main() {
       expect(board.sound, isNull);
     });
 
+    test('changes the pedals of an input that was recorded live', () {
+      final live = TakeInputPedals(
+        input: 4,
+        pedals: [
+          _drive(switches: const [(frame: 100, on: false)]),
+        ],
+      );
+      final board = boards.boardsOf('take', [live], l10n)['input:4']!;
+      final run = board.board.runs.single;
+      expect(run.input, 4);
+      expect(run.chains, ['input:4']);
+      expect(
+        [for (final p in board.presses) (p.frame, p.slot, p.on)],
+        [(100, 'drive', false)],
+      );
+      expect(board.sound, isNull);
+
+      final changed = boards.boardWith(
+        'take',
+        live,
+        const PedalsAsk({
+          'input:4': [
+            TakePedal('drive', values: {1: 0.25}),
+          ],
+        }),
+        l10n,
+      );
+      final RemadeNames(:played, :unmuted) = changed.sound!;
+      expect(unmuted, played);
+      final remake = boards.remakeOf('take', 'input:4', played)!;
+      expect((remake.input, remake.channel), (4, null));
+      final spec = jsonDecode(remake.spec) as Map<String, dynamic>;
+      expect(spec['input'], 4);
+      expect(spec['moves'], [
+        [100, -1, 0, -1, 0],
+      ]);
+      expect(typesIn(spec), [TrackEffectType.drive.code]);
+    });
+
     test('shows a cable for each input and the one they share', () {
       final board = taken(
         _track(

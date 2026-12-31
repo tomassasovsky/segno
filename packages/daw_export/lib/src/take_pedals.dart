@@ -9,9 +9,26 @@ import 'package:daw_export/src/take_timeline.dart';
 import 'package:daw_export/src/take_timeline_reader.dart';
 import 'package:meta/meta.dart';
 
-/// The pedals of one looper track in a take.
+/// The pedals that one track of a take was heard through.
 @immutable
-class TakeTrackPedals {
+sealed class TakeSourcePedals {
+  const new();
+}
+
+/// The pedals of an input that was recorded as it was heard, live.
+final class TakeInputPedals extends TakeSourcePedals {
+  /// Creates a [TakeInputPedals].
+  const new({required this.input, required this.pedals});
+
+  /// The input, zero based.
+  final int input;
+
+  /// Its pedals, in order.
+  final List<RecordedPedal> pedals;
+}
+
+/// The pedals of one looper track in a take.
+final class TakeTrackPedals extends TakeSourcePedals {
   /// Creates a [TakeTrackPedals].
   const new({
     required this.channel,
@@ -78,7 +95,7 @@ class RecordedPedal {
   final List<({int frame, int param, double value})> settings;
 }
 
-/// Reads which pedals the tracks of a take had.
+/// Reads which pedals the tracks and the inputs of a take had.
 ///
 /// A chain can have other pedals later in the take. The ones that are read are
 /// those that sounded longest, and what was done to them.
@@ -87,9 +104,10 @@ abstract final class TakePedalsReader {
   /// whole track.
   static const int _firstOwnVersion = 30;
 
-  /// The tracks of the take in [captureDir] that held a loop, and none when it
-  /// does not read or its log is from a newer Segno.
-  static List<TakeTrackPedals> read(String captureDir) {
+  /// The tracks of the take in [captureDir] that held a loop, and the inputs
+  /// that can be heard again through other pedals. None when it does not read
+  /// or its log is from a newer Segno.
+  static List<TakeSourcePedals> read(String captureDir) {
     final timeline = TakeTimelineReader.read(captureDir);
     if (timeline == null || timeline.noLoops == NoLoopsReason.logTooNew) {
       return const [];
@@ -117,37 +135,56 @@ abstract final class TakePedalsReader {
                 lane: lane,
                 input: manifest.inputOf(track.channel, lane),
                 pedals: _pedalsOf(
-                  manifest,
+                  LaneCodes(track.channel, lane),
                   entries,
                   timeline.frames,
-                  track,
-                  lane,
+                  track.sounding,
+                  atArm: manifest.atArm(track.channel, lane),
+                  atEnd: manifest.atEnd(track.channel, lane),
                 ),
               ),
           ],
-          own: _pedalsOf(manifest, entries, timeline.frames, track, null),
+          own: _pedalsOf(
+            LaneCodes(track.channel, -1),
+            entries,
+            timeline.frames,
+            track.sounding,
+            atArm: manifest.atArm(track.channel, null),
+            atEnd: manifest.atEnd(track.channel, null),
+          ),
           ownLogged: version != null && version >= _firstOwnVersion,
           isTogether: track.pan != null,
         ),
+      for (final TakeInput(:input, :sounding, :hasPedals) in timeline.inputs)
+        if (hasPedals)
+          TakeInputPedals(
+            input: input,
+            pedals: _pedalsOf(
+              LaneCodes(input, -2),
+              entries,
+              timeline.frames,
+              sounding,
+              atArm: manifest.ofInput(input),
+            ),
+          ),
     ];
   }
 
   static List<RecordedPedal> _pedalsOf(
-    _Snapshots manifest,
+    LaneCodes codes,
     List<RawLogEntry> entries,
     int frames,
-    TakeTrack track,
-    int? lane,
-  ) {
-    final arm = manifest.atArm(track.channel, lane);
-    final codes = LaneCodes(track.channel, lane ?? -1);
+    List<FrameRange> sounding, {
+    required Map<String, dynamic>? atArm,
+    Map<String, dynamic>? atEnd,
+  }) {
     final replay = _Replay(
       ChainState.atArm(
-        arm?['effects'],
-        chainEnabled: arm?['chainEnabled'] != false,
+        atArm?['effects'],
+        chainEnabled: atArm?['chainEnabled'] != false,
       ),
-      _entriesOf(arm),
-      track.sounding,
+      _entriesOf(atArm),
+      sounding,
     );
     var i = 0;
     // What is logged at one frame all applies before that frame plays.
@@ -165,7 +202,7 @@ abstract final class TakePedalsReader {
       final frame = entries[i].frame;
       if (applyAt(frame)) replay.observe(frame);
     }
-    replay.end(frames, _entriesOf(manifest.atEnd(track.channel, lane)));
+    replay.end(frames, _entriesOf(atEnd));
     return replay.pedals(rackPrefix: '${codes.lane}');
   }
 
@@ -199,6 +236,12 @@ class _Snapshots {
     _manifest['disarmSnapshot'],
     'chains',
   ).where((c) => c['channel'] == channel && c['lane'] == lane).firstOrNull;
+
+  /// The chain of [input] as the take began.
+  Map<String, dynamic>? ofInput(int input) => _listOf(
+    _manifest['armSnapshot'],
+    'monitors',
+  ).where((m) => m['input'] == input).firstOrNull;
 
   int? inputOf(int channel, int lane) =>
       (atEnd(channel, lane)?['input'] as num?)?.toInt();

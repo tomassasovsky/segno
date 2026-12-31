@@ -282,6 +282,18 @@ void main() {
       });
     });
 
+    test('has the shelf for Takes too, where Edit adds pedals', () {
+      inFakeTime((rig) {
+        rig.start();
+        final link = rig.online()
+          ..take()
+          ..say(const Watch(CompanionPage.takes));
+        rig.wait(100);
+        final patch = link.take().first as Patch;
+        expect(patch.state.keys, contains(StateKeys.shelf));
+      });
+    });
+
     test('is whole for a second link, and each gets its own patches', () {
       inFakeTime((rig) {
         rig.start();

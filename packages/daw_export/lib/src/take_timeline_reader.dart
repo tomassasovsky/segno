@@ -17,6 +17,17 @@ abstract final class TakeTimelineReader {
   /// mean something else by them.
   static const int newestLogVersion = 31;
 
+  /// `LE_PLOG_INPUT_HEARD`, and the flag in it that says that it is open.
+  static const int _inputHeard = 338;
+  static const int _inputOpen = 4;
+
+  /// `LE_PERF_RAW_STREAM_BASE`: the stream of input 0's clean recording.
+  static const int _firstCleanStream = 100;
+
+  /// The first instrument (`LE_MAX_DEVICE_INPUTS`): its clean recording is one
+  /// sum of both sides, so it cannot be heard again as it was.
+  static const int _firstInstrument = 32;
+
   /// The version that brought `LE_PLOG_FX_TEMPO`.
   static const int _firstTempoVersion = 14;
 
@@ -65,10 +76,47 @@ abstract final class TakeTimelineReader {
       tracks: tracks.tracks,
       inputs: [
         for (final input in capturedInputsOf(manifest))
-          TakeInput(input: input, name: inputNameOf(manifest, input)),
+          if (_heard(input, entries, frames) case final sounding)
+            TakeInput(
+              input: input,
+              name: inputNameOf(manifest, input),
+              sounding: sounding,
+              hasPedals:
+                  sounding.isNotEmpty &&
+                  input < _firstInstrument &&
+                  manifest['log_overruns'] == null &&
+                  _hasStream(manifest, _firstCleanStream + input),
+            ),
       ],
     );
   }
+
+  /// When [input] was heard. A log from before version 31 does not say.
+  static List<FrameRange> _heard(
+    int input,
+    List<RawLogEntry> entries,
+    int frames,
+  ) {
+    final heard = <FrameRange>[];
+    int? from;
+    for (final RawLogEntry(:frame, :code, :payload) in entries) {
+      if (code != _inputHeard || payload.getUint8(0) != input) continue;
+      final isOpen = payload.getUint8(1) & _inputOpen != 0;
+      if (isOpen == (from != null)) continue;
+      if (from != null) heard.add((from: from, to: frame));
+      from = isOpen ? frame : null;
+    }
+    if (from != null) heard.add((from: from, to: frames));
+    return heard;
+  }
+
+  static bool _hasStream(Map<String, dynamic> manifest, int stream) =>
+      switch (manifest['parts']) {
+        final List<dynamic> parts => parts.any(
+          (part) => part is Map<String, dynamic> && part['stream'] == stream,
+        ),
+        _ => false,
+      };
 
   static bool _armedOnLoop(List<RawLogEntry> entries) =>
       entries.any((e) => e.code == _perfArmed && _i32(e, 4) > 0);

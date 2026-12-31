@@ -65,6 +65,21 @@ void main() {
       verify(() => performance.readPedals(capture)).called(1);
     });
 
+    test('has those of an input that was recorded live', () async {
+      when(() => performance.readPedals(capture)).thenAnswer(
+        (_) async => const [track, TakeInputPedals(input: 2, pedals: [])],
+      );
+
+      expect(await tracks(), ['track:2', 'input:2']);
+      final board = await area.setPedals(
+        'take',
+        'input:2',
+        const PedalsAsk({}),
+        l10n,
+      );
+      expect(board!.board.runs.single.chains, ['input:2']);
+    });
+
     test('has the pedals of the take that is asked for', () async {
       final other = CaptureSummary(
         path: '${capture.path}-2',
@@ -95,7 +110,7 @@ void main() {
     test('reads them again after they did not read', () async {
       final answers = [
         () async => throw const FileSystemException('busy'),
-        () async => const <TakeTrackPedals>[],
+        () async => const <TakeSourcePedals>[],
         () async => const [track],
       ];
       when(() => performance.readPedals(capture))
