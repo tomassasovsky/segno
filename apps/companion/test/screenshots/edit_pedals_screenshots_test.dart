@@ -141,6 +141,7 @@ void main() {
     Size(768, 1024),
     Size(390, 844),
     Size(844, 390),
+    Size(667, 375),
   ]) {
     final name = '${size.width.toInt()}x${size.height.toInt()}';
 
