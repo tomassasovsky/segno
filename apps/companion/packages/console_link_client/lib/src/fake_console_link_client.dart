@@ -18,6 +18,12 @@ class FakeConsoleLinkClient implements ConsoleLinkClient {
   /// The files of every take.
   final List<TakeFileInfo> files;
 
+  /// The pedals of every take. Other ones are answered with the same board.
+  TakePedalsReply pedals = const TakePedalsReply({});
+
+  /// How far every remade sound is.
+  RemadeReply remadeReply = const RemadeReply(.waiting);
+
   /// What every call fails with until it is null again.
   LinkException? refusal;
 
@@ -75,4 +81,38 @@ class FakeConsoleLinkClient implements ConsoleLinkClient {
     required TakeFileInfo file,
     required String to,
   }) => Stream.fromFuture(_answer(() => file.bytes));
+
+  @override
+  Future<TakePedalsReply> takePedals(
+    ConsoleAccess access,
+    String takeId, {
+    required String language,
+  }) => _answer(() => pedals);
+
+  @override
+  Future<TakeBoard> setTakePedals(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required PedalsAsk ask,
+    required String language,
+  }) => _answer(() => pedals.tracks[track] ?? (throw const NotFound()));
+
+  @override
+  Future<RemadeReply> remade(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required String name,
+  }) => _answer(() => remadeReply);
+
+  /// A piece of one frame of silence.
+  @override
+  Stream<List<int>> remadePiece(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required String name,
+    required int piece,
+  }) => Stream.fromFuture(_answer(() => Uint8List(8)));
 }

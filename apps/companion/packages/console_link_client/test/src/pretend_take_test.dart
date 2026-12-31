@@ -106,6 +106,47 @@ void main() {
       expect(loudest('dry'), greaterThan(0.1));
     });
 
+    test('plays its pedals in the wet stem, and switches them on the '
+        'loop', () async {
+      const take = PretendTake(
+        id: '5e60a7e0000000000000000000000003',
+        name: 'Pedals',
+        at: '2026-12-20T21:14:00.000Z',
+        bpm: 96,
+        loops: 4,
+        sampleRate: 8000,
+        tracks: [
+          PretendTrack(
+            'Keys',
+            loops: {0, 1, 2, 3},
+            muted: {3},
+            pedals: 'overdrive tremolo',
+            presses: [
+              (loop: 1, pedal: 0, on: false),
+              (loop: 1, pedal: 1, on: false),
+              (loop: 2, pedal: 1, on: true),
+            ],
+          ),
+        ],
+      );
+      final other = await Directory('${folder.path}/pedals').create();
+      await writePretendTake(other, take);
+      final files = _filesIn(other);
+      List<double> loop(String kind, int pass) {
+        final at = take.firstLoop + pass * take.loopFrames;
+        return _samples(
+          files['stems/$kind/track0-lane0.wav']!,
+          header: 44,
+        ).sublist(at, at + take.loopFrames);
+      }
+
+      expect(loop('wet', 0), isNot(loop('dry', 0)));
+      expect(loop('wet', 1), loop('dry', 1));
+      expect(loop('wet', 2), isNot(loop('dry', 2)));
+      expect(loop('wet', 2), isNot(loop('wet', 0)));
+      expect(loop('wet', 3), everyElement(0));
+    });
+
     test('writes what was heard of a track with pedals, half as loud', () {
       final files = _filesIn(folder);
       final heard = _samples(files['stems/heard/track1.wav']!, header: 44);
