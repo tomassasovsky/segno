@@ -63,6 +63,26 @@ class ServedFile extends Equatable {
   List<Object?> get props => [name, path, bytes, etag, frames];
 }
 
+/// The frames of one piece of a remade sound, as they are in its file.
+class RemadePiece extends Equatable {
+  /// Creates a [RemadePiece].
+  const new({required this.path, required this.start, required this.bytes});
+
+  /// The file on the console. This never leaves the console.
+  ///
+  /// It may still grow and may get another name while it is sent.
+  final String path;
+
+  /// Where the piece begins in it, in bytes.
+  final int start;
+
+  /// How long the piece is, in bytes.
+  final int bytes;
+
+  @override
+  List<Object?> get props => [path, start, bytes];
+}
+
 /// The picture of a take, or why there is none now.
 sealed class PeaksReply extends Equatable {
   /// Creates a [PeaksReply].
