@@ -6552,9 +6552,8 @@ int32_t le_engine_set_monitor_input_fx_chain_enabled(le_engine* engine,
  * ring (lockstep DSP reset on the audio thread), params + enable flags as
  * direct atomic stores (work while stopped), le_fx_prepare_entry's
  * control-thread allocation contract, and the same D-ENSEED pushed-shadow
- * discipline. Deliberately NO le_plog_push_ctrl anywhere here [R3]:
- * track/master chains are manifest-only per part 9's stems decision — the
- * arm manifest carries them from part 3, nothing replays them. */
+ * discipline. A capture logs a track's chain as its lane LE_PLOG_LANE_TRACK
+ * (SEG-362), so that its heard stem follows what was pressed. */
 
 int32_t le_engine_set_track_fx(le_engine* engine, int32_t channel,
                                int32_t index, int32_t type) {
@@ -6617,6 +6616,7 @@ int32_t le_engine_set_track_fx_param(le_engine* engine, int32_t channel,
   if (value < 0.0f) value = 0.0f;
   if (value > 1.0f) value = 1.0f;
   store_f32(&engine->tracks[channel].bus.a_fx_param[index][param], value);
+  /* Logged by the callback when it applies it (snapshot_bus_fx). */
   return LE_OK;
 }
 
@@ -6626,8 +6626,11 @@ int32_t le_engine_set_track_fx_enabled(le_engine* engine, int32_t channel,
   if (engine == NULL) return LE_ERR_INVALID;
   if (channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
   if (index < 0 || index >= LE_FX_MAX) return LE_ERR_INVALID;
-  store_i32(&engine->tracks[channel].bus.a_fx_enabled[index],
-            enabled ? 1 : 0);
+  const int32_t on = enabled ? 1 : 0;
+  store_i32(&engine->tracks[channel].bus.a_fx_enabled[index], on);
+  le_plog_push_ctrl(engine,
+                    (le_command){.code = LE_PLOG_SET_LANE_FX_ENABLED,
+                                 .fx = {channel, LE_PLOG_LANE_TRACK, index, on}});
   return LE_OK;
 }
 
@@ -6638,6 +6641,10 @@ int32_t le_engine_set_track_fx_chain_enabled(le_engine* engine,
   if (engine == NULL) return LE_ERR_INVALID;
   if (channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
   store_i32(&engine->tracks[channel].bus.a_fx_chain_enabled, enabled ? 1 : 0);
+  le_plog_push_ctrl(engine,
+                    (le_command){.code = LE_PLOG_SET_LANE_FX_CHAIN_ENABLED,
+                                 .lanef = {channel, LE_PLOG_LANE_TRACK,
+                                           enabled ? 1.0f : 0.0f}});
   return LE_OK;
 }
 

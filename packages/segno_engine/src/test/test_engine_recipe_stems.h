@@ -5,7 +5,9 @@
  * move, a replacement, a delete, racks and channel choices, switches), with
  * single commands between them. The track is all that reaches the captured
  * master, so the wet stem must equal it, and so must the rendered master,
- * within the 1e-5 the other stem tests hold. Included by test_engine_core.c
+ * within the 1e-5 the other stem tests hold. The same edits on the track's own
+ * chain (SEG-362) are in the log too, and its heard stem equals what played,
+ * both sides of it. Included by test_engine_core.c
  * after test_engine_lane_stems.h (its pump, diff and peak). */
 
 #define RST_LEN 4096
@@ -13,7 +15,9 @@
 
 typedef struct rst_run {
   le_engine* e;
-  le_fx_recipe chain; /* the lane's, as last published */
+  int owner;          /* whose chain: LE_FX_OWNER_LANE or _TRACK */
+  int sides;          /* the captured master's channels */
+  le_fx_recipe chain; /* as last published */
   uint32_t revision;
   uint64_t edit_at[RST_EDITS]; /* the capture frame each edit landed at */
   const char* edit_name[RST_EDITS];
@@ -71,14 +75,57 @@ static void rst_play(rst_run* t, const char* name) {
 }
 
 static void rst_publish(rst_run* t, const char* name) {
-  CHECK(le_engine_set_fx_recipe(t->e, LE_FX_OWNER_LANE, 0, 0, ++t->revision,
+  CHECK(le_engine_set_fx_recipe(t->e, t->owner, 0, 0, ++t->revision,
                                 &t->chain) == LE_OK);
   rst_play(t, name);
 }
 
+/* The single commands that move the same chain. */
+static int32_t rst_cmd_enabled(rst_run* t, int s, int on) {
+  return t->owner == LE_FX_OWNER_TRACK
+             ? le_engine_set_track_fx_enabled(t->e, 0, s, on)
+             : le_engine_set_lane_fx_enabled(t->e, 0, 0, s, on);
+}
+
+static int32_t rst_cmd_chain(rst_run* t, int on) {
+  return t->owner == LE_FX_OWNER_TRACK
+             ? le_engine_set_track_fx_chain_enabled(t->e, 0, on)
+             : le_engine_set_lane_fx_chain_enabled(t->e, 0, 0, on);
+}
+
+static int32_t rst_cmd_param(rst_run* t, int s, int param, float value) {
+  return t->owner == LE_FX_OWNER_TRACK
+             ? le_engine_set_track_fx_param(t->e, 0, s, param, value)
+             : le_engine_set_lane_fx_param(t->e, 0, 0, s, param, value);
+}
+
+static int32_t rst_cmd_type(rst_run* t, int s, int32_t type) {
+  return t->owner == LE_FX_OWNER_TRACK
+             ? le_engine_set_track_fx(t->e, 0, s, type)
+             : le_engine_set_lane_fx(t->e, 0, 0, s, type);
+}
+
+static int32_t rst_cmd_count(rst_run* t, int count) {
+  return t->owner == LE_FX_OWNER_TRACK
+             ? le_engine_set_track_fx_count(t->e, 0, count, 0)
+             : le_engine_set_lane_fx_count(t->e, 0, 0, count, 0);
+}
+
+static void rst_print_effects(FILE* f, const le_fx_recipe* chain) {
+  for (int s = 0; s < chain->count; ++s) {
+    fprintf(f, "%s{\"type\":%d,\"enabled\":true,\"params\":[", s ? "," : "",
+            chain->type[s]);
+    for (int p = 0; p < LE_FX_PARAMS; ++p) {
+      fprintf(f, "%s%.9g", p ? "," : "", (double)chain->params[s][p]);
+    }
+    fprintf(f, "]}");
+  }
+}
+
 /* The arm and disarm snapshots, appended to the drain's performance.json: an
- * empty track whose lane holds [chain] at the arm. */
-static void rst_finalize_manifest(const char* dir, const le_fx_recipe* chain,
+ * empty track whose lane, or Track stage, holds [chain] at the arm. */
+static void rst_finalize_manifest(const char* dir, int owner,
+                                  const le_fx_recipe* chain,
                                   int32_t take_id) {
   static char json[1024 * 1024];
   char path[700];
@@ -98,16 +145,16 @@ static void rst_finalize_manifest(const char* dir, const le_fx_recipe* chain,
           "\"lanes\":[{\"lane\":0,\"lenFrames\":0,\"deferred\":true,"
           "\"volume\":1,\"pan\":0,\"muted\":false,\"outputMask\":3,"
           "\"chainEnabled\":true,\"effects\":[");
-  for (int s = 0; s < chain->count; ++s) {
-    fprintf(f, "%s{\"type\":%d,\"enabled\":true,\"params\":[", s ? "," : "",
-            chain->type[s]);
-    for (int p = 0; p < LE_FX_PARAMS; ++p) {
-      fprintf(f, "%s%.9g", p ? "," : "", (double)chain->params[s][p]);
-    }
-    fprintf(f, "]}");
+  const int own = owner == LE_FX_OWNER_TRACK;
+  if (!own) rst_print_effects(f, chain);
+  fprintf(f, "]}]}]");
+  if (own) {
+    fprintf(f, ",\"trackChains\":[{\"channel\":0,\"effects\":[");
+    rst_print_effects(f, chain);
+    fprintf(f, "]}]");
   }
   fprintf(f,
-          "]}]}]},\"disarmSnapshot\":{\"tracks\":[{\"channel\":0,"
+          "},\"disarmSnapshot\":{\"tracks\":[{\"channel\":0,"
           "\"state\":\"playing\",\"volume\":1,\"muted\":false,\"lanes\":["
           "{\"lane\":0,\"lenFrames\":%d,\"deferred\":false,\"takeId\":%d,"
           "\"pcmRef\":\"track0-lane0.wav\"}]}]}}",
@@ -118,24 +165,26 @@ static void rst_finalize_manifest(const char* dir, const le_fx_recipe* chain,
 /* Where [stem] leaves [live] by [limit] or more, edit by edit. */
 static void rst_check(const rst_run* t, const char* what, const float* stem,
                       const float* live, uint64_t frames) {
+  const uint64_t sides = (uint64_t)t->sides;
   for (int i = -1; i < t->edits; ++i) {
-    const uint64_t from = i < 0 ? 0 : t->edit_at[i];
-    const uint64_t to = i + 1 < t->edits ? t->edit_at[i + 1] : frames;
+    const uint64_t from = i < 0 ? 0 : t->edit_at[i] * sides;
+    const uint64_t to = (i + 1 < t->edits ? t->edit_at[i + 1] : frames) * sides;
     uint64_t at = 0;
     const float d = lst_diff(stem + from, live + from, to - from, &at);
     if (d >= 1e-5f) {
       printf("    %s, after \"%s\": max diff %.7f, %llu frames in\n", what,
              i < 0 ? "the arm" : t->edit_name[i], (double)d,
-             (unsigned long long)at);
+             (unsigned long long)(at / sides));
     }
     CHECK(d < 1e-5f);
   }
 }
 
-/* A configured engine whose captured master is the track alone. */
-static le_engine* rst_engine(void) {
+/* A configured engine whose captured master, [sides] channels of it, is the
+ * track alone. */
+static le_engine* rst_engine(int sides) {
   le_engine* e = le_engine_create();
-  CHECK(le_engine_configure(e, 48000, LST_INPUTS, 1, 48000) == LE_OK);
+  CHECK(le_engine_configure(e, 48000, LST_INPUTS, sides, 48000) == LE_OK);
   CHECK(le_engine_set_fx_cache_cap(e, 0) == LE_OK);
   CHECK(le_perf_set_follow_output(e, 0) == LE_OK);
   for (int c = 0; c < LST_INPUTS; ++c) {
@@ -160,7 +209,7 @@ static void rst_arm_and_take(le_engine* e, const char* dir) {
 }
 
 /* Disarms, renders with [armed] as the arm snapshot's chain, and returns the
- * captured master (*frames long, the caller frees). Destroys the engine. */
+ * captured master (*frames long, its sides interleaved; the caller frees). Destroys the engine. */
 static float* rst_render(rst_run* t, const char* dir,
                          const le_fx_recipe* armed, uint64_t* frames) {
   le_engine* e = t->e;
@@ -175,16 +224,17 @@ static float* rst_render(rst_run* t, const char* dir,
   snprintf(path, sizeof(path), "%s/track0-lane0.wav", dir);
   test_write_wav_mono(path, lane, RST_LEN, 48000);
   CHECK(le_perf_disarm(e) == LE_OK);
-  float* live = calloc((size_t)*frames, sizeof(float));
+  const size_t samples = (size_t)*frames * (size_t)t->sides;
+  float* live = calloc(samples, sizeof(float));
   CHECK(live != NULL);
   snprintf(path, sizeof(path), "%s/master-001.wav", dir);
   FILE* mf = perf_fopen_payload(path);
   CHECK(mf != NULL);
   if (mf != NULL && live != NULL) {
-    CHECK(fread(live, sizeof(float), (size_t)*frames, mf) == *frames);
+    CHECK(fread(live, sizeof(float), samples, mf) == samples);
   }
   if (mf != NULL) fclose(mf);
-  rst_finalize_manifest(dir, armed, snap.tracks[0].settled_take_id);
+  rst_finalize_manifest(dir, t->owner, armed, snap.tracks[0].settled_take_id);
   CHECK(le_perf_render_begin(e, dir) == LE_OK);
   test_wait_for_render(e, 20000);
   int32_t channel = -1, succeeded = 0;
@@ -194,20 +244,21 @@ static float* rst_render(rst_run* t, const char* dir,
   return live;
 }
 
-static void test_lane_recipe_edits_reach_the_stems(void) {
-  printf("test_lane_recipe_edits_reach_the_stems\n");
-  const char* dir = render_test_dir("rst-edits");
+/* Every kind of edit on [owner]'s chain, against what played. */
+static void rst_edit_run(int owner, const char* dir) {
+  const int own = owner == LE_FX_OWNER_TRACK;
   rst_run t;
   memset(&t, 0, sizeof(t));
-  le_engine* e = t.e = rst_engine();
+  t.owner = owner;
+  t.sides = own ? 2 : 1;
+  le_engine* e = t.e = rst_engine(t.sides);
 
   le_fx_recipe* const r = &t.chain;
   r->enabled = 1;
   r->count = 2;
   rst_set(r, 0, LE_FX_DELAY, 1);
   rst_set(r, 1, LE_FX_DRIVE, 2);
-  CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_LANE, 0, 0, ++t.revision, r) ==
-        LE_OK);
+  CHECK(le_engine_set_fx_recipe(e, owner, 0, 0, ++t.revision, r) == LE_OK);
   lst_pump(e, NULL, -1, 2000);
   const le_fx_recipe armed = *r;
 
@@ -271,42 +322,84 @@ static void test_lane_recipe_edits_reach_the_stems(void) {
   rst_publish(&t, "both gone");
   /* A switch pressed in the block the next recipe lands in: the recipe's
    * own switches stand. */
-  CHECK(le_engine_set_lane_fx_enabled(e, 0, 0, 0, 0) == LE_OK);
-  CHECK(le_engine_set_lane_fx_chain_enabled(e, 0, 0, 0) == LE_OK);
+  CHECK(rst_cmd_enabled(&t, 0, 0) == LE_OK);
+  CHECK(rst_cmd_chain(&t, 0) == LE_OK);
   rst_publish(&t, "a recipe behind two switches");
   /* Single commands move the same chain. */
-  CHECK(le_engine_set_lane_fx_param(e, 0, 0, 1, 2, 0.9f) == LE_OK);
+  CHECK(rst_cmd_param(&t, 1, 2, 0.9f) == LE_OK);
   rst_play(&t, "a setting by command");
-  CHECK(le_engine_set_lane_fx_enabled(e, 0, 0, 2, 1) == LE_OK);
+  CHECK(rst_cmd_enabled(&t, 2, 1) == LE_OK);
   rst_play(&t, "a switch by command");
   r->params[1][2] = 0.2f;
   r->slot_enabled[2] = 1;
   rst_publish(&t, "a setting by recipe again");
+  if (own) {
+    /* The track's own moves, its Pre run on: the gain comes after it. */
+    r->pre_count = 1;
+    rst_publish(&t, "a Pre run");
+    CHECK(le_engine_set_lane_pan(e, 0, 0, -0.4f) == LE_OK);
+    rst_play(&t, "a pan");
+    CHECK(le_engine_set_track_volume(e, 0, 0.7f) == LE_OK);
+    rst_play(&t, "a volume");
+    r->pre_count = 0;
+  }
   r->count = 0;
   rst_publish(&t, "an empty chain");
-  CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_FILTER) == LE_OK);
-  CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
+  CHECK(rst_cmd_type(&t, 0, LE_FX_FILTER) == LE_OK);
+  CHECK(rst_cmd_count(&t, 1) == LE_OK);
   rst_play(&t, "an effect by command");
 
   uint64_t frames = 0;
   float* live = rst_render(&t, dir, &armed, &frames);
-  float* stem = calloc((size_t)frames, sizeof(float));
+  const size_t samples = (size_t)frames * (size_t)t.sides;
+  float* stem = calloc(samples, sizeof(float));
   CHECK(stem != NULL);
   char path[700];
   if (live != NULL && stem != NULL) {
     /* The edits are in what played. */
+    const uint64_t sides = (uint64_t)t.sides;
     for (int i = 0; i < t.edits; ++i) {
-      CHECK(lst_peak(live, t.edit_at[i], t.edit_at[i] + 2000) > 0.01f);
+      CHECK(lst_peak(live, t.edit_at[i] * sides,
+                     (t.edit_at[i] + 2000) * sides) > 0.01f);
     }
-    CHECK(test_read_wet_stem(dir, 0, stem, (int32_t)frames) ==
-          (int32_t)frames);
-    rst_check(&t, "wet stem", stem, live, frames);
-    snprintf(path, sizeof(path), "%s/stems/wet/master.wav", dir);
-    CHECK(test_read_wav_fixed(path, stem, (int32_t)frames) == (int32_t)frames);
-    rst_check(&t, "rendered master", stem, live, frames);
+    if (own) {
+      snprintf(path, sizeof(path), "%s/stems/heard/track0.wav", dir);
+      CHECK(test_read_wav_fixed(path, stem, (int32_t)samples) ==
+            (int32_t)samples);
+      rst_check(&t, "heard stem", stem, live, frames);
+      static char index[4096];
+      snprintf(path, sizeof(path), "%s/stems/stems.json", dir);
+      const size_t n = read_file_for_test(path, index, sizeof(index) - 1);
+      index[n] = '\0';
+      CHECK(strstr(index, "\"tracks\":[{\"channel\":0,\"heard\":"
+                          "\"stems/heard/track0.wav\"}]") != NULL);
+      CHECK(strstr(index, "partial") == NULL);
+    } else {
+      CHECK(test_read_wet_stem(dir, 0, stem, (int32_t)frames) ==
+            (int32_t)frames);
+      rst_check(&t, "wet stem", stem, live, frames);
+      snprintf(path, sizeof(path), "%s/stems/wet/master.wav", dir);
+      CHECK(test_read_wav_fixed(path, stem, (int32_t)frames) ==
+            (int32_t)frames);
+      rst_check(&t, "rendered master", stem, live, frames);
+      snprintf(path, sizeof(path), "%s/stems/heard/track0.wav", dir);
+      FILE* none = fopen(path, "rb"); /* no Track stage, no heard stem */
+      CHECK(none == NULL);
+      if (none != NULL) fclose(none);
+    }
   }
   free(live);
   free(stem);
+}
+
+static void test_lane_recipe_edits_reach_the_stems(void) {
+  printf("test_lane_recipe_edits_reach_the_stems\n");
+  rst_edit_run(LE_FX_OWNER_LANE, render_test_dir("rst-edits"));
+}
+
+static void test_track_chain_edits_reach_the_heard_stem(void) {
+  printf("test_track_chain_edits_reach_the_heard_stem\n");
+  rst_edit_run(LE_FX_OWNER_TRACK, render_test_dir("rst-track-edits"));
 }
 
 /* The arm snapshot is taken before the arm applies: a recipe in between is in
@@ -317,7 +410,9 @@ static void test_lane_recipe_before_the_arm_reaches_the_stems(void) {
   const char* dir = render_test_dir("rst-stale");
   rst_run t;
   memset(&t, 0, sizeof(t));
-  t.e = rst_engine();
+  t.owner = LE_FX_OWNER_LANE;
+  t.sides = 1;
+  t.e = rst_engine(1);
   le_fx_recipe* const r = &t.chain;
   r->enabled = 1;
   r->count = 2;
@@ -354,12 +449,12 @@ static void test_lane_recipe_before_the_arm_reaches_the_stems(void) {
   free(stem);
 }
 
-/* Every lane's chain at once, full, and every setting off its default: the
+/* Every lane's chain and the track's at once, full, and every setting off its default: the
  * log drops nothing. */
 static void test_lane_recipes_fit_the_log(void) {
   printf("test_lane_recipes_fit_the_log\n");
   const char* dir = render_test_dir("rst-burst");
-  le_engine* e = rst_engine();
+  le_engine* e = rst_engine(1);
   CHECK(perf_arm_dir_long(e, dir) == LE_OK);
   drain(e);
   static le_fx_recipe r;
@@ -375,6 +470,7 @@ static void test_lane_recipes_fit_the_log(void) {
   for (int l = 0; l < LE_MAX_LANES; ++l) {
     CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_LANE, 0, l, 1, &r) == LE_OK);
   }
+  CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_TRACK, 0, 0, 1, &r) == LE_OK);
   lst_pump(e, NULL, -1, LST_BLOCK);
   CHECK(atomic_load(&e->a_perf_log_overruns) == 0);
   CHECK(le_perf_disarm(e) == LE_OK);
@@ -383,6 +479,7 @@ static void test_lane_recipes_fit_the_log(void) {
 
 static void run_recipe_stems_tests(void) {
   test_lane_recipe_edits_reach_the_stems();
+  test_track_chain_edits_reach_the_heard_stem();
   test_lane_recipe_before_the_arm_reaches_the_stems();
   test_lane_recipes_fit_the_log();
 }

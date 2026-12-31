@@ -1872,11 +1872,13 @@ abstract interface class EnginePerformanceCapture {
   /// full-length dry and wet stem by replaying `events.log` against the
   /// capture's snapshots and retired-layer files, and writes
   /// `stems/dry/track<channel>-lane<lane>.wav`,
-  /// `stems/wet/track<channel>-lane<lane>.wav`, their index
-  /// `stems/stems.json` and the master `stems/wet/master.wav`, which a take
-  /// armed before capture destinations does not get (#1855;
+  /// `stems/wet/track<channel>-lane<lane>.wav`, for a track with effects of
+  /// its own the track as it was heard, `stems/heard/track<channel>.wav`
+  /// (SEG-362), their index `stems/stems.json` and the master
+  /// `stems/wet/master.wav`, which a take armed before capture destinations
+  /// does not get (#1855;
   /// docs/formats/performance-manifest-format.md, #1824). A track's status
-  /// below succeeds when all its lanes do. Reads only from disk — no
+  /// below succeeds when all its stems do. Reads only from disk — no
   /// live-engine dependency, so a render runs correctly whether or not this
   /// engine is currently armed or looping. Returns [EngineResult.ok] once the
   /// worker thread is launched (this call never blocks on the render itself),

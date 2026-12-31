@@ -11854,7 +11854,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 29
+#define LE_TEST_EVENTS_VERSION 30
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -27281,7 +27281,7 @@ static void test_perf_render_multi_channel_dry_fail_isolated(void) {
                "\"dry\":\"stems/dry/track0-lane0.wav\","
                "\"wet\":\"stems/wet/track0-lane0.wav\"},"
                "{\"channel\":1,\"lane\":0,"
-               "\"wet\":\"stems/wet/track1-lane0.wav\"}],"
+               "\"wet\":\"stems/wet/track1-lane0.wav\"}],\"tracks\":[],"
                "\"partial\":true}\n") == 0);
 
   /* Both channels' wet stems land on disk with real content regardless of
@@ -39035,10 +39035,11 @@ static void test_track_output_fx_prepare_entry_reuse(void) {
   le_engine_destroy(e);
 }
 
-/* Track-stage setters remain manifest-only. Every output-chain edit is a
- * replay fact, with exactly one entry and its addressed primitive payload. */
-static void test_output_fx_logs_exact_edits_track_fx_stays_manifest_only(void) {
-  printf("test_output_fx_logs_exact_edits_track_fx_stays_manifest_only\n");
+/* Every edit of an output chain is a replay fact, with exactly one entry and
+ * its addressed primitive payload, and so is every edit of a track's own
+ * chain, under a lane's codes with lane -1 (SEG-362). */
+static void test_output_fx_logs_exact_edits_track_fx_logs_as_its_lane(void) {
+  printf("test_output_fx_logs_exact_edits_track_fx_logs_as_its_lane\n");
   /* Four outputs, so output bus 1 exists: its parameter is logged by the
    * callback when it applies it, and a bus the device lacks applies none. */
   le_engine* e = le_engine_create();
@@ -39050,7 +39051,7 @@ static void test_output_fx_logs_exact_edits_track_fx_stays_manifest_only(void) {
 
   CHECK(le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE) == LE_OK);
   CHECK(le_engine_set_track_fx_count(e, 0, 1, 0) == LE_OK);
-  CHECK(le_engine_set_track_fx_param(e, 0, 0, 0, 0.5f) == LE_OK);
+  CHECK(le_engine_set_track_fx_param(e, 0, 0, 0, 0.25f) == LE_OK);
   CHECK(le_engine_set_track_fx_enabled(e, 0, 0, 0) == LE_OK);
   CHECK(le_engine_set_track_fx_chain_enabled(e, 0, 0) == LE_OK);
   CHECK(le_engine_set_output_fx(e, 1, 2, LE_FX_DRIVE) == LE_OK);
@@ -39069,14 +39070,16 @@ static void test_output_fx_logs_exact_edits_track_fx_stays_manifest_only(void) {
   const size_t n = read_binary_file_for_test(path, buf, sizeof(buf));
   CHECK(n >= LE_TEST_EVENTS_HEADER_BYTES);
   /* Arm + the chains' musical time + complete Fade images and lane counts
-   * (#1824) + five output facts: no track FX setter leaks. */
+   * (#1824) + five output facts + the track's five. */
   const size_t entries = log_entry_count(n);
-  CHECK(entries == 7 + 2 * LE_MAX_TRACKS);
+  CHECK(entries == 12 + 2 * LE_MAX_TRACKS);
   const int codes[] = {LE_PLOG_PERF_ARMED, LE_CMD_SET_OUTPUT_FX,
     LE_CMD_SET_OUTPUT_FX_COUNT, LE_PLOG_SET_OUTPUT_FX_PARAM,
-    LE_PLOG_SET_OUTPUT_FX_ENABLED, LE_PLOG_SET_OUTPUT_FX_CHAIN_ENABLED};
-  le_perf_log_entry facts[6];
-  for (int i = 0; i < 6; ++i) {
+    LE_PLOG_SET_OUTPUT_FX_ENABLED, LE_PLOG_SET_OUTPUT_FX_CHAIN_ENABLED,
+    LE_CMD_SET_LANE_FX, LE_CMD_SET_LANE_FX_COUNT, LE_PLOG_SET_LANE_FX_PARAM,
+    LE_PLOG_SET_LANE_FX_ENABLED, LE_PLOG_SET_LANE_FX_CHAIN_ENABLED};
+  le_perf_log_entry facts[11];
+  for (int i = 0; i < 11; ++i) {
     const int at = find_log_entry(buf, entries, 0, codes[i], &facts[i]);
     CHECK(at >= 0);
     if (at < 0) { le_engine_destroy(e); return; }
@@ -39093,6 +39096,17 @@ static void test_output_fx_logs_exact_edits_track_fx_stays_manifest_only(void) {
   CHECK(facts[4].cmd.fx.channel == 1 && facts[4].cmd.fx.lane == 0);
   CHECK(facts[4].cmd.fx.index == 2 && facts[4].cmd.fx.type == 0);
   CHECK(facts[5].cmd.arg_i == 1 && facts[5].cmd.arg_f == 0.0f);
+  CHECK(facts[6].cmd.fx.channel == 0 && facts[6].cmd.fx.lane == -1);
+  CHECK(facts[6].cmd.fx.index == 0 && facts[6].cmd.fx.type == LE_FX_DRIVE);
+  CHECK(facts[7].cmd.fxcount.channel == 0 && facts[7].cmd.fxcount.lane == -1);
+  CHECK(facts[7].cmd.fxcount.count == 1);
+  CHECK(facts[8].cmd.fx.channel == 0 && facts[8].cmd.fx.lane == -1);
+  CHECK(facts[8].cmd.fx.index == 0);
+  CHECK((uint32_t)facts[8].cmd.fx.type == UINT32_C(0x3e800000)); /* .25 */
+  CHECK(facts[9].cmd.fx.channel == 0 && facts[9].cmd.fx.lane == -1);
+  CHECK(facts[9].cmd.fx.index == 0 && facts[9].cmd.fx.type == 0);
+  CHECK(facts[10].cmd.lanef.channel == 0 && facts[10].cmd.lanef.lane == -1);
+  CHECK(facts[10].cmd.lanef.value == 0.0f);
 
   le_engine_destroy(e);
 }
@@ -44194,7 +44208,7 @@ int main(void) {
   SHARD(test_track_output_fx_setters_reject_invalid);
   SHARD(test_track_output_fx_enable_works_while_stopped);
   SHARD(test_track_output_fx_prepare_entry_reuse);
-  SHARD(test_output_fx_logs_exact_edits_track_fx_stays_manifest_only);
+  SHARD(test_output_fx_logs_exact_edits_track_fx_logs_as_its_lane);
   SHARD(test_track_output_fx_lifecycle);
 
   SHARD(test_only_a_pre_chain_is_printed);

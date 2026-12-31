@@ -8398,13 +8398,15 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
     }
     /* ---- Track-stage + output bus chains ----
      * The bus twins of the lane/monitor FX cases above — same typed arms,
-     * same lockstep DSP reset on a type change. Track chains remain
-     * manifest-only; output chains log their edits for selected-destination
-     * performance reconstruction. */
+     * same lockstep DSP reset on a type change. A track's chain logs under
+     * the lane codes with lane -1 (SEG-362); output chains log their edits
+     * for selected-destination performance reconstruction. */
     case LE_CMD_SET_TRACK_FX: {
       const int32_t ch = cmd->fx.channel;
       const int32_t index = cmd->fx.index;
       if (!valid_channel(e, ch) || index < 0 || index >= LE_FX_MAX) break;
+      le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_FX,
+          .fx = {ch, LE_PLOG_LANE_TRACK, index, cmd->fx.type}});
       le_fx_bus* b = &e->tracks[ch].bus;
       store_i32(&b->a_fx_type[index], cmd->fx.type);
       le_fx_slot_forget(b->fx_meta, index);
@@ -8421,6 +8423,8 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       if (count > LE_FX_MAX) count = LE_FX_MAX;
       if (pre < 0) pre = 0;
       if (pre > count) pre = count;
+      le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_FX_COUNT,
+          .fxcount = {ch, LE_PLOG_LANE_TRACK, count, pre}});
       /* Every reader clamps pre to the count it read alongside it — see the
        * lane handler for why neither store order is tear-safe. */
       store_i32(&e->tracks[ch].bus.a_fx_pre_count, pre);
@@ -8624,6 +8628,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         }
       }
       memset(e->perf.lane_fx_logged, 0, sizeof(e->perf.lane_fx_logged));
+      e->perf.track_fx_logged = 0;
       e->perf.armed = 1;
       atomic_store_explicit(&e->a_perf_armed, 1, memory_order_release);
       le_heard_perf_armed(e); /* #1713: every lane's source is logged again */
@@ -8907,8 +8912,8 @@ static inline void snapshot_bus_fx(le_engine* e, le_fx_bus* b,
                                    int32_t bus_fx_type[LE_FX_MAX],
                                    float bus_fx_params[LE_FX_MAX][LE_FX_PARAMS],
                                    int32_t bus_fx_enabled[LE_FX_MAX],
-                                   int* bus_has_fx, int log_bus,
-                                   uint64_t log_frame);
+                                   int* bus_has_fx, int32_t log_code,
+                                   int32_t log_owner, uint64_t log_frame);
 
 
 static inline void snapshot_output_bus(le_engine* e, le_output_bus* ob,
@@ -8917,7 +8922,8 @@ static inline void snapshot_output_bus(le_engine* e, le_output_bus* ob,
                                        le_obus_snap* sn, uint64_t log_frame) {
   int32_t unused_pre = 0; /* an output chain is wholly Post */
   snapshot_bus_fx(e, &ob->fx, &sn->fx_count, &unused_pre, sn->fx_type,
-                  sn->fx_params, sn->fx_enabled, &sn->has_fx, bus, log_frame);
+                  sn->fx_params, sn->fx_enabled, &sn->has_fx,
+                  LE_PLOG_SET_OUTPUT_FX_PARAM, bus, log_frame);
   sn->level = load_f32(&ob->a_level_bits);
   sn->muted = load_i32(&ob->a_muted);
   sn->mono = load_i32(&ob->a_mono);
@@ -10321,14 +10327,17 @@ static inline LE_AUDIO_HOT_AT(1) void snapshot_bus_fx(le_engine* e, le_fx_bus* b
                                    int32_t bus_fx_type[LE_FX_MAX],
                                    float bus_fx_params[LE_FX_MAX][LE_FX_PARAMS],
                                    int32_t bus_fx_enabled[LE_FX_MAX],
-                                   int* bus_has_fx, int log_bus,
-                                   uint64_t log_frame) {
-  /* Output bus [log_bus] (-1: no bus to log) logs its parameter changes at
-   * the frame they are applied, as the lanes do (snapshot_lane_fx). A slot
-   * whose type changed logs each parameter that differs from the type's
-   * defaults: whatever retyped it logged the type, which perf_render answers
-   * with those defaults. */
-  const int log = log_bus >= 0 && e->perf.armed;
+                                   int* bus_has_fx, int32_t log_code,
+                                   int32_t log_owner, uint64_t log_frame) {
+  /* Owner [log_owner] logs its parameter changes as [log_code] (0: not at
+   * all) at the frame they are applied, as the lanes do (snapshot_lane_fx):
+   * an output bus, or a track (as its lane LE_PLOG_LANE_TRACK). A slot whose
+   * type changed logs each parameter that differs from the type's defaults:
+   * whatever retyped it logged the type, which perf_render answers with
+   * those defaults. */
+  const int log = log_code != 0 && e->perf.armed;
+  const int32_t log_lane =
+      log_code == LE_PLOG_SET_LANE_FX_PARAM ? LE_PLOG_LANE_TRACK : 0;
   *bus_has_fx = 0;
   int32_t n = load_i32(&b->a_fx_count);
   if (n < 0) n = 0;
@@ -10356,8 +10365,9 @@ static inline LE_AUDIO_HOT_AT(1) void snapshot_bus_fx(le_engine* e, le_fx_bus* b
       const float v = load_f32(&b->a_fx_param[s][p]);
       if (log && (same_type ? bus_fx_params[s][p] : base[p]) != v) {
         le_plog_push(e, log_frame,
-                     (le_command){.code = LE_PLOG_SET_OUTPUT_FX_PARAM,
-                                  .fx = {log_bus, 0, LE_PLOG_FX_PARAM_PACK(s, p),
+                     (le_command){.code = log_code,
+                                  .fx = {log_owner, log_lane,
+                                         LE_PLOG_FX_PARAM_PACK(s, p),
                                          (int32_t)f32_to_bits(v)}});
       }
       bus_fx_params[s][p] = v;
@@ -10416,11 +10426,13 @@ static inline void snapshot_track_fx(
     le_engine* e, int tc, int32_t* trk_fx_count, int32_t* trk_fx_pre_count,
     int32_t trk_fx_type[][LE_FX_MAX],
     float trk_fx_params[][LE_FX_MAX][LE_FX_PARAMS],
-    int32_t trk_fx_enabled[][LE_FX_MAX], int* trk_has_fx) {
+    int32_t trk_fx_enabled[][LE_FX_MAX], int* trk_has_fx,
+    uint64_t log_frame) {
   for (int t = 0; t < tc; ++t) {
     snapshot_bus_fx(e, &e->tracks[t].bus, &trk_fx_count[t],
                     &trk_fx_pre_count[t], trk_fx_type[t], trk_fx_params[t],
-                    trk_fx_enabled[t], &trk_has_fx[t], -1, 0);
+                    trk_fx_enabled[t], &trk_has_fx[t],
+                    LE_PLOG_SET_LANE_FX_PARAM, t, log_frame);
   }
 }
 
@@ -14729,7 +14741,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   int32_t(*const trk_fx_enabled)[LE_FX_MAX] = snap->trk_enabled;
   int* const trk_has_fx = snap->trk_has;
   snapshot_track_fx(e, tc, trk_fx_count, trk_fx_pre_count, trk_fx_type,
-                    trk_fx_params, trk_fx_enabled, trk_has_fx);
+                    trk_fx_params, trk_fx_enabled, trk_has_fx,
+                    perf_frame_base);
 
   /* The All tracks recorded-mix chain (slice 3e), one config for every
    * destination. at_has_fx is this stage's topology gate, the track bus's
@@ -14740,8 +14753,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   int32_t* const at_fx_enabled = snap->at_enabled;
   snap->at_pre_count = 0; /* the recorded-mix chain is wholly Post */
   snapshot_bus_fx(e, &e->all_tracks, &snap->at_count, &snap->at_pre_count,
-                  at_fx_type, at_fx_params, at_fx_enabled, &snap->at_has, -1,
-                  0);
+                  at_fx_type, at_fx_params, at_fx_enabled, &snap->at_has, 0,
+                  0, 0);
   const int32_t at_fx_count = snap->at_count;
   const int at_has_fx = snap->at_has;
   snapshot_all_tracks_instances(e, ch_out, at_fx_count, at_has_fx, at_fx_type);
@@ -14998,7 +15011,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
           snapshot_bus_fx(e, &e->tracks[t].bus, &trk_fx_count[t],
                           &trk_fx_pre_count[t], trk_fx_type[t],
                           trk_fx_params[t], trk_fx_enabled[t], &trk_has_fx[t],
-                          -1, 0);
+                          LE_PLOG_SET_LANE_FX_PARAM, t, perf_frame_base + f);
         }
       }
 
