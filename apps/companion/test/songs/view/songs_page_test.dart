@@ -606,17 +606,30 @@ void main() {
       ) async {
         tester.platformDispatcher.localesTestValue = const [Locale('es')];
         addTearDown(tester.platformDispatcher.clearAllTestValues);
-        await open(tester, size: size);
-        await tester.tap(find.text('Night Bus').first);
-        await tester.pumpAndSettle();
+        final song = plannedBook.song('Night Bus')!;
+        await open(
+          tester,
+          size: size,
+          planned: SongBook(
+            order: const ['Night Bus'],
+            songs: [
+              song.copyWith(
+                parts: [for (final part in song.parts) part.copyWith(bars: 16)],
+              ),
+            ],
+          ),
+        );
+        // A phone shows the list first.
+        if (find.byType(PartEditor).evaluate().isEmpty) {
+          await tester.tap(find.text('Night Bus').first);
+          await tester.pumpAndSettle();
+        }
         expect(tester.takeException(), isNull);
 
         Finder inEditor(Finder finder) =>
             find.descendant(of: find.byType(PartEditor), matching: finder);
         final copy = tester.getCenter(inEditor(find.text('Copiar')));
-        final length = tester.getCenter(
-          inEditor(find.textContaining('compases')),
-        );
+        final length = tester.getCenter(inEditor(find.text('16 compases')));
         expect((copy.dy - length.dy).abs() < 10, isOneRow);
         await rest(tester);
       });

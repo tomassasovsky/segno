@@ -21,7 +21,7 @@ class const PartEditor({
   static const double _oneRow = 650;
 
   /// What the buttons take of that row, in Spanish, where they are longest.
-  static const double _buttons = 490;
+  static const double _buttons = 500;
 
   void _remove(BuildContext context, SongPart part) {
     final songs = context.read<SongsCubit>()..removePart();
