@@ -110,23 +110,24 @@ void main() {
 
     group('open and save', () {
       test('give back every change, without the folder', () async {
-        final edit = gridEdit(['XX.'], live: ['XXX'], parts: 'ABB')
-            .mixTrack(0, level: 0.5, pan: -0.25, late: 12, muted: true)
-            .mixTrack(1, alone: true)
-            .setGain((column: 0, track: 0), EditScope.here, 0.7)
-            .fade((column: 1, track: 0), EditScope.here, EditFade.fadeIn)
-            .fade((column: 0, track: 1), EditScope.here, EditFade.fadeOut)
-            .playBar(
-              (column: 0, track: 0),
-              EditScope.here,
-              bar: 1,
-              source: EditCell.silentBar,
-            )
-            .withCell(
-              2,
-              const EditCell(on: false, from: 4, dry: true, ringing: true),
-            )
-            .namePart(0, 'Verse');
+        final edit =
+            gridEdit(['XX.'], live: ['XXX'], areRemade: true, parts: 'ABB')
+                .mixTrack(0, level: 0.5, pan: -0.25, late: 12, muted: true)
+                .mixTrack(1, alone: true)
+                .setGain((column: 0, track: 0), EditScope.here, 0.7)
+                .fade((column: 1, track: 0), EditScope.here, EditFade.fadeIn)
+                .fade((column: 0, track: 1), EditScope.here, EditFade.fadeOut)
+                .playBar(
+                  (column: 0, track: 0),
+                  EditScope.here,
+                  bar: 1,
+                  source: EditCell.silentBar,
+                )
+                .withCell(
+                  2,
+                  const EditCell(on: false, from: 4, dry: true, ringing: true),
+                )
+                .namePart(0, 'Verse');
 
         await edits.save(edit);
 

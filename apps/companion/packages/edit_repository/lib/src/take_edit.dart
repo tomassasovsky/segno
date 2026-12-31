@@ -93,6 +93,7 @@ class EditTrack extends Equatable {
     required this.lanes,
     this.heard,
     this.channel,
+    this.input,
     this.pedals,
     this.level = 1,
     this.pan = 0,
@@ -115,6 +116,10 @@ class EditTrack extends Equatable {
 
   /// The looper track it was, from 0, or null for one that was played live.
   final int? channel;
+
+  /// The input it was, for one that was played live and that the console can
+  /// make again with other pedals. Null for any other.
+  final int? input;
 
   /// The pedals that the player put on it, or null for those it was recorded
   /// with.
@@ -144,9 +149,12 @@ class EditTrack extends Equatable {
   /// Whether it was played live. A loop comes round again, and this does not.
   bool get isLive => channel == null;
 
-  /// What the console calls it, or null for one that was played live: its
-  /// pedals cannot be changed.
-  String? get place => channel == null ? null : 'track:$channel';
+  /// What the console calls it, or null when its pedals cannot be changed.
+  String? get place => switch ((channel, input)) {
+    (final channel?, _) => 'track:$channel',
+    (_, final input?) => 'input:$input',
+    _ => null,
+  };
 
   /// What it sounds from, together: [heard], or its lanes without that. For a
   /// cell that is dry it is the [EditLane.dry] of the lanes.
@@ -188,6 +196,7 @@ class EditTrack extends Equatable {
     lanes: lanes,
     heard: heard,
     channel: channel,
+    input: input,
     pedals: pedals,
     level: level ?? this.level,
     pan: pan ?? this.pan,
@@ -203,6 +212,7 @@ class EditTrack extends Equatable {
     lanes,
     heard,
     channel,
+    input,
     pedals,
     level,
     pan,

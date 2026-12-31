@@ -59,6 +59,7 @@ TakeEdit asPlayed(
       for (final (input, files) in live)
         EditTrack(
           name: input.name,
+          input: input.hasPedals ? input.input : null,
           lanes: [EditLane(files: files)],
           level: inputGains[input.input] ?? 1,
         ),
