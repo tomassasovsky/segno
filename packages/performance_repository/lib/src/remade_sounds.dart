@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:performance_repository/src/models/capture_summary.dart';
 import 'package:performance_repository/src/models/remade_sound.dart';
+import 'package:performance_repository/src/models/track_remake.dart';
 import 'package:segno_engine/segno_engine.dart';
 
 /// Makes tracks of finished takes again with other pedals (SEG-349), one at a
@@ -77,20 +78,22 @@ class RemadeSounds {
   /// Empties the folder. To call when the app starts.
   void start() => unawaited(_emptied);
 
-  /// Puts the sound [name] of [channel] in [take] in the queue when it is not
-  /// there, and says how far it is.
+  /// Puts the sound of [remake] in [take] in the queue when it is not there,
+  /// and says how far it is.
   ///
   /// It takes the place of another sound of that track that only [owner]
   /// waits for.
   RemadeSound ask(
-    CaptureSummary take, {
-    required int channel,
-    required String name,
-    required String spec,
+    CaptureSummary take,
+    TrackRemake remake, {
     required String owner,
   }) {
     _settle();
-    final key = (takeId: take.takeId, channel: channel, name: name);
+    final key = (
+      takeId: take.takeId,
+      channel: remake.channel,
+      name: remake.name,
+    );
     _leaveOthers(owner, key);
     // Put back at the end: the first is the one asked for longest ago.
     var sound = _sounds.remove(key);
@@ -98,7 +101,7 @@ class RemadeSounds {
       sound = _Sound(
         key: key,
         dir: take.path,
-        spec: spec,
+        spec: remake.spec,
         total: take.durationFrames,
       );
       _queue.add(sound);

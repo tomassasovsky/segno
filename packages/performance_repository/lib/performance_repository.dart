@@ -22,6 +22,7 @@ export 'src/models/performance_names.dart';
 export 'src/models/recording_format.dart';
 export 'src/models/remade_sound.dart';
 export 'src/models/saved_audio.dart';
+export 'src/models/track_remake.dart';
 export 'src/models/unfinalized_capture.dart';
 export 'src/performance_capture_status.dart';
 export 'src/performance_exception.dart';

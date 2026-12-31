@@ -30,6 +30,7 @@ import 'package:performance_repository/src/models/performance_names.dart';
 import 'package:performance_repository/src/models/recording_format.dart';
 import 'package:performance_repository/src/models/remade_sound.dart';
 import 'package:performance_repository/src/models/saved_audio.dart';
+import 'package:performance_repository/src/models/track_remake.dart';
 import 'package:performance_repository/src/models/unfinalized_capture.dart';
 import 'package:performance_repository/src/performance_capture_status.dart';
 import 'package:performance_repository/src/performance_exception.dart';
@@ -294,13 +295,10 @@ class PerformanceRepository {
   /// app empties it when it starts.
   static const String remadeDirName = 'remade';
 
-  /// The looper track [channel] of [take] as it was heard, but through the
-  /// pedals of [spec] (SEG-349): puts the sound in the queue when it is not
-  /// there, and says how far it is. The take stays as it was played.
-  ///
-  /// [name] is a digest the caller makes: the same name is always the same
-  /// sound of that track, and asking for it again never begins it again. [spec]
-  /// is the JSON that `EnginePerformanceCapture.remakeBegin` reads.
+  /// A track of [take] as it was heard, but through the pedals of [remake]
+  /// (SEG-349): puts the sound in the queue when it is not there, and says how
+  /// far it is. The take stays as it was played, and asking for the same sound
+  /// again never begins it again.
   ///
   /// [owner] is whoever waits for it. Another sound of the track that only
   /// that owner waits for is given up, so one that wants two at once asks as
@@ -313,18 +311,10 @@ class PerformanceRepository {
   /// recorded, rendered, renamed or deleted. The sounds asked for longest ago
   /// are removed when all take more than 2 GB, and a take's when it is deleted.
   RemadeSound remadeSound(
-    CaptureSummary take, {
-    required int channel,
-    required String name,
-    required String spec,
+    CaptureSummary take,
+    TrackRemake remake, {
     required String owner,
-  }) => _remadeSounds.ask(
-    take,
-    channel: channel,
-    name: name,
-    spec: spec,
-    owner: owner,
-  );
+  }) => _remadeSounds.ask(take, remake, owner: owner);
 
   /// Tells [capturesChanged] once the render in the slot has ended, or has
   /// left the slot to another take's.

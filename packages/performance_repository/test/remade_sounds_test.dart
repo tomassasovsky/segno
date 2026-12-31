@@ -16,11 +16,11 @@ import 'helpers/native_capture_fixture.dart';
 
 /// An engine whose work on a remade sound ends when the test says so.
 class _Engine extends FakePerformanceEngine {
-  /// The specs of the sounds that were begun.
+  /// The names of the sounds that were begun ([_remake]).
   final begun = <String>[];
 
   /// The work in hand.
-  ({String dir, String spec, String out})? running;
+  ({String dir, String name, String out})? running;
 
   /// Whether a stop is asked for and not yet obeyed.
   bool stopping = false;
@@ -49,9 +49,15 @@ class _Engine extends FakePerformanceEngine {
     required String out,
   }) {
     if (running != null) return EngineResult.alreadyRunning;
-    begun.add(spec);
+    final name = String.fromCharCode(
+      ((jsonDecode(spec) as Map)['lanes'] as List)
+              .cast<Map<String, Object?>>()
+              .single['lane']!
+          as int,
+    );
+    begun.add(name);
     if (beginResult != EngineResult.ok) return beginResult;
-    running = (dir: captureDir, spec: spec, out: out);
+    running = (dir: captureDir, name: name, out: out);
     remakeReady = 0;
     File('$out.part').writeAsBytesSync(Uint8List(44));
     return EngineResult.ok;
@@ -83,6 +89,12 @@ class _Engine extends FakePerformanceEngine {
     stopping = false;
   }
 }
+
+/// Something else for each [name] of one letter.
+TrackRemake _remake(String name, {int channel = 0}) => TrackRemake(
+  channel: channel,
+  lanes: [RemakeLane(lane: name.codeUnitAt(0), effects: const [])],
+);
 
 void main() {
   const rendering = PerformanceRenderProgress(done: false, progressPercent: 40);
@@ -161,19 +173,13 @@ void main() {
       return (await repo.listCaptures()).firstWhere((t) => t.path == dir);
     }
 
-    /// Asks for the sound [name], whose spec is its name.
+    /// Asks for the sound [name].
     RemadeSound ask(
       CaptureSummary take,
       String name, {
       String owner = 'tablet',
       int channel = 0,
-    }) => repo.remadeSound(
-      take,
-      channel: channel,
-      name: name,
-      spec: name,
-      owner: owner,
-    );
+    }) => repo.remadeSound(take, _remake(name, channel: channel), owner: owner);
 
     List<String> kept() => [
       if (Directory('$cache/remade').existsSync())
@@ -190,7 +196,7 @@ void main() {
       await settle();
       final work = engine.running!;
       expect(work.dir, song.path);
-      expect(work.spec, 'a');
+      expect(work.name, 'a');
       expect(File(work.out).parent.path, '$cache/remade');
       expect(
         ask(song, 'a'),
@@ -287,7 +293,7 @@ void main() {
       engine.end();
       await settle();
 
-      expect(engine.running!.spec, 'b');
+      expect(engine.running!.name, 'b');
       expect(kept(), ['${engine.running!.out}.part']);
     });
 
@@ -322,7 +328,7 @@ void main() {
       await settle();
 
       ask(song, 'e');
-      expect(engine.running!.spec, 'a');
+      expect(engine.running!.name, 'a');
       for (var i = 0; i < 5; i++) {
         await settle();
         engine.end();
@@ -443,11 +449,11 @@ void main() {
       final after = await renaming;
       await settle();
       expect(engine.running!.dir, after.path);
-      expect(engine.running!.spec, 'b');
+      expect(engine.running!.name, 'b');
       engine.end();
       await settle();
       expect(engine.running!.dir, after.path);
-      expect(engine.running!.spec, 'c');
+      expect(engine.running!.name, 'c');
       expect(ask(after, 'a'), whole);
     });
 
@@ -548,7 +554,7 @@ void main() {
       await settle();
       engine.end(EngineResult.invalid);
       await settle();
-      expect(engine.running!.spec, 'b');
+      expect(engine.running!.name, 'b');
       engine.end();
       await settle();
       expect(logged, [contains('has no remade sound of a track: invalid')]);
@@ -752,13 +758,7 @@ void main() {
         expect(kept(), unorderedEquals([a, '${engine.running!.out}.part']));
 
         later();
-        repo.remadeSound(
-          song,
-          channel: 1,
-          name: 'c',
-          spec: 'c',
-          owner: 'tablet',
-        );
+        ask(song, 'c', channel: 1);
         engine.end();
         await settle();
         expect(File(a).existsSync(), isFalse);
