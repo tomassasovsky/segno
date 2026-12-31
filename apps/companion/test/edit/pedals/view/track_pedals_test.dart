@@ -304,8 +304,21 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('has all of a pedal in sight on a small phone on its side', (
+      tester,
+    ) async {
+      await open(tester, size: const Size(667, 375));
+      expect(find.text(l10n.editPedals).hitTestable(), findsOneWidget);
+      expect(find.text(l10n.soundsAllKnobs).hitTestable(), findsWidgets);
+      // The take's name has the room of the word on the play button.
+      expect(find.text(l10n.play), findsNothing);
+      expect(find.bySemanticsLabel(l10n.play), findsOneWidget);
+      await close(tester);
+    });
+
     for (final size in const [
       Size(390, 844),
+      Size(667, 375),
       Size(844, 390),
       Size(768, 1024),
       Size(1500, 960),
