@@ -9,9 +9,10 @@ class FakeRequests implements CompanionRequests {
   static const phoneToken = 'secret-token-of-the-phone';
 
   /// What it was asked to pair, and what it answers.
-  final List<PairAsk> pairAsks = [];
+  final List<WireValue> pairAsks = [];
   final List<String> pairAddresses = [];
-  PairReply pairReply = const PairRefused(RouteReason.pairingClosed);
+  PairStartReply startReply = const PairRefused(RouteReason.pairingClosed);
+  PairFinishReply finishReply = const PairRefused(RouteReason.pairingClosed);
 
   /// Its takes, by their ids.
   final Map<String, ServedTake> takes = {};
@@ -69,10 +70,16 @@ class FakeRequests implements CompanionRequests {
   }
 
   @override
-  Future<PairReply> pair(PairAsk ask, {required String address}) async {
+  PairStartReply startPairing(PairStartAsk ask, {required String address}) {
     pairAsks.add(ask);
     pairAddresses.add(address);
-    return pairReply;
+    return startReply;
+  }
+
+  @override
+  Future<PairFinishReply> finishPairing(PairFinishAsk ask) async {
+    pairAsks.add(ask);
+    return finishReply;
   }
 
   @override

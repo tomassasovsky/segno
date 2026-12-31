@@ -9,7 +9,7 @@ the app's link client and its repositories under `apps/companion`.
   to it.
 - `StateValue`, what each key of the console's state holds. `StateKeys` has the
   keys and `BoardPlace` the names of the places pedals are in.
-- The bodies of the HTTP routes: `HelloReply`, `PairAsk`, `PairReply`,
+- The bodies of the HTTP routes: `HelloReply`, `PairStartAsk`, `PairFinishAsk`,
   `TakeFilesReply`, `TakePedalsReply`, `PedalsAsk`, `TakeBoard`, `RemadeReply`
   and `RouteRefusal`.
 - `CompanionCodec`, their JSON.

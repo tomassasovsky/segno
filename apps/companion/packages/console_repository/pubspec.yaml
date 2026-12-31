@@ -31,4 +31,6 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   mocktail: ^1.0.5
+  pairing_crypto:
+    path: ../../../../packages/pairing_crypto
   very_good_analysis: ^11.0.0

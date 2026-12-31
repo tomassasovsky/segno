@@ -184,7 +184,9 @@ class HttpCompanionServer implements CompanionServer {
     }
     final path = _pathOf(request);
     final method = switch (path) {
-      ['pair'] || ['takes', _, 'pedals', _] => 'POST',
+      ['pair', 'start'] ||
+      ['pair', 'finish'] ||
+      ['takes', _, 'pedals', _] => 'POST',
       ['hello'] ||
       ['ws'] ||
       ['takes', _, 'peaks'] ||
@@ -201,8 +203,10 @@ class HttpCompanionServer implements CompanionServer {
     switch (path) {
       case ['hello']:
         return _say(_requests.hello());
-      case ['pair']:
-        return await _pair(request, address);
+      case ['pair', 'start']:
+        return await _startPairing(request, address);
+      case ['pair', 'finish']:
+        return await _finishPairing(request);
     }
     if (deviceId == null) return _refuse(.unknownDevice);
     switch (path) {
@@ -313,17 +317,32 @@ class HttpCompanionServer implements CompanionServer {
         _ => null,
       };
 
-  Future<_Reply> _pair(HttpRequest request, String address) async {
+  Future<_Reply> _startPairing(HttpRequest request, String address) async {
     final body = await _bodyOf(request, limit: _maxBodyBytes);
     if (body == null) return _refuseLength();
-    final PairAsk ask;
+    final PairStartAsk ask;
     try {
-      ask = PairAsk.fromJson(_decode(body));
+      ask = PairStartAsk.fromJson(_decode(body));
     } on CompanionFormatException {
       return _refuse(.badMessage);
     }
-    return switch (await _requests.pair(ask, address: address)) {
-      final PairAccepted accepted => _say(accepted),
+    return switch (_requests.startPairing(ask, address: address)) {
+      final PairStarted started => _say(started),
+      PairRefused(:final reason) => _refuse(reason),
+    };
+  }
+
+  Future<_Reply> _finishPairing(HttpRequest request) async {
+    final body = await _bodyOf(request, limit: _maxBodyBytes);
+    if (body == null) return _refuseLength();
+    final PairFinishAsk ask;
+    try {
+      ask = PairFinishAsk.fromJson(_decode(body));
+    } on CompanionFormatException {
+      return _refuse(.badMessage);
+    }
+    return switch (await _requests.finishPairing(ask)) {
+      final PairFinished finished => _say(finished),
       PairRefused(:final reason) => _refuse(reason),
     };
   }

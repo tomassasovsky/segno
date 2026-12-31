@@ -459,12 +459,7 @@ final class Wave extends ServerMessage {
 
   /// Reads a [Wave].
   factory fromJson(Map<String, Object?> json) {
-    final Uint8List peaks;
-    try {
-      peaks = base64Decode(json.read('peaks'));
-    } on FormatException {
-      throw const CompanionFormatException('peaks');
-    }
+    final peaks = json.readBytes('peaks');
     if (peaks.length > kPeakCount) {
       throw const CompanionFormatException('peaks');
     }

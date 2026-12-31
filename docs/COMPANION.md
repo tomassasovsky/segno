@@ -133,8 +133,9 @@ can be connected at once.
 To remove one, tap **Forget** beside it on the same page of the console. It
 disconnects at once and needs a new code to come back.
 
-The code keeps strangers out. It does not hide what is sent: the link is not
-encrypted. Use a network you trust.
+The code keeps strangers out, and everything sent between the console and the
+device is encrypted. Others on the network can still see that a console is there,
+and when it sends something.
 
 ## Try it without a console
 
@@ -219,7 +220,6 @@ CI uploads both sets as the `companion-screenshots` artifact.
 **Connection**
 
 - It works over the network only, not over a USB cable.
-- The link is not encrypted.
 - There is no web version.
 
 **Playing**

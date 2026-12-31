@@ -9,6 +9,7 @@ import 'package:console_link_client/src/console_link_client.dart';
 import 'package:console_link_client/src/link_exception.dart';
 import 'package:console_link_client/src/part_file.dart';
 import 'package:console_link_client/src/socket_console_link.dart';
+import 'package:pairing_crypto/pairing_crypto.dart';
 import 'package:raw_socket_adapter/raw_socket_adapter.dart';
 
 /// How long a console may take to be reached, to answer, and to send the next
@@ -16,6 +17,11 @@ import 'package:raw_socket_adapter/raw_socket_adapter.dart';
 const Duration _connectLimit = Duration(seconds: 3);
 const Duration _answerLimit = Duration(seconds: 5);
 const Duration _bytesLimit = Duration(seconds: 10);
+
+/// How often the end of a pairing is sent when no answer comes, and how long
+/// after each other. The console waits 30 seconds for it.
+const int _finishTries = 3;
+const Duration _betweenFinishes = Duration(seconds: 1);
 
 /// How long a console may take for the picture and the pedals of a take: it
 /// reads the whole recording or its log for them, which can be more than a
@@ -28,12 +34,12 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
   /// A console signs its certificate itself, so no authority is asked.
   static final SecurityContext _noAuthorities = SecurityContext();
 
-  /// Opens the connections of one call. Each one tells [onConnected] the id of
-  /// the console it reached, and is ended when that is not [consoleId], before
-  /// anything is sent on it.
+  /// Opens the connections of one call. Each one tells [onConnected] the
+  /// certificate of the console it reached, and is ended when that is not the
+  /// one of [consoleId], before anything is sent on it.
   static HttpClient _httpFor({
     String? consoleId,
-    void Function(String consoleId)? onConnected,
+    void Function(Uint8List certificate)? onConnected,
   }) => HttpClient()
     ..connectionTimeout = _connectLimit
     // A file comes as it is, so that its parts fit together.
@@ -49,7 +55,7 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
   static Future<ConnectionTask<Socket>> _connect(
     Uri uri, {
     required String? consoleId,
-    required void Function(String consoleId)? onConnected,
+    required void Function(Uint8List certificate)? onConnected,
   }) async {
     final connecting = await RawSocket.startConnect(uri.host, uri.port);
     RawSocket? under;
@@ -64,12 +70,13 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
         // key the console has is looked at below.
         onBadCertificate: (_) => true,
       );
-      final id = _consoleIdOf(over);
-      if (id == null || consoleId != null && id != consoleId) {
+      final certificate = _certificateOf(over);
+      if (certificate == null ||
+          consoleId != null && consoleIdOf(certificate) != consoleId) {
         unawaited(socket.close());
         throw const HandshakeException('Another console');
       }
-      onConnected?.call(id);
+      onConnected?.call(certificate);
       return RawSocketAdapter(over, under: socket);
     }
 
@@ -79,11 +86,11 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     });
   }
 
-  /// The id of the console at the other end, or null when it is gone already.
-  static String? _consoleIdOf(RawSecureSocket socket) {
+  /// The certificate of the console at the other end, or null when it is gone
+  /// already.
+  static Uint8List? _certificateOf(RawSecureSocket socket) {
     try {
-      final certificate = socket.peerCertificate;
-      return certificate == null ? null : consoleIdOf(certificate.der);
+      return socket.peerCertificate?.der;
       // `dart:io` throws an error for a connection that was just reset.
     } on Object {
       return null;
@@ -91,8 +98,16 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
   }
 
   @override
-  Future<FromConsole<HelloReply>> hello(ConsoleAddress address) =>
-      _askWho(address, const ['hello'], HelloReply.fromJson);
+  Future<FromConsole<HelloReply>> hello(ConsoleAddress address) async {
+    late String consoleId;
+    final reply = await _askJson(
+      address,
+      const ['hello'],
+      HelloReply.fromJson,
+      onConnected: (certificate) => consoleId = consoleIdOf(certificate),
+    );
+    return (consoleId: consoleId, reply: reply);
+  }
 
   @override
   Future<FromConsole<PairAccepted>> pair(
@@ -100,29 +115,63 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     required String code,
     required String deviceName,
     required String installId,
-  }) => _askWho(
-    address,
-    const ['pair'],
-    PairAccepted.fromJson,
-    body: PairAsk(code: code, deviceName: deviceName, installId: installId),
-  );
-
-  /// Asks a console that can be any, and says which one it is.
-  Future<FromConsole<T>> _askWho<T extends WireValue>(
-    ConsoleAddress address,
-    List<String> path,
-    T Function(Map<String, Object?> json) read, {
-    WireValue? body,
   }) async {
-    late String consoleId;
-    final reply = await _askJson(
+    late Uint8List certificate;
+    late PairingExchange exchange;
+    final PairStarted(:exchangeId, :message) = await _askJson(
       address,
-      path,
-      read,
-      body: body,
-      onConnected: (id) => consoleId = id,
+      const ['pair', 'start'],
+      PairStarted.fromJson,
+      onConnected: (shown) {
+        certificate = shown;
+        exchange = PairingExchange(.app, code: code, certificateDer: shown);
+      },
+      body: () => PairStartAsk(exchange.message),
     );
-    return (consoleId: consoleId, reply: reply);
+    final PairingProofs proofs;
+    try {
+      proofs = exchange.finish(message);
+    } on FormatException {
+      throw const BadReply();
+    }
+    final consoleId = consoleIdOf(certificate);
+    final PairFinished(:proof, :accepted) = await _finishPairing(
+      address,
+      // Somebody in between could have passed the start on as it was, and take
+      // the token now.
+      consoleId: consoleId,
+      ask: PairFinishAsk(
+        exchangeId: exchangeId,
+        proof: proofs.mine,
+        deviceName: deviceName,
+        installId: installId,
+      ),
+    );
+    if (!proofs.isTheirs(proof)) throw const WrongCode();
+    return (consoleId: consoleId, reply: accepted);
+  }
+
+  /// Sends [ask], and again when no answer comes: the console may have paired
+  /// this device already, and its code is used up then.
+  Future<PairFinished> _finishPairing(
+    ConsoleAddress address, {
+    required String consoleId,
+    required PairFinishAsk ask,
+  }) async {
+    for (var tries = 1; ; tries++) {
+      try {
+        return await _askJson(
+          address,
+          const ['pair', 'finish'],
+          PairFinished.fromJson,
+          consoleId: consoleId,
+          body: () => ask,
+        );
+      } on NoConsole {
+        if (tries == _finishTries) rethrow;
+        await Future<void>.delayed(_betweenFinishes);
+      }
+    }
   }
 
   @override
@@ -262,7 +311,7 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     ['takes', takeId, 'pedals', track],
     TakeBoard.fromJson,
     access: access,
-    body: ask,
+    body: () => ask,
     language: language,
     limit: _takeLimit,
   );
@@ -356,15 +405,17 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     List<String> path,
     T Function(Map<String, Object?> json) read, {
     ConsoleAccess? access,
-    WireValue? body,
+    String? consoleId,
+    WireValue Function()? body,
     String? language,
-    void Function(String consoleId)? onConnected,
+    void Function(Uint8List certificate)? onConnected,
     Duration limit = _answerLimit,
   }) async {
     final reply = await _ask(
       address,
       path,
       access: access,
+      consoleId: consoleId,
       body: body,
       language: language,
       onConnected: onConnected,
@@ -378,20 +429,23 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
   }
 
   /// Asks for [path], or posts [body] to it, and gives the bytes of the answer,
-  /// which has to begin within [limit].
+  /// which has to begin within [limit]. The body is made when the connection is
+  /// there.
   Future<Uint8List> _ask(
     ConsoleAddress address,
     List<String> path, {
     ConsoleAccess? access,
-    WireValue? body,
+    String? consoleId,
+    WireValue Function()? body,
     String? language,
-    void Function(String consoleId)? onConnected,
+    void Function(Uint8List certificate)? onConnected,
     Duration limit = _answerLimit,
   }) => _orNoConsole(() async {
     final request = await _request(
       address,
       path,
       access: access,
+      consoleId: consoleId,
       body: body,
       language: language,
       onConnected: onConnected,
@@ -422,12 +476,13 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     ConsoleAddress address,
     List<String> path, {
     ConsoleAccess? access,
-    WireValue? body,
+    String? consoleId,
+    WireValue Function()? body,
     String? language,
-    void Function(String consoleId)? onConnected,
+    void Function(Uint8List certificate)? onConnected,
   }) async {
     final http = _httpFor(
-      consoleId: access?.consoleId,
+      consoleId: access?.consoleId ?? consoleId,
       onConnected: onConnected,
     );
     final request = await http.openUrl(
@@ -442,7 +497,7 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
       ..persistentConnection = false;
     _headersOf(access).forEach(request.headers.set);
     if (body != null) {
-      final bytes = utf8.encode(CompanionCodec.encode(body));
+      final bytes = utf8.encode(CompanionCodec.encode(body()));
       request
         ..headers.contentType = ContentType.json
         ..contentLength = bytes.length

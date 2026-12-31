@@ -67,10 +67,11 @@ void main() {
           'reason': reason.name,
         });
 
-    final pairAsk = utf8.encode(
-      File('../companion_protocol/test/fixtures/v2/http_pair_ask.json')
-          .readAsStringSync(),
-    );
+    List<int> fixture(String name) =>
+        File('../companion_protocol/test/fixtures/v2/$name.json')
+            .readAsBytesSync();
+    final startAsk = fixture('http_pair_start_ask');
+    final finishAsk = fixture('http_pair_finish_ask');
 
     Future<void> expectAnswers() async =>
         expect((await ask('/hello')).status, HttpStatus.ok);
@@ -143,77 +144,114 @@ void main() {
     });
 
     group('pair', () {
-      test('pairs with what the device sent', () async {
-        const accepted = PairAccepted(
-          consoleName: 'Segno',
-          deviceId: 'tablet',
-          token: 'new-token',
+      test('begins with what the device sent', () async {
+        final started = PairStarted(
+          exchangeId: 'exchange-1',
+          message: Uint8List.fromList([1, 2]),
         );
-        requests.pairReply = accepted;
+        requests.startReply = started;
 
         final answer = await ask(
-          '/pair',
+          '/pair/start',
           method: 'POST',
           token: null,
-          body: pairAsk,
+          body: startAsk,
         );
 
         expect(answer.status, HttpStatus.ok);
         expect(
-          PairAccepted.fromJson(
+          PairStarted.fromJson(
             CompanionCodec.decodeBody(utf8.decode(answer.body)),
           ),
-          accepted,
+          started,
         );
         expect(requests.pairAddresses, ['127.0.0.1']);
         expect(
           requests.pairAsks.single.toJson(),
-          jsonDecode(utf8.decode(pairAsk)),
+          jsonDecode(utf8.decode(startAsk)),
         );
       });
 
-      for (final reason in const [
-        RouteReason.pairingClosed,
-        RouteReason.wrongCode,
-        RouteReason.slowDown,
-      ]) {
-        test('says ${reason.name}', () async {
-          requests.pairReply = PairRefused(reason);
-
-          expect(
-            await ask('/pair', method: 'POST', body: pairAsk),
-            refuses(reason),
-          );
-        });
-      }
-
-      test('refuses a body that is not the protocol', () async {
-        for (final body in [
-          utf8.encode(''),
-          utf8.encode('{"code": 1}'),
-          utf8.encode('[]'),
-          [0xff, 0xfe, 0x00],
-        ]) {
-          expect(
-            await ask('/pair', method: 'POST', body: body),
-            refuses(RouteReason.badMessage),
-          );
-        }
-        expect(requests.pairAsks, isEmpty);
-      });
-
-      test('refuses a body over 4 KiB', () async {
-        final long = utf8.encode('{"code": "${'1' * 5000}"}');
-
-        expect(
-          await ask('/pair', method: 'POST', body: long),
-          refuses(
-            RouteReason.badMessage,
-            status: HttpStatus.requestEntityTooLarge,
+      test('ends with what the device sent', () async {
+        final finished = PairFinished(
+          proof: Uint8List.fromList([3, 4]),
+          accepted: const PairAccepted(
+            consoleName: 'Segno',
+            deviceId: 'tablet',
+            token: 'new-token',
           ),
         );
-        expect(requests.pairAsks, isEmpty);
+        requests.finishReply = finished;
+
+        final answer = await ask(
+          '/pair/finish',
+          method: 'POST',
+          token: null,
+          body: finishAsk,
+        );
+
+        expect(answer.status, HttpStatus.ok);
+        expect(
+          PairFinished.fromJson(
+            CompanionCodec.decodeBody(utf8.decode(answer.body)),
+          ),
+          finished,
+        );
+        expect(
+          requests.pairAsks.single.toJson(),
+          jsonDecode(utf8.decode(finishAsk)),
+        );
       });
+
+      for (final (path, body) in [
+        ('/pair/start', startAsk),
+        ('/pair/finish', finishAsk),
+      ]) {
+        for (final reason in const [
+          RouteReason.pairingClosed,
+          RouteReason.wrongCode,
+          RouteReason.slowDown,
+        ]) {
+          test('says ${reason.name} at $path', () async {
+            requests
+              ..startReply = PairRefused(reason)
+              ..finishReply = PairRefused(reason);
+
+            expect(
+              await ask(path, method: 'POST', body: body),
+              refuses(reason),
+            );
+          });
+        }
+
+        test('refuses a body at $path that is not the protocol', () async {
+          for (final body in [
+            utf8.encode(''),
+            utf8.encode('{"message": 1, "proof": 1}'),
+            utf8.encode('[]'),
+            [0xff, 0xfe, 0x00],
+          ]) {
+            expect(
+              await ask(path, method: 'POST', body: body),
+              refuses(RouteReason.badMessage),
+            );
+          }
+          expect(requests.pairAsks, isEmpty);
+        });
+
+        test('refuses a body over 4 KiB at $path', () async {
+          final long = utf8.encode('{"message": "${'1' * 5000}"}');
+
+          expect(
+            await ask(path, method: 'POST', body: long),
+            refuses(
+              RouteReason.badMessage,
+              status: HttpStatus.requestEntityTooLarge,
+            ),
+          );
+          expect(requests.pairAsks, isEmpty);
+        });
+      }
     });
 
     group('every other route', () {
@@ -335,8 +373,8 @@ void main() {
           'GET\r\n\r\n',
           'GET http://[ HTTP/1.1\r\n\r\n',
           'GET /hello HTTP/9.9\r\n\r\n',
-          'POST /pair HTTP/1.1\r\nContent-Length: -5\r\n\r\n',
-          'POST /pair HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n',
+          'POST /pair/start HTTP/1.1\r\nContent-Length: -5\r\n\r\n',
+          'POST /pair/start HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n',
           'GET /hello HTTP/1.1\r\nAuthorization: a\r\nAuthorization: b\r\n\r\n',
           '\r\n' * 1000,
         ]) {
@@ -358,7 +396,7 @@ void main() {
       });
 
       test('after a connection that half closes', () async {
-        for (final start in ['GET /hel', 'POST /pair HTTP/1.1\r\nCont']) {
+        for (final start in ['GET /hel', 'POST /pair/start HTTP/1.1\r\nCont']) {
           final client = await RawClient.connect(server.port);
           client.say(start);
           await client.socket.close();
@@ -456,7 +494,7 @@ void main() {
         final noHead = await RawClient.connect(server.port);
         noHead.say('GET /hello HTTP/1.1\r\nHost: se');
         final noBody = await RawClient.connect(server.port);
-        noBody.say('POST /pair HTTP/1.1\r\nContent-Length: 100\r\n\r\n{');
+        noBody.say('POST /pair/start HTTP/1.1\r\nContent-Length: 100\r\n\r\n{');
         // Its answer waits for the rest of the request.
         final wrongBody = await RawClient.connect(server.port);
         wrongBody.say('PUT /hello HTTP/1.1\r\nContent-Length: 100\r\n\r\n{');

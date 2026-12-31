@@ -108,9 +108,10 @@ The rules of an exchange:
 - The limits of today stay: a code lasts two minutes, one try a second per address, five a second in
   all. They count at `start`, so starting and giving up is not free.
 - An exchange lives 30 seconds from its `start`. A wrong proof ends it.
-- The first good `finish` renews the code and ends all other exchanges. The same exchange may repeat
-  it until its time is over, for an answer lost on the way, and gets a fresh token. This replaces
-  the reuse of the code in `pairing_codes.dart`.
+- The first good `finish` renews the code and ends the exchanges that have not finished. The same
+  exchange may repeat it until its time is over, for an answer lost on the way, and gets a fresh
+  token. This replaces the reuse of the code in `pairing_codes.dart`. The app sends it up to three
+  times.
 - Closing the page or turning the switch off ends all exchanges. Forgetting a device ends its own.
 
 ### 4. Nothing cryptographic is written here

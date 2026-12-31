@@ -199,7 +199,7 @@ void main() {
     group('a download', () {
       late CompanionRepository companion;
       late HttpClient http;
-      late String token;
+      const token = 'token-of-the-phone';
 
       setUp(() async {
         http = HttpClient()
@@ -211,27 +211,26 @@ void main() {
           );
         companion = CompanionRepository(
           server: const HttpCompanionServerClient(),
-          store: _Store(),
+          store: _Store()
+            .._saved = CompanionSettings(
+              devices: [
+                CompanionDevice(
+                  id: 'phone',
+                  installId: 'phone',
+                  name: 'Phone',
+                  pairedAt: DateTime(2026),
+                  // The SHA-256 of [token].
+                  tokenHash:
+                      '62eb4fb7ad7cf7c710bca32793cad222'
+                      'b99112e64e388687efa0ad54e4dfcef7',
+                ),
+              ],
+            ),
           consoleName: 'Segno',
           log: rig.log.sink.warn,
         )..attach(rig.bridge);
         await companion.setEnabled(enabled: true);
         expect(companion.state.status, CompanionStatus.on);
-        companion.openPairing();
-        final request = await http.post('127.0.0.1', kCompanionPort, '/pair')
-          ..write(
-            CompanionCodec.encode(
-              PairAsk(
-                code: companion.state.code!,
-                deviceName: 'Phone',
-                installId: 'phone',
-              ),
-            ),
-          );
-        final response = await request.close();
-        token = PairAccepted.fromJson(
-          CompanionCodec.decodeBody(await utf8.decodeStream(response)),
-        ).token;
       });
 
       tearDown(() async {

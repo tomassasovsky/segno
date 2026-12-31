@@ -10,6 +10,11 @@ import 'package:pairing_crypto/pairing_crypto.dart';
 import 'package:test/test.dart';
 
 const _token = 'secret-token';
+const _accepted = PairAccepted(
+  consoleName: 'Segno',
+  deviceId: '2',
+  token: _token,
+);
 final _certificate = ConsoleCertificate.generate();
 final String _id = consoleIdOf(_certificate.der);
 
@@ -86,26 +91,57 @@ void main() {
         );
       });
 
-      test('pair with the code', () async {
-        const accepted = PairAccepted(
-          consoleName: 'Segno',
-          deviceId: '2',
-          token: _token,
-        );
-        late Object? asked;
-        answer = (request) async {
-          asked = jsonDecode(await utf8.decodeStream(request));
-          request.response.write(CompanionCodec.encode(accepted));
-          await request.response.close();
-        };
+      test('pair with the code, and never send it', () async {
+        final console = _PairingConsole('123456');
+        answer = console.answer;
 
-        expect(await pair(), (consoleId: _id, reply: accepted));
-        expect(requests.single.method, 'POST');
-        expect(asked, {
-          'code': '123456',
-          'deviceName': 'Phone',
-          'installId': 'install-1',
-        });
+        expect(await pair(), (consoleId: _id, reply: _accepted));
+        expect(
+          [for (final request in requests) (request.method, request.uri.path)],
+          [('POST', '/pair/start'), ('POST', '/pair/finish')],
+        );
+        expect(console.finishes.single.deviceName, 'Phone');
+        expect(console.finishes.single.installId, 'install-1');
+        expect(console.heard.join(), isNot(contains('123456')));
+      });
+
+      test('pair with no other code', () async {
+        final console = _PairingConsole('654321');
+        answer = console.answer;
+
+        await expectLater(pair(), throwsA(isA<WrongCode>()));
+      });
+
+      test('pair with nobody who cannot prove that they have the '
+          'code', () async {
+        final console = _PairingConsole('654321')..isHonest = false;
+        answer = console.answer;
+
+        await expectLater(pair(), throwsA(isA<WrongCode>()));
+        expect(console.finishes, hasLength(1));
+      });
+
+      test('pair when the answer is lost on its way', () async {
+        final console = _PairingConsole('123456')..lost = 2;
+        answer = console.answer;
+
+        expect(await pair(), (consoleId: _id, reply: _accepted));
+        expect(console.finishes, hasLength(3));
+        expect(console.finishes.toSet(), hasLength(1));
+      });
+
+      test('give up a pairing whose answers are all lost', () async {
+        final console = _PairingConsole('123456')..lost = 9;
+        answer = console.answer;
+
+        await expectLater(pair(), throwsA(isA<NoConsole>()));
+        expect(console.finishes, hasLength(3));
+      });
+
+      test('take no message that is not one of an exchange', () async {
+        replyJson(PairStarted(exchangeId: '1', message: Uint8List(3)).toJson());
+
+        await expectLater(pair(), throwsA(isA<BadReply>()));
       });
 
       test('give the files and the picture of a take', () async {
@@ -885,4 +921,63 @@ void main() {
       });
     });
   });
+}
+
+/// A console's side of a pairing, which shows [_code].
+class _PairingConsole {
+  new(this._code);
+
+  final String _code;
+  late PairingProofs _proofs;
+
+  /// Whether it gives a token only to an app that has the code.
+  bool isHonest = true;
+
+  /// How many of the next answers to the app's proof are lost.
+  int lost = 0;
+
+  /// Every body it got, and the ones that end a pairing.
+  final List<String> heard = [];
+  final List<PairFinishAsk> finishes = [];
+
+  Future<void> answer(HttpRequest request) async {
+    final body = await utf8.decodeStream(request);
+    heard.add(body);
+    final json = CompanionCodec.decodeBody(body);
+    final response = request.response;
+    if (request.uri.path == '/pair/start') {
+      final exchange = PairingExchange(
+        .console,
+        code: _code,
+        certificateDer: _certificate.der,
+      );
+      _proofs = exchange.finish(PairStartAsk.fromJson(json).message);
+      response.write(
+        CompanionCodec.encode(
+          PairStarted(exchangeId: 'exchange-1', message: exchange.message),
+        ),
+      );
+    } else {
+      final ask = PairFinishAsk.fromJson(json);
+      finishes.add(ask);
+      if (lost > 0) {
+        lost--;
+        return (await response.detachSocket(writeHeaders: false)).destroy();
+      }
+      if (isHonest && !_proofs.isTheirs(ask.proof)) {
+        response
+          ..statusCode = RouteReason.wrongCode.status
+          ..write(
+            CompanionCodec.encode(const RouteRefusal(RouteReason.wrongCode)),
+          );
+      } else {
+        response.write(
+          CompanionCodec.encode(
+            PairFinished(proof: _proofs.mine, accepted: _accepted),
+          ),
+        );
+      }
+    }
+    await response.close();
+  }
 }

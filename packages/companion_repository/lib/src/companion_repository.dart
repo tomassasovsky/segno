@@ -53,6 +53,7 @@ class CompanionRepository {
   late final PairingCodes _codes = PairingCodes(
     random: _random,
     now: _now,
+    newId: () => _hex(16),
     onChanged: _publish,
   );
   late final String _consoleBoot = _hex(8);
@@ -109,6 +110,7 @@ class CompanionRepository {
     await load();
     _startFailed = false;
     _change(enabled: enabled);
+    if (!enabled) _codes.endExchanges();
     _publish();
     await Future.wait([_save(), _settle()]);
   }
@@ -255,10 +257,10 @@ class CompanionRepository {
 
   // The devices.
 
-  Future<PairReply> _pair(PairAsk ask, {required String address}) async {
-    if (_codes.refusalOf(ask, address: address) case final refusal?) {
-      return PairRefused(refusal);
-    }
+  Future<PairFinishReply> _finishPairing(PairFinishAsk ask) async {
+    if (_codes.code == null) return const PairRefused(.pairingClosed);
+    final proof = _codes.finish(ask);
+    if (proof == null) return const PairRefused(.wrongCode);
     final token = base64UrlEncode(_bytes(32));
     final others = [
       for (final device in _settings.devices)
@@ -277,10 +279,13 @@ class CompanionRepository {
     _change(devices: [...others, device]);
     _publish();
     await _save();
-    return PairAccepted(
-      consoleName: consoleName,
-      deviceId: device.id,
-      token: token,
+    return PairFinished(
+      proof: proof,
+      accepted: PairAccepted(
+        consoleName: consoleName,
+        deviceId: device.id,
+        token: token,
+      ),
     );
   }
 
@@ -364,8 +369,16 @@ class _Requests implements CompanionRequests {
   );
 
   @override
-  Future<PairReply> pair(PairAsk ask, {required String address}) =>
-      _repository._pair(ask, address: address);
+  PairStartReply startPairing(PairStartAsk ask, {required String address}) =>
+      _repository._codes.start(
+        ask,
+        address: address,
+        certificateDer: _repository._settings.certificate!.der,
+      );
+
+  @override
+  Future<PairFinishReply> finishPairing(PairFinishAsk ask) =>
+      _repository._finishPairing(ask);
 
   @override
   Future<String?> deviceOf(String token) async => _repository._deviceOf(token);
