@@ -590,7 +590,11 @@ class PerformanceArmSnapshot {
 @immutable
 class PerformanceDisarmSnapshot {
   /// Creates a [PerformanceDisarmSnapshot].
-  const new({this.tempoBpm = 0, this.tracks = const []});
+  const new({
+    this.tempoBpm = 0,
+    this.tracks = const [],
+    this.chains = const [],
+  });
 
   /// Rebuilds a [PerformanceDisarmSnapshot] from a decoded JSON map.
   factory fromJson(Map<String, dynamic> json) => PerformanceDisarmSnapshot(
@@ -598,6 +602,10 @@ class PerformanceDisarmSnapshot {
     tracks: [
       for (final t in (json['tracks'] as List<dynamic>? ?? const []))
         PerformanceTrackSnapshot.fromJson(t as Map<String, dynamic>),
+    ],
+    chains: [
+      for (final chain in (json['chains'] as List<dynamic>? ?? const []))
+        PerformanceEndChain.fromJson(chain as Map<String, dynamic>),
     ],
   );
 
@@ -613,10 +621,14 @@ class PerformanceDisarmSnapshot {
   /// Every track's state at disarm time.
   final List<PerformanceTrackSnapshot> tracks;
 
+  /// The pedals of the tracks as the take ends.
+  final List<PerformanceEndChain> chains;
+
   /// Serializes this snapshot to a JSON map.
   Map<String, dynamic> toJson() => {
     'tempoBpm': tempoBpm,
     'tracks': [for (final t in tracks) t.toJson()],
+    if (chains.isNotEmpty) 'chains': [for (final c in chains) c.toJson()],
   };
 }
 

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
+import 'package:companion/edit/pedals/track_boards.dart';
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:edit_repository/edit_repository.dart';
 import 'package:equatable/equatable.dart';
@@ -46,6 +48,12 @@ class SendCubit extends Cubit<SendState> {
   final TakeEdit? _edit;
   late final List<StreamSubscription<void>> _hearing;
   StreamSubscription<void>? _writing;
+  StreamSubscription<void>? _bringing;
+  Completer<void>? _brought;
+
+  /// How much of the way the sounds of changed pedals are, when they come
+  /// first.
+  static const _bringingShare = .5;
   LocalTake? _take;
   bool _isComing = false;
   bool _hasAsked = false;
@@ -80,6 +88,7 @@ class SendCubit extends Cubit<SendState> {
       state._with(
         progress: state.progress,
         trouble: state.trouble,
+        isWaiting: state.isWaiting,
         isThere: _console.state.link == ConsoleLinkStatus.online,
       ),
     );
@@ -150,9 +159,12 @@ class SendCubit extends Cubit<SendState> {
         .any((track) => isHeard(edit, track))) {
       return _fail(SendTrouble.silent);
     }
+    final (:whole, :trouble, :share) = await _withSounds(edit);
+    if (isClosed) return;
+    if (trouble != null) return _fail(trouble);
     _writing = _edits
         .render(
-          edit,
+          whole,
           to: to,
           name: _name,
           kind: state.kind,
@@ -164,17 +176,126 @@ class SendCubit extends Cubit<SendState> {
               ? emit(
                   state._with(
                     step: SendStep.writing,
-                    progress: mixdown.progress,
+                    progress: share + (1 - share) * mixdown.progress,
                   ),
                 )
               : unawaited(_share(mixdown.files)),
-          onError: (Object error) => _fail(
-            error is EditSourceException
-                ? SendTrouble.unreadable
-                : SendTrouble.noRoom,
-          ),
+          onError: (Object error) => _fail(switch (error) {
+            EditSourceException() => SendTrouble.unreadable,
+            // It was there a moment ago.
+            MissingSoundException() => SendTrouble.pedalsFailed,
+            _ => SendTrouble.noRoom,
+          }),
           cancelOnError: true,
         );
+  }
+
+  /// [edit] once the sounds of its changed pedals are here, as far as they are
+  /// heard, or why they do not come. Getting them is `share` of the way.
+  Future<({TakeEdit whole, SendTrouble? trouble, double share})> _withSounds(
+    TakeEdit edit,
+  ) async {
+    var whole = edit;
+    final missing = [
+      for (final sound in await _edits.missingSounds(edit))
+        if (isHeard(edit, sound.track)) sound,
+    ];
+    final tracks = {for (final sound in missing) sound.track};
+    SendTrouble? trouble;
+    for (final (index, track) in tracks.indexed) {
+      (whole, trouble) = await _bring(
+        whole,
+        track,
+        onProgress: (part) => (index + part) / tracks.length * _bringingShare,
+      );
+      if (trouble != null || isClosed) break;
+    }
+    return (
+      whole: whole,
+      trouble: trouble,
+      share: tracks.isEmpty ? 0.0 : _bringingShare,
+    );
+  }
+
+  /// Gets the sounds of the pedals of [track] from the console, which is told
+  /// them first: it can have forgotten them. [onProgress] says how far all of
+  /// it is when so much of these is here.
+  Future<(TakeEdit, SendTrouble?)> _bring(
+    TakeEdit edit,
+    int track, {
+    required double Function(double part) onProgress,
+  }) async {
+    final EditTrack(:place, :pedals) = edit.tracks[track];
+    final access = _console.access;
+    if (access == null) return (edit, SendTrouble.pedalsNeedConsole);
+    final TakeBoard? board;
+    try {
+      board = await _takes.changePedals(
+        _takeId,
+        access: access,
+        track: place!,
+        chains: pedals!.chains.asked,
+        // Nobody reads what its controls say.
+        language: 'en',
+      );
+    } on PedalsRefusedException {
+      return (edit, SendTrouble.pedalsFailed);
+    }
+    if (board == null) return (edit, SendTrouble.pedalsNeedConsole);
+    final sound = board.sound?.sound;
+    final named = edit.nameSound(track, pedals.chains, sound);
+    // They are as the take has them.
+    if (sound == null) return (named, null);
+    final names = [sound.played, if (named.needsUnmuted(track)) sound.unmuted];
+    for (final (index, name) in names.indexed) {
+      if (isClosed) break;
+      final step = await _fetch(
+        access,
+        place: place,
+        name: name,
+        onProgress: (part) => onProgress((index + part) / names.length),
+      );
+      final trouble = switch (step) {
+        RemadeStep.whole => null,
+        RemadeStep.noRoomHere => SendTrouble.noRoom,
+        RemadeStep.noRoomOnConsole => SendTrouble.pedalsConsoleSpace,
+        RemadeStep.unknown || RemadeStep.failed => SendTrouble.pedalsFailed,
+        _ => SendTrouble.pedalsNeedConsole,
+      };
+      if (trouble != null) return (named, trouble);
+    }
+    return (named, null);
+  }
+
+  /// Gets the sound [name] of the track at [place], and says how it ended.
+  Future<RemadeStep?> _fetch(
+    ConsoleAccess access, {
+    required String place,
+    required String name,
+    required double Function(double part) onProgress,
+  }) async {
+    final fetch = _takes.fetchRemade(
+      _takeId,
+      access: access,
+      track: place,
+      name: name,
+      frame: 0,
+    );
+    RemadeStep? last;
+    final done = _brought = Completer<void>();
+    _bringing = fetch.progress.listen((progress) {
+      final RemadeProgress(:step, :here, :total) = progress;
+      last = step;
+      emit(
+        state._with(
+          step: SendStep.writing,
+          progress: onProgress(total == 0 ? 0 : here / total),
+          isWaiting: step == RemadeStep.recording,
+        ),
+      );
+    }, onDone: done.complete);
+    await done.future;
+    return last;
   }
 
   /// What came out of the console, as long as nobody wants it another way: the
@@ -218,11 +339,16 @@ class SendCubit extends Cubit<SendState> {
     final isFetching = state.step == SendStep.fetching;
     await Future.wait([
       for (final heard in _hearing) heard.cancel(),
+      ?_bringing?.cancel(),
       // What is half written goes away.
       ?_writing?.cancel(),
       // Nobody waits for it any more.
       if (isFetching && _isComing) _takes.stopDownload(),
     ]);
+    // A sound that was stopped does not say so.
+    if (_brought case final brought? when !brought.isCompleted) {
+      brought.complete();
+    }
     await super.close();
   }
 }
