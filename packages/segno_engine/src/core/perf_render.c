@@ -4837,14 +4837,21 @@ static int32_t le_pr_remake(le_perf_render* r) {
     manifest.spec_unmuted = le_json_bool(le_json_get(spec, "unmuted"), 0);
     manifest.spec_centred = le_json_bool(le_json_get(spec, "centred"), 0);
     manifest.running = &r->running;
-    const int32_t lane_count = le_pr_channel_lanes(&manifest, channel);
+  }
+  if (status == LE_OK && what.input) {
+    le_pr_input_run run = {0};
+    status = le_pr_remake_input(r, &manifest, le_json_get(root, "parts"), log,
+                                log_count, what.index, &run);
+    le_pr_input_close(&run);
+  } else if (status == LE_OK) {
+    const int32_t lane_count = le_pr_channel_lanes(&manifest, what.index);
     le_pr_channel_run* lanes = (le_pr_channel_run*)calloc(
         (size_t)lane_count, sizeof(le_pr_channel_run));
     le_pr_heard_run heard;
     memset(&heard, 0, sizeof(heard));
     status = lanes == NULL
                  ? LE_ERR_DEVICE
-                 : le_pr_remake_track(r, &manifest, log, log_count, channel,
+                 : le_pr_remake_track(r, &manifest, log, log_count, what.index,
                                       lanes, lane_count, &heard);
     le_pr_heard_close(&heard);
     for (int32_t l = 0; lanes != NULL && l < lane_count; ++l) {
