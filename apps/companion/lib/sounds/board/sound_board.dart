@@ -1,12 +1,13 @@
-import 'dart:ui' as ui;
-
 import 'package:companion/l10n/l10n.dart';
-import 'package:companion/sounds/board/board_speaker.dart';
-import 'package:companion/sounds/board/main_knob.dart';
-import 'package:companion/sounds/board/moving_board.dart';
-import 'package:companion/sounds/board/pedal_look.dart';
-import 'package:companion/sounds/board/pedal_picture.dart';
+import 'package:companion/pedals/board/board_glow.dart';
+import 'package:companion/pedals/board/board_speaker.dart';
+import 'package:companion/pedals/board/main_knob.dart';
+import 'package:companion/pedals/board/pedal_board.dart';
+import 'package:companion/pedals/board/pedal_look.dart';
+import 'package:companion/pedals/board/pedal_picture.dart';
+import 'package:companion/sounds/board/records_to.dart';
 import 'package:companion/sounds/board/spot_look.dart';
+import 'package:companion/sounds/board/spot_sound.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -40,11 +41,9 @@ class const SoundBoard({
   }
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-    painter: _GlowPainter(
-      context.select<SoundsCubit, Color>(
-        (cubit) => cubit.state.colorOf(cubit.state.spot, context.colors),
-      ),
+  Widget build(BuildContext context) => BoardGlow(
+    color: context.select<SoundsCubit, Color>(
+      (cubit) => cubit.state.colorOf(cubit.state.spot, context.colors),
     ),
     child: LayoutBuilder(
       builder: (context, constraints) => BlocBuilder<SoundsCubit, SoundsState>(
@@ -77,77 +76,98 @@ class const _Board({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
     final color = state.colorOf(state.spot, context.colors);
-    final pedals = state.pedals;
-    final sliderHeight = LevelSlider.heightOf(context);
-    final speaker = SpeakerSizes.of(
+    final sizes = SpeakerSizes.of(
       context,
       boardHeight: size.height,
-      tracks: state.input == null ? 0 : state.tracks.length,
+      below: state.input == null
+          ? 0
+          : RecordsTo.heightOf(context, tracks: state.tracks.length),
     );
     final shown = state.inputs[state.shownInput];
-    return MovingBoard(
+    return PedalBoard(
       size: size,
-      pedals: [
-        for (final pedal in pedals) (id: pedal.slot, kind: pedal.faceKind),
-      ],
+      pedals: state.pedals,
       sourceIcon: shown?.source.icon ?? CompanionIcons.loop,
-      sourceName: shown?.name ?? l10n.soundsLoop,
-      speaker: BoardSpeaker(sizes: speaker, color: color),
-      speakerSizes: speaker,
-      // The slider, and the button under it.
-      under: sliderHeight + context.scale(42),
+      sourceName: shown?.name ?? context.l10n.soundsLoop,
+      speaker: _Speaker(sizes: sizes, color: color),
+      speakerSizes: sizes,
       color: color,
       isRunning: state.isPlaying,
-      add: onAdd == null
-          ? null
-          : _AddPedal(isAlone: pedals.isEmpty, color: color, onTap: onAdd!),
-      onMove: (from, to) =>
-          context.read<SoundsCubit>().movePedal(pedals[from], to),
-      pedalBuilder: (context, index, {required isLifted}) =>
-          _Pedal(pedal: pedals[index], isLifted: isLifted),
-      knobBuilder: (context, index) => _UnderPedal(
-        pedal: pedals[index],
-        sliderHeight: sliderHeight,
-        onAllKnobs: onAllKnobs,
+      onAdd: onAdd,
+      onAllKnobs: onAllKnobs,
+      onMove: context.read<SoundsCubit>().movePedal,
+      pedalBuilder: (context, pedal, {required isLifted}) =>
+          _Pedal(pedal: pedal, isLifted: isLifted),
+      knobBuilder: (context, pedal, control) =>
+          _Knob(pedal: pedal, control: control),
+    );
+  }
+}
+
+/// The speaker of the chosen one, with the tracks that an input records to.
+class const _Speaker({
+  required final SpeakerSizes sizes,
+  required final Color color,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<SoundsCubit>();
+    final (name, gain, pan, isInput) = context
+        .select<SoundsCubit, (String?, double?, double?, bool)>(
+          (cubit) => (
+            cubit.state.name,
+            cubit.state.gain,
+            cubit.state.pan,
+            cubit.state.spot?.stage == BoardStage.input,
+          ),
+        );
+    return SpotSound(
+      builder: (context, sound) => BoardSpeaker(
+        sizes: sizes,
+        color: color,
+        name: name ?? '',
+        gain: gain,
+        // An input goes to 0 dB, and a track over it.
+        hasBoost: !isInput,
+        pan: pan,
+        sound: sound,
+        onGain: cubit.turnLevel,
+        onGainEnd: cubit.releaseLevel,
+        onPan: cubit.turnPan,
+        onPanEnd: cubit.releasePan,
+        below: isInput ? RecordsTo(color: color) : null,
       ),
     );
   }
 }
 
-/// What a pedal has under it: the control a player reaches for first, and the
-/// button that shows them all.
-class const _UnderPedal({
+class const _Knob({
   required final PedalInfo pedal,
-  required final double sliderHeight,
-  required final ValueChanged<PedalInfo>? onAllKnobs,
+  required final PedalControl control,
 }) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      if (pedal.mainControl case final control?)
-        SizedBox(
-          height: sliderHeight,
-          child: MainKnob(pedal: pedal, control: control),
-        ),
-      if (onAllKnobs case final onAllKnobs?)
-        CompanionTap(
-          onTap: () => onAllKnobs(pedal),
-          label: context.l10n.soundsEveryKnob(pedal.name),
-          radius: context.spacing.pill,
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                context.l10n.soundsAllKnobs,
-                style: context.type.small.copyWith(color: context.colors.dim),
-              ),
-            ),
-          ),
-        ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final cubit = context.read<SoundsCubit>();
+    final (value, isOn) = context.select<SoundsCubit, (KnobValue?, bool)>((
+      cubit,
+    ) {
+      final settings = cubit.state.settingsOf(pedal);
+      return (settings?.values[control.index], settings?.on ?? false);
+    });
+    return SpotSound(
+      builder: (context, sound) => MainKnob(
+        pedal: pedal,
+        control: control,
+        value: value,
+        isOn: isOn,
+        color: pedal.light,
+        sound: sound,
+        onChanged: (setting) => cubit.turnKnob(pedal, control, setting),
+        onEnd: () => cubit.releaseKnob(pedal, control),
+      ),
+    );
+  }
 }
 
 class const _Pedal({
@@ -167,77 +187,4 @@ class const _Pedal({
       onTap: () => context.read<SoundsCubit>().switchPedal(pedal),
     );
   }
-}
-
-/// The button at the end of the pedals, which is where they start when there
-/// are none.
-class const _AddPedal({
-  required final bool isAlone,
-  required final Color color,
-  required final VoidCallback onTap,
-}) extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final words = context.l10n.soundsAddPedal;
-    if (!isAlone) {
-      return CompanionTap(
-        onTap: onTap,
-        label: words,
-        radius: context.spacing.pill,
-        ground: context.colors.raised,
-        child: Center(
-          child: CompanionIcon(
-            CompanionIcons.add,
-            size: 22,
-            color: context.colors.ink,
-          ),
-        ),
-      );
-    }
-    return CompanionTap(
-      onTap: onTap,
-      label: words,
-      radius: 18,
-      child: DashedBox(
-        radius: 18,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          spacing: 10,
-          children: [
-            CompanionIcon(CompanionIcons.add, size: 30, color: color),
-            Text(
-              words,
-              textAlign: TextAlign.center,
-              style: context.type.button.copyWith(color: context.colors.sub),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A little light in the colour of the page behind the board.
-class const _GlowPainter(final Color color) extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    canvas
-      ..save()
-      ..translate(size.width * .5, size.height * .46)
-      ..scale(size.width * .5, size.height * .46)
-      ..drawCircle(
-        Offset.zero,
-        1,
-        Paint()
-          ..shader = ui.Gradient.radial(Offset.zero, 1, [
-            color.withValues(alpha: .15),
-            color.withValues(alpha: 0),
-          ]),
-      )
-      ..restore();
-  }
-
-  @override
-  bool shouldRepaint(_GlowPainter oldDelegate) => color != oldDelegate.color;
 }

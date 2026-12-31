@@ -1,6 +1,6 @@
 import 'package:companion/l10n/l10n.dart';
-import 'package:companion/sounds/board/board_cables.dart';
-import 'package:companion/sounds/board/pedal_picture.dart';
+import 'package:companion/pedals/board/board_cables.dart';
+import 'package:companion/pedals/board/pedal_picture.dart';
 import 'package:companion/sounds/board/sound_board.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion/sounds/view/level_line.dart';
