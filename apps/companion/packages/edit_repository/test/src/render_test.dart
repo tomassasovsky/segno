@@ -137,19 +137,21 @@ void main() {
       final edit = played.bringIn((column: column, track: 0), EditScope.here);
       expect(edit.columns[column].cells.first.dry, isTrue);
 
-      final [song] = await render(edit);
-
       final dry = Wav.recorded('${source.folder}/stems/dry/track0-lane0.wav')
           .samples;
       final EditColumn(:start, :length) = edit.columns[column];
-      final written = Wav.mixdown(song).samples;
       final far = math.cos(math.pi / 4);
-      expectSamples(written.sublist((start + 40) * 2, (start + length) * 2), [
-        for (final sample in dry.sublist(start + 40, start + length)) ...[
-          sample,
-          sample * far,
-        ],
-      ], slack: 1e-6);
+      for (final kind in MixdownKind.values) {
+        final [file, ...] = await render(edit, kind: kind);
+
+        final written = Wav.mixdown(file).samples;
+        expectSamples(written.sublist((start + 40) * 2, (start + length) * 2), [
+          for (final sample in dry.sublist(start + 40, start + length)) ...[
+            sample,
+            sample * far,
+          ],
+        ], slack: 1e-6);
+      }
     });
 
     test('render has the trim and the gains of a take without loops', () async {

@@ -315,6 +315,28 @@ void main() {
         ]);
       });
 
+      test('has the peaks of a track through its pedals', () async {
+        final source = await writeTake(pedalsTake);
+        final edit = asPlayed(await edits.read(source));
+        // A take that was fetched has no stems of such a track's lanes.
+        await Directory('${source.folder}/stems/wet').delete(recursive: true);
+
+        final picture = await edits.picture(edit, track: 0);
+
+        final heard = Wav.recorded('${source.folder}/stems/heard/track0.wav')
+            .samples;
+        expect(picture.peaks, [
+          for (var at = 0; at < heard.length; at += 160)
+            (heard
+                        .sublist(at, math.min(at + 160, heard.length))
+                        .map((sample) => sample.abs())
+                        .reduce(math.max) *
+                    255)
+                .round(),
+        ]);
+        expect(picture.peaks.reduce(math.max), greaterThan(20));
+      });
+
       test('has what was muted from the dry stem', () async {
         final edit = asPlayed(await edits.read(await writeTake()));
         final muted = edit.columns[3];
