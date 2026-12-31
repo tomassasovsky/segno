@@ -298,7 +298,8 @@ implements `bind`. "The link packages" are `PROTO`, `SERVER`, `REPO`, `LINK`, `A
 
 ### Phase 1: measure on the console
 
-- **Status:** Not started
+- **Status:** Started. The first run, 31 December, gave no rate that passes: SEG-324 has the numbers.
+  A second run has to tell encryption from a slow reader
 - **Scope:** The load tool, its run on the console, and the numbers on SEG-324. First, because the
   result can change the download rate or stop the plan. It covers the sound, not yet the screen.
 - **Files touched:** `SERVER/tool/link_load.dart`, `docs/COMPANION.md`
@@ -308,7 +309,7 @@ implements `bind`. "The link packages" are `PROTO`, `SERVER`, `REPO`, `LINK`, `A
 
 ### Phase 2: the package for certificates and the code
 
-- **Status:** Not started
+- **Status:** In review, PR 2490
 - **Scope:** `packages/pairing_crypto` around `boring`, used by nobody yet.
 - **Files touched:** `packages/pairing_crypto/**`, `tool/run_package_tests.sh`,
   `.github/workflows/main.yaml`
