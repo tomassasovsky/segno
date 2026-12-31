@@ -195,16 +195,15 @@ class CompanionBridge implements CompanionConsole {
     required bool shelf,
   }) {
     final view = <String, StateValue>{};
-    final ask = (
-      boards: boards,
-      l10n: _texts[language] ??= lookupAppLocalizations(Locale(language)),
-      shelf: shelf,
-    );
+    final ask = (boards: boards, l10n: _textsIn(language), shelf: shelf);
     for (final area in _areas) {
       area.addTo(view, ask);
     }
     return view;
   }
+
+  AppLocalizations _textsIn(String language) =>
+      _texts[language] ??= lookupAppLocalizations(Locale(language));
 
   @override
   LiveLevels levels() => _mix.levels();
@@ -287,12 +286,11 @@ class CompanionBridge implements CompanionConsole {
   @override
   Future<PeaksReply> takePeaks(String takeId) => _takes.peaks(takeId);
 
-  // Nobody answers for the pedals of a take yet (SEG-349).
   @override
   Future<TakePedalsReply?> takePedals(
     String takeId, {
     required String language,
-  }) => Future.value();
+  }) => _takes.pedals(takeId, _textsIn(language));
 
   @override
   Future<TakeBoard?> setTakePedals(
@@ -300,7 +298,7 @@ class CompanionBridge implements CompanionConsole {
     String track,
     PedalsAsk ask, {
     required String language,
-  }) => Future.value();
+  }) => _takes.setPedals(takeId, track, ask, _textsIn(language));
 
   @override
   Future<RemadeReply?> remade(
@@ -308,7 +306,7 @@ class CompanionBridge implements CompanionConsole {
     String track,
     String name, {
     required String deviceId,
-  }) => Future.value();
+  }) => _takes.remade(takeId, track, name, deviceId: deviceId);
 
   @override
   Future<RemadePiece?> remadePiece(
@@ -317,7 +315,7 @@ class CompanionBridge implements CompanionConsole {
     String name,
     int piece, {
     required String deviceId,
-  }) => Future.value();
+  }) => _takes.remadePiece(takeId, track, name, piece, deviceId: deviceId);
 
   @override
   Stream<bool> get takeArmed => _performance.captureStatus
