@@ -6505,18 +6505,14 @@ int32_t le_engine_set_monitor_input_fx_param(le_engine* engine, int32_t input,
   if (isnan(value)) return LE_ERR_INVALID; /* never published, never logged */
   if (value < 0.0f) value = 0.0f;
   if (value > 1.0f) value = 1.0f;
+  /* A take logs it where the callback first applies it
+   * (snapshot_monitor_fx). */
   store_f32(&engine->monitors[input].a_fx_param[index][param], value);
-  le_plog_push_ctrl(
-      engine, (le_command){.code = LE_PLOG_SET_MONITOR_FX_PARAM,
-                           .fx = {input, -1,
-                                  LE_PLOG_FX_PARAM_PACK(index, param),
-                                  (int32_t)f32_to_bits(value)}});
   return LE_OK;
 }
 
-/* Monitor twins of the lane enabled setters (same direct-atomic pattern; the
- * per-slot event mirrors 307's lane = -1 convention, the chain event the
- * generic monitor volume/mute shape). */
+/* Monitor twins of the lane enabled setters (same direct-atomic pattern, and
+ * the same events with the input's lane, LE_PLOG_LANE_INPUT). */
 int32_t le_engine_set_monitor_input_fx_enabled(le_engine* engine, int32_t input,
                                                int32_t index, int32_t enabled) {
   if (le_fx_edit_pending(engine, LE_FX_OWNER_MONITOR, input, 0)) return LE_ERR_INVALID;
@@ -6525,8 +6521,8 @@ int32_t le_engine_set_monitor_input_fx_enabled(le_engine* engine, int32_t input,
   if (index < 0 || index >= LE_FX_MAX) return LE_ERR_INVALID;
   const int32_t on = enabled ? 1 : 0;
   store_i32(&engine->monitors[input].a_fx_enabled[index], on);
-  le_plog_push_ctrl(engine, (le_command){.code = LE_PLOG_SET_MONITOR_FX_ENABLED,
-                                        .fx = {input, -1, index, on}});
+  le_plog_push_ctrl(engine, (le_command){.code = LE_PLOG_SET_LANE_FX_ENABLED,
+      .fx = {input, LE_PLOG_LANE_INPUT, index, on}});
   return LE_OK;
 }
 
@@ -6539,9 +6535,9 @@ int32_t le_engine_set_monitor_input_fx_chain_enabled(le_engine* engine,
   const int32_t on = enabled ? 1 : 0;
   store_i32(&engine->monitors[input].a_fx_chain_enabled, on);
   le_plog_push_ctrl(
-      engine, (le_command){.code = LE_PLOG_SET_MONITOR_FX_CHAIN_ENABLED,
-                           .arg_i = input,
-                           .arg_f = on ? 1.0f : 0.0f});
+      engine, (le_command){.code = LE_PLOG_SET_LANE_FX_CHAIN_ENABLED,
+                           .lanef = {input, LE_PLOG_LANE_INPUT,
+                                     on ? 1.0f : 0.0f}});
   return LE_OK;
 }
 

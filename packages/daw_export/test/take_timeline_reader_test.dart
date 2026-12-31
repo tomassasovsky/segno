@@ -62,7 +62,7 @@ void main() {
         final take = read();
         expect(take.sampleRate, 48000);
         expect(take.frames, 400000);
-        expect(take.logVersion, 30);
+        expect(take.logVersion, 31);
         expect(take.noLoops, isNull);
         expect(spans(take), [
           (100000, 96000, 96000),
