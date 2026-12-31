@@ -2272,6 +2272,30 @@
             }
         }
     },
+    "editPedals": "Pedals",
+    "@editPedals": {
+        "description": "The button that shows the pedals of a track in Edit."
+    },
+    "editAsPlayed": "As played",
+    "@editAsPlayed": {
+        "description": "Gives a track the pedals back that it was recorded with."
+    },
+    "editPedalsChanged": "Pedals changed",
+    "@editPedalsChanged": {
+        "description": "Under the name of a track with other pedals than it was recorded with."
+    },
+    "editPedalsWaiting": "Waiting",
+    "@editPedalsWaiting": {
+        "description": "Under the name of a track whose new sound cannot come now: Segno records, or is not connected."
+    },
+    "editPedalsSoon": "New sound soon",
+    "@editPedalsSoon": {
+        "description": "Under the name of a track while its new sound comes."
+    },
+    "editPedalsConnect": "Connect to Segno to change the pedals",
+    "@editPedalsConnect": {
+        "description": "Over the pedals of a track while there is no console."
+    },
     "editPedalsFailed": "The new sound of {track} could not be made",
     "@editPedalsFailed": {
         "description": "The console could not make the sound of a track with its new pedals.",

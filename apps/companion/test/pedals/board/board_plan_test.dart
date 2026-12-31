@@ -146,6 +146,27 @@ void main() {
       }
     });
 
+    test('keeps room for the sliders between the small pedals of a low '
+        'board', () {
+      for (final height in const [180.0, 60.0]) {
+        final plan = BoardPlan.of(
+          Size(790, height),
+          kinds: List.filled(3, treadle),
+          speakerHeight: 200,
+        );
+
+        final sliders = [
+          for (final (index, pedal) in plan.pedals.indexed)
+            (pedal.left - plan.beside[index], pedal.right + plan.beside[index]),
+        ];
+        for (final (index, (left, right)) in sliders.indexed) {
+          expect(plan.pedals[index].width, inInclusiveRange(43.9, 112));
+          expect(right - left, greaterThanOrEqualTo(131.9));
+          if (index > 0) expect(left, greaterThan(sliders[index - 1].$2));
+        }
+      }
+    });
+
     test('puts the pedals of a small tablet closer together before it '
         'scrolls', () {
       final plan = BoardPlan.of(
