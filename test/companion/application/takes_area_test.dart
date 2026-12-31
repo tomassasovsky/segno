@@ -65,6 +65,33 @@ void main() {
       verify(() => performance.readPedals(capture)).called(1);
     });
 
+    test('has the pedals of the take that is asked for', () async {
+      final other = CaptureSummary(
+        path: '${capture.path}-2',
+        name: 'other',
+        durationFrames: 48000,
+        sampleRate: 48000,
+        parts: const [],
+        takeId: 'other',
+      );
+      when(performance.listCaptures).thenAnswer((_) async => [capture, other]);
+      when(() => performance.readPedals(capture))
+          .thenAnswer((_) async => const [track]);
+      when(() => performance.readPedals(other)).thenAnswer(
+        (_) async => const [
+          TakeTrackPedals(channel: 5, lanes: [], own: [], ownLogged: true),
+        ],
+      );
+
+      for (final (take, has) in [
+        ('take', 'track:2'),
+        ('other', 'track:5'),
+        ('take', 'track:2'),
+      ]) {
+        expect((await area.pedals(take, l10n))!.tracks.keys, [has]);
+      }
+    });
+
     test('reads them again after they did not read', () async {
       final answers = [
         () async => throw const FileSystemException('busy'),

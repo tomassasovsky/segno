@@ -295,6 +295,74 @@ void main() {
       expect(specOf(board, unmuted: true), {...spec, 'unmuted': true});
     });
 
+    test('a changed knob leaves the channels of the pedal as they were', () {
+      const channels = {
+        'input': 'left',
+        'output': 'mono',
+        'placement': 0.5,
+        'level': 1.0,
+      };
+      final board = asked(
+        _track(
+          own: [
+            RecordedPedal(entry: {..._drive().entry, 'channels': channels}),
+          ],
+        ),
+        {
+          'track:2': const [
+            TakePedal('drive', values: {1: 0.5}),
+          ],
+        },
+      );
+
+      final effects = (specOf(board)['track'] as Map)['effects'] as List;
+      expect((effects.single as Map)['channels'], channels);
+    });
+
+    test(
+      'a pedal that is moved or added goes with the others of the board',
+      () {
+        Object? placementOf(TakeBoard board) =>
+            (((specOf(board)['track'] as Map)['effects'] as List).single
+                as Map)['placement'];
+        final pre = _drive(placement: FxPlacement.pre);
+
+        // Moved on a board with both kinds, its sound rings on.
+        expect(
+          placementOf(
+            asked(
+              _track(
+                lanes: [
+                  [pre, _reverb()],
+                ],
+              ),
+              {
+                'loop:2:0': const [TakePedal('reverb')],
+                'track:2': const [TakePedal('drive')],
+              },
+            ),
+          ),
+          isNot('pre'),
+        );
+        // Added to a board where all stop with the track, it stops too.
+        expect(
+          placementOf(
+            asked(
+              _track(
+                lanes: [
+                  [pre],
+                ],
+              ),
+              {
+                'track:2': const [TakePedal('new', look: 'Chorus')],
+              },
+            ),
+          ),
+          'pre',
+        );
+      },
+    );
+
     test('leaves the recording without its pedals only when one that came with '
         'it changes', () {
       final track = _track(
