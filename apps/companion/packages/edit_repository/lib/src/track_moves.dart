@@ -36,9 +36,9 @@ extension TrackMoves on TakeEdit {
   /// Puts [chains] on the track at [track]: every chain of it, as it is to be.
   /// Until [nameSound] says what they sound like, the track goes on as it was.
   ///
-  /// It does nothing to a track that was played live.
+  /// It does nothing to a track without a place at the console.
   TakeEdit setPedals(int track, PedalChains chains) => _change(track, (it) {
-    if (it.isLive || (it.pedals?.areIn(chains) ?? false)) return it;
+    if (it.place == null || (it.pedals?.areIn(chains) ?? false)) return it;
     return it.withPedals(
       TrackPedals(
         chains: chains,

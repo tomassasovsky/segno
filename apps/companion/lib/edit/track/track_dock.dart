@@ -40,8 +40,8 @@ class const TrackDock({
     final wide = context.isWide;
     final EditReady(:edit, :pedals, :isPedalsOpen) = ready;
     final own = edit.tracks[track];
-    final EditTrack(:name, :muted, :alone, :isLive) = own;
-    final isOpen = isPedalsOpen && !isLive;
+    final EditTrack(:name, :muted, :alone, :place) = own;
+    final isOpen = isPedalsOpen && place != null;
     // On a phone held sideways a note over the pedals leaves too little room
     // for them, and there is some beside the name.
     final isWaitingBeside =
@@ -57,8 +57,9 @@ class const TrackDock({
             onPressed: () => cubit.playAsPlayed(track),
           )
         : null;
-    // What was played live keeps its pedals.
-    final button = isLive
+    // Not every take has what is needed to change those of what was played
+    // live.
+    final button = place == null
         ? null
         : CompanionButton(
             icon: CompanionIcons.sounds,

@@ -112,11 +112,24 @@ void main() {
       await close(tester);
     });
 
-    testWidgets('has no pedals for a track that was played live', (
+    testWidgets('changes the pedals of a track that was played live', (
       tester,
     ) async {
       await open(tester);
       await tap(tester, find.bySemanticsLabel('Voice, ${l10n.editTrackLive}'));
+      expect(find.byType(TrackPedalBoard), findsOneWidget);
+
+      await tap(tester, pedal('Reverb'));
+      final chains = edits.saved.last.tracks[voice].pedals!.chains;
+      expect(chains.keys, ['input:0']);
+      expect(chains.values.single.map((it) => it.on), [null, false]);
+      await close(tester);
+    });
+
+    testWidgets('has no pedals for a live track that the console cannot make '
+        'again', (tester) async {
+      await open(tester);
+      await tap(tester, find.bySemanticsLabel('Lead, ${l10n.editTrackLive}'));
       expect(find.byType(TrackPedalBoard), findsNothing);
       expect(button(l10n.editPedals), findsNothing);
       await close(tester);

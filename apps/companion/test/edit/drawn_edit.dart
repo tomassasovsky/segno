@@ -33,7 +33,8 @@ LocalTake drawnTake({
 );
 
 /// The tracks of the drawing, with an x for each time round they sound in and
-/// an m where they were muted. The last two were played live.
+/// an m where they were muted. The last two were played live, and the console
+/// can make only the voice again.
 const Map<String, String> _drawn = {
   'Drums': '.xxxxxxxx.xx.',
   'Bass': '.xxxxxxxx.xx.',
@@ -84,6 +85,7 @@ TakeEdit drawnEdit({bool named = true}) {
         EditTrack(
           name: name,
           channel: index < _looped ? index : null,
+          input: index == voice ? 0 : null,
           lanes: [
             EditLane(
               files: ['$name.wav'],
