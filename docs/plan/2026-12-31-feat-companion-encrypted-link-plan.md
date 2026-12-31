@@ -38,7 +38,8 @@ paired with. The player still types six digits, on the same screens.
 
 - Pairing looks the same: six digits on the console, typed into the app.
 - The tablet has to be paired **once more** after the update, and "Let phones and tablets connect"
-  is off until it is turned on again. Songs, words, downloaded takes and edits stay in the app.
+  is off until it is turned on again. This work deletes nothing in the app: songs, words, downloaded
+  takes and edits stay.
 - Playing, faders and meters feel the same.
 - Copying a recording to the tablet may take longer. The measurement in phase 1 decides how much: a
   74 MB recording takes about 5 seconds at today's limit and about 9 seconds at half of it.
@@ -188,8 +189,12 @@ is showing a code. Anyone who can read the console's `/data` can read its key.
 
 They must pair again. The old record has no key, and the repository keeps no migrations, so the old
 record is not read. An app that is updated without a reinstall keeps its old entry until it pairs
-again, as for an erased console. SEG-367 changes the app's signing key, which makes the owner reinstall the app
-anyway. Do both before the owner's trial, and one new pairing covers both.
+again, as for an erased console.
+
+SEG-367 changes the app's signing key. Android then asks to remove the test app before the new one
+can be installed, and removing it deletes the songs, takes and edits kept in it. That comes from
+SEG-367, not from this work; the owner has to know it before either is installed. Do both at the same
+time, before the owner's trial, and one new pairing covers both.
 
 ## Cost
 
