@@ -117,7 +117,14 @@ void main() {
     ) async {
       await open(tester);
       await tap(tester, find.bySemanticsLabel('Voice, ${l10n.editTrackLive}'));
-      expect(find.byType(TrackPedalBoard), findsOneWidget);
+      final board = find.byType(TrackPedalBoard);
+      expect(board, findsOneWidget);
+      // It comes from the input, and not from a loop.
+      expect(
+        find.descendant(of: board, matching: find.text('Voice')),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.soundsLoop), findsNothing);
 
       await tap(tester, pedal('Reverb'));
       final chains = edits.saved.last.tracks[voice].pedals!.chains;
