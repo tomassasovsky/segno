@@ -27,6 +27,18 @@ List<Future<Object?> Function()> _calls(
     () => client
         .download(access, takeId: 'take-1', file: _file, to: '/tmp/x')
         .last,
+    () => client.takePedals(access, 'take-1', language: 'en'),
+    () => client.setTakePedals(
+      access,
+      'take-1',
+      track: 'track:0',
+      ask: const PedalsAsk({}),
+      language: 'en',
+    ),
+    () => client.remade(access, 'take-1', track: 'track:0', name: 'a'),
+    () => client
+        .remadePiece(access, 'take-1', track: 'track:0', name: 'a', piece: 0)
+        .last,
   ];
 }
 
@@ -77,7 +89,13 @@ void main() {
 
   group(RoutingConsoleLinkClient, () {
     test('sends every call to the client of its address', () async {
-      final socket = FakeConsoleLinkClient(name: 'socket');
+      final socket = FakeConsoleLinkClient(name: 'socket')
+        ..pedals = const TakePedalsReply({
+          'track:0': TakeBoard(
+            board: BoardInfo(sound: BoardSound(changed: false), runs: []),
+            knobs: KnobsInfo({}),
+          ),
+        });
       final pretend = FakeConsoleLinkClient(name: 'pretend');
       final client = RoutingConsoleLinkClient(socket: socket, pretend: pretend);
 

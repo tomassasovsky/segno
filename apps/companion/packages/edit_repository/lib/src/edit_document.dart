@@ -1,8 +1,9 @@
 import 'package:edit_repository/src/edit_source.dart';
 import 'package:edit_repository/src/take_edit.dart';
+import 'package:edit_repository/src/track_pedals.dart';
 
 /// The version this app writes, and the only one it reads.
-const int editDocumentVersion = 1;
+const int editDocumentVersion = 2;
 
 /// The document of [edit]. The folder of the take is not in it: it is another
 /// one after an update of the app.
@@ -19,8 +20,10 @@ Map<String, Object?> editToJson(TakeEdit edit) => {
         'name': track.name,
         'channel': ?track.channel,
         'heard': ?track.heard,
+        if (track.pedals case final pedals?) 'pedals': _pedalsToJson(pedals),
         'level': track.level,
         'pan': track.pan,
+        'remadePan': track.remadePan,
         'late': track.late,
         'muted': track.muted,
         'alone': track.alone,
@@ -41,6 +44,32 @@ Map<String, Object?> editToJson(TakeEdit edit) => {
         'cells': [for (final cell in column.cells) _cellToJson(cell)],
       },
   ],
+};
+
+Map<String, Object?> _pedalsToJson(TrackPedals pedals) => {
+  'chains': {
+    for (final MapEntry(key: chain, :value) in pedals.chains.entries)
+      chain: [
+        for (final EditPedal(:slot, :look, :on, :values) in value)
+          {
+            'slot': slot,
+            'look': ?look,
+            'on': ?on,
+            if (values.isNotEmpty)
+              'values': {
+                for (final MapEntry(key: control, :value) in values.entries)
+                  '$control': value,
+              },
+          },
+      ],
+  },
+  if (pedals.sound case final sound?) 'sound': _soundToJson(sound),
+  'before': pedals.before.map(_soundToJson).toList(),
+};
+
+Map<String, Object?> _soundToJson(RemadeSound sound) => {
+  'played': sound.played,
+  'unmuted': sound.unmuted,
 };
 
 // A long take has thousands of these, so it says only what is not usual.
@@ -86,12 +115,51 @@ EditTrack _track(Object? value) {
     name: _as(json['name']),
     channel: _as(json['channel']),
     heard: _as(json['heard']),
+    pedals: json['pedals'] == null ? null : _pedals(json['pedals']),
     level: _number(json['level']),
     pan: _number(json['pan']),
+    remadePan: _number(json['remadePan']),
     late: _as(json['late']),
     muted: _as(json['muted']),
     alone: _as(json['alone']),
     lanes: _list(json['lanes'], _lane),
+  );
+}
+
+TrackPedals _pedals(Object? value) {
+  final json = _as<Map<String, Object?>>(value);
+  return TrackPedals(
+    chains: {
+      for (final MapEntry(key: chain, :value) in _as<Map<String, Object?>>(
+        json['chains'],
+      ).entries)
+        chain: _list(value, _pedal),
+    },
+    sound: json['sound'] == null ? null : _sound(json['sound']),
+    before: _list(json['before'], _sound),
+  );
+}
+
+EditPedal _pedal(Object? value) {
+  final json = _as<Map<String, Object?>>(value);
+  return EditPedal(
+    _as(json['slot']),
+    look: _as(json['look']),
+    on: _as(json['on']),
+    values: {
+      for (final MapEntry(key: control, :value) in _as<Map<String, Object?>>(
+        json['values'] ?? const <String, Object?>{},
+      ).entries)
+        int.parse(control): _number(value),
+    },
+  );
+}
+
+RemadeSound _sound(Object? value) {
+  final json = _as<Map<String, Object?>>(value);
+  return RemadeSound(
+    played: _as(json['played']),
+    unmuted: _as(json['unmuted']),
   );
 }
 

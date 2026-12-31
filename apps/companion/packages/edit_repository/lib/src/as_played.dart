@@ -222,6 +222,8 @@ EditTrack _trackOf(
     channel: channel,
     level: level,
     pan: pan,
+    // The console leaves out the place that they all have.
+    remadePan: (track?.pan ?? 0) - pan,
   );
 }
 

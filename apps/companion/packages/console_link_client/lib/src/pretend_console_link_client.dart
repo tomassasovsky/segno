@@ -10,6 +10,7 @@ import 'package:console_link_client/src/link_exception.dart';
 import 'package:console_link_client/src/part_file.dart';
 import 'package:console_link_client/src/pretend_console.dart';
 import 'package:console_link_client/src/pretend_console_link.dart';
+import 'package:console_link_client/src/pretend_take_pedals.dart';
 import 'package:console_link_client/src/pretend_takes.dart';
 
 /// How much of a file comes at once, as from the real console.
@@ -34,6 +35,7 @@ class PretendConsoleLinkClient implements ConsoleLinkClient {
   );
   late final String _boot = 'boot-${_now()}';
   final PretendTakeFiles _takes = PretendTakeFiles();
+  late final PretendTakePedals _pedals = PretendTakePedals(now: _now);
   PretendConsoleLink? _link;
   bool _silent = false;
 
@@ -161,8 +163,46 @@ class PretendConsoleLinkClient implements ConsoleLinkClient {
     stop: () {},
   );
 
-  /// The rest of a file. Each chunk is an answer of its own, so that the link
-  /// can fail in between.
+  @override
+  Future<TakePedalsReply> takePedals(
+    ConsoleAccess access,
+    String takeId, {
+    required String language,
+  }) => _answer(() => _pedals.of(takeId, language: language));
+
+  @override
+  Future<TakeBoard> setTakePedals(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required PedalsAsk ask,
+    required String language,
+  }) => _answer(() => _pedals.change(takeId, track, ask, language: language));
+
+  @override
+  Future<RemadeReply> remade(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required String name,
+  }) => _answer(() => _pedals.remade(takeId, track, name));
+
+  @override
+  Stream<List<int>> remadePiece(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required String name,
+    required int piece,
+  }) async* {
+    yield* _chunksOf(
+      await _answer(() => _pedals.piece(takeId, track, name, piece)),
+      0,
+    );
+  }
+
+  /// The rest of a file or of a piece. Each chunk is an answer of its own, so
+  /// that the link can fail in between.
   Stream<List<int>> _chunksOf(Uint8List bytes, int from) async* {
     for (var at = from; at < bytes.length; at += _chunk) {
       yield await _answer(

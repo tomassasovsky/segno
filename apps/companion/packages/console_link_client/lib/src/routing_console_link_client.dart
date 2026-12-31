@@ -51,4 +51,41 @@ class RoutingConsoleLinkClient implements ConsoleLinkClient {
     required String to,
   }) =>
       _at(access.address).download(access, takeId: takeId, file: file, to: to);
+
+  @override
+  Future<TakePedalsReply> takePedals(
+    ConsoleAccess access,
+    String takeId, {
+    required String language,
+  }) => _at(access.address).takePedals(access, takeId, language: language);
+
+  @override
+  Future<TakeBoard> setTakePedals(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required PedalsAsk ask,
+    required String language,
+  }) => _at(
+    access.address,
+  ).setTakePedals(access, takeId, track: track, ask: ask, language: language);
+
+  @override
+  Future<RemadeReply> remade(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required String name,
+  }) => _at(access.address).remade(access, takeId, track: track, name: name);
+
+  @override
+  Stream<List<int>> remadePiece(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required String name,
+    required int piece,
+  }) =>
+      _at(access.address)
+          .remadePiece(access, takeId, track: track, name: name, piece: piece);
 }

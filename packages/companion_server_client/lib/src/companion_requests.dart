@@ -3,6 +3,9 @@ import 'package:companion_server_client/src/served_take.dart';
 
 /// Who answers what devices ask the server. The server knows the protocol and
 /// no rule: who may connect and what may be read is decided here.
+///
+/// The ids and the names come from the device: look them up, and never make a
+/// path of one.
 abstract interface class CompanionRequests {
   /// Says who the console is.
   HelloReply hello();
@@ -26,6 +29,45 @@ abstract interface class CompanionRequests {
 
   /// The picture of a take.
   Future<PeaksReply> peaks(String takeId);
+
+  /// The pedals of a take with their texts in [language], or null when there is
+  /// no such take.
+  Future<TakePedalsReply?> takePedals(
+    String takeId, {
+    required String language,
+  });
+
+  /// The board of [track], a `BoardPlace.text`, with the pedals of [ask]. Null
+  /// when there is no such take or track.
+  ///
+  /// Throws: a [CompanionFormatException] for an [ask] that makes no sense. The
+  /// server answers `badMessage`.
+  Future<TakeBoard?> setTakePedals(
+    String takeId,
+    String track,
+    PedalsAsk ask, {
+    required String language,
+  });
+
+  /// How far the remade sound [name] of [track] is, or null when there is no
+  /// such take. It puts the sound in the queue, and is not asked while
+  /// downloads wait.
+  Future<RemadeReply?> remade(
+    String takeId,
+    String track,
+    String name, {
+    required String deviceId,
+  });
+
+  /// Where the frames of [piece] of a remade sound are, or null when it is not
+  /// ready.
+  Future<RemadePiece?> remadePiece(
+    String takeId,
+    String track,
+    String name,
+    int piece, {
+    required String deviceId,
+  });
 
   /// Whether downloads wait: true while the console records a take. It says
   /// how things are now to each new listener.
