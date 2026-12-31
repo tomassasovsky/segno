@@ -1,4 +1,5 @@
 import 'package:edit_repository/src/edit_source.dart';
+import 'package:edit_repository/src/track_pedals.dart';
 import 'package:equatable/equatable.dart';
 
 /// A take laid out as columns, one for each time round the loop, by tracks,
@@ -92,8 +93,10 @@ class EditTrack extends Equatable {
     required this.lanes,
     this.heard,
     this.channel,
+    this.pedals,
     this.level = 1,
     this.pan = 0,
+    this.remadePan = 0,
     this.late = 0,
     this.muted = false,
     this.alone = false,
@@ -113,12 +116,20 @@ class EditTrack extends Equatable {
   /// The looper track it was, from 0, or null for one that was played live.
   final int? channel;
 
+  /// The pedals that the player put on it, or null for those it was recorded
+  /// with.
+  final TrackPedals? pedals;
+
   /// How loud it is: 1 is as it was recorded.
   final double level;
 
   /// Its place from -1 (left) to 1 (right). Each lane is beside it by its own
   /// [EditLane.pan].
   final double pan;
+
+  /// Where a remade sound of it is beside [pan], as the [EditLane.pan] of a
+  /// lane. The places of its lanes are in that sound when they are apart.
+  final double remadePan;
 
   /// How many frames later it sounds than it was played. Less than 0 is
   /// earlier.
@@ -132,6 +143,10 @@ class EditTrack extends Equatable {
 
   /// Whether it was played live. A loop comes round again, and this does not.
   bool get isLive => channel == null;
+
+  /// What the console calls it, or null for one that was played live: its
+  /// pedals cannot be changed.
+  String? get place => channel == null ? null : 'track:$channel';
 
   /// What it sounds from, together: [heard], or its lanes without that. For a
   /// cell that is dry it is the [EditLane.dry] of the lanes.
@@ -149,13 +164,34 @@ class EditTrack extends Equatable {
     int? late,
     bool? muted,
     bool? alone,
+  }) => _with(
+    pedals: pedals,
+    level: level,
+    pan: pan,
+    late: late,
+    muted: muted,
+    alone: alone,
+  );
+
+  /// This track with [pedals].
+  EditTrack withPedals(TrackPedals? pedals) => _with(pedals: pedals);
+
+  EditTrack _with({
+    required TrackPedals? pedals,
+    double? level,
+    double? pan,
+    int? late,
+    bool? muted,
+    bool? alone,
   }) => EditTrack(
     name: name,
     lanes: lanes,
     heard: heard,
     channel: channel,
+    pedals: pedals,
     level: level ?? this.level,
     pan: pan ?? this.pan,
+    remadePan: remadePan,
     late: late ?? this.late,
     muted: muted ?? this.muted,
     alone: alone ?? this.alone,
@@ -167,8 +203,10 @@ class EditTrack extends Equatable {
     lanes,
     heard,
     channel,
+    pedals,
     level,
     pan,
+    remadePan,
     late,
     muted,
     alone,

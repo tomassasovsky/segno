@@ -5,8 +5,10 @@ import 'dart:typed_data';
 import 'package:edit_repository/src/edit_run.dart';
 import 'package:edit_repository/src/edit_sound.dart';
 import 'package:edit_repository/src/edit_source.dart';
+import 'package:edit_repository/src/missing_sound.dart';
 import 'package:edit_repository/src/mixdown.dart';
 import 'package:edit_repository/src/recording.dart';
+import 'package:edit_repository/src/remade_sound.dart';
 import 'package:edit_repository/src/take_edit.dart';
 
 /// Files to write of an edit. It works without waiting, so [write] is for an
@@ -69,9 +71,15 @@ class MixdownJob {
   /// Writes the files of [paths] as [unfinished] ones, and tells [onProgress]
   /// how much is done.
   ///
-  /// Throws: an [EditSourceException] when a file of the take is not there, and
-  /// a [MixdownException] when they cannot be written.
+  /// Throws: a [MissingSoundException] when a track that is heard has changed
+  /// pedals whose sound is not whole here, an [EditSourceException] when a file
+  /// of the take is not there, and a [MixdownException] when they cannot be
+  /// written.
   void write(void Function(double progress) onProgress) {
+    final missing = missingSoundsOf(edit)
+        .where((sound) => isHeard(edit, sound.track))
+        .toList();
+    if (missing.isNotEmpty) throw MissingSoundException(missing);
     final length = edit.length;
     final outputs = <_Output>[];
     try {
@@ -122,15 +130,16 @@ class _TrackSound {
     for (final dry in [false, true]) {
       final runs = sounds.where((run) => run.dry == dry).toList();
       if (runs.isEmpty) continue;
-      for (final lane in dry ? lanes : wet) {
+      final remade = remadeLane(edit, track, dry: dry);
+      for (final lane in remade != null ? [remade] : (dry ? lanes : wet)) {
         final place = switch (isPlaced) {
           true => (pan + lane.pan).clamp(-1.0, 1.0),
           // The places of the lanes are in what was heard, so they are in what
           // is brought in beside it.
-          false => dry && heard != null ? lane.pan : 0.0,
+          false => dry && heard != null && remade == null ? lane.pan : 0.0,
         };
         final far = math.cos(place.abs() * math.pi / 2);
-        final files = dry ? [?lane.dry] : lane.files;
+        final files = dry && remade == null ? [?lane.dry] : lane.files;
         if (files.isEmpty) throw EditSourceException(edit.source.takeId);
         opened.add((
           recording: Recording.open(edit, files),

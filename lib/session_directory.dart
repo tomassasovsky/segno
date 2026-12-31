@@ -30,6 +30,11 @@ Future<String> defaultPresetsRoot() async =>
 Future<String> defaultPresetIndex() async =>
     '${await _documentsDirectory()}/presets-index.json';
 
+/// Resolves the app's cache folder: files it can make again, on Internal and
+/// out of the player's documents.
+Future<String> defaultCacheRoot() async =>
+    (await getApplicationCacheDirectory()).path;
+
 /// The documents folder. On Linux it is read from the XDG user-dirs file
 /// directly: `path_provider` would start `xdg-user-dir`, a fork of the app
 /// (#1367).

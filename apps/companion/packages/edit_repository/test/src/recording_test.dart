@@ -72,12 +72,34 @@ void main() {
     });
 
     test('read says when a file cannot be read any more', () {
-      final recording = Recording.open(edit, ['a.wav'])..close();
+      final recording = Recording.open(edit, ['a.wav']);
+      File('${source.folder}/a.wav').deleteSync();
 
       expect(
         () => recording.read(0, 2, Float64List(2), Float64List(2)),
         throwsA(isA<EditSourceException>()),
       );
+    });
+
+    test('read keeps only the file open that it reads from', () {
+      final names = [for (var piece = 0; piece < 300; piece++) '$piece.wav'];
+      for (final (piece, name) in names.indexed) {
+        writeWav('${source.folder}/$name', [piece / 1000, piece / 1000]);
+      }
+      int open() => Directory('/dev/fd').listSync().length;
+      final before = open();
+      final recording = Recording.open(edit, names);
+      final left = Float64List(2);
+      expect(open(), before);
+
+      for (final piece in [0, 299, 12]) {
+        recording.read(piece * 2, 2, left, Float64List(2));
+        expectSamples(left, [piece / 1000, piece / 1000], slack: 1e-6);
+        expect(open(), before + 1);
+      }
+      recording.close();
+
+      expect(open(), before);
     });
   });
 }

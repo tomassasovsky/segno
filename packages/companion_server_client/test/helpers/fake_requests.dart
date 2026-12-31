@@ -15,6 +15,22 @@ class FakeRequests implements CompanionRequests {
 
   /// Its takes, by their ids.
   final Map<String, ServedTake> takes = {};
+
+  /// The pedals of every take of [takes], and the board that every ask gets.
+  TakePedalsReply? pedals;
+  TakeBoard? board;
+
+  /// What it was asked about pedals, and what it throws for an ask.
+  final List<Object?> pedalAsks = [];
+  CompanionFormatException? pedalsRefusal;
+
+  /// How far every remade sound is, and its pieces.
+  RemadeReply? remadeReply;
+  final Map<int, RemadePiece> pieces = {};
+
+  /// What it was asked about remade sounds.
+  final List<Object?> remadeAsks = [];
+  void Function()? onPiece;
   PeaksReply peaksReply = const PeaksRefused(RouteReason.notFound);
 
   /// What every question throws, when it is set.
@@ -95,6 +111,51 @@ class FakeRequests implements CompanionRequests {
 
   @override
   Future<PeaksReply> peaks(String takeId) async => peaksReply;
+
+  @override
+  Future<TakePedalsReply?> takePedals(
+    String takeId, {
+    required String language,
+  }) async {
+    pedalAsks.add((takeId, language));
+    return pedals;
+  }
+
+  @override
+  Future<TakeBoard?> setTakePedals(
+    String takeId,
+    String track,
+    PedalsAsk ask, {
+    required String language,
+  }) async {
+    pedalAsks.add((takeId, track, ask, language));
+    if (pedalsRefusal case final refusal?) throw refusal;
+    return board;
+  }
+
+  @override
+  Future<RemadeReply?> remade(
+    String takeId,
+    String track,
+    String name, {
+    required String deviceId,
+  }) async {
+    remadeAsks.add((takeId, track, name, deviceId));
+    return remadeReply;
+  }
+
+  @override
+  Future<RemadePiece?> remadePiece(
+    String takeId,
+    String track,
+    String name,
+    int piece, {
+    required String deviceId,
+  }) async {
+    remadeAsks.add((takeId, track, name, piece, deviceId));
+    onPiece?.call();
+    return pieces[piece];
+  }
 
   @override
   Stream<bool> get downloadsPaused async* {
