@@ -96,6 +96,7 @@ void main() {
         final gate = rig.server.gate = Completer();
         unawaited(rig.repository.load());
         rig.repository.attach(rig.console);
+        rig.settle();
         unawaited(rig.repository.setEnabled(enabled: true));
         rig.settle();
         expect(rig.server.requests, isNull);
