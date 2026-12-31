@@ -82,7 +82,11 @@ flutter run --flavor development -t lib/main_development.dart
 
 ## Build it for iOS
 
-You need a Mac. This has not been built or run yet.
+You need a Mac with Xcode, and the iOS platform in it: Xcode, **Settings**,
+**Components**. Without it Xcode offers no device and no simulator, and
+`flutter build ios` says "No Xcode build settings have been found".
+
+The app has run in the simulator, but not on a device yet.
 
 1. Get the packages:
 
