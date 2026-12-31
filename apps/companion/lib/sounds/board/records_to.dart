@@ -1,4 +1,5 @@
 import 'package:companion/l10n/l10n.dart';
+import 'package:companion/pedals/board/board_speaker.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/foundation.dart';
@@ -16,9 +17,12 @@ class const RecordsTo({required final Color color, super.key})
   static const double _top = 10;
   static const double _inside = 7;
 
-  /// The height it takes for [tracks] with a [caption] that high.
-  static double heightFor(int tracks, {required double caption}) =>
-      _top + _inside * 2 + caption + (tracks / _across).ceil() * _square;
+  /// The height it takes for that many [tracks].
+  static double heightOf(BuildContext context, {required int tracks}) =>
+      _top +
+      _inside * 2 +
+      SpeakerSizes.lineOf(context, context.type.caption) +
+      (tracks / _across).ceil() * _square;
 
   @override
   Widget build(BuildContext context) {

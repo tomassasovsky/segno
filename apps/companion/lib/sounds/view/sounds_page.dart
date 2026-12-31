@@ -5,9 +5,9 @@ import 'package:companion/playing/playing.dart';
 import 'package:companion/sounds/board/sound_board.dart';
 import 'package:companion/sounds/cubit/levels_cubit.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
-import 'package:companion/sounds/dialogs/add_pedal_dialog.dart';
-import 'package:companion/sounds/dialogs/knobs_dialog.dart';
 import 'package:companion/sounds/dialogs/show_sounds_dialog.dart';
+import 'package:companion/sounds/dialogs/sounds_add_pedal_dialog.dart';
+import 'package:companion/sounds/dialogs/sounds_knobs_dialog.dart';
 import 'package:companion/sounds/view/board_note.dart';
 import 'package:companion/sounds/view/sounds_header.dart';
 import 'package:companion/sounds/view/sounds_strip.dart';
@@ -112,11 +112,11 @@ class const _Board() extends StatelessWidget {
     );
     return SoundBoard(
       onAdd: hasPedals
-          ? () => showSoundsDialog(context, const AddPedalDialog())
+          ? () => showSoundsDialog(context, const SoundsAddPedalDialog())
           : null,
       onAllKnobs: (pedal) => showSoundsDialog(
         context,
-        KnobsDialog(pedal: pedal),
+        SoundsKnobsDialog(pedal: pedal),
         // Somebody can take it off on the console.
         staysWhile: (state) =>
             state.board == null || state.pedalIn(pedal.slot) != null,
