@@ -121,9 +121,15 @@ void main() {
         expect(await change('track:0'), board);
       });
 
-      test('are null when the console does not give them', () async {
-        expect(await change('track:9'), isNull);
+      test('are refused when the console cannot have them', () async {
+        final refused = throwsA(isA<PedalsRefusedException>());
+        await expectLater(change('track:9'), refused);
+        console.refusal = const BadReply();
+        await expectLater(change('track:0'), refused);
+        expect('${const PedalsRefusedException()}', 'PedalsRefusedException');
+      });
 
+      test('are null when the console cannot be asked', () async {
         console.refusal = const NoConsole();
         expect(await pedals(), isNull);
         expect(await change('track:0'), isNull);

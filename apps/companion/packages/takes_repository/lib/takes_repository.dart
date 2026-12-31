@@ -9,6 +9,7 @@ export 'package:take_player_client/take_player_client.dart'
 
 export 'src/known_pedals.dart';
 export 'src/local_take.dart';
+export 'src/pedals_refused_exception.dart';
 export 'src/remade_progress.dart';
 export 'src/remade_sounds.dart' show RemadeFetch;
 export 'src/take_download.dart';

@@ -8,6 +8,7 @@ import 'package:share_client/share_client.dart';
 import 'package:take_player_client/take_player_client.dart';
 import 'package:takes_repository/src/known_pedals.dart';
 import 'package:takes_repository/src/local_take.dart';
+import 'package:takes_repository/src/pedals_refused_exception.dart';
 import 'package:takes_repository/src/remade_sounds.dart';
 import 'package:takes_repository/src/take_download.dart';
 import 'package:takes_repository/src/take_downloader.dart';
@@ -157,8 +158,10 @@ class TakesRepository {
   }
 
   /// The board of [track] with the pedals of [chains], which has every chain of
-  /// the board. What to give [fetchRemade] to hear them is in it. Null as with
-  /// [pedals]. The take stays as it is.
+  /// the board. What to give [fetchRemade] to hear them is in it. Null when the
+  /// console cannot be asked now. The take stays as it is.
+  ///
+  /// Throws: a [PedalsRefusedException] when the console does not do it.
   Future<TakeBoard?> changePedals(
     String takeId, {
     required ConsoleAccess access,
@@ -174,6 +177,10 @@ class TakesRepository {
         ask: PedalsAsk(chains),
         language: language,
       );
+    } on NotFound {
+      throw const PedalsRefusedException();
+    } on BadReply {
+      throw const PedalsRefusedException();
     } on LinkException {
       return null;
     }
