@@ -10,12 +10,12 @@ let held=still,seen=true;const hold=v=>{held=v;$('hold').classList.toggle('held'
 // from here only play() starts it: a new source must not undo the visitor's pause
 film.autoplay=false;$('hold').hidden=false;if(still)hold(true)
 // every picture of the page first, then Dash and the film: nobody scrolls to an empty part
-let hop='',there=false;const dash=$('dash');const pictures=[...document.images].map(i=>i.decode().catch(()=>{}));
+let hop='',there=false,danced;const dance=new Promise(r=>danced=r),get=u=>fetch(u).then(r=>r.ok?r.blob():Promise.reject()).then(b=>URL.createObjectURL(b));const dash=$('dash');const pictures=[...document.images].map(i=>i.decode().catch(()=>{}));
 Promise.race([Promise.all(pictures),new Promise(r=>setTimeout(r,4000))]).then(()=>{pick();tall.addEventListener('change',pick);
   film.addEventListener('canplaythrough',more,{once:true});setTimeout(more,8000);
-  if(!still)fetch('img/dash.webp?v=98048304').then(r=>r.ok?r.blob():null).then(b=>{if(b&&!there){hop=URL.createObjectURL(b);dash.style.visibility='hidden'}}).catch(()=>{})});
-// then the song and the pedal sounds, so that a press starts them at once
-let asked=false;const more=()=>{if(asked)return;asked=true;tune();song.preload='auto';Object.values(pedals).concat($('loop')).forEach(b=>sound(b.dataset.fx||'plain'))};
+  if(!still)get('img/dash.webp?v=7680f23d').then(u=>{if(!there){hop=u;dash.style.visibility='hidden'}}).catch(()=>{})});
+// then Dash's dance, the song and the pedal sounds, so that a press starts them at once
+let asked=false,after=false;const more=()=>{if(!after&&!still)get('img/dash-dance.webp?v=cce34784').then(danced).catch(()=>{});after=true;if(asked)return;asked=true;tune();song.preload='auto';Object.values(pedals).concat($('loop')).forEach(b=>sound(b.dataset.fx||'plain'))};
 $('hold').onclick=()=>hold(!held);
 new IntersectionObserver(e=>{seen=e[0].isIntersecting;if(!held&&film.src)seen?play():film.pause()},{threshold:.15}).observe($('top'));
 // Safari stops the film while the page is covered
@@ -54,8 +54,11 @@ if(!still)document.querySelectorAll('main>section:not(.tour,.hear)').forEach(par
   items.forEach((e,i)=>{e.classList.add('a');e.style.setProperty('--d',i*70+'ms')});
   part.querySelectorAll('.two,.devices,.map,.board').forEach(e=>e.classList.add('pic'));
   new IntersectionObserver(es=>{const e=es.at(-1),r=e.intersectionRatio;if(r>=.4||e.intersectionRect.height>=innerHeight*.4)part.classList.add('in');else if(!r)part.classList.remove('in')},{threshold:[0,.05,.1,.2,.3,.4]}).observe(part)});
-// Dash hops in when the visitor gets there, waves and stays; the still picture stands there if the hop is not loaded yet
-new IntersectionObserver((es,o)=>{if(!es[0].isIntersecting)return;o.disconnect();there=true;if(!hop)return;dash.onload=()=>{dash.style.visibility=''};dash.src=hop},{threshold:.3}).observe(dash);
+// Dash hops in when the visitor gets there, waves, and dances for as long as they stay
+const HOP=3334; // milliseconds
+const move=()=>dance.then(u=>{dash.src=u}); // the still picture is the dance's first, and the hop ends on it
+new IntersectionObserver((es,o)=>{if(!es[0].isIntersecting)return;o.disconnect();there=true;if(!hop)return move();
+  dash.onload=()=>{dash.onload=null;dash.style.visibility='';setTimeout(move,HOP)};dash.src=hop},{threshold:.3}).observe(dash);
 // one swipe or push of the wheel moves one part; touch and keys use the browser's own snapping
 const parts=[...document.querySelectorAll('main>section')],low=matchMedia('(max-height:620px)');
 const here=()=>parts.reduce((a,p,i)=>Math.abs(p.getBoundingClientRect().top)<Math.abs(parts[a].getBoundingClientRect().top)?i:a,0);
