@@ -7,13 +7,16 @@ const pick=()=>{const at=film.currentTime||0;film.src=tall.matches?'/media/tour-
 // a browser that refuses to start it (a phone saving power) gets the play button
 const play=()=>film.play().catch(e=>{if(e.name==='NotAllowedError')hold(true)});
 let held=still,seen=true;const hold=v=>{held=v;$('hold').classList.toggle('held',v);$('hold').setAttribute('aria-label',v?'Play the film':'Pause the film');v?film.pause():play()};
-$('hold').hidden=false;if(still){film.autoplay=false;hold(true)}
+// from here only play() starts it: a new source must not undo the visitor's pause
+film.autoplay=false;$('hold').hidden=false;if(still)hold(true)
 // every picture of the page first, then Dash and the film: nobody scrolls to an empty part
 let hop='',there=false;const dash=$('dash');const pictures=[...document.images].map(i=>i.decode().catch(()=>{}));
 Promise.race([Promise.all(pictures),new Promise(r=>setTimeout(r,4000))]).then(()=>{pick();tall.addEventListener('change',pick);
   if(!still)fetch('/img/dash.webp?v=98048304').then(r=>r.ok?r.blob():null).then(b=>{if(b&&!there){hop=URL.createObjectURL(b);dash.style.visibility='hidden'}}).catch(()=>{})});
 $('hold').onclick=()=>hold(!held);
 new IntersectionObserver(e=>{seen=e[0].isIntersecting;if(!held&&film.src)seen?play():film.pause()},{threshold:.15}).observe($('top'));
+// Safari stops the film while the page is covered
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!held&&seen&&film.src)play()});
 let was=-1;(function tick(){requestAnimationFrame(tick);if(!seen)return;const t=film.currentTime;let k=0;while(k+1<LINES.length&&LINES[k+1][0]<=t)k++;
   if(k!==was){was=k;lines.forEach((l,i)=>{l.classList.toggle('on',i===k);l.setAttribute('aria-hidden',i!==k)})}
 })();
