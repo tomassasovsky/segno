@@ -68,7 +68,7 @@ class TrackRemake {
 
   /// Another number whenever the engine makes another sound out of the same
   /// pedals: what somebody kept of the old one is not taken for the new.
-  static const _render = 1;
+  static const _render = 2;
 
   /// The looper track.
   final int channel;
