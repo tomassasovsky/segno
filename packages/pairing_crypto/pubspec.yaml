@@ -13,8 +13,15 @@ environment:
 dependencies:
   # Exact: the package is experimental and changes without notice.
   boring: 0.6.0
+  equatable: ^3.0.0
   ffi: ^2.1.3
 
 dev_dependencies:
   test: ^1.25.0
   very_good_analysis: ^11.0.0
+
+flutter:
+  # An app shows it in its open source notices. The library has BoringSSL in
+  # it, and boring's own LICENSE does not name that.
+  licenses:
+    - third_party/boringssl/LICENSE

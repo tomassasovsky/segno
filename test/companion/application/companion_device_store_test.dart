@@ -22,7 +22,10 @@ void main() {
     test('finds the devices again after a restart', () async {
       final settings = CompanionSettings(
         enabled: true,
-        consoleId: 'c0',
+        certificate: const ConsoleCertificate(
+          pem: 'certificate',
+          privateKeyPem: 'key',
+        ),
         devices: [pairedDevice('a', name: 'Tablet')],
       );
       await subject().save(settings);

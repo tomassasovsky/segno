@@ -138,9 +138,8 @@ Future<SettingsRepository> companionSettings({
   FakeKeyValueStore? store,
 }) async {
   final settings = SettingsRepository(store: store ?? FakeKeyValueStore());
-  await SettingsCompanionDeviceStore(settings).save(
-    CompanionSettings(enabled: enabled, consoleId: 'c0', devices: devices),
-  );
+  await SettingsCompanionDeviceStore(settings)
+      .save(CompanionSettings(enabled: enabled, devices: devices));
   return settings;
 }
 

@@ -9,6 +9,14 @@ import '../helpers/rig.dart';
 
 void main() {
   group('$CompanionRepository server', () {
+    late ConsoleCertificate certificate;
+    late String id;
+
+    setUp(() {
+      certificate = ConsoleCertificate.generate();
+      id = consoleIdOf(certificate.der);
+    });
+
     test('opens no port until the player turns it on', () {
       inFakeTime((rig) {
         unawaited(rig.repository.load());
@@ -31,9 +39,9 @@ void main() {
       () {
         for (final consoleFirst in [true, false]) {
           inFakeTime((rig) {
-            rig.store.saved = const CompanionSettings(
+            rig.store.saved = CompanionSettings(
               enabled: true,
-              consoleId: 'c0',
+              certificate: certificate,
             );
             void attach() => rig.repository.attach(rig.console);
             if (consoleFirst) attach();
@@ -46,26 +54,54 @@ void main() {
               rig.settle();
             }
             expect(rig.state.status, CompanionStatus.on);
-            expect(rig.requests.hello().consoleId, 'c0');
+            expect(rig.requests.hello().consoleId, id);
           });
         }
       },
     );
 
-    test('makes its id once and keeps it', () {
+    test('makes its certificate once and goes by its fingerprint', () {
       late String id;
       late CompanionSettings saved;
       inFakeTime((rig) {
         rig.start();
         id = rig.requests.hello().consoleId;
         saved = rig.store.saved;
-        expect(id, matches(RegExp(r'^[0-9a-f]{32}$')));
+        expect(id, consoleIdOf(saved.certificate!.der));
         expect(rig.requests.hello().consoleName, 'Segno');
+        expect((rig.online().got.first as Welcome).consoleId, id);
+        rig.repository.openPairing();
+        rig.wait(1000);
+        expect((rig.pair(installId: 'phone') as PairAccepted).consoleId, id);
       });
       inFakeTime((rig) {
         rig.store.saved = saved;
         rig.start();
         expect(rig.requests.hello().consoleId, id);
+      });
+    });
+
+    test('makes no certificate while it was never turned on', () {
+      inFakeTime((rig) {
+        unawaited(rig.repository.load());
+        rig.repository.attach(rig.console);
+        unawaited(rig.repository.setEnabled(enabled: false));
+        rig.settle();
+        expect(rig.store.saved.certificate, isNull);
+      });
+    });
+
+    test('has its certificate saved before a device can reach it', () {
+      inFakeTime((rig) {
+        final gate = rig.server.gate = Completer();
+        unawaited(rig.repository.load());
+        rig.repository.attach(rig.console);
+        unawaited(rig.repository.setEnabled(enabled: true));
+        rig.settle();
+        expect(rig.server.requests, isNull);
+        expect(rig.store.saved.certificate, isNotNull);
+        gate.complete();
+        rig.settle();
       });
     });
 
@@ -187,7 +223,10 @@ void main() {
         pairedAt: DateTime(2026),
         tokenHash: 'hash',
       );
-      final saved = CompanionSettings(consoleId: 'c0', devices: [phone]);
+      final saved = CompanionSettings(
+        certificate: certificate,
+        devices: [phone],
+      );
       inFakeTime((rig) {
         rig.store
           ..saved = saved
@@ -206,9 +245,9 @@ void main() {
         unawaited(rig.repository.setEnabled(enabled: true));
         rig.settle();
         expect(rig.state.status, CompanionStatus.on);
-        expect(rig.requests.hello().consoleId, 'c0');
+        expect(rig.requests.hello().consoleId, id);
         final tablet = rig.paired();
-        expect(rig.store.saved.consoleId, 'c0');
+        expect(rig.store.saved.certificate, certificate);
         expect(
           [for (final device in rig.store.saved.devices) device.id],
           ['p', tablet],
@@ -219,7 +258,7 @@ void main() {
     test('stays off when turned off before they could be read', () {
       inFakeTime((rig) {
         rig.store
-          ..saved = const CompanionSettings(enabled: true, consoleId: 'c0')
+          ..saved = CompanionSettings(enabled: true, certificate: certificate)
           ..failure = Exception('disk');
         unawaited(rig.repository.load());
         rig.repository.attach(rig.console);
@@ -229,7 +268,7 @@ void main() {
         unawaited(rig.repository.setEnabled(enabled: false));
         rig.settle();
         expect(rig.state.status, CompanionStatus.off);
-        expect(rig.store.saved, const CompanionSettings(consoleId: 'c0'));
+        expect(rig.store.saved, CompanionSettings(certificate: certificate));
       });
     });
 
