@@ -1094,9 +1094,10 @@ class StorageRepository implements ActiveOperationSource {
     if (read == null) return const [];
     String name(String path) => path.substring(path.lastIndexOf('/') + 1);
     final found = <String>[];
+    var mayBePulled = false;
     try {
       final folders = [Directory(_mountedPath(generation)!)];
-      while (folders.isNotEmpty) {
+      while (folders.isNotEmpty && !read.isStopRequested) {
         try {
           final entries = folders.removeLast().list(followLinks: false);
           await for (final entity in entries) {
@@ -1109,9 +1110,13 @@ class StorageRepository implements ActiveOperationSource {
               found.add(entity.path);
             }
           }
-        } on FileSystemException {
-          continue;
+        } on FileSystemException catch (e) {
+          mayBePulled |= _pulledDriveErrors.contains(e.osError?.errorCode);
         }
+      }
+      // A pulled drive fails its reads before its record goes.
+      if (mayBePulled) {
+        await read.stopRequested.timeout(volumeLossGrace, onTimeout: () {});
       }
       if (read.isStopRequested) return const [];
     } finally {
@@ -1304,7 +1309,7 @@ class StorageRepository implements ActiveOperationSource {
     }
   }
 
-  // The errors a write meets when the drive under it is pulled.
+  // The errors a read or a write meets when the drive under it is pulled.
   static const _pulledDriveErrors = {
     2, // ENOENT: the mount point is gone
     5, // EIO

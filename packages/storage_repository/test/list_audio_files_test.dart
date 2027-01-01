@@ -7,6 +7,18 @@ import 'package:usb_storage_client/usb_storage_client.dart';
 
 import 'helpers/harness.dart';
 
+class _Folder extends Fake implements Directory {
+  new(this._entries);
+
+  final List<FileSystemEntity> _entries;
+
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => Stream.fromIterable(_entries);
+}
+
 void main() {
   group(StorageRepository, () {
     group('listAudioFiles', () {
@@ -22,10 +34,11 @@ void main() {
 
       Future<void> plugIn({
         RemovableVolumeRecordStatus status = .mounted,
-        bool mounted = true,
+        Duration grace = const Duration(seconds: 2),
       }) async {
         repo = h.build(
-          initial: [h.record(1, status: status, mounted: mounted)],
+          initial: [h.record(1, status: status)],
+          volumeLossGrace: grace,
         );
         await pumpEventQueue();
       }
@@ -53,6 +66,7 @@ void main() {
         file('._kept.wav');
         file('.Trashes/501/gone.wav');
         file(r'$RECYCLE.BIN/S-1/gone.wav');
+        file('System Volume Information/gone.wav');
         Directory('${h.mountPoint(1)}/folder.wav').createSync();
         Link('${h.mountPoint(1)}/again').createSync(h.mountPoint(1));
 
@@ -87,6 +101,47 @@ void main() {
 
         expect(await list(), equals([beat]));
       });
+
+      // A folder that is gone once its name has been read.
+      Future<List<String>> listWithAFolderGone() {
+        final entries = [
+          File(file('beat.wav')),
+          Directory('${h.mountPoint(1)}/gone'),
+        ];
+        return IOOverrides.runZoned(
+          list,
+          createDirectory: (_) => _Folder(entries),
+        );
+      }
+
+      test('lists nothing when the drive is pulled meanwhile', () async {
+        await plugIn();
+
+        final listing = listWithAFolderGone();
+        // The reads fail before the drive's record goes.
+        unawaited(
+          Future<void>.delayed(
+            const Duration(milliseconds: 50),
+            () => h.client.detach(1),
+          ),
+        );
+
+        expect(await listing, isEmpty);
+        expect(repo.readersOn(1), isEmpty);
+      });
+
+      test(
+        'leaves out a folder that is gone from a drive that stays',
+        () async {
+          await plugIn(grace: const Duration(milliseconds: 20));
+
+          expect(
+            await listWithAFolderGone(),
+            equals(['${h.mountPoint(1)}/beat.wav']),
+          );
+          expect(repo.readersOn(1), isEmpty);
+        },
+      );
 
       test('gives way to an eject', () async {
         await plugIn();
