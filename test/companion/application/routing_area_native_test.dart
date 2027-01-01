@@ -1,6 +1,8 @@
 @Tags(['fuzz'])
 library;
 
+import 'dart:async';
+
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_storage_client/testing.dart';
@@ -8,9 +10,10 @@ import 'package:looper_repository/looper_repository.dart';
 
 import '../helpers/companion_rig.dart';
 
-/// A disk that fills up.
+/// A disk that fills up, and that takes a number once [ready].
 class _Disk extends FakeKeyValueStore {
   bool full = false;
+  Future<void> ready = Future.value();
 
   void _write() {
     if (full) throw StateError('no space');
@@ -25,6 +28,7 @@ class _Disk extends FakeKeyValueStore {
   @override
   Future<void> setInt(String key, int value) async {
     _write();
+    await ready;
     await super.setInt(key, value);
   }
 }
@@ -132,12 +136,61 @@ void main() {
       });
     }
 
+    for (final source in ['track:0', 'backing', 'click', 'input:0']) {
+      test('keep a change to $source that an undo waits behind', () async {
+        final rig = await CompanionRig.boot(outputs: 6);
+        final answer = await rig.route(source, 1, on: true);
+
+        final (change, undo) = await (
+          rig.route(source, 2, on: true),
+          rig.run(UndoEdit(answer.undo!)),
+        ).wait;
+
+        expect(change, _done);
+        expect(undo, _refused(CommandReason.notFound));
+        expect(rig.playsOf(source), containsAll([1, 2]));
+      });
+    }
+
+    test('wait for a controller that came while they had no turn', () async {
+      final disk = _Disk();
+      final rig = await CompanionRig.boot(store: disk, outputs: 4);
+      final saved = Completer<void>();
+      disk.ready = saved.future;
+      final first = rig.route('click', 1, on: true);
+      var answered = false;
+      final second = rig.route('track:0', 1, on: true);
+      unawaited(second.whenComplete(() => answered = true));
+      await rig.until(() => rig.playsOf('click').isNotEmpty, what: 'the click');
+      final work = Completer<void>();
+      unawaited(rig.runtime.mix.runExclusive(() => work.future));
+
+      saved.complete();
+      expect(await first, _done);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(answered, isFalse);
+
+      work.complete();
+      expect(await second, _done);
+      expect(rig.playsOf('track:0'), [0, 1]);
+      expect(rig.notices, isEmpty);
+    });
+
+    test('refuse a tap that the session was replaced under', () async {
+      final rig = await CompanionRig.boot(outputs: 4);
+      final first = rig.route('track:0', 1, on: true);
+      final second = rig.route('track:1', 1, on: true);
+      rig.runtime.fxPersistence.reserveSessionLoad();
+      await first;
+
+      expect(await second, _refused(CommandReason.sessionBusy));
+      rig.runtime.fxPersistence.cancelSessionLoad();
+      expect(rig.playsOf('track:1'), [0]);
+    });
+
     test('do nothing for what already plays there', () async {
       final rig = await CompanionRig.boot(outputs: 4);
-      expect(
-        await rig.route('track:0', 0, on: true),
-        const CommandAnswer.ok(),
-      );
+      expect(await rig.route('track:0', 0, on: true), const CommandAnswer.ok());
       expect(
         await rig.route('track:0', 1, on: false),
         const CommandAnswer.ok(),
@@ -252,6 +305,22 @@ void main() {
         _refused(CommandReason.sessionBusy),
       );
       expect(await rig.route('track:0', 1, on: true), _done);
+    });
+
+    test('keep a backing track whose mix could not be read', () async {
+      final rig = await CompanionRig.boot(
+        // Not the text that it reads.
+        store: FakeKeyValueStore()..values['backing.mix'] = 1,
+        outputs: 4,
+      );
+      final said = rig.notices.length;
+
+      expect(
+        await rig.route('backing', 1, on: true),
+        _refused(CommandReason.notReady),
+      );
+      // The console says nothing about a tap that nobody made there.
+      expect(rig.notices, hasLength(said));
     });
 
     test('are none while no interface is open', () async {

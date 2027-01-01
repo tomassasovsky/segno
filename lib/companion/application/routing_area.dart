@@ -119,60 +119,71 @@ class RoutingArea extends BridgeArea {
     }
     return await _edit(
       command.control,
-      refusal: () => _refusal(source, command.output),
+      refusal: () => _refusal(source, output: command.output),
       write: () => _write(source, command, deviceId),
     );
   }
 
-  CommandReason? _refusal(PlaySource source, int output) {
+  /// Why [source] cannot be routed now, or not to [output].
+  CommandReason? _refusal(PlaySource source, {int output = 0}) {
     final rig = SoundRig.of(_looper.lastState);
-    final isHere = switch (source) {
-      PlaySource(kind: .input, :final index!) => [
-        ...rig.inputs,
-        ...rig.instruments,
-      ].any((each) => each.input == index),
-      PlaySource(kind: .track, :final index!) => rig.channels.contains(index),
-      _ => true,
+    if (output < 0 || output >= rig.buses) return CommandReason.notFound;
+    return switch (source) {
+      PlaySource(kind: .input, :final index!)
+          when [
+            ...rig.inputs,
+            ...rig.instruments,
+          ].any((each) => each.input == index) =>
+        // Its saved routes are not on the rig, so nothing may be saved over
+        // them.
+        _fxPersistence.inputRestoreFailed ? CommandReason.sessionBusy : null,
+      PlaySource(kind: .track, :final index!)
+          when rig.channels.contains(index) =>
+        null,
+      PlaySource(kind: .backing) => refusalOfSetting(_backing.mixOwner),
+      PlaySource(kind: .click) => null,
+      _ => CommandReason.notFound,
     };
-    if (!isHere || output < 0 || output >= rig.buses) {
-      return CommandReason.notFound;
-    }
-    // Its saved routes are not on the rig, so nothing may be saved over them.
-    return source.kind == PlaySourceKind.input &&
-            _fxPersistence.inputRestoreFailed
-        ? CommandReason.sessionBusy
-        : null;
   }
 
   /// Runs [write] after the ones before it: each adds to or takes from the
-  /// outputs that the last one left.
+  /// outputs that the last one left. [refusal] is asked once it has its turn.
   Future<CommandAnswer> _edit(
     Object control, {
+    required CommandReason? Function() refusal,
     required Future<CommandAnswer> Function() write,
-    CommandReason? Function()? refusal,
-  }) => _edits.run(
-    control,
-    refusal: refusal ?? () => null,
-    write: () {
-      final revision = _looper.sessionRevision;
-      final done = _last.then((_) async {
-        final replaced =
-            _fxPersistence.sessionTransitionActive ||
-            revision != _looper.sessionRevision;
-        return replaced
-            ? const CommandAnswer.refused(CommandReason.sessionBusy)
-            : await write();
-      });
-      _last = done.then((_) {}, onError: (_) {});
-      return done;
-    },
-  );
+  }) {
+    final revision = _looper.sessionRevision;
+    final done = _last.then(
+      (_) async => revision == _looper.sessionRevision
+          ? await _edits.run(control, refusal: refusal, write: write)
+          : const CommandAnswer.refused(CommandReason.sessionBusy),
+    );
+    _last = done.then((_) {}, onError: (_) {});
+    return done;
+  }
 
-  /// Takes back what was done to [source].
-  Future<CommandAnswer> _back(
+  /// Keeps the step [back] of a change to [source] in the session [revision],
+  /// and answers its key. It is refused once the change no longer [stands],
+  /// also when that happens while it waits for its turn.
+  String _keep(
     PlaySource source,
-    Future<CommandAnswer> Function() write,
-  ) => _edit((source, 'back'), write: write);
+    String deviceId, {
+    required int revision,
+    required bool Function() stands,
+    required Future<CommandAnswer> Function() back,
+  }) => _undo.keep(
+    deviceId,
+    EditStep(
+      revision: revision,
+      stands: stands,
+      back: () => _edit(
+        (source, 'back'),
+        refusal: () => stands() ? _refusal(source) : CommandReason.notFound,
+        write: back,
+      ),
+    ),
+  );
 
   Future<CommandAnswer> _write(
     PlaySource source,
@@ -181,6 +192,7 @@ class RoutingArea extends BridgeArea {
   ) async {
     final SetPlaysIn(:output, :on) = command;
     final state = _looper.state;
+    final revision = _looper.sessionRevision;
     final before = _maskOf(source, state);
     if (outputMaskDrivesBus(before, output) == on) {
       return const CommandAnswer.ok();
@@ -195,13 +207,12 @@ class RoutingArea extends BridgeArea {
         : await _route(
             source,
             after,
-            undo: () => _undo.keep(
+            undo: () => _keep(
+              source,
               deviceId,
-              EditStep(
-                revision: _looper.sessionRevision,
-                stands: () => _maskOf(source, _looper.state) == after,
-                back: () => _back(source, () => _route(source, before)),
-              ),
+              revision: revision,
+              stands: () => _maskOf(source, _looper.state) == after,
+              back: () => _route(source, before),
             ),
           );
   }
@@ -259,22 +270,22 @@ class RoutingArea extends BridgeArea {
           member: _looper.monitorMode(member),
       },
     );
+    final revision = _looper.sessionRevision;
     final saved = await _applyInputs(after);
     return CommandAnswer.ok(
       reason: saved.reason,
-      undo: _undo.keep(
+      undo: _keep(
+        source,
         deviceId,
-        EditStep(
-          revision: _looper.sessionRevision,
-          stands: () =>
-              after.masks.entries.every(
-                (each) => _looper.monitorOutput(each.key) == each.value,
-              ) &&
-              after.modes.entries.every(
-                (each) => _looper.monitorMode(each.key) == each.value,
-              ),
-          back: () => _back(source, () => _applyInputs(before)),
-        ),
+        revision: revision,
+        stands: () =>
+            after.masks.entries.every(
+              (each) => _looper.monitorOutput(each.key) == each.value,
+            ) &&
+            after.modes.entries.every(
+              (each) => _looper.monitorMode(each.key) == each.value,
+            ),
+        back: () => _applyInputs(before),
       ),
     );
   }
