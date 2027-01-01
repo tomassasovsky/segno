@@ -281,10 +281,35 @@ static int track_acquire_slot(le_engine* e, int32_t ch) {
  * waiting a control round-trip. */
 #define LE_DUB_SHADOWS 2
 
+/* The track's SETTLED loop length, or 0 when it has none yet. A track still
+ * RECORDING publishes a_len as its GROWING record position (the per-block
+ * publish in engine_process.c), not the final loop length — so a_len must never
+ * be used to size an undo-layer slot mid-capture. The pass that fills such a
+ * slot covers the FINAL length (le_dub_session_start latches dub_len at
+ * finalize), so a slot sized to a partial length would be written past its end
+ * by the audio thread's backup-on-write. Callers read 0 as "not settled": size
+ * at the cap, and don't resize. */
+static int32_t le_track_settled_len(le_track* t) {
+  if (load_i32(&t->a_state) == LE_TRACK_RECORDING) return 0;
+  return load_i32(&t->lanes[0].a_len);
+}
+
 /* Counts every shadow as returned to the pool: the callback drops them. */
 static void le_dub_reclaim(le_track* t) {
   t->outstanding_count = 0;
   t->back_request = 0;
+}
+
+/* Whether the callback holds a lap that a take was given ahead
+ * (le_capture_may_overdub). It is as long as the longest take, and its memory
+ * was asked for with the take's, so that the next overdub starts however little
+ * is free. */
+static int le_dub_holds_ahead(le_engine* e, le_track* t) {
+  const int32_t want = le_layer_slot_frames(e, le_track_settled_len(t));
+  for (int k = 0; k < t->outstanding_count; ++k) {
+    if (t->lanes[0].pool_cap[t->outstanding_slots[k]] > want) return 1;
+  }
+  return 0;
 }
 
 /* Asks the callback for the shadows an overdub that is over has left
@@ -295,7 +320,7 @@ static void le_dub_ask_back(le_engine* e, int32_t ch) {
   const int32_t state = le_effective_state(t);
   if (t->outstanding_count == 0 ||
       (state != LE_TRACK_PLAYING && state != LE_TRACK_STOPPED) ||
-      !le_mem_settled(e, ch)) {
+      le_dub_holds_ahead(e, t) || !le_mem_settled(e, ch)) {
     return;
   }
   const uint32_t request = ++e->back_requests != 0 ? e->back_requests
@@ -341,19 +366,6 @@ int le_dub_keep(le_engine* e, int32_t ch) {
   }
   t->back_request = 0;
   return 1;
-}
-
-/* The track's SETTLED loop length, or 0 when it has none yet. A track still
- * RECORDING publishes a_len as its GROWING record position (the per-block
- * publish in engine_process.c), not the final loop length — so a_len must never
- * be used to size an undo-layer slot mid-capture. The pass that fills such a
- * slot covers the FINAL length (le_dub_session_start latches dub_len at
- * finalize), so a slot sized to a partial length would be written past its end
- * by the audio thread's backup-on-write. Callers read 0 as "not settled": size
- * at the cap, and don't resize. */
-static int32_t le_track_settled_len(le_track* t) {
-  if (load_i32(&t->a_state) == LE_TRACK_RECORDING) return 0;
-  return load_i32(&t->lanes[0].a_len);
 }
 
 /* ---- prefaulting what the audio thread writes (#900, rt_alloc.h) ----

@@ -992,6 +992,10 @@ static void test_length_seam_race(void) {
   uint64_t id = 0;
   CHECK(le_engine_edit_length(e, 1, LE_LENGTH_DOUBLE, &id) ==
         LE_ERR_NOT_READY);
+  for (int i = 0; i < 3; ++i) { /* the spare laps go back (SEG-343) */
+    le_engine_drain_events(e);
+    drain(e);
+  }
   /* A stale readable view (a write posted but not yet applied): admitted,
    * then the fold lands before the command is applied. */
   const int32_t live = load_i32(&t->lanes[0].a_live);
