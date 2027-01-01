@@ -103,6 +103,7 @@ class SessionLayer {
     this.identity,
     this.heard,
     this.heardIdentity,
+    this.lengthFrames,
   });
 
   /// Projects a [SessionLayer] from a decoded JSON map.
@@ -111,6 +112,7 @@ class SessionLayer {
     identity: SessionAudioIdentity.tryParse(json),
     heard: json['heard'] as String?,
     heardIdentity: SessionAudioIdentity.tryParse(json['heardAudio']),
+    lengthFrames: (json['lengthFrames'] as num?)?.toInt(),
   );
 
   /// Filename of this layer's WAV within the session bundle.
@@ -130,12 +132,19 @@ class SessionLayer {
   /// What [heard] must hold; `null` without one, or when it is unverified.
   final SessionAudioIdentity? heardIdentity;
 
+  /// How long the layer is at [Session.sampleRate], when it was recorded at
+  /// another rate (schema v34, SEG-288). [identity] then has the rate and the
+  /// frames that were recorded, and [heardIdentity] the same. `null` for a
+  /// layer of the session's own rate, which is as long as its recording.
+  final int? lengthFrames;
+
   /// Serializes this layer to a JSON map.
   Map<String, dynamic> toJson() => {
     'file': file,
     ...?identity?.toJson(),
     'heard': ?heard,
     'heardAudio': ?heardIdentity?.toJson(),
+    'lengthFrames': ?lengthFrames,
   };
 
   @override
@@ -146,10 +155,12 @@ class SessionLayer {
           file == other.file &&
           identity == other.identity &&
           heard == other.heard &&
-          heardIdentity == other.heardIdentity;
+          heardIdentity == other.heardIdentity &&
+          lengthFrames == other.lengthFrames;
 
   @override
-  int get hashCode => Object.hash(file, identity, heard, heardIdentity);
+  int get hashCode =>
+      Object.hash(file, identity, heard, heardIdentity, lengthFrames);
 }
 
 /// One lane of a [SessionTrack] (schema v3): its mix/routing plus the ordered
@@ -1261,8 +1272,9 @@ class Session {
   /// (SEG-306) it carries the Quantize settings and their bypass. Since 32
   /// (SEG-109) it keeps what a chain's notes pass before its instrument, and
   /// where that instrument's expression rests. Since 33 (SEG-308)
-  /// an instrument says whether it is a layer.
-  static const int formatVersion = 33;
+  /// an instrument says whether it is a layer. Since 34 (SEG-288) a layer may
+  /// have been recorded at another rate than the session's.
+  static const int formatVersion = 34;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
