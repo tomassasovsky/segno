@@ -264,7 +264,10 @@ static float rate_ms(const le_sampler* d) { return (float)d->sample_rate / 1000.
 
 static void free_set(le_smp_set* s) {
   if (s == NULL) return;
-  for (int32_t i = 0; i < s->count; ++i) free(s->zones[i].mem);
+  for (int32_t i = 0; i < s->count; ++i) {
+    free(s->zones[i].samples);
+    free(s->zones[i].mem);
+  }
   free(s);
 }
 
@@ -327,66 +330,91 @@ static void warp_take(le_smp_zone* z, const le_sampler_warp* w, double* at) {
   t->rate = z->rate;
 }
 
+/* Whether the set being built takes a zone with this sample. */
+static int zone_valid(const le_sampler* d, const float* zone, int32_t frames,
+                      const int32_t* markers, int32_t marker_count, const le_sampler_warp* warp) {
+  if (d->building->count >= LE_SAMPLER_ZONES_MAX || marker_count < 0 ||
+      marker_count > LE_SAMPLER_MARKERS_MAX || (marker_count > 0 && markers == NULL)) {
+    return 0;
+  }
+  for (int32_t i = 0; i < LE_SAMPLER_ZONE_SETTINGS; ++i) {
+    if (!isfinite(zone[i])) return 0;
+  }
+  for (int32_t i = 0; i < marker_count; ++i) {
+    if (markers[i] < 0 || markers[i] > frames || (i > 0 && markers[i] < markers[i - 1])) return 0;
+  }
+  return warp == NULL || warp_valid(warp, frames);
+}
+
+/* Adds `sample`, a zone that has its sample but no more, with its settings,
+ * markers and warp. 0, or -2 out of memory: it is not added. */
+static int32_t zone_add(le_sampler* d, le_smp_zone sample, const float* zone,
+                        const int32_t* markers, int32_t marker_count,
+                        const le_sampler_warp* warp) {
+  /* the markers, then the warp's arrays at an 8-byte boundary */
+  const size_t warp_at = ((size_t)marker_count * sizeof(int32_t) + 7) & ~(size_t)7;
+  const size_t warp_size = warp == NULL ? 0
+      : (size_t)warp->point_count * 2 * sizeof(double) + (size_t)warp->onset_count * sizeof(int32_t);
+  void* mem = calloc(warp_at + warp_size + 1, 1);
+  if (mem == NULL) return -2;
+  le_smp_zone* z = &d->building->zones[d->building->count++];
+  *z = sample;
+  memcpy(z->z, zone, sizeof(z->z));
+  z->mem = mem;
+  if (marker_count > 0) memcpy(mem, markers, (size_t)marker_count * sizeof(int32_t));
+  z->marks = (const int32_t*)mem;
+  z->mark_n = marker_count;
+  warp_take(z, warp, (double*)((char*)mem + warp_at));
+  return 0;
+}
+
 int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* int16,
                               const float* float32, int32_t frames, int32_t channels,
                               double sample_rate, const int32_t* markers, int32_t marker_count,
                               const le_sampler_warp* warp) {
   if (d == NULL || d->building == NULL || zone == NULL || (int16 == NULL) == (float32 == NULL) ||
       frames < 1 || frames > LE_SAMPLER_FRAMES_MAX || channels < 1 || channels > 2 ||
-      !(sample_rate > 0.0 && sample_rate < 1e7) || marker_count < 0 ||
-      marker_count > LE_SAMPLER_MARKERS_MAX || (marker_count > 0 && markers == NULL)) {
+      !(sample_rate > 0.0 && sample_rate < 1e7) ||
+      !zone_valid(d, zone, frames, markers, marker_count, warp)) {
     return -1;
   }
-  for (int32_t i = 0; i < LE_SAMPLER_ZONE_SETTINGS; ++i) {
-    if (!isfinite(zone[i])) return -1;
-  }
-  for (int32_t i = 0; i < marker_count; ++i) {
-    if (markers[i] < 0 || markers[i] > frames || (i > 0 && markers[i] < markers[i - 1])) return -1;
-  }
-  if (warp != NULL && !warp_valid(warp, frames)) return -1;
-  le_smp_set* s = d->building;
-  if (s->count >= LE_SAMPLER_ZONES_MAX) return -1;
   const size_t span = (size_t)frames + 2 * LE_SMP_PAD;
   const size_t elem = int16 != NULL ? sizeof(int16_t) : sizeof(float);
-  /* the channels, then the markers at a 4-byte boundary, then the warp's
-   * arrays at an 8-byte one */
-  const size_t marks_at = (span * (size_t)channels * elem + 3) & ~(size_t)3;
-  const size_t warp_at = (marks_at + (size_t)marker_count * sizeof(int32_t) + 7) & ~(size_t)7;
-  const size_t warp_size = warp == NULL ? 0
-      : (size_t)warp->point_count * 2 * sizeof(double) + (size_t)warp->onset_count * sizeof(int32_t);
-  void* mem = calloc(warp_at + warp_size, 1);
-  if (mem == NULL) return -2;
-  le_smp_zone* z = &s->zones[s->count];
-  memset(z, 0, sizeof(*z));
-  memcpy(z->z, zone, sizeof(z->z));
-  z->frames = frames;
-  z->channels = channels;
-  z->rate = sample_rate;
-  z->mem = mem;
-  z->is16 = int16 != NULL;
+  void* samples = calloc(span * (size_t)channels, elem);
+  if (samples == NULL) return -2;
+  le_smp_zone z = {.frames = frames, .channels = channels, .rate = sample_rate,
+                   .is16 = int16 != NULL, .samples = samples};
   for (int32_t c = 0; c < 2; ++c) {
     const int32_t from = c < channels ? c : 0;
-    if (z->is16) {
-      int16_t* ch = (int16_t*)mem + span * (size_t)from + LE_SMP_PAD;
+    if (z.is16) {
+      int16_t* ch = (int16_t*)samples + span * (size_t)from + LE_SMP_PAD;
       if (c == from) {
         for (int32_t f = 0; f < frames; ++f) ch[f] = int16[(size_t)f * (size_t)channels + (size_t)c];
       }
-      z->i16[c] = ch;
+      z.i16[c] = ch;
     } else {
-      float* ch = (float*)mem + span * (size_t)from + LE_SMP_PAD;
+      float* ch = (float*)samples + span * (size_t)from + LE_SMP_PAD;
       if (c == from) {
         for (int32_t f = 0; f < frames; ++f) ch[f] = float32[(size_t)f * (size_t)channels + (size_t)c];
       }
-      z->f32[c] = ch;
+      z.f32[c] = ch;
     }
   }
-  int32_t* marks = (int32_t*)((char*)mem + marks_at);
-  if (marker_count > 0) memcpy(marks, markers, (size_t)marker_count * sizeof(int32_t));
-  z->marks = marks;
-  z->mark_n = marker_count;
-  warp_take(z, warp, (double*)((char*)mem + warp_at));
-  s->count++;
-  return 0;
+  const int32_t result = zone_add(d, z, zone, markers, marker_count, warp);
+  if (result != 0) free(samples);
+  return result;
+}
+
+int32_t le_sampler_share_sample(le_sampler* d, const float* zone, int32_t of,
+                                const int32_t* markers, int32_t marker_count,
+                                const le_sampler_warp* warp) {
+  if (d == NULL || d->building == NULL || zone == NULL || of < 0 || of >= d->building->count ||
+      !zone_valid(d, zone, d->building->zones[of].frames, markers, marker_count, warp)) {
+    return -1;
+  }
+  le_smp_zone z = d->building->zones[of];
+  z.samples = NULL; /* the zone it was copied for frees it, with the set */
+  return zone_add(d, z, zone, markers, marker_count, warp);
 }
 
 int32_t le_sampler_commit_samples(le_sampler* d) {

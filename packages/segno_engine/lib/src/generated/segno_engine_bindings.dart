@@ -439,7 +439,8 @@ external int le_engine_begin_instrument_rack(
 /// all off the audio thread and from one thread at a time:
 /// le_engine_begin_instrument_samples starts a new set (dropping a set begun
 /// and not committed), le_engine_add_instrument_sample copies one zone into
-/// it, and le_engine_commit_instrument_samples hands it to the audio thread,
+/// it, le_engine_share_instrument_sample adds one that plays the sample of an
+/// earlier zone of the set (`of`, counted from 0) and copies nothing, and le_engine_commit_instrument_samples hands it to the audio thread,
 /// which takes it at the slot's next block (the voices of the set it played
 /// fade). A committed set with no zones plays silence, as does a slot that
 /// was never given one. The slot keeps its set until another is committed,
@@ -469,6 +470,8 @@ external int le_engine_begin_instrument_samples(
 /// slot `slot` or a chain of its rack, handed over as the sample player's are
 /// (le_engine_begin_instrument_samples): begin, one add for each pad that has
 /// a sample, commit. A pad given no sample is silent.
+/// le_engine_share_pad_sample gives a pad the sample pad `of` was given, and
+/// copies nothing.
 /// `zone` holds the LE_PAD_SAMPLE_SETTINGS settings in le_pad_sample_setting
 /// order; a pad given two samples plays the last. The Drum Sampler plays pad
 /// 0 alone.
@@ -3877,6 +3880,52 @@ external int le_engine_set_tuner_input(
 external int le_engine_set_tuner_mute(
   ffi.Pointer<le_engine> engine,
   int input_mask,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
+    ffi.Pointer<le_sampler_warp>,
+  )
+>()
+external int le_engine_share_instrument_sample(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  int chain,
+  ffi.Pointer<ffi.Float> zone,
+  int of,
+  ffi.Pointer<ffi.Int32> markers,
+  int marker_count,
+  ffi.Pointer<le_sampler_warp> warp,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Double>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_share_pad_sample(
+  ffi.Pointer<le_engine> engine,
+  int device,
+  int slot,
+  int chain,
+  ffi.Pointer<ffi.Double> zone,
+  int of,
+  ffi.Pointer<ffi.Int32> markers,
+  int marker_count,
 );
 
 /// The Rec-mode Stop's mute (#1773): the next mute of each of track

@@ -1109,10 +1109,15 @@ class InstrumentRepository {
   ) async {
     final table = abletonDevices[sound.device];
     final read = <_ReadZone>[];
+    // Each file once: the engine keeps one copy for the zones that play the
+    // same sample, and a sound can be larger than [_sampleCacheBytes].
+    final samples = <String, LiveSample?>{};
     for (final zone in sound.zones) {
       final settings = table?.zoneValues(zone);
       if (settings == null) continue;
-      final sample = await _sample(zone.place);
+      final sample = samples.containsKey(zone.place)
+          ? samples[zone.place]
+          : samples[zone.place] = await _sample(zone.place);
       if (sample == null) {
         missing.add(zone.place);
         continue;
