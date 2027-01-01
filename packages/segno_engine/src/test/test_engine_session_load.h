@@ -23,12 +23,13 @@ static void test_session_load_in_blocks(void) {
   printf("test_session_load_in_blocks\n");
   enum { IMAGES = 3, LANES = 2 };
   static float clean[SL_LEN], heard[2 * SL_LEN], got[2 * SL_LEN];
-  static float old[3 * SL_LEN];
-  for (int32_t i = 0; i < 3 * SL_LEN; ++i) old[i] = 9.0f;
+  static float old[6 * SL_LEN];
+  for (int32_t i = 0; i < 6 * SL_LEN; ++i) old[i] = 9.0f;
   le_engine* e = heard_engine(48000 * 4);
   for (int32_t l = 0; l < LANES; ++l) {
     for (int32_t o = 0; o < IMAGES; ++o) {
       CHECK(le_engine_import_layer(e, 0, l, o, old, 3 * SL_LEN) == LE_OK);
+      CHECK(le_engine_import_layer_heard(e, 0, l, o, old, 3 * SL_LEN) == LE_OK);
     }
   }
   CHECK(le_engine_clear(e, 0) == LE_OK);
@@ -91,7 +92,6 @@ static void test_session_load_refusals(void) {
   CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 60) == LE_OK);
   CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 41) == LE_ERR_INVALID);
   CHECK(le_engine_import_write(e, 0, 0, 1, 0, pcm, 40) == LE_ERR_INVALID);
-  CHECK(le_engine_import_begin(e, 0, 0, 1, 0, 100) == LE_ERR_INVALID);
   CHECK(le_engine_import_begin(e, 0, 0, 0, 1, 100) == LE_ERR_INVALID);
   CHECK(finalize_layer_history(e, 0, 0, 0, 100) == LE_ERR_INVALID);
   CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 40) == LE_OK);
@@ -99,7 +99,6 @@ static void test_session_load_refusals(void) {
   CHECK(le_engine_import_begin(e, 0, 0, 0, 1, 99) == LE_ERR_INVALID);
   CHECK(le_engine_import_begin(e, 0, 0, 0, 1, 100) == LE_OK);
   CHECK(finalize_layer_history(e, 0, 0, 0, 100) == LE_ERR_INVALID);
-  CHECK(le_engine_import_begin(e, 0, 0, 1, 0, 100) == LE_ERR_INVALID);
   CHECK(le_engine_import_write(e, 0, 0, 0, 1, pcm, 99) == LE_OK);
   /* A Clear ends it. What comes after starts over. */
   CHECK(le_engine_clear(e, 0) == LE_OK);
@@ -111,6 +110,65 @@ static void test_session_load_refusals(void) {
   CHECK(le_engine_commit_session(e, 50, 0) == LE_OK);
   drain(e);
   CHECK(le_engine_import_begin(e, 0, 0, 0, 0, 50) == LE_ERR_INVALID);
+  /* Every lane has to be whole, not only the first, which comes first. */
+  CHECK(le_engine_import_begin(e, 1, 1, 0, 0, 100) == LE_ERR_INVALID);
+  CHECK(le_engine_import_layer(e, 1, 0, 0, pcm, 100) == LE_OK);
+  CHECK(le_engine_import_begin(e, 1, 1, 0, 0, 100) == LE_OK);
+  CHECK(finalize_layer_history(e, 1, 0, 0, 100) == LE_ERR_INVALID);
+  le_engine_destroy(e);
+}
+
+/* No image that lacks audio is ever published: not one passed over, not one of
+ * a lane that started over, not with the history left out, and nothing written
+ * late changes what is whole. */
+static void test_session_load_torn(void) {
+  printf("test_session_load_torn\n");
+  static float pcm[6000], got[6000];
+  for (int32_t i = 0; i < 6000; ++i) pcm[i] = 0.5f;
+  le_engine* e = heard_engine(48000);
+  /* Passed over for the next. */
+  CHECK(le_engine_import_begin(e, 0, 0, 0, 0, 200) == LE_OK);
+  CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 60) == LE_OK);
+  CHECK(le_engine_import_layer(e, 0, 0, 1, pcm, 200) == LE_OK);
+  CHECK(finalize_layer_history(e, 0, 1, 0, 200) == LE_ERR_INVALID);
+  /* Its lane started over. */
+  CHECK(le_engine_import_layer(e, 0, 0, 0, pcm, 200) == LE_OK);
+  CHECK(le_engine_import_begin(e, 0, 0, 1, 0, 200) == LE_OK);
+  CHECK(le_engine_import_write(e, 0, 0, 1, 0, pcm, 60) == LE_OK);
+  CHECK(le_engine_import_layer(e, 0, 0, 0, pcm, 200) == LE_OK);
+  CHECK(finalize_layer_history(e, 0, 1, 0, 200) == LE_ERR_INVALID);
+  /* The one that the lane had before it started over is of another session. */
+  CHECK(le_engine_import_layer(e, 0, 0, 1, pcm, 200) == LE_OK);
+  CHECK(le_engine_import_layer(e, 0, 0, 0, pcm, 200) == LE_OK);
+  CHECK(finalize_layer_history(e, 0, 1, 0, 200) == LE_ERR_INVALID);
+  /* Without a history the commit refuses it, in every mode. */
+  CHECK(le_engine_import_begin(e, 0, 0, 0, 0, 200) == LE_OK);
+  CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 60) == LE_OK);
+  CHECK(le_engine_commit_session(e, 200, 0) == LE_ERR_INVALID);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  CHECK(le_engine_commit_session(e, 0, 0) == LE_ERR_INVALID);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_MULTI) == LE_OK);
+  /* A Clear ends the import: nothing of it keeps a later one back, whole takes
+   * and late blocks included. */
+  CHECK(le_engine_import_begin(e, 0, 0, 0, 0, 6000) == LE_OK);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_import_track_lane(e, 0, 0, pcm, 100) == LE_OK);
+  CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 100) == LE_ERR_INVALID);
+  CHECK(le_engine_commit_session(e, 100, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  drain(e);
+  /* Nor does one change an image with a history. */
+  CHECK(le_engine_import_layer(e, 0, 0, 0, pcm, 200) == LE_OK);
+  CHECK(le_engine_import_begin(e, 0, 0, 1, 0, 200) == LE_OK);
+  CHECK(finalize_layer_history(e, 0, 0, 0, 200) == LE_OK);
+  CHECK(le_engine_import_write(e, 0, 0, 1, 0, pcm, 60) == LE_ERR_INVALID);
+  CHECK(le_engine_commit_session(e, 200, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_export_layer(e, 0, 0, 0, got, 200) == 200);
+  CHECK(got[0] == 0.5f && got[199] == 0.5f);
   le_engine_destroy(e);
 }
 
@@ -164,5 +222,54 @@ static void test_session_release_loops(void) {
   drain(e);
   le_engine_drain_events(e);
   CHECK(le_engine_release_loops(e) == LE_ERR_INVALID);
+  le_engine_destroy(e);
+}
+
+/* A take that only Redo has keeps its memory, one on any track counts, and so
+ * does a step that a save still reads. */
+static void test_session_release_checks(void) {
+  printf("test_session_release_checks\n");
+  enum { LEN = 6000 };
+  static float pcm[LEN], got[LEN];
+  for (int32_t i = 0; i < LEN; ++i) pcm[i] = 0.5f;
+  le_engine* e = heard_engine(48000 * 4);
+  CHECK(le_engine_import_layer(e, 0, 0, 0, pcm, LEN) == LE_OK);
+  CHECK(finalize_layer_history(e, 0, 0, 0, LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_undo(e, 0) == LE_OK); /* to EMPTY */
+  drain(e);
+  le_engine_drain_events(e);
+  drain(e);
+  CHECK(e->tracks[0].undo_count == 0 && e->tracks[0].redo_count == 1);
+  CHECK(le_engine_release_loops(e) == LE_ERR_INVALID);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  drain(e);
+  for (int32_t o = 0; o < 2; ++o) {
+    CHECK(le_engine_import_layer(e, 1, 0, o, pcm, LEN) == LE_OK);
+  }
+  CHECK(finalize_layer_history(e, 1, 1, 0, LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  drain(e);
+  le_engine_drain_events(e);
+  drain(e);
+  CHECK(le_engine_release_loops(e) == LE_ERR_INVALID);
+  const int32_t step = le_engine_hold_image(e, 1, 0);
+  const int32_t loop = le_engine_hold_image(e, 1, 1);
+  CHECK(step > 0 && loop > 0);
+  CHECK(le_engine_clear(e, 1) == LE_OK);
+  for (int i = 0; i < 8; ++i) {
+    drain(e);
+    le_engine_drain_events(e);
+    CHECK(le_engine_release_loops(e) != LE_OK);
+  }
+  uint32_t stamp = 0;
+  CHECK(le_engine_hold_read(e, step, 0, 0, 0, LEN, got, &stamp) == LEN);
+  CHECK(got[0] == 0.5f && got[LEN - 1] == 0.5f);
+  CHECK(le_engine_hold_read(e, loop, 0, 0, 0, LEN, got, &stamp) == LEN);
+  CHECK(le_engine_hold_release(e, step) == LE_OK);
+  CHECK(le_engine_hold_release(e, loop) == LE_OK);
+  CHECK(le_engine_release_loops(e) == LE_OK);
+  CHECK(mem_held(e) == 0);
   le_engine_destroy(e);
 }

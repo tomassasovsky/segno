@@ -5161,10 +5161,11 @@ LE_EXPORT int32_t le_engine_export_track_lane_heard(le_engine* engine,
  * With `heard` nonzero it begins the heard image (#1713) of the clean image
  * begun last on the lane, which must be whole and as long.
  *
- * One image of a lane at a time, ordinals contiguous from 0, each whole before
- * the next; then le_engine_finalize_history, which refuses a track with an image
- * that is not, and le_engine_commit_session. A lane >= the active count is
- * activated. An import that is given up is ended by a Clear of the track.
+ * Lane 0 comes first. One image of a lane at a time, from ordinal 0, where the
+ * lane starts over; then le_engine_finalize_history and le_engine_commit_session,
+ * which refuse a track with an image that is not whole. A lane >= the active
+ * count is activated. An import that is given up is ended by a Clear of the
+ * track.
  * Returns LE_OK, LE_ERR_NOT_READY while a heard image of the track is in flight,
  * or LE_ERR_INVALID as le_engine_import_layer. Control thread. */
 LE_EXPORT int32_t le_engine_import_begin(le_engine* engine, int32_t channel,
@@ -5182,9 +5183,10 @@ LE_EXPORT int32_t le_engine_import_write(le_engine* engine, int32_t channel,
 
 /* Gives back the memory of every loop, before a session is opened in its place:
  * the takes nothing can bring back and the buffers their steps left.
- * LE_ERR_INVALID while a track holds a take or can restore one, and
- * LE_ERR_NOT_READY while the callback may still read a buffer: ask again in a
- * moment. Control thread. */
+ * LE_ERR_INVALID while a track holds a take or can restore one (also until a
+ * Clear has run), and LE_ERR_NOT_READY while the callback or a hold
+ * (le_engine_hold_image) may still read a buffer: ask again in a moment. Control
+ * thread. */
 LE_EXPORT int32_t le_engine_release_loops(le_engine* engine);
 
 /* Loads `frames` mono frames into track `channel`'s lane `lane` at image
