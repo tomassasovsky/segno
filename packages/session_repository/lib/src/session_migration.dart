@@ -103,6 +103,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   30: _addLoopQuantize,
   31: _addNoteEffects,
   32: _addLayers,
+  33: _addRecordedRates,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -688,6 +689,10 @@ void _addLayers(Map<String, dynamic> m, SessionMigrationContext c) {
     c.note('instruments[${definition['slot']}].midi.layer', 'defaulted');
   }
 }
+
+/// 33 → 34: a layer may have been recorded at another rate than the session's
+/// (SEG-288). An older session had one rate for everything, so nothing changes.
+void _addRecordedRates(Map<String, dynamic> m, SessionMigrationContext c) {}
 
 // ---- shared pieces ----
 

@@ -1115,8 +1115,26 @@ void main() {
       );
     });
 
-    test('the current schema opens with no conversion', () async {
+    test('schema 33 opens with every layer at its own rate '
+        '(SEG-288)', () async {
       final dir = copyFixture('v33_layers');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(dir);
+      expect(conversion!.fromVersion, 33);
+      expect(conversion.manifest, {
+        ...original,
+        'version': Session.formatVersion,
+      });
+      expect(conversion.notes, isEmpty);
+      expect([
+        for (final track in bundle.session.tracks)
+          for (final lane in track.lanes)
+            for (final layer in lane.layers) layer.lengthFrames,
+      ], everyElement(isNull));
+    });
+
+    test('the current schema opens with no conversion', () async {
+      final dir = copyFixture('v34_recorded_rates');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
@@ -1327,7 +1345,7 @@ void main() {
         (m) => m['trackFadePassOverrides'] = {'0': 3},
         (m) => ((m['tracks'] as List)[1] as Map).remove('transposeSemitones'),
       ]) {
-        final manifest = manifestOf(copyFixture('v33_layers'));
+        final manifest = manifestOf(copyFixture('v34_recorded_rates'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),
