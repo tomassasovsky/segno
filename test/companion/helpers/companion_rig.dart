@@ -140,6 +140,7 @@ class CompanionRig {
     FakeKeyValueStore? store,
     Directory? folder,
     int inputs = 4,
+    int outputs = 2,
     FxCatalogueRepository? catalogue,
   }) async {
     final rig = CompanionRig._(
@@ -150,7 +151,11 @@ class CompanionRig {
       await rig.close();
       if (rig.folder.existsSync()) rig.folder.deleteSync(recursive: true);
     });
-    await rig._boot(inputs: inputs, catalogue: catalogue ?? TestFxCatalogue());
+    await rig._boot(
+      inputs: inputs,
+      outputs: outputs,
+      catalogue: catalogue ?? TestFxCatalogue(),
+    );
     return rig;
   }
 
@@ -190,6 +195,7 @@ class CompanionRig {
 
   Future<void> _boot({
     required int inputs,
+    required int outputs,
     required FxCatalogueRepository catalogue,
   }) async {
     // As the audio callback would: as many frames as time has passed.
@@ -211,7 +217,7 @@ class CompanionRig {
           sampleRate: _sampleRate,
           bufferFrames: 1024,
           inputChannels: inputs,
-          outputChannels: 2,
+          outputChannels: outputs,
           maxLoopMinutes: 1,
         ),
       );
@@ -287,10 +293,12 @@ class CompanionRig {
       fxEdits: runtime.fxEdits,
       fxCatalogue: catalogue,
       tempo: runtime.tempo,
+      backing: runtime.backingSettings,
       timing: runtime.timing,
       control: runtime.control,
       tracks: runtime.tracks,
       inputs: runtime.inputs,
+      outputs: runtime.outputs,
       instruments: runtime.instruments,
       session: runtime.session,
       setlists: runtime.setlists,

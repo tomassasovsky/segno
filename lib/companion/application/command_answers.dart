@@ -1,6 +1,7 @@
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 
 /// What the companion app is told about a [result] that is not
@@ -60,3 +61,14 @@ CommandAnswer answerOfSetting(SettingOutcome outcome) =>
       SettingStatus.rejected || SettingStatus.recoveryRequired =>
         const CommandAnswer.failed(CommandReason.notSaved),
     };
+
+/// Why [owner] would take no value now, or null. It says so on the console
+/// too, where nobody has done anything, so it is asked first.
+CommandReason? refusalOfSetting(SettingsOwner<Object, Object?> owner) =>
+    owner.captureLocked
+    ? CommandReason.locked
+    : owner.ready
+    ? null
+    : owner.initialized
+    ? CommandReason.notSaved
+    : CommandReason.notReady;

@@ -225,6 +225,7 @@ class AppRuntime {
     // Created with the runtime, so it listens before the engine reports the
     // boot device (the names key off the open device).
     inputs = InputsCubit(settings: settings, repository: repository);
+    outputs = OutputsCubit(settings: settings, repository: repository);
     sessionSettings = SessionSettingsCoordinator(
       looper: repository,
       mix: mix,
@@ -285,10 +286,12 @@ class AppRuntime {
               fxEdits: fxEdits,
               fxCatalogue: companion.fxCatalogue,
               tempo: tempo,
+              backing: backingSettings,
               timing: timing,
               control: control,
               tracks: tracks,
               inputs: inputs,
+              outputs: outputs,
               instruments: this.instruments,
               session: session,
               setlists: setlists,
@@ -367,6 +370,9 @@ class AppRuntime {
   /// What the player calls each hardware input. Owned here, beside [tracks],
   /// because a take's arm records both (#1799).
   late final InputsCubit inputs;
+
+  /// What the player calls each output.
+  late final OutputsCubit outputs;
 
   /// The rig's effect chains, as a take's arm records them (#375).
   PerformanceChains currentChains() => performanceChainsFromLooper(_looper);
@@ -527,6 +533,7 @@ class AppRuntime {
       settingsRecovery.close,
       tracks.close,
       inputs.close,
+      outputs.close,
       storage.close,
       // UI teardown starts debounced saves; confirm them while their owners
       // and the repository still live. A failure must not skip disposal.
