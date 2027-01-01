@@ -3746,10 +3746,12 @@ struct le_engine {
    * The audio thread never touches this pointer — its whole cache surface is
    * le_lane.a_wet + le_track.a_audio_rev. a_fx_cache_cap is the configurable
    * memory budget in BYTES (entries at 2x frames, toggled pairs, and
-   * in-flight enqueue copies all count); 0 disables caching outright. A
-   * SETTING: seeded in le_engine_create, persists across configure. */
+   * in-flight enqueue copies all count); 0 disables caching outright.
+   * Seeded for the rate at every configure (le_cache_seed_cap), unless
+   * le_engine_set_fx_cache_cap set it: [fx_cache_cap_set]. */
   struct le_fx_cache* cache;
   _Atomic int64_t a_fx_cache_cap;
+  int fx_cache_cap_set;
 
   /* The shared render recipe (#1202, engine_render.c): at most one job.
    * render_job is control-owned; render_retired holds a cancelled job until

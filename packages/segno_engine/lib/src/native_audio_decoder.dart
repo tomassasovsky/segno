@@ -12,9 +12,10 @@ import 'package:segno_engine/src/generated/segno_engine_bindings.dart';
 typedef DecodeRunner = Future<R> Function<R>(R Function() work);
 
 /// The [AudioDecoder] backed by the native engine library
-/// (`le_backing_decode_file`, `le_backing_probe_file`).
+/// (`le_backing_decode_file`, `le_backing_probe_file`,
+/// `le_backing_buffer_adapt`).
 ///
-/// Each call decodes in a background isolate, so the calling isolate never
+/// Each call works in a background isolate, so the calling isolate never
 /// decodes. The decoded samples are a
 /// native heap buffer; its address crosses back to the caller, who owns it
 /// (see [DecodedAudio]).
@@ -47,6 +48,26 @@ class NativeAudioDecoder implements AudioDecoder {
         sourceFrames: r.sourceFrames,
         truncated: r.truncated,
       ),
+      payload: NativeDecodedAudioPayload(
+        Pointer<le_backing_buffer>.fromAddress(r.address),
+      ),
+    );
+  }
+
+  @override
+  Future<DecodedAudio> adapt(DecodedAudio audio, {required int frames}) async {
+    final source = audio.payload;
+    if (!audio.isOwned || source is! NativeDecodedAudioPayload) {
+      throw const EngineException(EngineResult.invalid, 'adapt');
+    }
+    final address = source.buffer.address;
+    final r = await _runner(() => _adaptHere(address, frames));
+    final result = EngineResult.fromCode(r.code);
+    if (!result.isOk) throw EngineException(result, 'adapt');
+    return DecodedAudio(
+      frames: frames,
+      sampleRate: audio.sampleRate,
+      info: audio.info,
       payload: NativeDecodedAudioPayload(
         Pointer<le_backing_buffer>.fromAddress(r.address),
       ),
@@ -115,6 +136,21 @@ _Decoded _decodeHere(String path, int rate, int start, int max) {
       ..free(info)
       ..free(out);
     malloc.free(pathPtr);
+  }
+}
+
+/// The stretch of the buffer at [source], in whatever isolate calls it.
+({int code, int address}) _adaptHere(int source, int frames) {
+  final out = calloc<Pointer<le_backing_buffer>>();
+  try {
+    final code = le_backing_buffer_adapt(
+      Pointer<le_backing_buffer>.fromAddress(source),
+      frames,
+      out,
+    );
+    return (code: code, address: out.value.address);
+  } finally {
+    calloc.free(out);
   }
 }
 
