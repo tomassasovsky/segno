@@ -2,6 +2,7 @@
 library;
 
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -833,6 +834,67 @@ void main() {
     expect(lane.heard, isTrue);
     expect(engine.exportLayerHeard(0, 0, 0), heard);
     expect(engine.exportTrackLaneHeard(0, 0), heard);
+  });
+
+  test('a recording at another rate goes in and comes back unconverted, and '
+      'plays at the rate of the device (SEG-288)', () async {
+    final engine = PumpedNativeEngine();
+    addTearDown(engine.dispose);
+    engine.start(const EngineConfig(maxLoopFrames: 48000));
+    const at = RecordedRate(44100, length: 4800);
+    final clean = Float32List.fromList([
+      for (var i = 0; i < 4410; i++) math.sin(i / 20),
+    ]);
+    final heard = Float32List.fromList([
+      for (final sample in clean) ...[sample / 2, -sample],
+    ]);
+    for (final pcm in [clean, heard]) {
+      final isHeard = pcm == heard;
+      expect(
+        engine.beginLayer(
+          0,
+          0,
+          0,
+          frames: clean.length,
+          recordedAt: at,
+          heard: isHeard,
+        ),
+        EngineResult.ok,
+      );
+      expect(engine.writeLayer(0, 0, 0, pcm, heard: isHeard), EngineResult.ok);
+    }
+    expect(
+      engine.finalizeHistory(
+        0,
+        TrackHistory.none,
+        imageLengths: [at.length],
+      ),
+      EngineResult.ok,
+    );
+    expect(engine.commitSession(at.length, loopBeats: 0), EngineResult.ok);
+    engine.pump(frames: 0);
+
+    final played = engine.exportLayer(0, 0, 0);
+    expect(played, hasLength(at.length));
+    expect(played[2400], closeTo(math.sin(2205 / 20), 1e-3));
+
+    final hold = engine.holdImage(0, 0);
+    expect(engine.heldRecording(hold), (frames: clean.length, hz: at.hz));
+    for (final pcm in [clean, heard]) {
+      final image = HeldImage(
+        engine,
+        hold,
+        lane: 0,
+        heard: pcm == heard,
+        recorded: true,
+      );
+      expect(image.frames, clean.length);
+      const io = NativeStorageIo();
+      expect(await image.read(io), io.digestBytes(Uint8List.sublistView(pcm)));
+    }
+    expect(HeldImage(engine, hold, lane: 0).frames, at.length);
+    engine.releaseHold(hold);
+    expect(() => engine.heldRecording(hold), throwsStateError);
   });
 
   test(

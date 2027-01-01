@@ -1964,6 +1964,7 @@ class FakeAudioEngine
     int lane,
     int ordinal, {
     required int frames,
+    RecordedRate? recordedAt,
     bool heard = false,
   }) {
     calls.add(heard ? 'beginLayerHeard' : 'beginLayer');

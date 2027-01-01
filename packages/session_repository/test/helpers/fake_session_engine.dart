@@ -492,6 +492,7 @@ class FakeSessionEngine
     int lane,
     int ordinal, {
     required int frames,
+    RecordedRate? recordedAt,
     bool heard = false,
   }) => EngineResult.ok;
 
