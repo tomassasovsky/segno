@@ -365,6 +365,107 @@ void main() {
     expect(engine.snapshot().instruments.peaks[0], 0);
   });
 
+  group('samples that are handed over more than once (SEG-333)', () {
+    const frames = 24000;
+    final silent = Float32List(frames);
+    final loud = Float32List.fromList([
+      for (var i = 0; i < frames; i++)
+        0.5 * math.sin(2 * math.pi * 220 * i / 48000),
+    ]);
+
+    /// Whether each of [notes] sounds, on an engine of its own that [handOver]
+    /// gives the samples.
+    List<bool> sounds(
+      InstrumentDevice device,
+      List<int> notes,
+      EngineResult Function(PumpedNativeEngine engine) handOver,
+    ) => [
+      for (final note in notes)
+        () {
+          final engine = configured();
+          expect(handOver(engine), EngineResult.ok);
+          expect(
+            engine.setInstrumentDevice(
+              slot: 0,
+              device: device,
+              values: engine.instrumentDeviceDefaults(device),
+            ),
+            EngineResult.ok,
+          );
+          engine
+            ..instrumentNoteOn(slot: 0, origin: 1, note: note, velocity: 100)
+            ..pump(frames: 256);
+          return engine.snapshot().instruments.peaks[0] > 0;
+        }(),
+    ];
+
+    test('sound in every zone that plays them', () {
+      InstrumentSampleZone zone(
+        int key,
+        Float32List sample, {
+        InstrumentSampleWarp? warp,
+      }) => InstrumentSampleZone(
+        settings: sampleZoneSettings(frames, key: key),
+        float32: sample,
+        channels: 1,
+        sampleRate: 48000,
+        markers: [key, frames],
+        warp: warp,
+      );
+      final played = sounds(
+        InstrumentDevice.sampler,
+        [60, 61, 62, 63, 64],
+        (engine) => engine.setInstrumentSamples(
+          slot: 0,
+          zones: [
+            zone(60, silent),
+            zone(61, loud),
+            zone(62, silent),
+            zone(
+              63,
+              loud,
+              warp: const InstrumentSampleWarp(
+                mode: SampleWarpMode.rePitch,
+                frames: [0, 1000],
+                beats: [0, 0.25],
+              ),
+            ),
+          ],
+        ),
+      );
+      expect(played, [false, true, false, true, false]);
+    });
+
+    test('sound on every pad that plays them, also once the pad that had them '
+        'first plays another', () {
+      PadSample pad(int pad, Float32List sample) => PadSample(
+        pad: pad,
+        start: 0,
+        end: frames.toDouble(),
+        float32: sample,
+        channels: 1,
+        sampleRate: 48000,
+      );
+      // The pads are on the white keys from 60.
+      final played = sounds(
+        InstrumentDevice.impulse,
+        [60, 62, 64, 65],
+        (engine) => engine.setPadSamples(
+          slot: 0,
+          device: InstrumentDevice.impulse,
+          samples: [
+            pad(0, loud),
+            pad(1, loud),
+            pad(0, silent),
+            pad(2, loud),
+            pad(3, silent),
+          ],
+        ),
+      );
+      expect(played, [false, true, true, false]);
+    });
+  });
+
   test('the drum sampler plays the pad samples it is handed', () {
     final engine = configured();
     const frames = 24000;
@@ -638,10 +739,12 @@ void main() {
 
 /// A zone over every key and velocity, rooted at middle C, playing the whole
 /// of [frames] frames.
-List<double> sampleZoneSettings(int frames) {
+List<double> sampleZoneSettings(int frames, {int? key}) {
   final s = List<double>.filled(kSamplerZoneSettings, 0);
-  s[1] = 127; // key max
-  s[3] = 127; // key fade max
+  s[0] = key?.toDouble() ?? 0; // key min
+  s[1] = key?.toDouble() ?? 127; // key max
+  s[2] = s[0]; // key fade min
+  s[3] = s[1]; // key fade max
   s[4] = 1; // velocity min
   s[5] = 127; // velocity max
   s[6] = 1; // velocity fade min
