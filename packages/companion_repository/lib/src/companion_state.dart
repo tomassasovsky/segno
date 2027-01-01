@@ -24,6 +24,7 @@ class CompanionState extends Equatable {
     this.addresses = const [],
     this.code,
     this.codeEndsAt,
+    this.pairingLink,
     this.devices = const [],
     this.connected = const {},
   });
@@ -41,6 +42,10 @@ class CompanionState extends Equatable {
   /// `Timeline.now` (µs), which no clock setting moves. Null without a code.
   final int? codeEndsAt;
 
+  /// What a device scans to pair with [code], as the text of its QR code. Null
+  /// without a code, and while the console is on no network.
+  final String? pairingLink;
+
   /// The paired devices.
   final List<CompanionDevice> devices;
 
@@ -53,6 +58,7 @@ class CompanionState extends Equatable {
     addresses,
     code,
     codeEndsAt,
+    pairingLink,
     devices,
     connected,
   ];
