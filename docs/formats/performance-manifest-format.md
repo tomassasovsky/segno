@@ -571,8 +571,8 @@ After an app crash on a volume that stayed mounted nothing written is lost.
 **How one is written.** A checkpoint thread, started and stopped with the
 take, never makes the drain wait on the device. After each cycle's flush the
 drain publishes its progress (each stream's open part, how many parts are
-sealed, how many layer files are written, `events.log`'s length, the frames
-every stream holds). Every interval the thread copies that, syncs (fdatasync) every
+sealed, how many layer files are written, `events.log`'s length and how many
+entries a full log ring lost, the frames every stream holds). Every interval the thread copies that, syncs (fdatasync) every
 file it names, syncs the take directory, then rewrites one slot file in
 place: truncate, write, fsync. The slots alternate, and a slot whose write
 fails is written again next time, so the other slot always stands. Neither
@@ -586,7 +586,7 @@ the audio device changing. A failed sync or slot write is counted in
 
 ```jsonc
 {
-  "version": 1,
+  "version": 2,
   "sequence": 12,
   "take_id": "000102030405060708090a0b0c0d0e0f",
   "boot_id": "b5c4b7e5-6f0f-4f69-9d7f-6a9a3a8d2c11",
@@ -600,7 +600,9 @@ the audio device changing. A failed sync or slot write is counted in
       {"index": 1, "file": "master-001.wav", "frames": 2000, "bytes": 16084, "overs": 0}]}
   ],
   "events_bytes": 40,
-  "layers": ["layer-1-4800-4.pcm"],
+  "log_overruns": 0,
+  "layers": [
+    {"channel": 1, "slot": 4, "generation": 2, "frame": 4800, "frame_count": 96000, "lane_count": 1, "kind": 0, "restore_id": 0, "filename": "layer-1-4800-4.pcm"}],
   "written_at_ms": 1791244800000,
   "checksum": "…"
 }
@@ -611,7 +613,15 @@ the audio device changing. A failed sync or slot write is counted in
 parses) with the higher `sequence`; a torn slot fails its checksum and the
 other one stands. A sealed part carries its `sha256`; the open part does not.
 `frames` per part is what the device is known to hold; `boot_id` is the boot
-the slot was written in (empty where the platform has none).
+the slot was written in (empty where the platform has none). `layers` has the
+same entries as `performance.json`, but only for files already synced: nothing
+syncs `performance.json` while a take runs, so after a power cut it can be older
+than the slot, or gone. A take can list 2,048 layers, about 430 KB.
+
+Version 2 (SEG-327) gives the layers' entries and `log_overruns`; version 1 had
+only the layers' file names. A slot of another version is not read, so a take
+cut under a build that wrote version 1 is recovered as one with no valid slot
+(below): from its files and its `performance.json`, with nothing deleted.
 
 **The mirror.** A take on a removable volume names an Internal `mirror_dir`:
 each checkpoint goes to the same slot there, from the same bytes, after the
@@ -659,18 +669,17 @@ writes `finalized: true`, on a background isolate:
 - **The manifest.** `parts` lists the kept parts, `overs` their total, and
   `capture_frames` the frames every stream holds, so a render or an export
   never lays out more than the audio (#727). When only the checkpoint was
-  trusted, `events.log` is cut back to `events_bytes`, and a `layers` entry
-  whose file the checkpoint does not list is removed and counted in
-  `layers_dropped`.
+  trusted, `events.log` is cut back to `events_bytes`, and `layers` and
+  `log_overruns` are the checkpoint's. An entry that only `performance.json`
+  lists is counted in `layers_dropped`.
 - **A short part ends its stream.** A part still open, or sealed with frames
   that never reached it, is where its stream stops; a later part of that
   stream is not joined on (it would play early) and is left untouched.
 - **A lost sidecar.** A take with checkpoint slots but no readable
   `performance.json` is still found and recovered: the fields come from the
-  checkpoint (`sample_rate`, the streams as `channel_layout`, `take_id`),
-  `overrun_count`, `zero_filled_frames`, `overrun_gaps` and `layers` are
-  empty, and the checkpoint's layer files are counted in `layers_dropped`
-  (their details were in the sidecar). A hidden directory (a delete or a
+  checkpoint (`sample_rate`, the streams as `channel_layout`, `take_id`,
+  `layers`, `log_overruns`), and `overrun_count`, `zero_filled_frames` and
+  `overrun_gaps` are empty. A hidden directory (a delete or a
   discard in progress, which renames the take to `.<slug>.deleting` first)
   is never found as a take.
 - **Left as it is** (unfinalized, every file kept, reported as not
