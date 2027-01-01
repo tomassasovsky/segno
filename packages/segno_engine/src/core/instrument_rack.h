@@ -99,6 +99,8 @@ void le_rack_set_timer(le_rack* r, le_voice_timer* timer);
 void le_rack_render(le_rack* r, float* left, float* right, int32_t frames);
 int32_t le_rack_active(const le_rack* r);
 int32_t le_rack_fading(const le_rack* r);
+/* What le_rack_fading counts of the instruments that hold no voice. */
+int32_t le_rack_ringing(const le_rack* r);
 int32_t le_rack_voices_added(const le_rack* r, int32_t more, int32_t note, float velocity);
 int32_t le_rack_voices_kept(const le_rack* r);
 uint32_t le_rack_stolen(const le_rack* r);

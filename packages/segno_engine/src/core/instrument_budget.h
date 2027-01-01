@@ -62,6 +62,7 @@ typedef struct le_budget_load {
   int32_t each;           /* the voices its last note added */
   int32_t started;        /* the notes that start in this block */
   int32_t kept, fading;   /* its voices now */
+  int32_t ringing;        /* of `fading`: a rack's instruments without a note */
   int32_t own;            /* those of the sound it plays, not one that leaves */
   int32_t clean;          /* whether they are all, and sound */
 } le_budget_load;

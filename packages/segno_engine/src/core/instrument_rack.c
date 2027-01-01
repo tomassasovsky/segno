@@ -702,17 +702,21 @@ int32_t le_rack_active(const le_rack* r) {
   return n;
 }
 
+int32_t le_rack_ringing(const le_rack* r) {
+  int32_t n = 0;
+  if (r == NULL) return 0;
+  EACH_INSTRUMENT(r->live, if (!holds_voice(c)) n += c->dv->active(c->d);)
+  return n;
+}
+
 int32_t le_rack_fading(const le_rack* r) {
   if (r == NULL) return 0;
   /* a set waiting is taken, and one leaving fades out, whatever the slot
    * plays: a rack it no longer plays is freed */
   int32_t n = r->leaving != NULL ||
               atomic_load_explicit(&r->pending, memory_order_relaxed) != NULL;
-  EACH_INSTRUMENT(r->live, {
-    n += c->dv->fading(c->d);
-    if (!holds_voice(c)) n += c->dv->active(c->d);
-  })
-  return n;
+  EACH_INSTRUMENT(r->live, n += c->dv->fading(c->d);)
+  return n + le_rack_ringing(r);
 }
 
 /* The voices a note adds to the chains of one rack, `first` on. */

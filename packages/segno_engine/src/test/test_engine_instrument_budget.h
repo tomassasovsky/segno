@@ -334,36 +334,57 @@ static void test_budget_dear_notes_take_turns(void) {
   }
 }
 
-/* No dear note waits longer than 10 ms for what nothing can fade: in a rack, a
- * Tension's body rings on and counts as fading. At 48 kHz a block of 512 frames
- * is longer than that, so there the note starts at once. */
-static void test_budget_dear_note_waits_10_ms(void) {
-  printf("test_budget_dear_note_waits_10_ms\n");
-  for (int32_t frames = 32; frames <= 512; frames *= 4) {
-    bud b;
-    bud_begin(&b, frames);
-    CHECK(le_engine_begin_instrument_rack(b.e, 0) == LE_OK);
-    const le_inst_chain c = ins_chain(-1, LE_INST_DEVICE_TENSION);
-    const int32_t at = le_engine_add_rack_chain(b.e, 0, &c, NULL);
-    CHECK(at >= 0);
-    le_rack* r = le_instruments_device(b.e, LE_INST_DEVICE_RACK, 0);
-    b.of[b.n++] = (bud_voices){le_inst_device_find(LE_INST_DEVICE_TENSION),
-                               le_rack_chain_device(r, at, LE_INST_DEVICE_TENSION), 6000.0f};
-    CHECK(le_engine_commit_instrument_rack(b.e, 0) == LE_OK);
-    CHECK(le_engine_set_instrument_device(b.e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
-    bud_room(&b, 4000);
-    bud_on(&b, 0, 1, 50);
-    bud_run(&b, 60);
-    CHECK(bud_held(&b, 0, 1));
-    bud_on(&b, 0, 2, 55);
-    const int32_t limit = INS_SR * LE_BUDGET_WAIT_MS / 1000;
-    bud_run(&b, (limit - 1) / frames); /* the last block before the limit */
-    CHECK(!bud_held(&b, 0, 2));
-    CHECK(frames == 512 || (bud_kept(&b, 0) == 0 && le_rack_fading(r) > 0));
+/* A dear note waits for the fade of the one before and no longer: in a rack, a
+ * Tension's body rings on for seconds, which nothing can fade. */
+static void test_budget_dear_note_waits_for_no_ring(void) {
+  printf("test_budget_dear_note_waits_for_no_ring\n");
+  bud b;
+  bud_begin(&b, 32);
+  CHECK(le_engine_begin_instrument_rack(b.e, 0) == LE_OK);
+  const le_inst_chain c = ins_chain(-1, LE_INST_DEVICE_TENSION);
+  const int32_t at = le_engine_add_rack_chain(b.e, 0, &c, NULL);
+  CHECK(at >= 0);
+  le_rack* r = le_instruments_device(b.e, LE_INST_DEVICE_RACK, 0);
+  const void* tension = le_rack_chain_device(r, at, LE_INST_DEVICE_TENSION);
+  const le_inst_device* dv = le_inst_device_find(LE_INST_DEVICE_TENSION);
+  b.of[b.n++] = (bud_voices){dv, tension, 6000.0f};
+  CHECK(le_engine_commit_instrument_rack(b.e, 0) == LE_OK);
+  CHECK(le_engine_set_instrument_device(b.e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
+  bud_room(&b, 4000);
+  bud_on(&b, 0, 1, 50);
+  bud_run(&b, 60);
+  CHECK(bud_held(&b, 0, 1));
+  bud_on(&b, 0, 2, 55);
+  bud_run(&b, 1);
+  CHECK(!bud_held(&b, 0, 2) && dv->fading(tension) == 1);
+  int32_t ends = 0;
+  while (dv->fading(tension) > 0 && ends < 60) {
     bud_run(&b, 1);
-    CHECK(bud_held(&b, 0, 2) && bud_line_empty(&b));
-    le_engine_destroy(b.e);
+    ends++;
   }
+  CHECK(le_rack_ringing(r) > 0); /* the body does not end with it */
+  bud_run(&b, 1);
+  CHECK(bud_held(&b, 0, 2) && bud_line_empty(&b));
+  if (ends * 32 >= INS_SR * LE_BUDGET_WAIT_MS / 1000) printf("  the fade took %d blocks\n", ends);
+  CHECK(ends * 32 < INS_SR * LE_BUDGET_WAIT_MS / 1000);
+  le_engine_destroy(b.e);
+}
+
+/* No note waits longer than 10 ms. One block of 512 frames is longer at 48 kHz,
+ * so there a dear note starts beside the fade of the one before. */
+static void test_budget_dear_note_waits_10_ms_at_most(void) {
+  printf("test_budget_dear_note_waits_10_ms_at_most\n");
+  bud b;
+  bud_begin(&b, 512);
+  bud_device(&b, 0, LE_INST_DEVICE_WAVETABLE, 6000.0f);
+  bud_room(&b, 4000);
+  bud_on(&b, 0, 1, 50);
+  bud_run(&b, 60);
+  CHECK(bud_held(&b, 0, 1));
+  bud_on(&b, 0, 2, 55);
+  bud_run(&b, 1);
+  CHECK(bud_held(&b, 0, 2) && !bud_held(&b, 0, 1) && bud_line_empty(&b));
+  le_engine_destroy(b.e);
 }
 
 /* A dear note waits for the dear note of another instrument, and a light one
@@ -585,7 +606,8 @@ static void run_instrument_budget_tests(void) {
   test_budget_unmeasured_sound_stops_nothing();
   test_budget_dear_note_spares_the_others();
   test_budget_dear_notes_take_turns();
-  test_budget_dear_note_waits_10_ms();
+  test_budget_dear_note_waits_for_no_ring();
+  test_budget_dear_note_waits_10_ms_at_most();
   test_budget_what_waits_with_a_dear_note();
   test_budget_two_odd_blocks_fade_nothing();
   test_budget_first_chord_is_complete();
