@@ -166,6 +166,27 @@ void main() {
     }
   });
 
+  test('a recording of the rate of the device that is a frame shorter than its '
+      'loop is saved so, and plays as long as the loop in the mix', () async {
+    final engine = FakeSessionEngine()
+      ..seedTrack(0, played)
+      ..recordedImages[(0, 0)] = RecordedImage(48000, {(0, false): recorded});
+
+    final saved = await save(engine);
+    final ofPlayed = mixdown();
+
+    final layer = saved.tracks.single.lanes.single.layers.single;
+    expect((layer.identity!.sampleRate, layer.identity!.frames), (48000, 7));
+    expect(layer.lengthFrames, 8);
+    expect(
+      File(layerPath(bundle())!).readAsBytesSync(),
+      wav(recorded, 1, 48000),
+    );
+    Directory(bundle()).deleteSync(recursive: true);
+    await save(FakeSessionEngine()..seedTrack(0, played));
+    expect(ofPlayed, mixdown());
+  });
+
   test('a save needs room for what it converts for the mixdown', () async {
     final engine = opened()..freeBytes = 1 << 20;
     await save(engine);
