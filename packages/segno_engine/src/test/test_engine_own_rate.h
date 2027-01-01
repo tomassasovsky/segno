@@ -158,6 +158,27 @@ static void test_own_rate_short_loops(void) {
   }
 }
 
+/* An image at a rate of its own takes the place of one whose audio never came,
+ * and none of another ordinal. */
+static void test_own_rate_import_ends_blocks(void) {
+  printf("test_own_rate_import_ends_blocks\n");
+  static float pcm[200];
+  le_engine* e = heard_engine(48000);
+  const le_own_source src = own_source(pcm, 100, 24000, 200);
+  CHECK(le_engine_import_begin(e, 0, 0, 0, 0, 200) == LE_OK);
+  CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 60) == LE_OK);
+  CHECK(le_engine_import_own(e, 0, 1, &src) == LE_ERR_INVALID);
+  CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+  CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 60) == LE_ERR_INVALID);
+  CHECK(finalize_layer_history(e, 0, 0, 0, 200) == LE_OK);
+  /* The next waits for the audio of every input, not only the first. */
+  CHECK(le_engine_import_begin(e, 0, 1, 0, 0, 200) == LE_OK);
+  CHECK(le_engine_import_own(e, 0, 1, &src) == LE_ERR_INVALID);
+  CHECK(le_engine_import_write(e, 0, 1, 0, 0, pcm, 200) == LE_OK);
+  CHECK(le_engine_import_own(e, 0, 1, &src) == LE_OK);
+  le_engine_destroy(e);
+}
+
 /* What the import refuses, and what a slot without such audio answers. */
 static void test_own_rate_import_checks(void) {
   printf("test_own_rate_import_checks\n");
@@ -361,8 +382,15 @@ static void own_commit(own_pair* p, int32_t base) {
  * show. How often each happened: */
 static long own_copied, own_given;
 
+/* A test is over in less time than a busy computer can leave the threads
+ * waiting that fault a copy's buffers in and convert it. So until one is made,
+ * the first is done here, and the second is given time. */
 static void own_copies_go(own_pair* p) {
   if (le_test_own_copies == 0) return;
+  if (own_copied == 0) {
+    mem_fill(p->own);
+    if (le_test_own_copies == 2) test_sleep_ms(1);
+  }
   for (int32_t ch = 0; ch < p->own->track_count; ++ch) {
     struct le_own_slot* own = le_own_at(
         p->own, ch, load_i32(&p->own->tracks[ch].lanes[0].a_live));
@@ -1688,6 +1716,85 @@ static void test_own_rate_prints(void) {
     own_run_loud(&p, t.len / 2);
     own_pair_free(&p);
   }
+}
+
+static int own_both_transposed(le_engine* e) {
+  return tp_effective(e, 0) == 5 && tp_effective(e, 1) == 5;
+}
+static int own_second_refused(le_engine* e) {
+  le_lane_cache_info i;
+  le_engine_get_transpose_cache(e, 1, &i);
+  return i.state == LE_CACHE_GAVE_UP && i.reason == LE_CACHE_REASON_BUDGET;
+}
+
+static int own_notes_known(le_engine* e) {
+  return le_engine_read_loop_notes(e, 0, NULL, 0) >= 0;
+}
+
+/* The cache holds as many seconds whatever the device's rate. Two loops
+ * recorded at 44.1 kHz whose Transpose just fits there have it at 48 and 96 kHz
+ * too, and have it back at once after a bypass, and a print fits as well. With a
+ * tenth less room the second loop's is refused at every rate. */
+static void test_own_rate_renders_fit_at_any_rate(void) {
+  printf("test_own_rate_renders_fit_at_any_rate\n");
+  static const int32_t devices[] = {44100, 48000, 96000};
+  enum { FRAMES = 14700 };
+  /* The first loop's render, and the second's copy and render. */
+  const int64_t cap = 3 * (FRAMES + 8) * (int64_t)sizeof(float);
+  for (int k = 0; k < 6; ++k) {
+    const int32_t sr = devices[k / 2];
+    const int tight = k & 1;
+    uint64_t id;
+    le_test_cache_cap = tight ? cap * 9 / 10 : cap;
+    own_pair p = own_pair_make(sr, LE_LOOPER_MODE_FREE);
+    own_take t = {.rate = 44100, .frames = FRAMES, .lanes = 1};
+    t.len = (int32_t)((int64_t)FRAMES * sr / 44100);
+    le_engine* both[2] = {p.own, p.twin};
+    if (sr == 44100) { /* there it is a loop like any other */
+      static float pcm[FRAMES];
+      for (int32_t i = 0; i < FRAMES; ++i) pcm[i] = own_audio(0, 0, 0, i, FRAMES);
+      for (int n = 0; n < 4; ++n) {
+        CHECK(le_engine_import_track(both[n / 2], n & 1, pcm, FRAMES) == LE_OK);
+      }
+    } else {
+      own_load(&p, 0, &t);
+      own_load(&p, 1, &t);
+    }
+    own_commit(&p, 0);
+    OWN_OK(&p, le_engine_play(e, 0));
+    OWN_OK(&p, le_engine_play(e, 1));
+    OWN_OK(&p, le_engine_install_transpose(e, 0, 5, &id));
+    own_until(&p, own_transposed, 0);
+    OWN_OK(&p, le_engine_install_transpose(e, 1, 5, &id));
+    own_until(&p, tight ? own_second_refused : own_both_transposed, 0);
+    for (int n = 0; n < 2; ++n) CHECK(tp_effective(both[n], 0) == 5);
+    if (!tight) {
+      /* Beside the two renders there is room to look for the notes of one. */
+      own_until(&p, own_notes_known, 0);
+      OWN_OK(&p, le_engine_set_transpose_bypass(e, 1, &id));
+      own_settle(&p, sr / 10);
+      for (int n = 0; n < 2; ++n) CHECK(tp_effective(both[n], 0) == 0);
+      OWN_OK(&p, le_engine_set_transpose_bypass(e, 0, &id));
+      own_settle(&p, 256);
+      for (int n = 0; n < 2; ++n) {
+        le_lane_cache_info i;
+        le_engine_get_transpose_cache(both[n], 1, &i);
+        CHECK(i.renders == 1);
+        CHECK(own_both_transposed(both[n]));
+      }
+      /* A print takes more than what is left, so the renders that are no longer
+       * wanted make room. */
+      OWN_OK(&p, le_engine_install_transpose(e, 0, 0, &id));
+      OWN_OK(&p, le_engine_install_transpose(e, 1, 0, &id));
+      OWN_OK(&p, le_engine_set_fx_cache_cap(
+                     e, atomic_load(&e->a_fx_cache_cap) * 3 / 2));
+      OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, 0, 1, 1));
+      OWN_OK(&p, le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE));
+      own_until_printed(&p, own_lane_printed, 0);
+    }
+    own_pair_free(&p);
+  }
+  le_test_cache_cap = LE_CACHE_DEFAULT_CAP_BYTES;
 }
 
 static int own_track_printing(le_engine* e) {
