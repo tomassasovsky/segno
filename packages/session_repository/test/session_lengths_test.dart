@@ -450,6 +450,80 @@ void main() {
     }
   });
 
+  test('a loop as long as its device takes, halved again and again, is no '
+      'longer than another takes', () {
+    for (final from in _rates) {
+      for (final to in _rates) {
+        for (final minutes in [1, 2, 10]) {
+          for (var short = 0; short < 4; short++) {
+            final lengths = [minutes * 60 * from - short];
+            for (var n = 1; n <= 8; n++) {
+              lengths.add((lengths.last + 1) ~/ 2);
+              for (var live = 0; live < lengths.length; live++) {
+                final there = _opened(
+                  _session(from, [
+                    _track(
+                      0,
+                      [for (final length in lengths) _layer(length)],
+                      undo: live,
+                      history: [
+                        for (var i = 1; i < lengths.length; i++)
+                          const HistoryEntry(HistoryKind.length),
+                      ],
+                    ),
+                  ], base: lengths[live]),
+                  to,
+                );
+                final why = '$lengths, $live playing, from $from to $to';
+                final at = _lengths(there).single;
+                expect(
+                  at[0],
+                  lessThanOrEqualTo(minutes * 60 * to),
+                  reason: why,
+                );
+                expect(there.baseLengthFrames, at[live], reason: why);
+                expect(
+                  (at[live] - lengths[live] * to / from).abs(),
+                  lessThanOrEqualTo(2),
+                  reason: why,
+                );
+                for (var i = 1; i < at.length; i++) {
+                  expect(at[i], (at[i - 1] + 1) ~/ 2, reason: why);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('a loop halved and doubled is no longer than a device takes', () {
+    const lengths = [
+      26460000, 13230000, 6615000, 3307500, 1653750, 826875, 413438, 826876, //
+    ];
+    final at = _lengths(
+      _opened(
+        _session(44100, [
+          _track(
+            0,
+            [for (final length in lengths) _layer(length)],
+            history: [
+              for (var i = 1; i < lengths.length; i++)
+                const HistoryEntry(HistoryKind.length),
+            ],
+          ),
+        ], base: lengths.last),
+        48000,
+      ),
+    ).single;
+    expect(at.first, lessThanOrEqualTo(28800000));
+    for (var i = 1; i < at.length - 1; i++) {
+      expect(at[i], (at[i - 1] + 1) ~/ 2);
+    }
+    expect(at[6], (at[7] + 1) ~/ 2);
+  });
+
   test('a loop keeps at least one frame', () {
     final session = _session(96000, [
       _track(0, [_layer(1)]),

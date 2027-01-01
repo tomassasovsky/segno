@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:audio_values/audio_values.dart'
     show HistoryEntry, LooperMode, TrackHistory;
-import 'package:segno_engine/segno_engine.dart' show kMaxLoopSeconds;
 import 'package:session_repository/src/models/session.dart';
 
 /// How a layer was recorded: its frames, and the rate they were taken at.
@@ -14,8 +13,11 @@ typedef RecordedLength = ({int frames, int rate});
 /// The tracks still fit their loop, frame for frame: what was so many loops
 /// stays so many, and equal lengths stay equal. A loop gets its length from how
 /// its layers were recorded, so a session that comes back to its first rate has
-/// its first lengths, whatever rates it was saved at meanwhile. [recordedOf]
-/// tells how a layer was recorded.
+/// its first lengths, whatever rates it was saved at meanwhile; the steps of a
+/// length edit can be a few frames off when one of them was undone there.
+///
+/// A device limits its loops to a number of whole minutes. What kept to one
+/// keeps to it at the new rate. [recordedOf] tells how a layer was recorded.
 Session sessionAtRate(
   Session session,
   int rate, {
@@ -26,9 +28,17 @@ Session sessionAtRate(
   int lengthOf(SessionLayer layer) =>
       layer.lengthFrames ?? recordedOf(layer).frames;
 
+  // The most [length] can be at the new rate: the minutes it is within.
+  final minute = session.sampleRate * 60;
+  int mostOf(int length) => math.max(1, (length / minute).ceil()) * rate * 60;
+
   final clocks = <int, _Clock>{};
-  _Clock clock(int frames) =>
-      clocks[frames] ??= _Clock(frames, ratio: ratio, rate: rate);
+  _Clock clock(int frames) => clocks[frames] ??= _Clock(
+    frames,
+    ratio: ratio,
+    rate: rate,
+    mostOf: mostOf,
+  );
   _Clock clockOf(SessionTrack track) {
     if (track.spanFrames > 0) return clock(track.spanFrames);
     final shared = session.recordedLengthFrames > 0
@@ -74,6 +84,27 @@ Session sessionAtRate(
       at[i] = _edited(lengths[i - 1], at[i - 1], lengths[i]) ?? at[i];
     }
     return at;
+  }
+
+  // Half of a loop is rounded up, so what it is the half of can come out
+  // longer than it was: the longest loop a device takes would be too long for
+  // this one. The clock gives way by a frame until every step fits.
+  for (final track in session.tracks) {
+    final steps = track.lanes.first.layers;
+    int over() {
+      final at = lengthsAt(track);
+      return [
+        for (final (i, layer) in steps.indexed) at[i] - mostOf(lengthOf(layer)),
+      ].fold(0, math.max);
+    }
+
+    final clock = clockOf(track);
+    for (var left = over(); left > 0;) {
+      if (!clock.shorten()) break;
+      final now = over();
+      if (now >= left) break;
+      left = now;
+    }
   }
 
   SessionLayer layerAt(SessionLayer layer, int length) => SessionLayer(
@@ -140,7 +171,12 @@ int? _edited(int beside, int besideAt, int length) {
 /// A length the takes on it are laid against: the loop, the span of a take
 /// from another tempo, or the take itself where there is no shared loop.
 class _Clock {
-  new(this.frames, {required this.ratio, required this.rate});
+  new(
+    this.frames, {
+    required this.ratio,
+    required this.rate,
+    required this.mostOf,
+  });
 
   final int frames;
 
@@ -149,6 +185,9 @@ class _Clock {
 
   /// The new rate.
   final int rate;
+
+  /// The most that a length of the old rate can be at the new one.
+  final int Function(int length) mostOf;
 
   /// The layers on it, each with its length at the old rate, and whether that
   /// has to fit the clock.
@@ -163,7 +202,7 @@ class _Clock {
       ? frames ~/ 2
       : frames;
 
-  late final int _unitAt = _at(
+  late int _unitAt = _at(
     _unit,
     [
       for (final (:length, :recorded, fits: _) in images)
@@ -173,6 +212,13 @@ class _Clock {
     // The clock itself is two of its halves, also with no image that long.
     most: frames ~/ _unit,
   );
+
+  /// Makes the unit a frame shorter, unless it is a single one.
+  bool shorten() {
+    if (_unitAt == 1) return false;
+    _unitAt--;
+    return true;
+  }
 
   /// What [length] is at the new rate.
   int lengthAt(int length) {
@@ -202,7 +248,7 @@ class _Clock {
   /// [whole] was recorded, one at that rate if there is any: a length that was
   /// rounded at each rate it passed would be off by a few frames. Each of
   /// [whole] is a number of units long, and the longest, or [most] units,
-  /// still fits in the engine.
+  /// still fits in its minutes.
   int _at(
     int unit,
     List<({int units, int short, RecordedLength recorded})> whole, {
@@ -220,6 +266,9 @@ class _Clock {
       break;
     }
     final longest = whole.fold(most, (n, image) => math.max(n, image.units));
-    return exact.round().clamp(1, rate * kMaxLoopSeconds ~/ longest);
+    return exact.round().clamp(
+      1,
+      math.max(1, mostOf(unit * longest) ~/ longest),
+    );
   }
 }
