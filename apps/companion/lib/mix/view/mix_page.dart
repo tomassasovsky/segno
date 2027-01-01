@@ -128,7 +128,7 @@ class const _Tracks() extends StatelessWidget {
           ),
         Expanded(
           child: _Strips(
-            count: count,
+            ids: [for (var channel = 0; channel < count; channel++) channel],
             builder: (_, channel) => TrackStrip(channel: channel),
           ),
         ),
@@ -139,24 +139,21 @@ class const _Tracks() extends StatelessWidget {
 
 class const _Channels() extends StatelessWidget {
   @override
-  Widget build(BuildContext context) {
-    final ids = context.select<MixChannelsCubit, List<MixChannelId>>(
+  Widget build(BuildContext context) => _Strips(
+    ids: context.select<MixChannelsCubit, List<MixChannelId>>(
       (cubit) => [for (final channel in cubit.state.channels) channel.id],
-    );
-    return _Strips(
-      count: ids.length,
-      // A finger stays with its channel when another one comes before it.
-      builder: (_, index) =>
-          ChannelStrip(id: ids[index], key: ValueKey(ids[index])),
-    );
-  }
+    ),
+    builder: (_, id) => ChannelStrip(id: id),
+  );
 }
 
 /// The strips side by side on a tablet, and under each other on a phone. They
 /// share the room, and scroll where they would get too small.
-class const _Strips({
-  required final int count,
-  required final IndexedWidgetBuilder builder,
+class const _Strips<T extends Object>({
+  /// What each strip is of. A finger stays on its strip when another one comes
+  /// before it.
+  required final List<T> ids,
+  required final Widget Function(BuildContext context, T id) builder,
 }) extends StatelessWidget {
   /// A column is never smaller than with this many of them, which shows that
   /// another one follows.
@@ -165,6 +162,7 @@ class const _Strips({
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final count = ids.length;
       if (count == 0) return const SizedBox.shrink();
       final wide = context.isWide;
       final gap = wide ? 7.0 : 6.0;
@@ -183,11 +181,18 @@ class const _Strips({
         padding: EdgeInsets.zero,
         physics: scrolls ? null : const NeverScrollableScrollPhysics(),
         itemCount: count,
+        findItemIndexCallback: (key) => switch (key) {
+          ValueKey<T>(:final value) when ids.contains(value) => ids.indexOf(
+            value,
+          ),
+          _ => null,
+        },
         separatorBuilder: (_, _) => SizedBox.square(dimension: gap),
         itemBuilder: (context, index) => SizedBox(
+          key: ValueKey(ids[index]),
           width: wide ? size : null,
           height: wide ? null : size,
-          child: builder(context, index),
+          child: builder(context, ids[index]),
         ),
       );
     },

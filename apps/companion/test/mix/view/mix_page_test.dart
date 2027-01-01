@@ -674,6 +674,59 @@ void main() {
         expect(inChannel(find.text(l10n.trackMuted), main), findsOneWidget);
       });
 
+      testWidgets('stays with the finger when another one comes before it', (
+        tester,
+      ) async {
+        console.nameInputs({1: 'Guitar'});
+        await pumpChannels(tester);
+        final finger = await tester.startGesture(
+          tester.getCenter(
+            inChannel(find.byType(LevelFader), MixChannelKind.input, 1),
+          ),
+        );
+        await finger.moveBy(const Offset(0, 40));
+        await finger.moveBy(const Offset(0, 40));
+
+        console.nameInputs({0: 'Vocal mic', 1: 'Guitar'});
+        await tester.pump();
+        await tester.pump();
+        expect(channel(MixChannelKind.input), findsOneWidget);
+        final turned = console.holds.single.turned.length;
+        await finger.moveBy(const Offset(0, 40));
+
+        expect(console.holds.single.turned, hasLength(turned + 1));
+        expect(console.holds.single.released, isFalse);
+        await finger.up();
+        expect(console.holds.single.released, isTrue);
+      });
+
+      testWidgets('tells a screen reader the jacks, and no button where there '
+          'is none', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpChannels(tester);
+
+        expect(
+          find.bySemanticsLabel(l10n.mixPlays('Outputs 3–4', 'Monitor')),
+          findsOneWidget,
+        );
+        expect(
+          tester.getSemantics(find.text(l10n.outputsBacking)),
+          isNot(isSemantics(isButton: true)),
+        );
+        handle.dispose();
+      });
+
+      testWidgets('shows the number of a single jack on a phone', (
+        tester,
+      ) async {
+        console.route(
+          outputs: const [OutputInfo(id: 0, name: 'Main', jacks: 'Output 5')],
+        );
+        await pumpChannels(tester, size: _phone);
+
+        expect(find.text('Out 5'), findsOneWidget);
+      });
+
       testWidgets('lets go of a channel that is pulled out under a finger', (
         tester,
       ) async {

@@ -142,6 +142,7 @@
     "mixTracks": "Pistas",
     "mixChannels": "Entradas y salidas",
     "mixJacks": "Sal. {numbers}",
+    "mixPlays": "{jacks}. Qué suena en {output}",
     "@@sounds": "Sounds",
     "soundsOwn": "Tu propio sonido",
     "soundsChoose": "Elige un sonido",

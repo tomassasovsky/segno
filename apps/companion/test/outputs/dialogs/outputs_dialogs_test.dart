@@ -305,6 +305,26 @@ void main() {
       expect(isOn(tester, tile('Vocal mic')), isFalse);
     });
 
+    testWidgets('goes away with its output', (tester) async {
+      await tester.pumpSounds(
+        console,
+        size: _tablet,
+        view: Builder(
+          builder: (context) => CompanionButton(
+            label: 'Open',
+            onPressed: () => WhatPlaysDialog.show(context, 1),
+          ),
+        ),
+      );
+      await tap(tester, find.text('Open'));
+      expect(find.byType(WhatPlaysDialog), findsOneWidget);
+
+      console.route(outputs: [twoOutputs.first]);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WhatPlaysDialog), findsNothing);
+    });
+
     for (final (size, textScale) in const [
       (_tablet, 1.3),
       (_phone, 1.3),

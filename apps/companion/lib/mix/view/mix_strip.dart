@@ -64,17 +64,36 @@ class const MixStrip({
   );
 }
 
+/// The name of a strip that has no mute. The app gave it, and not the player.
+class const MixStripLabel({required final String name, super.key})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(minHeight: _nameHeight(context)),
+    child: Center(
+      widthFactor: 1,
+      heightFactor: 1,
+      child: NameText(name, isOwn: true, style: _nameStyle(context)),
+    ),
+  );
+}
+
+double _nameHeight(BuildContext context) =>
+    context.scale(context.isWide ? 62 : 44);
+
+TextStyle _nameStyle(BuildContext context) => context.type.name.copyWith(
+  color: context.colors.ink,
+  fontSize: context.isWide ? null : context.scale(16),
+);
+
 /// The name of a strip and a word under it. It mutes the strip, and brings it
 /// in.
 class const MixStripName({
   required final String name,
 
-  /// Whether the app gave the name, and not the player.
-  final bool isOwnName = false,
-
-  /// How it stands, and the colour of that. Without it nothing is said.
-  final String? word,
-  final Color? color,
+  /// How it stands, and the colour of that.
+  required final String word,
+  required final Color color,
 
   /// Whether nothing is heard of it, which dims its name.
   final bool isOff = false,
@@ -89,7 +108,6 @@ class const MixStripName({
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final wide = context.isWide;
     return CompanionTap(
       onTap: onTap,
       label: label,
@@ -97,7 +115,7 @@ class const MixStripName({
       // The word under the name says why it does nothing.
       disabledOpacity: 1,
       radius: 10,
-      minSize: Size(44, context.scale(wide ? 62 : 44)),
+      minSize: Size(44, _nameHeight(context)),
       child: Center(
         widthFactor: 1,
         heightFactor: 1,
@@ -106,20 +124,17 @@ class const MixStripName({
           children: [
             NameText(
               name,
-              isOwn: isOwnName,
-              style: context.type.name.copyWith(
-                color: isOff ? colors.dim : colors.ink,
-                fontSize: wide ? null : context.scale(16),
+              isOwn: false,
+              style: _nameStyle(context)
+                  .copyWith(color: isOff ? colors.dim : null),
+            ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                word,
+                style: context.type.caption.copyWith(color: color),
               ),
             ),
-            if (word case final word?)
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  word,
-                  style: context.type.caption.copyWith(color: color),
-                ),
-              ),
           ],
         ),
       ),

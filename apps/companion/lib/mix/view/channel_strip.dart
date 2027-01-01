@@ -74,7 +74,7 @@ class const ChannelStrip({required final MixChannelId id, super.key})
               onEnd: () => mix.releasePan(channel),
             ),
       name: isMuted == null
-          ? MixStripName(name: name, isOwnName: true)
+          ? MixStripLabel(name: name)
           : MixStripName(
               name: name,
               word: isMuted ? l10n.trackMuted : l10n.trackOn,
@@ -124,14 +124,16 @@ class const _JacksButton({required final int output}) extends StatelessWidget {
     final OutputInfo(:name, :jacks) = info;
     return _TopButton(
       // A row has room for the numbers.
-      text: context.isWide
-          ? jacks
-          : l10n.mixJacks(jacks.substring(jacks.indexOf(RegExp(r'\d|$')))),
+      text: context.isWide ? jacks : l10n.mixJacks(_numbersOf(jacks)),
       isOwnText: true,
-      label: l10n.outputsPlays(name),
+      label: l10n.mixPlays(jacks, name),
       onTap: () => WhatPlaysDialog.show(context, output),
     );
   }
+
+  /// "1–2" of "Outputs 1–2", in any language.
+  static String _numbersOf(String jacks) =>
+      jacks.substring(jacks.indexOf(RegExp(r'\d|$')));
 }
 
 class const _TopButton({

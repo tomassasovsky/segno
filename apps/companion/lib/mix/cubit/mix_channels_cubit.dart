@@ -121,28 +121,25 @@ class MixChannelsCubit extends Cubit<MixChannelsState> {
 
   void releasePan(MixChannel channel) => _release(channel.panCommand(0));
 
-  void _hold(Command back) =>
-      _holds[back.control] ??= _console.hold(back: back);
+  void _hold(Command? back) {
+    if (back == null) return;
+    _holds[back.control] ??= _console.hold(back: back);
+  }
 
-  void _turn(Command command) => _holds[command.control]?.turn(command);
+  void _turn(Command? command) {
+    if (command != null) _holds[command.control]?.turn(command);
+  }
 
-  void _release(Command command) =>
-      unawaited(_holds.remove(command.control)?.release());
+  void _release(Command? command) {
+    if (command != null) unawaited(_holds.remove(command.control)?.release());
+  }
 
   /// Mutes [channel], or brings it in.
   void toggleMute(MixChannel channel) {
-    final muted = channel.isMuted;
-    final id = channel.index;
-    if (muted == null) return;
-    Command mute({required bool on}) => channel.kind == MixChannelKind.input
-        ? SetInputMute(input: id, muted: on)
-        : SetOutputMute(output: id, muted: on);
-    unawaited(
-      _console.edit(
-        mute(on: !muted),
-        back: mute(on: muted),
-      ),
-    );
+    final muted = channel.isMuted ?? false;
+    final to = channel.muteCommand(muted: !muted);
+    final back = channel.muteCommand(muted: muted);
+    if (to != null && back != null) unawaited(_console.edit(to, back: back));
   }
 
   @override

@@ -77,12 +77,18 @@ class const MixChannel({
     MixChannelKind.output => SetOutputLevel(output: index, gain: gain),
   };
 
-  /// The command that sets its pan to [pan].
-  Command panCommand(double pan) => switch (kind) {
+  /// The command that sets its pan to [pan]. Null where the mix shows none.
+  Command? panCommand(double pan) => switch (kind) {
     MixChannelKind.input => SetInputPan(input: index, pan: pan),
-    MixChannelKind.backing => SetBackingPan(pan),
-    MixChannelKind.click => SetClickPan(pan),
     MixChannelKind.output => SetOutputPan(output: index, pan: pan),
+    MixChannelKind.backing || MixChannelKind.click => null,
+  };
+
+  /// The command that mutes it, or brings it in. Null when it has no mute.
+  Command? muteCommand({required bool muted}) => switch (kind) {
+    MixChannelKind.input => SetInputMute(input: index, muted: muted),
+    MixChannelKind.output => SetOutputMute(output: index, muted: muted),
+    MixChannelKind.backing || MixChannelKind.click => null,
   };
 
   @override
