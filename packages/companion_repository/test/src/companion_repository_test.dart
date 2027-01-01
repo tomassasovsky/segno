@@ -629,6 +629,45 @@ void main() {
       });
     });
 
+    test('gives the link to scan with each code, while there is a way to the '
+        'console', () {
+      inFakeTime((rig) {
+        rig.start();
+        expect(rig.state.pairingLink, isNull);
+
+        rig.server.addresses = ['192.168.1.20', '10.0.0.4'];
+        rig.repository.openPairing();
+        final link = PairingLink.tryParse(rig.state.pairingLink!)!;
+        expect(
+          link,
+          PairingLink(
+            consoleId: consoleIdOf(rig.store.saved.certificate!.der),
+            code: rig.state.code!,
+            addresses: const [
+              (host: '192.168.1.20', port: kCompanionPort),
+              (host: '10.0.0.4', port: kCompanionPort),
+            ],
+          ),
+        );
+
+        rig.wait(120000);
+        final next = PairingLink.tryParse(rig.state.pairingLink!)!;
+        expect(next.code, rig.state.code);
+        expect(next.code, isNot(link.code));
+
+        rig.server.addresses = [];
+        rig.repository.openPairing();
+        expect(rig.state.code, isNotNull);
+        expect(rig.state.pairingLink, isNull);
+
+        rig.server.addresses = ['10.0.0.4'];
+        rig.repository
+          ..openPairing()
+          ..closePairing();
+        expect(rig.state.pairingLink, isNull);
+      });
+    });
+
     test('shows where the console is when the page opens', () {
       inFakeTime((rig) {
         rig.start();

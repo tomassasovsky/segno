@@ -12,6 +12,8 @@ export 'src/command.dart';
 export 'src/command_answer.dart';
 export 'src/live.dart';
 export 'src/message.dart';
+export 'src/pairing_link.dart';
+export 'src/play_source.dart';
 export 'src/protocol.dart';
 export 'src/route_bodies.dart';
 export 'src/state_keys.dart';

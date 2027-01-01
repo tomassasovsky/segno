@@ -11,6 +11,7 @@ import '../helpers/examples.dart';
 const _kinds = {
   'trackLevel', 'trackPan', 'trackMute', //
   'inputLevel', 'inputPan', 'inputMute', 'inputRecords',
+  'playsIn',
   'tempo', 'signature', 'clickMode', 'clickLevel', 'recordTiming',
   'play', 'stop',
   'pedalOn', 'knob', 'pedalAdd', 'pedalRemove', 'pedalMove', 'soundLoad',

@@ -26,6 +26,7 @@ const List<Command> commandExamples = [
   SetInputPan(input: 1, pan: 0.25),
   SetInputMute(input: 0, muted: true),
   SetInputRecords(input: 1, channel: 4, on: true),
+  SetPlaysIn(source: 'input:32', output: 1, on: true),
   SetTempo(92.5),
   SetSignature(numerator: 6, denominator: 8),
   SetClickMode(ClickMode.recFirst),
@@ -145,6 +146,18 @@ final Map<String, StateValue> stateExamples = {
     muted: false,
     heard: InputHeard.auto,
     looks: [LookInfo(look: 'Overdrive', on: true)],
+  ),
+  StateKeys.routing: const RoutingInfo(
+    outputs: [
+      OutputInfo(id: 0, name: 'Front', jacks: 'Outputs 1–2'),
+      OutputInfo(id: 1, name: 'Output 3', jacks: 'Output 3'),
+    ],
+    plays: {
+      'input:32': [],
+      'track:0': [0, 1],
+      'backing': [0],
+      'click': [1],
+    },
   ),
   StateKeys.board('track:0'): const BoardInfo(
     sound: BoardSound(

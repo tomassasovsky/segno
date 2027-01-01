@@ -886,15 +886,8 @@ class _AppState extends State<App> {
           // DEVICE, so the cubit has to be listening before the engine
           // reports one, and a take's arm records them (#1799).
           BlocProvider<InputsCubit>.value(value: _runtime.inputs),
-          // Destination names, the output-side twin of the inputs above and
-          // eager for the same reason: they key off the OPEN DEVICE.
-          BlocProvider(
-            lazy: false,
-            create: (context) => OutputsCubit(
-              settings: context.read<SettingsRepository>(),
-              repository: context.read<LooperRepository>(),
-            ),
-          ),
+          // Destination names, the output-side twin of the inputs above.
+          BlocProvider<OutputsCubit>.value(value: _runtime.outputs),
           // The tuner is lazy on purpose, unlike its neighbours: it subscribes
           // to the looper stream and arms the engine, and a console that never
           // opens the Tuner face should pay for neither.

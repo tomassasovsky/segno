@@ -15390,13 +15390,21 @@
     "@companionNoAddress": {
         "description": "In place of the address when the console is on no network."
     },
-    "companionCode": "Code",
-    "@companionCode": {
-        "description": "Title of the block with the six digits that pair a phone."
+    "companionScan": "Scan to connect",
+    "@companionScan": {
+        "description": "Title of the block with the QR code and the six digits that pair a phone."
     },
-    "companionCodeHelp": "In the app, choose this console and type the code.",
-    "@companionCodeHelp": {
-        "description": "What to do with the code."
+    "companionScanHelp": "In the Segno app, tap Scan and point it here.",
+    "@companionScanHelp": {
+        "description": "What to do with the QR code."
+    },
+    "companionQr": "QR code to scan with the Segno app",
+    "@companionQr": {
+        "description": "Read by a screen reader for the picture."
+    },
+    "companionTypeCode": "Or type this code",
+    "@companionTypeCode": {
+        "description": "Over the six digits, for a device that does not scan."
     },
     "companionCodeChanges": "New code in {time}",
     "@companionCodeChanges": {

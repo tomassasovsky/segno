@@ -180,6 +180,17 @@ class StageConsole implements CompanionConsole {
         put(StateKeys.track(channel), {
           'inputs': [...inputs.where((id) => id != input), if (on) input],
         });
+      case SetPlaysIn(:final source, :final output, :final on):
+        final RoutingInfo(:plays) = state[StateKeys.routing]! as RoutingInfo;
+        return _undoably(StateKeys.routing, {
+          'plays': {
+            ...plays,
+            source: [
+              ...plays[source]!.where((id) => id != output),
+              if (on) output,
+            ],
+          },
+        });
       case SetTempo(:final bpm):
         put(StateKeys.transport, {'bpm': bpm});
       case SetSignature(:final numerator, :final denominator):
