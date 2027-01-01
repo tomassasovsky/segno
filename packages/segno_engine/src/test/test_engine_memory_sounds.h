@@ -188,9 +188,12 @@ static void snd_close(le_engine* e) {
 static void test_session_room_without_replaced_sounds(void) {
   printf("test_session_room_without_replaced_sounds\n");
   le_engine* e = snd_take_rig(0);
+  float in[256] = {0}, out[512];
+  /* A slot without effects holds a few bytes of its own. */
+  CHECK(le_engine_set_instrument_effects(e, 0, NULL, 0, NULL, NULL) == LE_OK);
+  for (int i = 0; i < 64; ++i) le_engine_process(e, out, in, 256);
   const int64_t room = le_engine_session_room(e);
   CHECK(snd_effects(e, 0) == LE_OK);
-  float in[256] = {0}, out[512];
   for (int i = 0; i < 64; ++i) le_engine_process(e, out, in, 256);
   CHECK(le_engine_session_room(e) <= room - snd_strip_bytes(TAKE_RATE) / 2);
   CHECK(le_engine_set_instrument_effects(e, 0, NULL, 0, NULL, NULL) == LE_OK);
