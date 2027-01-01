@@ -1,0 +1,54 @@
+From: Segno <segno@localhost>
+Subject: [PATCH] wifi: rtw88: let user space place the work queues
+
+The driver receives and sends in work queues of its own, and the scheduler
+puts them on any CPU. On a Pi 5 that plays loops, heavy traffic through a USB
+adapter then makes audio callbacks start late, unless that work and the USB
+controller's interrupt thread share one CPU (SEG-347). Only the mask of all
+unbound work could move it, and that moves disk writes and graphics as well.
+
+Give the queues WQ_SYSFS, so that each has its own cpumask in
+/sys/devices/virtual/workqueue. Ordered queues cannot have it. The two USB
+queues hold a single work item each, which never runs twice at once, so they
+need no ordering. The device's name in the queue's name keeps two adapters
+apart: sysfs refuses a second queue of the same name.
+
+Upstream-Status: Pending
+---
+--- a/drivers/net/wireless/realtek/rtw88/main.c
++++ b/drivers/net/wireless/realtek/rtw88/main.c
+@@ -2095,7 +2095,9 @@
+ 
+ 	timer_setup(&rtwdev->tx_report.purge_timer,
+ 		    rtw_tx_report_purge_timer, 0);
+-	rtwdev->tx_wq = alloc_workqueue("rtw_tx_wq", WQ_UNBOUND | WQ_HIGHPRI, 0);
++	rtwdev->tx_wq = alloc_workqueue("rtw88_tx-%s",
++					WQ_UNBOUND | WQ_HIGHPRI | WQ_SYSFS,
++					0, dev_name(rtwdev->dev));
+ 	if (!rtwdev->tx_wq) {
+ 		rtw_warn(rtwdev, "alloc_workqueue rtw_tx_wq failed\n");
+ 		return -ENOMEM;
+--- a/drivers/net/wireless/realtek/rtw88/usb.c
++++ b/drivers/net/wireless/realtek/rtw88/usb.c
+@@ -831,7 +831,9 @@
+ {
+ 	struct rtw_usb *rtwusb = rtw_get_usb_priv(rtwdev);
+ 
+-	rtwusb->rxwq = create_singlethread_workqueue("rtw88_usb: rx wq");
++	rtwusb->rxwq = alloc_workqueue("rtw88_usb_rx-%s",
++				       WQ_UNBOUND | WQ_MEM_RECLAIM | WQ_SYSFS,
++				       1, dev_name(rtwdev->dev));
+ 	if (!rtwusb->rxwq) {
+ 		rtw_err(rtwdev, "failed to create RX work queue\n");
+ 		return -ENOMEM;
+@@ -871,7 +873,9 @@
+ 	struct rtw_usb *rtwusb = rtw_get_usb_priv(rtwdev);
+ 	int i;
+ 
+-	rtwusb->txwq = create_singlethread_workqueue("rtw88_usb: tx wq");
++	rtwusb->txwq = alloc_workqueue("rtw88_usb_tx-%s",
++				       WQ_UNBOUND | WQ_MEM_RECLAIM | WQ_SYSFS,
++				       1, dev_name(rtwdev->dev));
+ 	if (!rtwusb->txwq) {
+ 		rtw_err(rtwdev, "failed to create TX work queue\n");
+ 		return -ENOMEM;

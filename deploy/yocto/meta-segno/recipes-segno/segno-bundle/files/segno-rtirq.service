@@ -1,9 +1,13 @@
-# Raise the USB sound-card IRQ thread to real-time (see /usr/bin/segno-rtirq).
-# Oneshot at boot; the xHCI IRQ thread is created when the controller probes
-# (well before multi-user), so it exists by the time this runs. RemainAfterExit
-# keeps the unit "active" for status. chrt comes from util-linux-chrt.
+# Gives the USB interrupt threads their CPU and priority (see
+# /usr/bin/segno-rtirq). Oneshot at boot; the xHCI IRQ threads are created when
+# the controllers probe (well before multi-user), so they exist by the time this
+# runs. 98-segno-rtirq.rules restarts it when a sound card or a Wi-Fi adapter
+# appears: several events come at once then, so the start limit is off.
+# RemainAfterExit keeps the unit "active" for status. chrt comes from
+# util-linux-chrt.
 [Unit]
-Description=Segno: raise USB sound-card IRQ threads to real-time
+Description=Segno: place the USB interrupt threads for real-time audio
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
