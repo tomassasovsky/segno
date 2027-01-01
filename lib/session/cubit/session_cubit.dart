@@ -1134,7 +1134,8 @@ class SessionCubit({
           return await _captureSettings.runExclusive(() async {
             // The open session, opening again as a song, is saved before it is
             // read.
-            if (id == state.currentSessionId) {
+            final reopening = id == state.currentSessionId;
+            if (reopening) {
               _endListen();
               await _endCaptures();
               await _preserveOutgoing(outgoing);
@@ -1144,14 +1145,19 @@ class SessionCubit({
             // never withdraws the player's arms or Count-in, nor stops a take
             // (#1178 Part 4 lows review, 1).
             final path = await _repository.bundlePathOf(id);
-            final (:bundle, :conversion) = await _repository.open(
+            Future<OpenedSession> read() => _repository.open(
               path,
               liveSettings: _captureSettings.forConversion,
               withoutTracks: song?.empty ?? false,
             );
+            var opened = await read();
             _endListen();
             await _endCaptures();
-            await _preserveOutgoing(outgoing);
+            final kept = await _preserveOutgoing(outgoing);
+            // What was played while the open session was read is in its bundle
+            // now, and the files read before can be gone from it (SEG-288).
+            if (reopening && kept != null) opened = await read();
+            final (:bundle, :conversion) = opened;
             // The header shows the manifest's name; a bundle saved before names
             // were metadata shows its directory name, as the catalog does.
             final loadedName = bundle.session.name ?? id;

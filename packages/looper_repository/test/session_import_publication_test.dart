@@ -147,6 +147,12 @@ class _ImportEngine extends PumpedNativeEngine {
     return result;
   }
 
+  /// What the last [releaseLoops] before an import answered.
+  le.EngineResult? released;
+
+  @override
+  le.EngineResult releaseLoops() => released = super.releaseLoops();
+
   bool refuseBlocks = false;
 
   @override
@@ -715,13 +721,26 @@ void main() {
       final first = repository.applySession(_rig(recording: held));
       final rejected = expectLater(first, throwsStateError);
       await _until(() => held.waits);
-      await repository.applySession(_rig(pcm: .5));
+      // The other one is at the same place when the first goes on.
+      final other = _HeldRecording(Float32List.fromList(List.filled(256, .5)));
+      final second = repository.applySession(_rig(recording: other));
+      await _until(() => other.waits);
       held.rest.complete();
       await rejected;
+      other.rest.complete();
+      await second;
       expect(repository.state.tracks[0].lengthFrames, 256);
       expect(engine.exportLayer(0, 0, 0), everyElement(.5));
       expect(engine.stops, 0);
       states.forEach(_coherent);
+    });
+
+    test('the loops before it are given back before its own come in '
+        '(SEG-288)', () async {
+      await repository.applySession(_rig(secondTrack: true));
+      engine.released = null;
+      await repository.applySession(_rig());
+      expect(engine.released, le.EngineResult.ok);
     });
 
     test('a block the engine refuses fails the load and leaves no track '

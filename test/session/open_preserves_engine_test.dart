@@ -48,6 +48,35 @@ class _NamedEngine extends PumpedNativeEngine {
   String get deviceName => _started ? 'open test rig' : '';
 }
 
+/// Runs [whileReading] once, as a session has been read.
+class _Sessions extends SessionRepository {
+  new({
+    required super.guards,
+    required super.engine,
+    required super.sessionsRoot,
+    required super.syncDirectory,
+  });
+
+  Future<void> Function()? whileReading;
+
+  @override
+  Future<OpenedSession> open(
+    String directory, {
+    FutureOr<SessionSettings> Function()? liveSettings,
+    bool withoutTracks = false,
+  }) async {
+    final opened = await super.open(
+      directory,
+      liveSettings: liveSettings,
+      withoutTracks: withoutTracks,
+    );
+    final play = whileReading;
+    whileReading = null;
+    await play?.call();
+    return opened;
+  }
+}
+
 class _MockPedalRepository extends Mock implements PedalRepository;
 
 /// Open's preservation (plan D7, D8) through a real [SessionCubit] on the
@@ -64,7 +93,7 @@ void main() {
     late RecordTimingSettings timing;
     late FxChainPersistence projection;
     late SessionCubit session;
-    late SessionRepository sessions;
+    late _Sessions sessions;
     late PerformanceRepository performance;
     late MixSettingsCoordinator mix;
     late SettingsRepository settings;
@@ -145,7 +174,7 @@ void main() {
         persistence: SettingsMixPersistence(settings),
         device: () => looper.state.status.deviceName,
       );
-      sessions = SessionRepository(
+      sessions = _Sessions(
         guards: guards,
         engine: engine,
         sessionsRoot: () async => directory.path,
@@ -446,6 +475,20 @@ void main() {
         expect(writes, 0);
       },
     );
+
+    test('opening the open session again brings back what was recorded while '
+        'it was read (SEG-288)', () async {
+      await session.saveAs('Again');
+      final id = await idOf('Again');
+      sessions.whileReading = () async => take(1, .25);
+
+      await session.openSong(id, setlist: 'Gig', savedLoops: true);
+
+      expect(session.state.status, SessionStatus.success);
+      expect(session.state.currentSessionId, id);
+      expect(track(0), everyElement(closeTo(.5, 1e-6)));
+      expect(track(1), hasLength(256));
+    });
 
     test('looking for unsaved changes finds a new take and an undone one, '
         'not playback, and touches no file (SEG-176)', () async {
