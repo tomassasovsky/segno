@@ -383,7 +383,7 @@ static void test_budget_dear_note_waits_10_ms_at_most(void) {
   CHECK(bud_held(&b, 0, 1));
   bud_on(&b, 0, 2, 55);
   bud_run(&b, 1);
-  CHECK(bud_held(&b, 0, 2) && !bud_held(&b, 0, 1) && bud_line_empty(&b));
+  CHECK(bud_held(&b, 0, 2) && bud_kept(&b, 0) == 1 && bud_line_empty(&b));
   le_engine_destroy(b.e);
 }
 
