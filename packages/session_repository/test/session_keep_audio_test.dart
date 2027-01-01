@@ -7,6 +7,7 @@ import 'package:session_repository/session_repository.dart';
 
 import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
+import 'helpers/stems.dart';
 
 /// [SessionRepository.saveKeepingAudio] tells what the rig still has of the
 /// bundle by the engine's image keys, never by the audio (SEG-138).
@@ -59,7 +60,7 @@ void main() {
 
     expect(await saveKeeping(sessions, 's-a'), isNull);
     final kept = await sessions.read(bundle('s-a'));
-    expect(kept.laneStems[(0, 0)]!.single, [1, 1, 1, 1]);
+    expect((await stemsOf(kept.laneStems))[(0, 0)]!.single, [1, 1, 1, 1]);
   });
 
   test('a session this run neither saved nor opened is not written', () async {
@@ -151,10 +152,13 @@ void main() {
       expect(await saveKeeping(sessions, 's-a'), isNotNull);
 
       expect(writes.where((path) => path.contains('/audio/')), hasLength(1));
-      expect((await sessions.read(bundle('s-a'))).laneStems[(0, 0)], [
-        [1, 1, 1, 1],
-        [2, 2, 2, 2],
-      ]);
+      expect(
+        (await stemsOf((await sessions.read(bundle('s-a'))).laneStems))[(0, 0)],
+        [
+          [1, 1, 1, 1],
+          [2, 2, 2, 2],
+        ],
+      );
     });
 
     test('one that fails at any write leaves the session whole, and the next '
@@ -186,7 +190,7 @@ void main() {
 
       expect(failAt, greaterThan(3));
       expect(
-        (await sessions.read(bundle('s-a'))).laneStems[(0, 0)],
+        (await stemsOf((await sessions.read(bundle('s-a'))).laneStems))[(0, 0)],
         hasLength(2),
       );
     });
@@ -208,7 +212,7 @@ void main() {
       );
       SessionRepository.debugOnDirectorySync = null;
       final placed = await sessions.read(bundle('s-a'));
-      expect(placed.laneStems[(0, 0)], hasLength(2));
+      expect((await stemsOf(placed.laneStems))[(0, 0)], hasLength(2));
 
       expect(await saveKeeping(sessions, 's-a'), isNotNull);
 
@@ -228,12 +232,12 @@ void main() {
       engine.seedLayers(0, [take, overdub], undoDepth: 1);
 
       expect(await saveKeeping(sessions, 's-a'), isNull);
-      expect((await sessions.read(bundle('s-a'))).laneStems[(0, 0)]!.last, [
-        3,
-        3,
-        3,
-        3,
-      ]);
+      expect(
+        (await stemsOf(
+          (await sessions.read(bundle('s-a'))).laneStems,
+        ))[(0, 0)]!.last,
+        [3, 3, 3, 3],
+      );
     });
 
     test('a session a power cut left mid-swap is put back, and not written '

@@ -331,7 +331,7 @@ void main() {
                 SessionRigLane(
                   lane: 0,
                   layers: [
-                    Float32List.fromList([1, 1, 1, 1]),
+                    RecordedSamples(Float32List.fromList([1, 1, 1, 1])),
                   ],
                   volume: 1,
                   muted: true,

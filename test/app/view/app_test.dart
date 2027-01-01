@@ -534,8 +534,8 @@ class _NoticeSessionRepository extends SessionRepository {
         ),
       ],
     ),
-    heardStems: const <(int, int), List<Float32List>>{},
-    laneStems: <(int, int), List<Float32List>>{},
+    heardStems: const <(int, int), List<RecordedAudio>>{},
+    laneStems: <(int, int), List<RecordedAudio>>{},
   );
 }
 

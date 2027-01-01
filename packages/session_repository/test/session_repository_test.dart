@@ -26,6 +26,7 @@ import 'package:wav_codec/wav_codec.dart';
 
 import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
+import 'helpers/stems.dart';
 
 void main() {
   late Directory tempDir;
@@ -840,10 +841,10 @@ void main() {
     expect(bundle.session.tracks[1].multiple, 2);
     expect(bundle.session.tracks[1].lanes.single.muted, isTrue);
     expect(bundle.session.tracks[1].lanes.single.volume, 0.5);
-    expect(bundle.laneStems[(0, 0)], [
+    expect((await stemsOf(bundle.laneStems))[(0, 0)], [
       Float32List.fromList([1, 1, 1, 1]),
     ]);
-    expect(bundle.laneStems[(1, 0)], [
+    expect((await stemsOf(bundle.laneStems))[(1, 0)], [
       Float32List.fromList([2, 2, 2, 2, 3, 3, 3, 3]),
     ]);
   });
@@ -1014,10 +1015,10 @@ void main() {
     expect(track.lanes[1].muted, isTrue);
     expect(track.lanes[1].outputMask, 0x2);
     expect(track.lanes[1].inputChannel, 1);
-    expect(bundle.laneStems[(0, 0)], [
+    expect((await stemsOf(bundle.laneStems))[(0, 0)], [
       Float32List.fromList([1, 1, 1, 1]),
     ]);
-    expect(bundle.laneStems[(0, 1)], [
+    expect((await stemsOf(bundle.laneStems))[(0, 1)], [
       Float32List.fromList([2, 2, 2, 2]),
     ]);
   });
@@ -1052,7 +1053,7 @@ void main() {
       );
       expect(track.lengthFrames, length, reason: 'track $channel');
       expect(
-        bundle.laneStems[(channel, 0)]!.single,
+        (await stemsOf(bundle.laneStems))[(channel, 0)]!.single,
         Float32List.fromList(List.filled(length, channel + 1.0)),
         reason: 'track $channel PCM',
       );
@@ -1152,7 +1153,7 @@ void main() {
       expect(lane.redoCount, 1);
       expect(lane.liveIndex, 1);
       // The layers round-trip in ordinal order (undo → live → redo).
-      expect(bundle.laneStems[(0, 0)], [undo0, live, redo0]);
+      expect((await stemsOf(bundle.laneStems))[(0, 0)], [undo0, live, redo0]);
     },
   );
 
@@ -1197,8 +1198,12 @@ void main() {
         expect(wav.samples, heard1);
 
         final bundle = await repoFor(FakeSessionEngine()).read(dir);
-        expect(bundle.laneStems[(0, 0)], [undo0, live, redo0]);
-        expect(bundle.heardStems[(0, 0)], [heard0, heard1, Float32List(0)]);
+        expect((await stemsOf(bundle.laneStems))[(0, 0)], [undo0, live, redo0]);
+        expect((await stemsOf(bundle.heardStems))[(0, 0)], [
+          heard0,
+          heard1,
+          Float32List(0),
+        ]);
       },
     );
 
@@ -1296,7 +1301,7 @@ void main() {
     expect(lane.undoCount, 2);
     expect(lane.redoCount, 1);
     expect(lane.liveIndex, 2);
-    expect(bundle.laneStems[(0, 0)], [original, middle, live]);
+    expect((await stemsOf(bundle.laneStems))[(0, 0)], [original, middle, live]);
   });
 
   test('save splits the history by the raw undo count while the published '
@@ -1332,7 +1337,12 @@ void main() {
     final lane = bundle.session.tracks.single.lanes.single;
     expect(lane.history, const TrackHistory(history, undoCount: 2));
     expect(lane.liveIndex, 2);
-    expect(bundle.laneStems[(0, 0)], [undo0, undo1, live, clear]);
+    expect((await stemsOf(bundle.laneStems))[(0, 0)], [
+      undo0,
+      undo1,
+      live,
+      clear,
+    ]);
   });
 
   test('read rejects a history that names more images than the bundle '
@@ -1409,7 +1419,11 @@ void main() {
         read.lanes.single.history,
         const TrackHistory(history, undoCount: 1),
       );
-      expect(bundle.laneStems[(0, 0)], [original, doubled, half]);
+      expect((await stemsOf(bundle.laneStems))[(0, 0)], [
+        original,
+        doubled,
+        half,
+      ]);
     });
 
     test('read refuses an image at a length its lineage does not give, '
@@ -1430,11 +1444,12 @@ void main() {
         );
       final dir = '${tempDir.path}/length_lineage';
       await repoFor(source).save(dir, settings: const SessionSettings());
-      expect((await repoFor(FakeSessionEngine()).read(dir)).laneStems[(0, 0)], [
-        overdub,
-        doubled,
-        half,
-      ]);
+      expect(
+        (await stemsOf(
+          (await repoFor(FakeSessionEngine()).read(dir)).laneStems,
+        ))[(0, 0)],
+        [overdub, doubled, half],
+      );
       // The overdub rewritten at the edit's length.
       await File(layerPath(dir)!).writeAsBytes(
         WavCodec.encodeFloat32(samples: half, sampleRate: 48000, channels: 1),
@@ -1490,7 +1505,10 @@ void main() {
             ),
           );
         } else {
-          expect((await read).laneStems[(1, 0)]!.single.length, live);
+          expect(
+            (await stemsOf((await read).laneStems))[(1, 0)]!.single.length,
+            live,
+          );
         }
       }
       // Free mode keeps independent lengths.
@@ -2183,7 +2201,7 @@ void main() {
 
     final bundle = await repoFor(FakeSessionEngine()).read(dir);
 
-    expect(bundle.laneStems[(0, 0)], [
+    expect((await stemsOf(bundle.laneStems))[(0, 0)], [
       Float32List.fromList([0.1, -0.2, 0.3, -0.4]),
     ]);
   });

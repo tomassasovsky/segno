@@ -9,6 +9,7 @@ import 'package:wav_codec/wav_codec.dart';
 
 import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
+import 'helpers/stems.dart';
 
 void main() {
   late Directory root;
@@ -292,8 +293,8 @@ void main() {
 
       expect(File('${bundle()}/session.json').readAsBytesSync(), before);
       final read = await repo.read(bundle());
-      expect(read.laneStems, whole.laneStems);
-      expect(read.heardStems, whole.heardStems);
+      expect(await stemsOf(read.laneStems), await stemsOf(whole.laneStems));
+      expect(await stemsOf(read.heardStems), await stemsOf(whole.heardStems));
       expect(filesOf(root).keys.where((f) => f.endsWith('.part')), isEmpty);
     });
 

@@ -497,8 +497,8 @@ void main() {
                 baseLengthFrames: 0,
                 tracks: [],
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: const <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: const <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -567,8 +567,8 @@ void main() {
                 tracks: [],
                 trackNames: {1: 'Bass'},
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: const <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: const <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -611,8 +611,8 @@ void main() {
       baseLengthFrames: 0,
       tracks: [],
     ),
-    heardStems: const <(int, int), List<Float32List>>{},
-    laneStems: <(int, int), List<Float32List>>{},
+    heardStems: const <(int, int), List<RecordedAudio>>{},
+    laneStems: <(int, int), List<RecordedAudio>>{},
   ));
 
   test('a track renamed while another session opens is not renamed in that '
@@ -686,8 +686,8 @@ void main() {
                   baseLengthFrames: 0,
                   tracks: [],
                 ),
-                heardStems: const <(int, int), List<Float32List>>{},
-                laneStems: <(int, int), List<Float32List>>{},
+                heardStems: const <(int, int), List<RecordedAudio>>{},
+                laneStems: <(int, int), List<RecordedAudio>>{},
               ),
             ),
           );
@@ -844,10 +844,14 @@ void main() {
                 ],
                 defaultFadeDurationMs: 12000,
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: {
-                (0, 0): [Float32List(128)..fillRange(0, 128, .5)],
-                (1, 0): [Float32List(128)..fillRange(0, 128, .5)],
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{
+                (0, 0): [
+                  RecordedSamples(Float32List(128)..fillRange(0, 128, .5)),
+                ],
+                (1, 0): [
+                  RecordedSamples(Float32List(128)..fillRange(0, 128, .5)),
+                ],
               },
             ),
           ),
@@ -980,8 +984,8 @@ void main() {
                 ],
                 defaultFadeDurationMs: amount == null ? 501 : 4000,
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -1029,8 +1033,8 @@ void main() {
                 tracks: [],
                 trackNames: {1: 'Bass'},
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: const <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: const <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -1062,42 +1066,43 @@ void main() {
     addTearDown(() {
       if (!store.bootWrite!.isCompleted) store.bootWrite!.complete();
     });
-    when(() => sessions.open(any(), liveSettings: any(named: 'liveSettings')))
-        .thenAnswer(
-          _opened(
-            (_) async => (
-              session: const Session(
-                sampleRate: 48000,
-                channels: 1,
-                baseLengthFrames: 128,
-                tracks: [
-                  SessionTrack(
-                    fadeAmount: 1,
-                    reversed: false,
-                    channel: 0,
-                    multiple: 1,
-                    lengthFrames: 128,
-                    lanes: [
-                      SessionLane(
-                        lane: 0,
-                        volume: .4,
-                        muted: false,
-                        outputMask: 1,
-                        inputChannel: 0,
-                        layers: [SessionLayer(file: 'track0_lane0_L0.wav')],
-                        history: TrackHistory.none,
-                      ),
-                    ],
+    when(
+      () => sessions.open(any(), liveSettings: any(named: 'liveSettings')),
+    ).thenAnswer(
+      _opened(
+        (_) async => (
+          session: const Session(
+            sampleRate: 48000,
+            channels: 1,
+            baseLengthFrames: 128,
+            tracks: [
+              SessionTrack(
+                fadeAmount: 1,
+                reversed: false,
+                channel: 0,
+                multiple: 1,
+                lengthFrames: 128,
+                lanes: [
+                  SessionLane(
+                    lane: 0,
+                    volume: .4,
+                    muted: false,
+                    outputMask: 1,
+                    inputChannel: 0,
+                    layers: [SessionLayer(file: 'track0_lane0_L0.wav')],
+                    history: TrackHistory.none,
                   ),
                 ],
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: {
-                (0, 0): [Float32List(128)..fillRange(0, 128, .5)],
-              },
-            ),
+            ],
           ),
-        );
+          heardStems: const <(int, int), List<RecordedAudio>>{},
+          laneStems: <(int, int), List<RecordedAudio>>{
+            (0, 0): [RecordedSamples(Float32List(128)..fillRange(0, 128, .5))],
+          },
+        ),
+      ),
+    );
     final loading = runtime.session.open('Incoming');
     await store.bootWriteEntered.future;
     expect(repository.state.tracks[0].state, TrackState.stopped);

@@ -12,6 +12,7 @@ import 'package:wav_codec/wav_codec.dart';
 
 import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
+import 'helpers/stems.dart';
 
 void main() {
   late Directory root;
@@ -629,7 +630,7 @@ void main() {
         // The renamed bundle still loads.
         final bundle = await repo().read(dir);
         expect(bundle.session.name, 'New name');
-        expect(bundle.laneStems[(0, 0)], hasLength(2));
+        expect((await stemsOf(bundle.laneStems))[(0, 0)], hasLength(2));
       },
     );
 

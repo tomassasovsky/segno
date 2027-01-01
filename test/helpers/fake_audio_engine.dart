@@ -1791,7 +1791,7 @@ class FakeAudioEngine
       : Float32List(0);
 
   /// Heard images (#1713) of the ordinal-0 layers, keyed by
-  /// `(channel, lane)`: what [importLayerHeard] staged, or a test seeds.
+  /// `(channel, lane)`: what [writeLayer] staged, or a test seeds.
   final Map<(int, int), Float32List> laneHeardExports = {};
 
   @override
@@ -1804,30 +1804,39 @@ class FakeAudioEngine
   Float32List exportTrackLaneHeard(int channel, int lane) =>
       laneHeardExports[(channel, lane)] ?? Float32List(0);
 
+  final Map<(int, int, int, bool), List<double>> _imported = {};
+
   @override
-  EngineResult importLayerHeard(
+  EngineResult beginLayer(
+    int channel,
+    int lane,
+    int ordinal, {
+    required int frames,
+    bool heard = false,
+  }) {
+    _imported[(channel, lane, ordinal, heard)] = [];
+    if (lane == 0 && !heard) _importedLengths[(channel, ordinal)] = frames;
+    return EngineResult.ok;
+  }
+
+  @override
+  EngineResult writeLayer(
     int channel,
     int lane,
     int ordinal,
-    Float32List pcm,
-  ) {
+    Float32List pcm, {
+    bool heard = false,
+  }) {
+    final image = _imported[(channel, lane, ordinal, heard)]!..addAll(pcm);
     if (ordinal == 0) {
-      laneHeardExports[(channel, lane)] = Float32List.fromList(pcm);
+      (heard ? laneHeardExports : laneExports)[(channel, lane)] =
+          Float32List.fromList(image);
     }
     return EngineResult.ok;
   }
 
   @override
-  EngineResult importLayer(
-    int channel,
-    int lane,
-    int ordinal,
-    Float32List pcm,
-  ) {
-    if (ordinal == 0) laneExports[(channel, lane)] = Float32List.fromList(pcm);
-    if (lane == 0) _importedLengths[(channel, ordinal)] = pcm.length;
-    return EngineResult.ok;
-  }
+  EngineResult releaseLoops() => EngineResult.ok;
 
   @override
   TrackHistory exportHistory(int channel) => TrackHistory.none;

@@ -2117,20 +2117,25 @@ class MockAudioEngine
   int trackAudioRev(int channel) => 0;
 
   @override
-  EngineResult importLayer(
+  EngineResult beginLayer(
     int channel,
     int lane,
-    int ordinal,
-    Float32List pcm,
-  ) => _requireRunning();
+    int ordinal, {
+    required int frames,
+    bool heard = false,
+  }) => _requireRunning();
 
   @override
-  EngineResult importLayerHeard(
+  EngineResult writeLayer(
     int channel,
     int lane,
     int ordinal,
-    Float32List pcm,
-  ) => _requireRunning();
+    Float32List pcm, {
+    bool heard = false,
+  }) => _requireRunning();
+
+  @override
+  EngineResult releaseLoops() => _requireRunning();
 
   @override
   TrackHistory exportHistory(int channel) => TrackHistory.none;

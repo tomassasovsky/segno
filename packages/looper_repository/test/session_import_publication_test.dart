@@ -110,14 +110,21 @@ class _ImportEngine extends PumpedNativeEngine {
   }
 
   @override
-  le.EngineResult importLayer(
+  le.EngineResult beginLayer(
     int channel,
     int lane,
-    int ordinal,
-    Float32List pcm,
-  ) {
+    int ordinal, {
+    required int frames,
+    bool heard = false,
+  }) {
     if (channel == failedChannel) return le.EngineResult.invalid;
-    final result = super.importLayer(channel, lane, ordinal, pcm);
+    final result = super.beginLayer(
+      channel,
+      lane,
+      ordinal,
+      frames: frames,
+      heard: heard,
+    );
     if (result.isOk) staged = true;
     return result;
   }
@@ -159,7 +166,9 @@ SessionRig _rig({
         lanes: [
           SessionRigLane(
             lane: 0,
-            layers: [Float32List.fromList(List.filled(256, pcm))],
+            layers: [
+              RecordedSamples(Float32List.fromList(List.filled(256, pcm))),
+            ],
             volume: 1,
             muted: false,
             outputMask: 1,

@@ -31,6 +31,7 @@ import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 import '../helpers/fake_storage_io.dart';
+import '../helpers/stems.dart';
 import '../helpers/test_log.dart';
 
 class _NamedEngine extends PumpedNativeEngine {
@@ -423,7 +424,7 @@ void main() {
         await sessions.bundlePathOf(await idOf('Second')),
       );
       expect(saved.session.tracks.map((t) => t.channel), [0, 1]);
-      expect(saved.laneStems[(1, 0)]!.last, second);
+      expect((await stemsOf(saved.laneStems))[(1, 0)]!.last, second);
     });
 
     test(
@@ -633,7 +634,7 @@ void main() {
       final saved = await sessions.read(
         await sessions.bundlePathOf(await idOf('Mine')),
       );
-      expect(saved.laneStems[(0, 0)]!.single, isNotEmpty);
+      expect((await stemsOf(saved.laneStems))[(0, 0)]!.single, isNotEmpty);
     });
 
     test('a take still recording is finished and saved, not lost', () async {
@@ -654,7 +655,7 @@ void main() {
         await sessions.bundlePathOf(await idOf('Recording')),
       );
       expect(saved.session.tracks.map((t) => t.channel), [0, 1]);
-      expect(saved.laneStems[(1, 0)]!.last, isNotEmpty);
+      expect((await stemsOf(saved.laneStems))[(1, 0)]!.last, isNotEmpty);
     });
 
     test('a track armed for the loop top is withdrawn before the outgoing '
@@ -712,7 +713,10 @@ void main() {
           await sessions.bundlePathOf(await idOf('Overdub')),
         );
         // The overdub is kept: layers over the first take.
-        expect(saved.laneStems[(0, 0)]!.length, greaterThan(1));
+        expect(
+          (await stemsOf(saved.laneStems))[(0, 0)]!.length,
+          greaterThan(1),
+        );
       },
     );
 
@@ -924,8 +928,9 @@ void main() {
 
       /// The layers of [id]'s saved [channel], oldest first.
       Future<List<Float32List>> layersOf(SessionId id, int channel) async =>
-          (await sessions.read(await sessions.bundlePathOf(id)))
-              .laneStems[(channel, 0)]!;
+          (await stemsOf(
+            (await sessions.read(await sessions.bundlePathOf(id))).laneStems,
+          ))[(channel, 0)]!;
 
       final automatic = <String, Future<void> Function()>{
         'opening another session': () async =>

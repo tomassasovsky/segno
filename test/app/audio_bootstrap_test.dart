@@ -2269,7 +2269,7 @@ void main() {
               lanes: [
                 SessionRigLane(
                   lane: 0,
-                  layers: [pcm],
+                  layers: [RecordedSamples(pcm)],
                   volume: 1,
                   muted: false,
                   outputMask: 0x3,
@@ -2277,7 +2277,7 @@ void main() {
                 ),
                 SessionRigLane(
                   lane: 1,
-                  layers: [pcm],
+                  layers: [RecordedSamples(pcm)],
                   volume: 1,
                   muted: false,
                   outputMask: 0x3,

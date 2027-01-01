@@ -10,6 +10,7 @@ import 'package:session_repository/session_repository.dart';
 
 import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
+import 'helpers/stems.dart';
 
 /// Every saved layer records what its file holds (SEG-58).
 void main() {
@@ -118,7 +119,7 @@ void main() {
     expect('${bundle()}/${layer.file}', layerPath(bundle()));
     expect(layer.identity, isNull);
     expect(layer.heardIdentity, isNull);
-    expect(read.laneStems[(0, 0)]!.single, [1, 2, 3, 4]);
+    expect((await stemsOf(read.laneStems))[(0, 0)]!.single, [1, 2, 3, 4]);
   });
 
   group('SessionAudioIdentity', () {

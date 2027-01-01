@@ -76,7 +76,9 @@ void main() {
         lanes: [
           SessionRigLane(
             lane: 0,
-            layers: [Float32List(recorded > 0 ? _bar : _bar96)],
+            layers: [
+              RecordedSamples(Float32List(recorded > 0 ? _bar : _bar96)),
+            ],
             volume: 1,
             muted: false,
             outputMask: 1,

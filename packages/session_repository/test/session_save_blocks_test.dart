@@ -10,6 +10,7 @@ import 'package:wav_codec/wav_codec.dart';
 
 import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
+import 'helpers/stems.dart';
 
 /// Calls [onRead] with the hold before each block a save reads.
 class _PressedEngine extends FakeSessionEngine {
@@ -163,7 +164,10 @@ void main() {
         expect(lane.history.redoCount, 1);
         expect(audioFiles(bundle()), hasLength(2));
         final opened = await sessions.read(bundle());
-        expect(opened.laneStems[(0, 0)], [filled(3), filled(4)]);
+        expect((await stemsOf(opened.laneStems))[(0, 0)], [
+          filled(3),
+          filled(4),
+        ]);
         expect(engine.holdsLeft, 0);
       });
     }
@@ -203,7 +207,7 @@ void main() {
         isNull,
       );
       final kept = await sessions.read(bundle());
-      expect(kept.laneStems[(0, 0)], hasLength(4));
+      expect((await stemsOf(kept.laneStems))[(0, 0)], hasLength(4));
       expect(root.listSync(), hasLength(1));
       expect(engine.holdsLeft, 0);
     });
@@ -224,8 +228,8 @@ void main() {
     await save();
 
     final opened = await sessions.read(bundle());
-    expect(opened.laneStems[(0, 0)]!.single, filled(3));
-    expect(opened.laneStems[(1, 0)]!.single, filled(2));
+    expect((await stemsOf(opened.laneStems))[(0, 0)]!.single, filled(3));
+    expect((await stemsOf(opened.laneStems))[(1, 0)]!.single, filled(2));
     expect(engine.holdsLeft, 0);
   });
 
@@ -239,7 +243,11 @@ void main() {
     await save();
 
     final opened = await sessions.read(bundle());
-    expect(opened.laneStems[(0, 0)], [filled(1), filled(2), filled(3)]);
+    expect((await stemsOf(opened.laneStems))[(0, 0)], [
+      filled(1),
+      filled(2),
+      filled(3),
+    ]);
     expect(engine.holdsLeft, 0);
   });
 
@@ -254,7 +262,7 @@ void main() {
     await expectLater(save(), throwsA(isA<HeldImageGone>()));
 
     final opened = await sessions.read(bundle());
-    expect(opened.laneStems[(0, 0)]!.single, filled(1));
+    expect((await stemsOf(opened.laneStems))[(0, 0)]!.single, filled(1));
     expect(engine.holdsLeft, 0);
   });
 
@@ -288,6 +296,6 @@ void main() {
     expect(turns, greaterThan(4));
     expect(native.snapshot().tracks.first.state, isNot(TrackState.playing));
     final opened = await repository_.read(bundle());
-    expect(opened.laneStems[(0, 0)]!.single, pcm);
+    expect((await stemsOf(opened.laneStems))[(0, 0)]!.single, pcm);
   });
 }

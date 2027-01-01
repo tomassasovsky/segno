@@ -6318,6 +6318,10 @@ class LooperRepository {
       throw StateError('engine did not clear before applying the session');
     }
     requireCurrent();
+    if (rig.tracks.isNotEmpty) {
+      await _releaseLoops(clearPollInterval, clearPollAttempts);
+      requireCurrent();
+    }
 
     _importTracks = null;
 
@@ -6811,84 +6815,23 @@ class LooperRepository {
     try {
       for (final track in rig.tracks) {
         requireCurrent();
-        // A clear posted just above may not be acked yet — the engine rejects
-        // an
-        // import that races a pending state flip and expects a trivial retry.
-        // The
-        // ack lands within a buffer or two, so cap the retry low (NOT the full
-        // clear budget, which — times track count — could stall a load for
-        // seconds on a genuinely bad stem before surfacing the error). Only the
-        // first (lane 0) import can race the clear ack; once it lands the track
-        // stays EMPTY until commit, so sibling lanes import without retry.
-        final importRetries = attempts < _maxImportAckRetries
-            ? attempts
-            : _maxImportAckRetries;
         // Stage every layer of every lane, then finalize to rebuild the shared
-        // undo/redo stacks. Only the very first import into the track can race
-        // the just-posted clear's ack, so retry that one; the rest follow while
-        // the track stays EMPTY.
-        var first = true;
+        // undo/redo stacks.
         for (final lane in track.lanes) {
-          for (var ordinal = 0; ordinal < lane.layers.length; ordinal++) {
-            final pcm = lane.layers[ordinal];
-            var result = _engine.importLayer(
-              track.channel,
-              lane.lane,
-              ordinal,
-              pcm,
-            );
-            if (first) {
-              for (
-                var attempt = 0;
-                !result.isOk && attempt < importRetries;
-                attempt++
-              ) {
-                await Future<void>.delayed(interval);
-                requireCurrent();
-                result = _engine.importLayer(
-                  track.channel,
-                  lane.lane,
-                  ordinal,
-                  pcm,
-                );
-              }
-              first = false;
-            }
-            if (!result.isOk) {
-              throw StateError(
-                'failed to import track ${track.channel} lane ${lane.lane} '
-                'layer $ordinal: ${result.name}',
-              );
-            }
-            // The image's heard image (#1713) goes in right behind it. A
-            // heard attach still in flight refuses it for a buffer or two,
-            // like the clear ack above.
-            final heard = lane.heardAt(ordinal);
-            if (heard.isEmpty) continue;
-            var staged = _engine.importLayerHeard(
-              track.channel,
-              lane.lane,
-              ordinal,
-              heard,
-            );
-            for (
-              var attempt = 0;
-              staged == engine.EngineResult.notReady && attempt < importRetries;
-              attempt++
-            ) {
-              await Future<void>.delayed(interval);
-              requireCurrent();
-              staged = _engine.importLayerHeard(
-                track.channel,
-                lane.lane,
-                ordinal,
-                heard,
-              );
-            }
-            if (!staged.isOk) {
-              throw StateError(
-                'failed to import track ${track.channel} lane ${lane.lane} '
-                'heard layer $ordinal: ${staged.name}',
+          for (final (ordinal, layer) in lane.layers.indexed) {
+            for (final (audio, heard) in [
+              (layer, false),
+              // The image's heard image (#1713) goes in right behind it.
+              if (lane.heardAt(ordinal) case final heard?) (heard, true),
+            ]) {
+              await _importRecording(
+                audio,
+                heard: heard,
+                channel: track.channel,
+                lane: lane.lane,
+                ordinal: ordinal,
+                interval: interval,
+                requireCurrent: requireCurrent,
               );
             }
           }
@@ -6899,7 +6842,7 @@ class LooperRepository {
         final finalized = _engine.finalizeHistory(
           track.channel,
           primary.history.toEngine,
-          imageLengths: [for (final pcm in primary.layers) pcm.length],
+          imageLengths: [for (final layer in primary.layers) layer.frames],
         );
         if (!finalized.isOk) {
           throw StateError(
@@ -7030,7 +6973,7 @@ class LooperRepository {
                 return actual.state == engine.TrackState.stopped &&
                     actual.reversed == track.reversed &&
                     actual.transpose.stored == track.transposeSemitones &&
-                    actual.lengthFrames == primary.livePcm.length &&
+                    actual.lengthFrames == primary.live.frames &&
                     actual.undoDepth == primary.undoCount &&
                     actual.redoDepth == primary.redoCount;
               });
@@ -7064,6 +7007,66 @@ class LooperRepository {
         }
       }
       rethrow;
+    }
+  }
+
+  /// Gives the engine one image of a session, block by block, so that none of
+  /// its audio is ever whole in the app's memory (SEG-288).
+  ///
+  /// The engine can refuse to begin one for a buffer or two: a clear is not
+  /// acknowledged yet, or a heard image is still on its way. So that is tried
+  /// again, a few times only: an image it does not take at all fails the load.
+  Future<void> _importRecording(
+    RecordedAudio audio, {
+    required bool heard,
+    required int channel,
+    required int lane,
+    required int ordinal,
+    required Duration interval,
+    required void Function() requireCurrent,
+  }) async {
+    void check(engine.EngineResult result) {
+      if (result.isOk) return;
+      throw StateError(
+        'failed to import track $channel lane $lane '
+        '${heard ? 'heard ' : ''}layer $ordinal: ${result.name}',
+      );
+    }
+
+    engine.EngineResult begin() => _engine.beginLayer(
+      channel,
+      lane,
+      ordinal,
+      frames: audio.frames,
+      heard: heard,
+    );
+
+    var begun = begin();
+    for (
+      var attempt = 0;
+      !begun.isOk && attempt < _maxImportAckRetries;
+      attempt++
+    ) {
+      await Future<void>.delayed(interval);
+      requireCurrent();
+      begun = begin();
+    }
+    check(begun);
+    await for (final block in audio.blocks()) {
+      requireCurrent();
+      check(_engine.writeLayer(channel, lane, ordinal, block, heard: heard));
+    }
+    requireCurrent();
+  }
+
+  /// Gives back the memory of the loops just cleared, so that the session
+  /// before and the one being opened are never in memory together (SEG-288).
+  /// The audio thread is done with them within a buffer or two; what it still
+  /// holds after [attempts] stays until the engine needs it.
+  Future<void> _releaseLoops(Duration interval, int attempts) async {
+    for (var attempt = 0; attempt < attempts; attempt++) {
+      if (_engine.releaseLoops() != engine.EngineResult.notReady) return;
+      await Future<void>.delayed(interval);
     }
   }
 

@@ -826,7 +826,7 @@ void main() {
       () async {
         final repo = start();
         final oldPcm = Float32List.fromList([.125, -.375, .5]);
-        engine.importLayer(0, 0, 0, oldPcm);
+        engine.importTrackLane(0, 0, oldPcm);
         final before = repo.mixSettingsSnapshot;
         final generation = repo.mixGeneration;
         final revision = repo.sessionRevision;
@@ -841,7 +841,7 @@ void main() {
                 SessionRigLane(
                   lane: 1,
                   layers: [
-                    Float32List.fromList([.75, -.25]),
+                    RecordedSamples(Float32List.fromList([.75, -.25])),
                   ],
                   volume: 1,
                   muted: false,
@@ -932,7 +932,7 @@ void main() {
               lanes: [
                 SessionRigLane(
                   lane: 0,
-                  layers: [Float32List(4)],
+                  layers: [RecordedSamples(Float32List(4))],
                   volume: 1,
                   muted: false,
                   outputMask: 12,
@@ -1017,7 +1017,7 @@ void main() {
                 SessionRigLane(
                   lane: 0,
                   layers: [
-                    Float32List.fromList([.25, .25, .25, .25]),
+                    RecordedSamples(Float32List.fromList([.25, .25, .25, .25])),
                   ],
                   volume: 1,
                   muted: false,
@@ -1093,7 +1093,9 @@ void main() {
                   SessionRigLane(
                     lane: 0,
                     layers: [
-                      Float32List.fromList([.25, .25, .25, .25]),
+                      RecordedSamples(
+                        Float32List.fromList([.25, .25, .25, .25]),
+                      ),
                     ],
                     volume: 1,
                     muted: false,

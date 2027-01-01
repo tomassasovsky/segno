@@ -1427,51 +1427,59 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
-  EngineResult importLayerHeard(
+  EngineResult beginLayer(
+    int channel,
+    int lane,
+    int ordinal, {
+    required int frames,
+    bool heard = false,
+  }) {
+    _checkAlive();
+    return EngineResult.fromCode(
+      le_engine_import_begin(
+        _engine,
+        channel,
+        lane,
+        ordinal,
+        heard ? 1 : 0,
+        frames,
+      ),
+    );
+  }
+
+  @override
+  EngineResult writeLayer(
     int channel,
     int lane,
     int ordinal,
-    Float32List pcm,
-  ) {
+    Float32List pcm, {
+    bool heard = false,
+  }) {
     _checkAlive();
-    if (pcm.isEmpty || pcm.length.isOdd) return EngineResult.invalid;
-    final buf = calloc<Float>(pcm.length);
+    if (pcm.isEmpty || heard && pcm.length.isOdd) return EngineResult.invalid;
+    final buf = malloc<Float>(pcm.length);
     try {
       buf.asTypedList(pcm.length).setAll(0, pcm);
       return EngineResult.fromCode(
-        le_engine_import_layer_heard(
+        le_engine_import_write(
           _engine,
           channel,
           lane,
           ordinal,
+          heard ? 1 : 0,
           buf,
-          pcm.length ~/ 2,
+          heard ? pcm.length ~/ 2 : pcm.length,
         ),
       );
     } finally {
-      calloc.free(buf);
+      malloc.free(buf);
     }
   }
 
   @override
-  EngineResult importLayer(
-    int channel,
-    int lane,
-    int ordinal,
-    Float32List pcm,
-  ) {
+  EngineResult releaseLoops() {
     _checkAlive();
-    final frames = pcm.length;
-    if (frames <= 0) return EngineResult.invalid;
-    final buf = calloc<Float>(pcm.length);
-    try {
-      buf.asTypedList(pcm.length).setAll(0, pcm);
-      return EngineResult.fromCode(
-        le_engine_import_layer(_engine, channel, lane, ordinal, buf, frames),
-      );
-    } finally {
-      calloc.free(buf);
-    }
+    return EngineResult.fromCode(le_engine_release_loops(_engine));
   }
 
   @override
