@@ -204,6 +204,9 @@ class InstrumentRepository {
 
   var _disposed = false;
 
+  /// Whether a session is being opened ([holdSounds]).
+  var _soundsHeld = false;
+
   /// Wavetables read, by name, most recently used last.
   final _tableCache = <String, Float32List>{};
   List<InstrumentRoute>? _publishedRoutes;
@@ -436,6 +439,19 @@ class InstrumentRepository {
     notes.letGoWhere((_, id) => next.byId(id) == null);
     _reconcile();
     return EngineResult.ok;
+  }
+
+  /// Sends the engine no sound until [releaseSounds], while a session opens
+  /// (SEG-300): its loops go in first, and its sounds then take what memory is
+  /// left. A slot that is given another sound meanwhile lets the one it has go;
+  /// one that keeps its sound plays on.
+  void holdSounds() => _soundsHeld = true;
+
+  /// Sends what [holdSounds] kept back.
+  void releaseSounds() {
+    if (!_soundsHeld) return;
+    _soundsHeld = false;
+    _reconcile();
   }
 
   void _onHoldsChanged() {
@@ -698,6 +714,7 @@ class InstrumentRepository {
   /// Sends what memory has room for by now. One at a time, since the room is
   /// there for one.
   void _retryRefused() {
+    if (_soundsHeld) return;
     for (final MapEntry(key: what, value: refused)
         in _refused.entries.toList()) {
       refused.count();
@@ -863,12 +880,23 @@ class InstrumentRepository {
     };
   }
 
-  /// Sends [want] to [slot]: nothing when the slot already plays those
+  /// Sends [wanted] to [slot]: nothing when the slot already plays those
   /// values; only the parameters that changed for a patch's, or for a
   /// draft of the saved device sound the slot was loaded with; else whole
   /// (every parameter with it): another patch or device, or another saved
   /// device sound, whatever its preset's name.
-  void _sendSlot(int slot, _SlotImage want) {
+  void _sendSlot(int slot, _SlotImage wanted) {
+    var want = wanted;
+    if (_soundsHeld) {
+      final sent = _sent[slot];
+      if (sent != null &&
+          sent.patch == want.patch &&
+          sent.device == want.device &&
+          sent.saved == want.saved) {
+        return;
+      }
+      want = _silent;
+    }
     if (want.device == InstrumentDevice.wavetable) {
       _sendTables(slot, want.saved?.wavetables ?? const []);
     }
@@ -979,6 +1007,10 @@ class InstrumentRepository {
     }
     // Other effects were asked for meanwhile, or the engine started over.
     if (_disposed || !identical(_effectsSent[slot], effects)) return;
+    if (_soundsHeld) {
+      _effectsSent[slot] = null;
+      return;
+    }
     _handEffects(slot, effects, out, missing);
   }
 
@@ -1125,6 +1157,10 @@ class InstrumentRepository {
         : await _readZones(sound, missing);
     // Other zones were asked for meanwhile, or the engine started over.
     if (_disposed || !identical(sentTo[slot], zones)) return;
+    if (_soundsHeld && zones.isNotEmpty) {
+      sentTo[slot] = null;
+      return;
+    }
     final pads = _padDevices.contains(device) ? _padSamplesOf(read) : null;
     final played = pads == null ? _zoneSamplesOf(read) : null;
     void handNone() => pads != null
@@ -1260,6 +1296,10 @@ class InstrumentRepository {
       // Another rack was asked for meanwhile, or the engine started over.
       if (_disposed || !identical(_racksSent[slot], parts)) return;
       chains.add(chain!);
+    }
+    if (_soundsHeld && parts.isNotEmpty) {
+      _racksSent[slot] = null;
+      return;
     }
     // Asked for as a whole, so that nothing is copied of what does not fit.
     final bytes = _engine.instrumentRackBytes(chains);

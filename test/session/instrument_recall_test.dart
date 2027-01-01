@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:ableton_preset/ableton_preset.dart' show LiveSample;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:local_storage_client/testing.dart';
@@ -72,6 +74,7 @@ class _InstrumentRepository extends InstrumentRepository {
     required super.engine,
     required super.snapshots,
     required super.midiCaptures,
+    required super.samples,
   });
 
   bool refuse = false;
@@ -87,12 +90,22 @@ class _Looper extends LooperRepository {
 
   bool failApply = false;
 
+  /// Answers [loopsFit], when given.
+  bool Function()? fits;
+
+  /// Called as a session's loops go in.
+  void Function()? onApply;
+
+  @override
+  bool loopsFit(SessionRig rig) => fits?.call() ?? super.loopsFit(rig);
+
   @override
   Future<void> applySession(
     SessionRig rig, {
     Duration clearPollInterval = const Duration(milliseconds: 8),
     int clearPollAttempts = 64,
   }) {
+    onApply?.call();
     if (failApply) throw StateError('session import refused');
     return super.applySession(
       rig,
@@ -152,6 +165,8 @@ void main() {
       engine: synth,
       snapshots: snapshots.stream,
       midiCaptures: captures,
+      samples: (_) async =>
+          LiveSample(channels: 1, sampleRate: 44100, int16: Int16List(4)),
     );
     directory = Directory.systemTemp.createTempSync('segno-instruments-');
     final tempo = TempoSettings(
@@ -635,5 +650,89 @@ void main() {
     expect(looper.monitorMode(slot), MonitorMode.on);
     expect(looper.mixSettingsSnapshot.monitorLevels[slot], kNewInstrumentLevel);
     expect(await settings.loadMonitorInputMode(slot), 'on');
+  });
+
+  group('the memory for the loops of a session (SEG-300)', () {
+    AbletonSound sampled(String name) => AbletonSound(
+      device: 'InstrumentImpulse',
+      presetName: name,
+      values: {
+        for (final p in repository.parametersOfDevice('InstrumentImpulse'))
+          p.name: p.min,
+      },
+      zones: [
+        SampleZone(
+          place: 'Samples/$name.wav',
+          values: const {'Slot': 0, 'Start': 0, 'End': 100},
+        ),
+      ],
+    );
+
+    int samples() => synth.simulatedPadSamples(0).length;
+
+    setUp(() async {
+      for (final name in ['Opened', 'Open']) {
+        if (instruments.confirmed.byId('id0') != null) {
+          await instruments.remove('id0');
+        }
+        minted = 0;
+        final added = await instruments.addAbletonPreset(
+          sound: sampled(name),
+          name: name,
+        );
+        expect(added.outcome!.isOk, isTrue);
+        await tick();
+        await session.saveAs(name);
+      }
+      await pumpEventQueue();
+      expect(samples(), 1);
+    });
+
+    test('is asked for once the sounds before are gone, and the sounds of '
+        'the session come after its loops', () async {
+      int? atApply;
+      looper
+        ..fits = (() => samples() == 0)
+        ..onApply = () => atApply = samples();
+
+      await session.open(await idOf('Opened'));
+      await tick();
+      await pumpEventQueue();
+
+      expect(session.state.status, SessionStatus.success);
+      expect(atApply, 0);
+      expect(samples(), 1);
+      expect(instruments.confirmed.byId('id0')!.name, 'Opened');
+    });
+
+    test('is asked for again while the engine lets the sounds go', () async {
+      var asked = 0;
+      looper.fits = () => ++asked == 4;
+
+      await session.open(await idOf('Opened'));
+
+      expect(session.state.status, SessionStatus.success);
+      expect(asked, 4);
+    });
+
+    test('refuses a session that needs more, and the open one keeps its '
+        'instruments', () async {
+      var applied = false;
+      looper
+        ..fits = (() => false)
+        ..onApply = () => applied = true;
+
+      await session.open(await idOf('Opened'));
+      await tick();
+      await pumpEventQueue();
+
+      expect(session.state.status, SessionStatus.failure);
+      expect(session.state.error, SessionError.notEnoughMemory);
+      expect(session.state.currentSessionName, 'Open');
+      expect(applied, isFalse);
+      expect(samples(), 1);
+      expect(instruments.confirmed.byId('id0')!.name, 'Open');
+      expect(looper.state.transport.deviceRunning, isTrue);
+    });
   });
 }

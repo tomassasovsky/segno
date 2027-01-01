@@ -352,6 +352,13 @@ void main() {
       ),
       (
         const SessionState(
+          status: SessionStatus.failure,
+          error: SessionError.notEnoughMemory,
+        ),
+        l10n.sessionNotEnoughMemory,
+      ),
+      (
+        const SessionState(
           status: SessionStatus.success,
           outcome: SessionOutcome.newLoop,
           currentSessionName: 'New session 2',

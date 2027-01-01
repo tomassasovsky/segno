@@ -495,6 +495,7 @@ void main() {
       await session.open(large);
 
       expect(session.state.status, SessionStatus.failure);
+      expect(session.state.error, SessionError.notEnoughMemory);
       expect(session.state.currentSessionId, here);
       expect(looper.state.tracks.first.state, TrackState.playing);
       expect(track(0), everyElement(closeTo(.25, 1e-6)));

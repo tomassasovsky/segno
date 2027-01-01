@@ -97,6 +97,14 @@ class SessionSettingsCoordinator {
       _instruments?.installSession(instrumentsFromSession(instruments)) ??
       Future.syncValue(const []);
 
+  /// Keeps the sounds [installInstruments] installs from the engine until
+  /// [releaseSounds], so that the loops of a Session get the memory first
+  /// (SEG-300).
+  void holdSounds() => _instruments?.repository.holdSounds();
+
+  /// Sends the engine the sounds [holdSounds] kept back.
+  void releaseSounds() => _instruments?.repository.releaseSounds();
+
   /// Has the keyboard play the first instrument of the Session just opened
   /// (SEG-308). Not part of [installInstruments], which also puts the
   /// previous ones back after a failed open: the keyboard then keeps the one

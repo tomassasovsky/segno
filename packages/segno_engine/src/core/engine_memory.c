@@ -12,6 +12,7 @@
  */
 #include "engine_memory.h"
 #include "engine_hold.h"
+#include "engine_instruments.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -447,6 +448,7 @@ static int32_t le_mem_slot_len(le_track* t, int32_t slot) {
 int64_t le_engine_session_room(le_engine* engine) {
   if (engine == NULL) return 0;
   le_engine_drain_events(engine);
+  le_instruments_collect(engine);
   int64_t room = le_mem_free(engine);
   if (room == INT64_MAX) return room;
   /* Read again: what the sweep returns is what it expected to free. */

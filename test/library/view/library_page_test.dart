@@ -1700,6 +1700,13 @@ void main() {
       expect(find.text(l10n.libraryActionFailed), findsOneWidget);
     });
 
+    testWidgets('a session that does not fit in memory says so on the line', (
+      tester,
+    ) async {
+      await failWith(tester, SessionError.notEnoughMemory);
+      expect(find.text(l10n.sessionNotEnoughMemory), findsOneWidget);
+    });
+
     testWidgets("Ed's setup refused at the start says why on the line", (
       tester,
     ) async {

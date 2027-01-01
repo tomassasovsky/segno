@@ -1678,7 +1678,8 @@ abstract interface class SessionIo {
 
   /// The bytes a session opened now may take: what is free beside the reserve
   /// (SEG-300), and what [releaseLoops] would give back. Null when the free
-  /// memory is not known, which means no limit.
+  /// memory is not known, which means no limit. Gives back what no loop, step
+  /// or instrument uses on the way. Control thread.
   int? sessionRoom();
 
   /// The bytes an image of [frames] takes on one lane when it is imported
