@@ -317,6 +317,20 @@ void main() {
         expectCheck(_rig(lengths: {0: _bar}, loop: _bar), _bar, adaptOne, none);
       });
 
+      test('adapts nothing while the tempo of a first loop settles', () {
+        expectCheck(
+          _rig(
+            lengths: {0: _bar},
+            loop: _bar,
+            beats: 4,
+            bpm: 120,
+          ).copyWith(tempoSettling: true),
+          _bar,
+          adaptOne,
+          const .refused(TrackImportRefusal.noTempo),
+        );
+      });
+
       test('counts the bars of an adapted file in the beats of the loop', () {
         // 120 BPM to a tenth, and a frame off it.
         const loop = _bar * 2 + 2;
@@ -521,9 +535,22 @@ void main() {
         final sent = engine.imports.single;
         expect(sent.audio.frames, equals(128000));
         expect(sent.lengthFrames, equals(128000));
-        // The tempo is the player's: the file does not set it.
-        expect(sent.bars, isZero);
         expect(decoder.live, isZero);
+      });
+
+      test('sets no tempo with an adapted file where the player did', () async {
+        for (final (source, bars) in [
+          (le.TempoSource.manual, 0),
+          (le.TempoSource.tapped, 0),
+          // Nothing but this file holds a derived one.
+          (le.TempoSource.derived, 1),
+        ]) {
+          engine.nextSnapshot = _rig(bpm: 90).copyWith(tempoSource: source);
+
+          await load(timing: adaptOne);
+
+          expect(engine.imports.last.bars, equals(bars), reason: '$source');
+        }
       });
 
       test('sends nothing when there is no memory to adapt it', () async {

@@ -210,6 +210,31 @@ void main() {
       }
     });
 
+    test('adapted, keeps the tempo an undone take left behind', () async {
+      const beat = 28800; // at 100 BPM
+      engine
+        ..record()
+        ..pump(frames: 4 * beat)
+        ..record()
+        ..pump(frames: 0);
+      await pumpEventQueue();
+      expect(repository.undo(), equals(EngineResult.ok));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(engine.snapshot().tracks[0].state, equals(le.TrackState.empty));
+      expect(engine.snapshot().tempoBpm, closeTo(100, 0.01));
+      expect(engine.snapshot().tempoSource, equals(le.TempoSource.derived));
+
+      expect(
+        await load(3 * bar, track: 0, timing: const AdaptTiming(bars: 3)),
+        equals(const TrackImportLanded()),
+      );
+
+      // By its length alone it would read as four bars at 133 BPM.
+      expect(engine.exportTrackLane(0, 0), hasLength(12 * beat));
+      expect(engine.snapshot().tempoBpm, closeTo(100, 0.01));
+      expect(engine.snapshot().loopBeats, equals(12));
+    });
+
     test('adapted, falls on the beats of the loop it joins', () async {
       const loop = 2 * 84210; // two bars near 114 BPM
       for (final (mode, length) in [

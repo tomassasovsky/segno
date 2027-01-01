@@ -30,7 +30,8 @@ extension _Import on LooperRepository {
     var frames = file.framesAt(s.sampleRate);
     final alone = _definesLoop(s, track);
     if (timing case AdaptTiming(:final bars)) {
-      if (s.tempoSource.toRepo == TempoSource.none) {
+      // While a first loop's tempo settles, its bars may still change.
+      if (s.tempoSettling || s.tempoSource.toRepo == TempoSource.none) {
         return refused(TrackImportRefusal.noTempo);
       }
       final adapted = _barFrames(s, bars, alone: alone);
@@ -202,6 +203,12 @@ extension _Import on LooperRepository {
         frames: check.frames,
         bars: switch (timing) {
           FileTempoTiming(:final bars) when _definesLoop(now, track) => bars,
+          // A tempo the player set stays. One that an undone take left behind
+          // goes with that take, so the file brings it again.
+          AdaptTiming(:final bars)
+              when now.tempoSource.toRepo == TempoSource.derived &&
+                  _definesLoop(now, track) =>
+            bars,
           _ => 0,
         },
       );
