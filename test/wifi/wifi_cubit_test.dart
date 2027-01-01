@@ -81,7 +81,7 @@ class _FakeWifiClient implements WifiClient {
   int statusReads = 0;
 
   /// What the helper's monitor announces; [monitors] counts listeners.
-  final monitor = StreamController<void>.broadcast();
+  StreamController<void> monitor = StreamController<void>.broadcast();
   int monitors = 0;
 
   @override
@@ -1559,6 +1559,35 @@ void main() {
         ]);
         unawaited(cubit.close());
         async.flushMicrotasks();
+      });
+    });
+
+    test('a monitor that reported a change is started again after the first '
+        'wait, however often monitors ended before it', () {
+      final client = _FakeWifiClient(status: studio);
+      open(client, (async, cubit) {
+        // Ends the monitor running now; the next start gets a fresh one.
+        void end() {
+          final ended = client.monitor;
+          client.monitor = StreamController<void>.broadcast();
+          unawaited(ended.close());
+          async.flushMicrotasks();
+        }
+
+        end();
+        async.elapse(WifiCubit.monitorRestart);
+        expect(client.monitors, 2);
+        end();
+        async.elapse(WifiCubit.monitorRestart);
+        expect(client.monitors, 2, reason: 'the wait has doubled');
+        async.elapse(WifiCubit.monitorRestart);
+        expect(client.monitors, 3);
+
+        client.monitor.add(null);
+        async.flushMicrotasks();
+        end();
+        async.elapse(WifiCubit.monitorRestart);
+        expect(client.monitors, 4);
       });
     });
 
