@@ -10,17 +10,20 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
+import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/companion/application/beat_area.dart';
 import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/fx_area.dart';
 import 'package:segno/companion/application/mix_area.dart';
+import 'package:segno/companion/application/routing_area.dart';
 import 'package:segno/companion/application/sessions_area.dart';
 import 'package:segno/companion/application/takes_area.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/logging/log_sink.dart';
+import 'package:segno/looper/application/backing_settings.dart';
 import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
@@ -46,10 +49,12 @@ class CompanionBridge implements CompanionConsole {
     required FxEdits fxEdits,
     required FxCatalogueRepository fxCatalogue,
     required TempoSettings tempo,
+    required BackingSettings backing,
     required RecordTimingSettings timing,
     required ControlCubit control,
     required TracksCubit tracks,
     required InputsCubit inputs,
+    required OutputsCubit outputs,
     required InstrumentSettings? instruments,
     required SessionCubit session,
     required SetlistsCubit setlists,
@@ -100,6 +105,18 @@ class CompanionBridge implements CompanionConsole {
       takeLocked: takeLocked,
       log: log,
     );
+    _routing = RoutingArea(
+      looper: looper,
+      mix: mix,
+      settings: settings,
+      fxPersistence: fxPersistence,
+      tempo: tempo,
+      backing: backing,
+      outputs: outputs,
+      undo: _undo,
+      shutsDown: _shutsDown,
+      log: log,
+    );
     _sessions = SessionsArea(
       looper: looper,
       performance: performance,
@@ -130,9 +147,17 @@ class CompanionBridge implements CompanionConsole {
   late final MixArea _mix;
   late final FxArea _fx;
   late final BeatArea _beat;
+  late final RoutingArea _routing;
   late final SessionsArea _sessions;
   late final TakesArea _takes;
-  late final List<BridgeArea> _areas = [_mix, _fx, _beat, _sessions, _takes];
+  late final List<BridgeArea> _areas = [
+    _mix,
+    _fx,
+    _beat,
+    _routing,
+    _sessions,
+    _takes,
+  ];
 
   final _changes = StreamController<void>.broadcast();
   final _subscriptions = <StreamSubscription<void>>[];
@@ -240,6 +265,7 @@ class CompanionBridge implements CompanionConsole {
         SetInputPan() => _mix.setInputPan(command),
         SetInputMute() => _mix.setInputMute(command),
         SetInputRecords() => _mix.setInputRecords(command),
+        SetPlaysIn() => _routing.setPlaysIn(command, deviceId: deviceId),
         SetTempo() => _mix.setTempo(command),
         Play() => _mix.play(),
         Stop() => _mix.stop(),

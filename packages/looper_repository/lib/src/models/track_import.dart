@@ -2,25 +2,14 @@ import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
 import 'package:meta/meta.dart';
 
-/// An audio file an import can read: where it is and how long it is.
+/// How long an audio file is.
 @immutable
-class TrackImportFile extends Equatable {
-  /// Creates a [TrackImportFile].
-  const new({
-    required this.path,
-    required this.sampleRate,
-    required this.channels,
-    required this.frames,
-  });
-
-  /// Where the file is.
-  final String path;
+class TrackImportLength extends Equatable {
+  /// Creates a [TrackImportLength].
+  const new({required this.sampleRate, required this.frames});
 
   /// The file's own sample rate.
   final int sampleRate;
-
-  /// 1 or 2.
-  final int channels;
 
   /// Its length, at [sampleRate].
   final int frames;
@@ -36,7 +25,23 @@ class TrackImportFile extends Equatable {
       60 * bars * beatsPerBar / seconds;
 
   @override
-  List<Object?> get props => [path, sampleRate, channels, frames];
+  List<Object?> get props => [sampleRate, frames];
+}
+
+/// An audio file an import can read: where it is and how long it is.
+class TrackImportFile extends TrackImportLength {
+  /// Creates a [TrackImportFile].
+  const new({
+    required this.path,
+    required super.sampleRate,
+    required super.frames,
+  });
+
+  /// Where the file is.
+  final String path;
+
+  @override
+  List<Object?> get props => [path, ...super.props];
 }
 
 /// How an imported file is timed against the rig.

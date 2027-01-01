@@ -20,7 +20,7 @@ touched. Any other agent reads them before it edits such a file.
 ## The workflow
 
 The owner says what they want, approves screens, and tries finished work on
-the console. Agents do the rest. The owner does not read code.
+the console.
 
 1. **Start with a task card.** Run the `start-task` skill before planning or
    editing. It finds or opens the issue, writes the examples the owner
@@ -57,6 +57,11 @@ A question, or a look at something, needs none of this.
   part adds `-p<K>`.
 - A PR title ends with `(SEG-N)`. The PR that completes the issue says
   `Closes SEG-N` in its body; a part that leaves work behind says `Refs SEG-N`.
+- Pull requests, commits, issues and comments are public and go out under the
+  owner's account. Write them as their own notes, neutral or in the first
+  person, and never as "the owner": "Approved on 30 December", "Open
+  questions", "I tried it on the console". Use "I" only for what they did
+  themselves.
 - Push with `git -c credential.helper='!gh auth git-credential' push`. A hook
   refuses a bare `git push`, which hangs on the macOS keychain.
 - Ending with work unfinished: push the branch, and comment on the issue what

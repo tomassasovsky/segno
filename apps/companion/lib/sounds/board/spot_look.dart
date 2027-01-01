@@ -17,15 +17,9 @@ extension SpotColor on SoundsState {
   }
 }
 
-/// The picture of what is plugged into an input.
-extension InputPicture on InputSource {
-  CompanionIcons get icon => switch (this) {
-    InputSource.guitar => CompanionIcons.guitar,
-    InputSource.keys ||
-    InputSource.synth ||
-    InputSource.instrument => CompanionIcons.keyboard,
-    InputSource.drum => CompanionIcons.kick,
-    InputSource.pads => CompanionIcons.beat,
-    InputSource.mic || InputSource.unknown => CompanionIcons.microphone,
-  };
+/// What a spot is among everything that plays.
+extension SpotSource on BoardPlace {
+  PlaySource get source => stage == BoardStage.input
+      ? PlaySource.input(index)
+      : PlaySource.track(index);
 }

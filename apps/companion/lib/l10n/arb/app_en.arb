@@ -819,6 +819,69 @@
     "@soundsSaved": {
         "description": "Beside the families of ready sounds: those that the player saved on Segno"
     },
+    "@@outputs": "Outputs",
+    "outputsButton": "Outputs",
+    "@outputsButton": {
+        "description": "Button: opens the table of what plays in which output"
+    },
+    "outputsTitle": "Where everything plays",
+    "@outputsTitle": {
+        "description": "Title of that table"
+    },
+    "outputsPlaysIn": "{source} in {output}",
+    "@outputsPlaysIn": {
+        "description": "Read by a screen reader for a square of that table, as “Vocal mic in Main”",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            },
+            "output": {
+                "type": "String"
+            }
+        }
+    },
+    "outputsBacking": "Backing",
+    "@outputsBacking": {
+        "description": "The backing track, as something that plays in an output"
+    },
+    "outputsClick": "Click",
+    "@outputsClick": {
+        "description": "The click, as something that plays in an output"
+    },
+    "outputsWhere": "Where {name} plays",
+    "@outputsWhere": {
+        "description": "Title of the dialog with the outputs of one input or track",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "outputsWhereNow": "Where {name} plays: {outputs}",
+    "@outputsWhereNow": {
+        "description": "Read by a screen reader for the button under the speaker, as “Where Vocal mic plays: Main + Monitor”",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "outputs": {
+                "type": "String"
+            }
+        }
+    },
+    "outputsNowhere": "Nowhere",
+    "@outputsNowhere": {
+        "description": "Under the speaker of an input or a track that plays in no output"
+    },
+    "outputsNobody": "Nobody hears {name} now.",
+    "@outputsNobody": {
+        "description": "In the dialog of an input or a track that plays in no output",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "@@beat": "Beat",
     "beatKit": "Kit",
     "@beatKit": {

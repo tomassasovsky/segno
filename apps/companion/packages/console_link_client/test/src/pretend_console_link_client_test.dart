@@ -240,6 +240,16 @@ void main() {
         ([], const SetInputPan(input: 0, pan: 1), 'input/0'),
         ([], const SetInputMute(input: 32, muted: true), 'input/32'),
         ([], const SetInputRecords(input: 32, channel: 4, on: true), board),
+        (
+          [],
+          const SetPlaysIn(source: 'input:32', output: 1, on: true),
+          'routing',
+        ),
+        (
+          [const SetPlaysIn(source: 'click', output: 0, on: true)],
+          const UndoEdit('change-1'),
+          'routing',
+        ),
         ([], const SetTempo(120), 'transport'),
         (
           [const OpenSession(_newIdea, interrupt: true)],
@@ -317,6 +327,9 @@ void main() {
         (const SetInputLevel(input: 9, gain: 1), .notFound),
         (const SetInputLevel(input: 0, gain: 1.1), .invalid),
         (const SetInputRecords(input: 9, channel: 1, on: true), .notFound),
+        (const SetPlaysIn(source: 'track:8', output: 0, on: true), .notFound),
+        (const SetPlaysIn(source: 'track:0', output: 2, on: true), .notFound),
+        (const SetPlaysIn(source: 'x', output: 0, on: true), .notFound),
         (const SetTempo(29), .invalid),
         (const SetSignature(numerator: 3, denominator: 4), .locked),
         (const SetClickLevel(-1), .invalid),
@@ -449,6 +462,30 @@ void main() {
             app.run(UndoEdit(undo)),
             const CommandAnswer.refused(CommandReason.notFound),
           );
+        });
+      });
+
+      test('of an output is undone until somebody else changes it', () {
+        withApp((app) {
+          app.open();
+          List<int> plays() =>
+              app.value<RoutingInfo>(StateKeys.routing).plays['track:0']!;
+          SetPlaysIn toOutput(int output, {required bool on}) =>
+              SetPlaysIn(source: 'track:0', output: output, on: on);
+          expect(plays(), [0]);
+
+          final added = app.run(toOutput(1, on: true)).undo!;
+          expect(plays(), [0, 1]);
+          final taken = app.run(toOutput(0, on: false)).undo!;
+          expect(plays(), [1]);
+
+          expect(
+            app.run(UndoEdit(added)),
+            const CommandAnswer.refused(CommandReason.notFound),
+          );
+          expect(app.run(UndoEdit(taken)), const CommandAnswer.ok());
+          expect(plays(), [0, 1]);
+          expect(app.run(toOutput(1, on: true)), const CommandAnswer.ok());
         });
       });
 
