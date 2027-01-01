@@ -361,8 +361,15 @@ static void own_commit(own_pair* p, int32_t base) {
  * show. How often each happened: */
 static long own_copied, own_given;
 
+/* A test is over in less time than a busy computer can leave the threads
+ * waiting that fault a copy's buffers in and convert it. So until one is made,
+ * the first is done here, and the second is given time. */
 static void own_copies_go(own_pair* p) {
   if (le_test_own_copies == 0) return;
+  if (own_copied == 0) {
+    mem_fill(p->own);
+    if (le_test_own_copies == 2) test_sleep_ms(1);
+  }
   for (int32_t ch = 0; ch < p->own->track_count; ++ch) {
     struct le_own_slot* own = le_own_at(
         p->own, ch, load_i32(&p->own->tracks[ch].lanes[0].a_live));
