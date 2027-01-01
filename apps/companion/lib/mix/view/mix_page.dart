@@ -1,5 +1,8 @@
 import 'package:companion/l10n/l10n.dart';
+import 'package:companion/mix/cubit/mix_channels_cubit.dart';
 import 'package:companion/mix/cubit/mix_cubit.dart';
+import 'package:companion/mix/view/channel_strip.dart';
+import 'package:companion/mix/view/mix_strip.dart';
 import 'package:companion/mix/view/track_strip.dart';
 import 'package:companion/outputs/outputs.dart';
 import 'package:companion/playing/playing.dart';
@@ -8,7 +11,7 @@ import 'package:console_repository/console_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The levels of the console's tracks.
+/// The levels of everything the console mixes.
 class const MixPage({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PlayingScaffold(
@@ -20,6 +23,10 @@ class const MixPage({super.key}) extends StatelessWidget {
         ),
         BlocProvider(
           create: (context) =>
+              MixChannelsCubit(console: context.read<ConsoleRepository>()),
+        ),
+        BlocProvider(
+          create: (context) =>
               OutputsCubit(console: context.read<ConsoleRepository>()),
         ),
       ],
@@ -28,42 +35,39 @@ class const MixPage({super.key}) extends StatelessWidget {
   );
 }
 
-class const MixView({super.key}) extends StatelessWidget {
+/// What the mixer shows.
+enum MixSide { tracks, channels }
+
+class const MixView({super.key}) extends StatefulWidget {
+  @override
+  State<MixView> createState() => _MixViewState();
+}
+
+class _MixViewState extends State<MixView> {
+  MixSide _side = MixSide.tracks;
+
   @override
   Widget build(BuildContext context) {
     final wide = context.isWide;
-    final (count, hasNoLoops) = context.select<MixCubit, (int, bool)>(
-      (cubit) => (cubit.state.tracks.length, cubit.state.hasNoLoops),
-    );
+    final spacing = context.spacing;
     return Padding(
       padding: wide
           ? EdgeInsets.fromLTRB(
-              context.spacing.page,
+              spacing.page,
               0,
-              context.spacing.page,
+              spacing.page,
               context.scale(18),
             )
-          : EdgeInsets.fromLTRB(
-              context.spacing.pagePhone,
-              0,
-              context.spacing.pagePhone,
-              10,
-            ),
+          : EdgeInsets.fromLTRB(spacing.pagePhone, 0, spacing.pagePhone, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _Top(),
-          if (hasNoLoops)
-            Padding(
-              padding: EdgeInsets.only(bottom: context.scale(12)),
-              child: Text(
-                context.l10n.mixNoLoops,
-                textAlign: TextAlign.center,
-                style: context.type.label.copyWith(color: context.colors.label),
-              ),
-            ),
+          _Top(side: _side, onSelected: (side) => setState(() => _side = side)),
           Expanded(
-            child: wide ? _Columns(count: count) : _Rows(count: count),
+            child: switch (_side) {
+              MixSide.tracks => const _Tracks(),
+              MixSide.channels => const _Channels(),
+            },
           ),
         ],
       ),
@@ -71,56 +75,119 @@ class const MixView({super.key}) extends StatelessWidget {
   }
 }
 
-/// The way to the outputs, over the tracks.
-class const _Top() extends StatelessWidget {
+/// The two sides of the mixer, and the way to the outputs.
+class const _Top({
+  required final MixSide side,
+  required final ValueChanged<MixSide> onSelected,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final hasOutputs = context.select<OutputsCubit, bool>(
-      (cubit) => cubit.state.hasOutputs,
-    );
-    if (!hasOutputs) return const SizedBox.shrink();
+    final l10n = context.l10n;
     return Padding(
       padding: EdgeInsets.only(bottom: context.isWide ? context.scale(10) : 8),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [OutputsButton(hasIcon: context.isWide)],
+        spacing: 8,
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: CompanionSegmented(
+                segments: {
+                  MixSide.tracks: l10n.mixTracks,
+                  MixSide.channels: l10n.mixChannels,
+                },
+                selected: side,
+                onSelected: onSelected,
+              ),
+            ),
+          ),
+          OutputsButton(hasIcon: context.isWide),
+        ],
       ),
     );
   }
 }
 
-/// The tracks side by side, on a tablet.
-class const _Columns({required final int count}) extends StatelessWidget {
+class const _Tracks() extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => Row(
-    spacing: 7,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (var channel = 0; channel < count; channel++)
-        Expanded(child: TrackStrip(channel: channel)),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final (count, hasNoLoops) = context.select<MixCubit, (int, bool)>(
+      (cubit) => (cubit.state.tracks.length, cubit.state.hasNoLoops),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasNoLoops)
+          Padding(
+            padding: EdgeInsets.only(bottom: context.scale(12)),
+            child: Text(
+              context.l10n.mixNoLoops,
+              textAlign: TextAlign.center,
+              style: context.type.label.copyWith(color: context.colors.label),
+            ),
+          ),
+        Expanded(
+          child: _Strips(
+            count: count,
+            builder: (_, channel) => TrackStrip(channel: channel),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
-/// The tracks under each other, on a phone. They share its height, and scroll
-/// where they would get too low.
-class const _Rows({required final int count}) extends StatelessWidget {
-  static const double _gap = 6;
+class const _Channels() extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final ids = context.select<MixChannelsCubit, List<MixChannelId>>(
+      (cubit) => [for (final channel in cubit.state.channels) channel.id],
+    );
+    return _Strips(
+      count: ids.length,
+      // A finger stays with its channel when another one comes before it.
+      builder: (_, index) =>
+          ChannelStrip(id: ids[index], key: ValueKey(ids[index])),
+    );
+  }
+}
+
+/// The strips side by side on a tablet, and under each other on a phone. They
+/// share the room, and scroll where they would get too small.
+class const _Strips({
+  required final int count,
+  required final IndexedWidgetBuilder builder,
+}) extends StatelessWidget {
+  /// A column is never smaller than with this many of them, which shows that
+  /// another one follows.
+  static const double _mostColumns = 8.5;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       if (count == 0) return const SizedBox.shrink();
-      final least = TrackStrip.minRowHeight(context);
-      final shared = (constraints.maxHeight - _gap * (count - 1)) / count;
+      final wide = context.isWide;
+      final gap = wide ? 7.0 : 6.0;
+      final room = wide ? constraints.maxWidth : constraints.maxHeight;
+      final shared = (room - gap * (count - 1)) / count;
+      final scrolls = wide
+          ? count > _mostColumns
+          : shared < MixStrip.minRowHeight(context);
+      final size = !scrolls
+          ? shared
+          : wide
+          ? (room - gap * _mostColumns.floor()) / _mostColumns
+          : MixStrip.minRowHeight(context);
       return ListView.separated(
+        scrollDirection: wide ? Axis.horizontal : Axis.vertical,
         padding: EdgeInsets.zero,
-        physics: shared < least ? null : const NeverScrollableScrollPhysics(),
+        physics: scrolls ? null : const NeverScrollableScrollPhysics(),
         itemCount: count,
-        separatorBuilder: (_, _) => const SizedBox(height: _gap),
-        itemBuilder: (context, channel) => SizedBox(
-          height: shared < least ? least : shared,
-          child: TrackStrip(channel: channel),
+        separatorBuilder: (_, _) => SizedBox.square(dimension: gap),
+        itemBuilder: (context, index) => SizedBox(
+          width: wide ? size : null,
+          height: wide ? null : size,
+          child: builder(context, index),
         ),
       );
     },

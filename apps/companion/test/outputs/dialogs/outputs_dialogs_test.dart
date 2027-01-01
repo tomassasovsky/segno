@@ -257,6 +257,82 @@ void main() {
     });
   });
 
+  group(WhatPlaysDialog, () {
+    setUp(() => console = SoundsConsole()..route());
+
+    Finder tile(String source) => find.ancestor(
+      of: find.text(source),
+      matching: find.byType(CompanionTap),
+    );
+
+    testWidgets('has a tile for each source, and follows the console', (
+      tester,
+    ) async {
+      console.route(
+        plays: const {
+          'input:0': [0, 1],
+        },
+      );
+      await tester.pumpSounds(
+        console,
+        size: _tablet,
+        view: const WhatPlaysDialog(output: 1),
+      );
+
+      expect(find.text(l10n.outputsPlays('Monitor')), findsOneWidget);
+      for (final (source, plays) in [
+        ('Vocal mic', true),
+        ('Guitar', false),
+        ('Track 8', false),
+        (l10n.outputsBacking, false),
+        (l10n.outputsClick, false),
+      ]) {
+        expect(isOn(tester, tile(source)), plays, reason: source);
+      }
+
+      await tap(tester, tile(l10n.outputsClick));
+      expect(
+        console.sent.single,
+        const SetPlaysIn(source: 'click', output: 1, on: true),
+      );
+      console.route(
+        plays: const {
+          'click': [0, 1],
+        },
+      );
+      await tester.pumpAndSettle();
+      expect(isOn(tester, tile(l10n.outputsClick)), isTrue);
+      expect(isOn(tester, tile('Vocal mic')), isFalse);
+    });
+
+    for (final (size, textScale) in const [
+      (_tablet, 1.3),
+      (_phone, 1.3),
+      (Size(360, 600), 1.3),
+    ]) {
+      testWidgets(
+        'cuts no text at ${size.width.toInt()} by ${size.height.toInt()} at a '
+        'scale of $textScale, in Spanish',
+        (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = textScale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await tester.pumpSounds(
+            console,
+            size: size,
+            locale: const Locale('es'),
+            view: const WhatPlaysDialog(output: 0),
+          );
+
+          expect(tester.takeException(), isNull);
+          expect([
+            for (final why in clippedTexts(tester))
+              if (!why.contains('past the clip')) why,
+          ], isEmpty);
+        },
+      );
+    }
+  });
+
   group(WhereItPlaysDialog, () {
     setUp(() => console = SoundsConsole()..route());
 

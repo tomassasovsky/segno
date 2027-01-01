@@ -678,6 +678,23 @@
     "@mixNoLoops": {
         "description": "Over the tracks while all of them are empty"
     },
+    "mixTracks": "Tracks",
+    "@mixTracks": {
+        "description": "The side of the mixer with the tracks"
+    },
+    "mixChannels": "Inputs and outputs",
+    "@mixChannels": {
+        "description": "The side of the mixer with the inputs, the backing track, the click and the outputs"
+    },
+    "mixJacks": "Out {numbers}",
+    "@mixJacks": {
+        "description": "The jacks of an output, short",
+        "placeholders": {
+            "numbers": {
+                "type": "String"
+            }
+        }
+    },
     "@@sounds": "Sounds",
     "soundsOwn": "Your own sound",
     "@soundsOwn": {
@@ -878,6 +895,15 @@
         "description": "In the dialog of an input or a track that plays in no output",
         "placeholders": {
             "name": {
+                "type": "String"
+            }
+        }
+    },
+    "outputsPlays": "What plays in {output}",
+    "@outputsPlays": {
+        "description": "The title of the dialog with everything that can play in an output",
+        "placeholders": {
+            "output": {
                 "type": "String"
             }
         }
