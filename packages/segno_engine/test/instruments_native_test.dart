@@ -309,6 +309,13 @@ void main() {
       bare + file.lengthInBytes,
     );
     expect(engine.instrumentRackBytes(const []), 0);
+    // What an instrument only fills on first use is not in it, so a rack of
+    // many is not refused while there is room.
+    final melds = List.filled(
+      32,
+      const InstrumentRackChain(device: InstrumentDevice.meld),
+    );
+    expect(engine.instrumentRackBytes(melds), lessThan(100 << 20));
     expect(engine.instrumentSoundFits(1), isTrue);
     final idle = PumpedNativeEngine();
     addTearDown(idle.dispose);

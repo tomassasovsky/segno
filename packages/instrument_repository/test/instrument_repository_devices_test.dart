@@ -1248,6 +1248,7 @@ void main() {
         ..clear()
         ..addAll(['Samples/Kick.wav', 'Samples/Hall.wav']);
       broken.clear();
+      reads.clear();
       ticks = StreamController<EngineSnapshot>();
       player = InstrumentRepository(
         engine: engine,
@@ -1464,6 +1465,23 @@ void main() {
       await seconds(1);
       expect(engine.asked, 0);
       expect(engine.simulatedRack(2), isEmpty);
+    });
+
+    test('that is refused although it fits waits too (SEG-376)', () async {
+      int handed() =>
+          engine.instrumentCalls.where((c) => c == 'setInstrumentRack').length;
+      engine.refusal = le.EngineResult.capacity;
+      player.apply(copyOf(kit()));
+      await settle();
+      await seconds(1);
+      engine.instrumentCalls.clear();
+      await seconds(14);
+      // Each wait is twice as long as the one before.
+      expect(handed(), inInclusiveRange(1, 9));
+      expect(engine.simulatedRack(2), isEmpty);
+      engine.refusal = null;
+      await seconds(16);
+      expect(engine.simulatedRack(2), hasLength(5));
     });
 
     test('asked for while another is read, the last stands', () async {

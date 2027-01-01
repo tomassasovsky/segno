@@ -469,7 +469,7 @@ LE_EXPORT int64_t le_engine_instrument_effects_bytes(le_engine* engine, const in
 
 LE_EXPORT int64_t le_engine_instrument_device_bytes(int32_t device) {
   const le_inst_device* dv = le_inst_device_find(device);
-  return dv != NULL ? (int64_t)dv->size : 0;
+  return dv != NULL ? (int64_t)le_inst_device_prefault(dv) : 0;
 }
 
 LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t slot,
