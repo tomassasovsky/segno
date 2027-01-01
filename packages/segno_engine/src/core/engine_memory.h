@@ -72,13 +72,13 @@ int le_mem_wait(int64_t bytes, int64_t sounds);
  * INT64_MAX when the free memory is not known. Control thread. */
 int64_t le_mem_free(le_engine* e);
 
-/* Whether nothing is on its way to [ch] or from it, and no take or overdub waits
- * to start on it. Control thread. */
-int le_mem_settled(le_engine* e, int32_t ch);
-
 /* The same once what no loop and no step uses is given back, as far as [bytes]
  * need it. Control thread, when le_mem_make_room may be called. */
 int64_t le_mem_free_unused(le_engine* e, int64_t bytes);
+
+/* Whether nothing is on its way to [ch] or from it, and no take or overdub waits
+ * to start on it. Control thread. */
+int le_mem_settled(le_engine* e, int32_t ch);
 
 /* Who asks for room, which decides whether the newest step of all tracks may
  * go for it. */
