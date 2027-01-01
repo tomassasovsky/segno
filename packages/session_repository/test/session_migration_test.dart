@@ -1126,14 +1126,11 @@ void main() {
         'version': Session.formatVersion,
       });
       expect(conversion.notes, isEmpty);
-      expect(
-        [
-          for (final track in bundle.session.tracks)
-            for (final lane in track.lanes)
-              for (final layer in lane.layers) layer.lengthFrames,
-        ],
-        everyElement(isNull),
-      );
+      expect([
+        for (final track in bundle.session.tracks)
+          for (final lane in track.lanes)
+            for (final layer in lane.layers) layer.lengthFrames,
+      ], everyElement(isNull));
     });
 
     test('the current schema opens with no conversion', () async {
