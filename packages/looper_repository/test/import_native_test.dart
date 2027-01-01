@@ -140,7 +140,7 @@ void main() {
         );
         expectTake(bar, bar);
         expect(repository.undo(channel: 1), equals(EngineResult.ok));
-        await repository.recovered(engine, channel: 1);
+        await repository.settleBounce();
       }
     });
 
@@ -189,6 +189,32 @@ void main() {
       }
     });
 
+    test('in Sync is counted from the take that is left', () async {
+      use(le.LooperMode.sync);
+      engine
+        ..importTrack(0, Float32List(bar)..fillRange(0, bar, 0.25))
+        ..importTrack(1, Float32List(bar * 2)..fillRange(0, bar * 2, 0.25))
+        ..commitSession(bar, loopBeats: 0)
+        ..pump(frames: 0)
+        ..clear()
+        ..pump(frames: 0);
+      expect(engine.snapshot().tracks[0].state, equals(le.TrackState.empty));
+      expect(engine.snapshot().masterLengthFrames, equals(bar));
+
+      // Half a loop holds it, and is a quarter of the take that is left.
+      expect(await load(bar ~/ 3, track: 2), equals(const TrackImportLanded()));
+
+      expectTake(bar ~/ 3, bar, track: 2);
+    });
+
+    test('loses only the end its conversion left over the loop', () async {
+      holdTake(bar);
+
+      expect(await load(bar + 48), equals(const TrackImportLanded()));
+
+      expectTake(bar, bar);
+    });
+
     test('changes nothing when it is refused', () async {
       holdTake(bar, bpm: 120);
       final before = engine.snapshot();
@@ -211,32 +237,37 @@ void main() {
       await load(bar);
 
       expect(repository.undo(channel: 1), equals(EngineResult.ok));
-      await repository.recovered(engine, channel: 1);
+      await repository.settleBounce();
       expect(engine.snapshot().tracks[1].state, equals(le.TrackState.empty));
       expect(repository.trackLevels[1], equals(0.5));
 
       expect(repository.redo(channel: 1), equals(EngineResult.ok));
-      await repository.recovered(engine, channel: 1, empty: false);
+      await repository.settleBounce();
       expectTake(bar, bar);
       expect(engine.snapshot().tracks[1].volume, equals(0.5));
     });
-  });
-}
 
-extension on LooperRepository {
-  /// Waits until the Undo or Redo of [channel] is answered.
-  Future<void> recovered(
-    PumpedNativeEngine engine, {
-    required int channel,
-    bool empty = true,
-  }) async {
-    bool done() =>
-        (engine.snapshot().tracks[channel].state == le.TrackState.empty) ==
-        empty;
-    for (var i = 0; i < 500 && !done(); i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 2));
-    }
-    // The repository reads the answer on its next poll.
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-  }
+    test('keeps what the player changed since, through its Undo', () async {
+      await repository.settleMixSettings(); // the start's own
+      await load(bar);
+      expect(repository.setVolume(0.5, channel: 1), equals(EngineResult.ok));
+      expect(
+        repository.setTrackEffects(
+          channel: 1,
+          effects: [BuiltInEffect(type: TrackEffectType.drive)],
+        ),
+        equals(EngineResult.ok),
+      );
+      await repository.settleMixSettings();
+
+      for (final step in [repository.undo, repository.redo]) {
+        expect(step(channel: 1), equals(EngineResult.ok));
+        await repository.settleBounce();
+        expect(engine.snapshot().tracks[1].volume, equals(0.5));
+        expect(repository.trackLevels[1], equals(0.5));
+        expect(repository.trackEffects(1), hasLength(1));
+      }
+      expectTake(bar, bar);
+    });
+  });
 }

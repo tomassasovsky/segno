@@ -93,25 +93,64 @@ class _BounceSide {
   /// nothing.
   _BounceSide onLanes(int count) => count <= lanes
       ? this
-      : _BounceSide(
+      : _copyWith(
           lanes: count,
-          level: level,
-          pan: pan,
           levels: {...levels, for (var l = lanes; l < count; l++) l: 1},
           images: {...images, for (var l = lanes; l < count; l++) l: 0},
           balances: {...balances, for (var l = lanes; l < count; l++) l: 1},
           inputs: {...inputs, for (var l = lanes; l < count; l++) l: -1},
           routes: {...routes, for (var l = lanes; l < count; l++) l: 0},
-          recordedFrom: recordedFrom,
-          mutes: mutes,
-          chains: chains,
-          chainSwitches: chainSwitches,
-          inheritedFrom: inheritedFrom,
-          printed: printed,
-          trackChain: trackChain,
-          trackChainOn: trackChainOn,
-          clearRestore: clearRestore,
         );
+
+  /// This side with what an import leaves the player ([bounced]) as it is
+  /// [now]: the track's level, pan, own chain, inputs and outputs. Only the
+  /// take comes and goes with an import's Undo and Redo.
+  _BounceSide keeping(_BounceSide now) {
+    final shared = _oneLane || now._oneLane ? 1 : math.min(lanes, now.lanes);
+    Map<int, int> merged(Map<int, int> own, Map<int, int> current) => {
+      ...own,
+      for (var l = 0; l < shared; l++) l: ?current[l],
+    };
+    return _copyWith(
+      level: now.level ?? 1,
+      pan: now.pan ?? 0,
+      inputs: merged(inputs, now.inputs),
+      routes: merged(routes, now.routes),
+      trackChain: now.trackChain,
+      trackChainOn: now.trackChainOn,
+    );
+  }
+
+  _BounceSide _copyWith({
+    int? lanes,
+    double? level,
+    double? pan,
+    Map<int, double>? levels,
+    Map<int, double>? images,
+    Map<int, double>? balances,
+    Map<int, int>? inputs,
+    Map<int, int>? routes,
+    List<TrackEffect>? trackChain,
+    bool? trackChainOn,
+  }) => _BounceSide(
+    lanes: lanes ?? this.lanes,
+    level: level ?? this.level,
+    pan: pan ?? this.pan,
+    levels: levels ?? this.levels,
+    images: images ?? this.images,
+    balances: balances ?? this.balances,
+    inputs: inputs ?? this.inputs,
+    routes: routes ?? this.routes,
+    recordedFrom: recordedFrom,
+    mutes: mutes,
+    chains: chains,
+    chainSwitches: chainSwitches,
+    inheritedFrom: inheritedFrom,
+    printed: printed,
+    trackChain: trackChain ?? this.trackChain,
+    trackChainOn: trackChainOn ?? this.trackChainOn,
+    clearRestore: clearRestore,
+  );
 
   /// The lane count, routing and mix, as the engine takes them with a Bounce.
   /// Its revision is unused: the Bounce's own receipt confirms it.
@@ -558,7 +597,9 @@ extension _Bounce on LooperRepository {
     final to = redo ? _bounceUndo : _bounceRedo;
     final last = from[destination]?.lastOrNull;
     final import = last?.import ?? false;
-    final side = (last?.side ?? _bounceSide(destination)).onLanes(
+    final current = _bounceSide(destination);
+    final held = last?.side ?? current;
+    final side = (import ? held.keeping(current) : held).onLanes(
       laneCount(destination),
     );
     final chains = _bounceChains(destination, side);
@@ -591,7 +632,7 @@ extension _Bounce on LooperRepository {
           (to[destination] ??= []).add((side: was, import: import));
           final here = redo ? _bouncesOut : _bouncesIn;
           final there = redo ? _bouncesIn : _bouncesOut;
-          // An import has no record: one here is an older Bounce's.
+          // An import has no record: one here is another Bounce's.
           final at = import
               ? -1
               : here.lastIndexWhere(

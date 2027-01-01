@@ -4,7 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
+        AudioDecoder,
+        AudioProbe,
+        BounceGroup,
         ClockSyncSnapshot,
+        DecodedAudio,
         EngineSnapshot,
         MockAudioDecoder,
         MockAudioFile,
@@ -15,7 +19,7 @@ import 'package:segno_engine/segno_engine.dart'
 
 import 'helpers/fake_audio_engine.dart';
 
-/// Four tracks at 48 kHz, those in [lengths] holding a take of that length.
+/// Eight tracks at 48 kHz, those in [lengths] holding a take of that length.
 EngineSnapshot _rig({
   Map<int, int> lengths = const {},
   Map<int, int> redos = const {},
@@ -30,7 +34,7 @@ EngineSnapshot _rig({
   tempoBpm: bpm,
   tempoSource: bpm == null ? le.TempoSource.none : le.TempoSource.derived,
   tracks: [
-    for (var i = 0; i < 4; i++)
+    for (var i = 0; i < 8; i++)
       TrackSnapshot(
         state: lengths.containsKey(i)
             ? le.TrackState.playing
@@ -56,6 +60,34 @@ TrackImportFile _file(int frames, {int rate = 48000}) => TrackImportFile(
 
 /// Two seconds: one bar at 120 BPM.
 const _bar = 96000;
+
+/// A decoder that hands its samples out once [ready] completes.
+class _SlowDecoder implements AudioDecoder {
+  const new(this.inner, this.ready);
+
+  final AudioDecoder inner;
+  final Future<void> ready;
+
+  @override
+  Future<DecodedAudio> decode(
+    String path, {
+    required int sampleRate,
+    int startFrame = 0,
+    int maxFrames = 0,
+  }) async {
+    await ready;
+    return await inner.decode(
+      path,
+      sampleRate: sampleRate,
+      startFrame: startFrame,
+      maxFrames: maxFrames,
+    );
+  }
+
+  @override
+  Future<AudioProbe> probe(String path, {int buckets = 512}) =>
+      inner.probe(path, buckets: buckets);
+}
 
 void main() {
   const unchanged = UnchangedTiming();
@@ -334,7 +366,8 @@ void main() {
         repo
           ..setVolume(0.5, channel: 1)
           ..setLaneEffects(channel: 1, lane: 0, effects: [drive])
-          ..setTrackEffects(channel: 1, effects: [drive]);
+          ..setTrackEffects(channel: 1, effects: [drive])
+          ..setTrackChainEnabled(channel: 1, enabled: false);
         await repo.settleMixSettings();
 
         expect(await load(), equals(const TrackImportLanded()));
@@ -351,6 +384,8 @@ void main() {
         expect(sent.topology?.images[(1, 1)]?.pan, equals(1));
         expect(sent.laneFx.every((fx) => fx.slots.isEmpty), isTrue);
         expect(sent.trackFx?.slots, hasLength(1));
+        expect(sent.trackFx?.enabled, isFalse);
+        expect(repo.trackChainEnabled(1), isFalse);
         expect(repo.laneCount(1), equals(2));
         expect(repo.trackLevels[1], equals(0.5));
         expect(repo.laneEffects(1, 0), isEmpty);
@@ -367,6 +402,24 @@ void main() {
 
       test('is not listed as a Bounce', () async {
         await load();
+
+        expect(repo.latestBounce(redo: false), isNull);
+      });
+
+      test('ends the listing of an older Bounce onto its track', () async {
+        engine.nextSnapshot = _rig(lengths: {0: _bar}, loop: _bar, bpm: 120);
+        final run = repo
+            .bounce(
+              const SelectedRender(sources: {0}, tails: RenderTailRule.cut),
+              destination: 1,
+              keepSources: true,
+            )
+            .run!;
+        expect((await run.outcome).landed, isTrue);
+        expect(repo.latestBounce(redo: false), isNotNull);
+
+        // The player cleared the result, and loads a file there.
+        expect(await load(), equals(const TrackImportLanded()));
 
         expect(repo.latestBounce(redo: false), isNull);
       });
@@ -391,6 +444,102 @@ void main() {
         );
         expect(engine.imports, isEmpty);
         expect(decoder.live, isZero);
+      });
+
+      test('takes the length that fits the rig after the decode', () async {
+        engine.nextSnapshot = _rig(lengths: {0: _bar * 2}, loop: _bar * 2);
+        final outcome = load(timing: unchanged);
+        engine.nextSnapshot = _rig();
+
+        expect(await outcome, equals(const TrackImportLanded()));
+        expect(engine.imports.single.lengthFrames, equals(_bar));
+      });
+
+      group('while the file decodes', () {
+        late Completer<void> decoding;
+        late LooperRepository slow;
+
+        setUp(() {
+          decoding = Completer<void>();
+          slow = LooperRepository(
+            engine: engine,
+            decoder: _SlowDecoder(decoder, decoding.future),
+            ticker: ticker.stream,
+          )..startEngine(const EngineConfig());
+        });
+
+        tearDown(() => slow.dispose());
+
+        Future<void> expectStopped(Future<TrackImportOutcome> outcome) async {
+          decoding.complete();
+          expect(
+            await outcome,
+            equals(const TrackImportFailed(EngineResult.tracksChanged)),
+          );
+          expect(engine.imports, isEmpty);
+          expect(decoder.live, isZero);
+        }
+
+        test('another session that opens stops it', () async {
+          final outcome = slow.importIntoTrack(
+            _file(_bar),
+            unchanged,
+            track: 1,
+          );
+          await slow.applySession(const SessionRig());
+
+          await expectStopped(outcome);
+        });
+
+        test('another sample rate stops it', () async {
+          final outcome = slow.importIntoTrack(
+            _file(_bar),
+            unchanged,
+            track: 1,
+          );
+          engine.nextSnapshot = _rig().copyWith(sampleRate: 44100);
+
+          await expectStopped(outcome);
+        });
+      });
+
+      test('is refused, like a probe, without a decoder', () async {
+        final bare = LooperRepository(engine: engine, ticker: ticker.stream);
+        addTearDown(bare.dispose);
+
+        expect(
+          await bare.importIntoTrack(_file(_bar), unchanged, track: 1),
+          equals(const TrackImportFailed(EngineResult.unsupported)),
+        );
+        expect(
+          await bare.probeImport('loop.wav'),
+          equals((result: EngineResult.unsupported, file: null)),
+        );
+      });
+
+      test('leaves the record of a later Bounce alone on Redo', () async {
+        await load();
+        engine.nextSnapshot = _rig(lengths: {1: _bar}, loop: _bar, bpm: 120);
+        final run = repo
+            .bounce(
+              const SelectedRender(sources: {1}, tails: RenderTailRule.cut),
+              destination: 1,
+              keepSources: true,
+            )
+            .run!;
+        expect((await run.outcome).landed, isTrue);
+        final later = repo.latestBounce(redo: false)!.bounce;
+        const step = BounceGroup(destination: 1, sources: {}, whole: true);
+        engine.bounceGroups[(1, redo: false)] = step;
+        engine.bounceGroups[(1, redo: true)] = step;
+
+        await repo.undoBounce(channel: 1);
+        await repo.undoBounce(channel: 1); // the import
+        await repo.redoBounce(channel: 1);
+
+        expect(repo.bounceInPlace(later), isFalse);
+        await repo.redoBounce(channel: 1);
+        expect(repo.bounceInPlace(later), isTrue);
       });
 
       test('leaves the track free after each ending', () async {

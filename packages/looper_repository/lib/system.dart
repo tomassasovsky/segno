@@ -10,7 +10,6 @@ library;
 
 export 'package:segno_engine/segno_engine.dart'
     show
-        AudioDecoder,
         AudioEngine,
         EngineSnapshot,
         MockAudioEngine,

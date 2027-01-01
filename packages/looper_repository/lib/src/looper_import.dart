@@ -47,7 +47,7 @@ extension _Import on LooperRepository {
         if (mode != LooperMode.multi && loop.isEven) loop ~/ 2,
         loop,
         if (mode != LooperMode.multi) ...[loop * 2, loop * 4],
-      ].where((span) => frames <= span + slack);
+      ].where((span) => frames <= span + slack && _spanFits(s, span));
       if (fitting.isEmpty) {
         // One over the limit says so: no other length would help it.
         return refused(
@@ -60,6 +60,27 @@ extension _Import on LooperRepository {
     }
     if (span > limit) return refused(TrackImportRefusal.overMaximum);
     return TrackImportCheck.fits(frames: span, seconds: span / s.sampleRate);
+  }
+
+  /// Whether a take of [span] frames stands beside the one the others are
+  /// counted from in Sync and Band: 1/2, 1, 2 or 4 of it. That is the primary
+  /// track's, or the lowest one while the primary is empty, and it may be a
+  /// half or several loops long. The engine's own rule (le_mode_laps_fit).
+  bool _spanFits(EngineSnapshot s, int span) {
+    if (s.looperMode.toRepo == LooperMode.multi) return true;
+    final takes = s.tracks.indexed.where((it) => it.$2.lengthFrames > 0);
+    final base =
+        takes.where((it) => it.$1 == s.primaryTrack).firstOrNull?.$2 ??
+        takes.firstOrNull?.$2;
+    if (base == null) return true;
+    // Each in its own loops: a tempo change leaves a take on its old one.
+    final loop = s.masterLengthFrames;
+    final own = span * (base.spanFrames > 0 ? base.spanFrames : loop);
+    final other = base.lengthFrames * loop;
+    return own * 2 == other ||
+        own == other ||
+        own == other * 2 ||
+        own == other * 4;
   }
 
   /// Whether a file on [track] may define the loop, as a first recording
@@ -170,6 +191,8 @@ extension _Import on LooperRepository {
         _adoptBounceSide(track, side, chains: chains);
         (_bounceUndo[track] ??= []).add((side: was, import: true));
         _bounceRedo.remove(track);
+        // The track's next Undo is the import's now, never an older Bounce's.
+        _bouncesIn.removeWhere((old) => old.destination == track);
         _bouncesOut.removeWhere((old) => old.destination == track);
         _bounceTracks = const {};
       },
