@@ -8645,9 +8645,8 @@ LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t sl
                                                    const float* values,
                                                    const le_inst_fx_sound* sounds);
 
-/* Whether memory has room for `bytes` more of the instruments' sounds. The
- * oldest Undo steps are given up for it when that makes the room, and none when
- * it does not. 0 for no engine and before configure. */
+/* Whether memory has room for `bytes` more of the instruments' sounds, with the
+ * old Undo steps that a sound takes the place of. None goes for the question. 0 for no engine and before configure. */
 LE_EXPORT int32_t le_engine_instrument_sound_fits(le_engine* engine, int64_t bytes);
 
 /* The bytes that a slot playing these effects takes (the arguments of

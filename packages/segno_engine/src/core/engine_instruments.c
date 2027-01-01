@@ -454,7 +454,10 @@ static int effects_fit(le_engine* e, const int32_t* effects, int32_t count, cons
 }
 
 LE_EXPORT int32_t le_engine_instrument_sound_fits(le_engine* engine, int64_t bytes) {
-  return engine != NULL && configured(engine) && sound_fits(engine, bytes);
+  if (engine == NULL || !configured(engine)) return 0;
+  le_engine_drain_events(engine);
+  le_instruments_collect(engine);
+  return le_mem_sound_fits(engine, bytes, le_take_step_bytes(engine));
 }
 
 LE_EXPORT int64_t le_engine_instrument_effects_bytes(le_engine* engine, const int32_t* effects,

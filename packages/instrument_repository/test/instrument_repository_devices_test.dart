@@ -20,13 +20,21 @@ class _RefusingEngine extends MockAudioEngine {
   le.EngineResult? refusal;
   int room = 1 << 40;
 
+  /// Whether the samples that the slots hold take from [room].
+  bool sharesRoom = false;
+
   /// How often it was asked whether a sound fits.
   int asked = 0;
 
   @override
   bool instrumentSoundFits(int bytes) {
     asked++;
-    return bytes <= room;
+    final held = [
+      for (var slot = 0; slot < kMaxInstruments; slot++)
+        for (final zone in simulatedSampleZones(slot))
+          (zone.int16 ?? zone.float32!).lengthInBytes,
+    ].fold(0, (sum, bytes) => sum + bytes);
+    return bytes <= room - (sharesRoom ? held : 0);
   }
 
   /// Whether samples are refused although they fit.
@@ -929,7 +937,7 @@ void main() {
       await settle(ticks);
       // The memory may be on its way back: A stays for a moment.
       expect(engine.simulatedSampleZones(2), hasLength(1));
-      for (var i = 0; i < 7; i++) {
+      for (var i = 0; i < 12; i++) {
         await settle(ticks);
       }
       expect(engine.simulatedSampleZones(2), isEmpty);
@@ -958,6 +966,56 @@ void main() {
       expect(engine.simulatedSampleZones(2), hasLength(1));
     });
 
+    test('a sound that fits once the one before it is gone plays at once '
+        '(SEG-345)', () async {
+      final (player, ticks) = await start(
+        (_) async =>
+            LiveSample(channels: 1, sampleRate: 44100, int16: Int16List(4)),
+      );
+      engine
+        ..room = 12
+        ..sharesRoom = true;
+      player.apply(copyOf(sound([zone('Samples/A.wav')])));
+      await settle(ticks);
+      player.apply(copyOf(sound([zone('Samples/B.wav')])));
+      for (var i = 0; i < 9; i++) {
+        await settle(ticks);
+      }
+      expect(engine.simulatedSampleZones(2), hasLength(1));
+      expect(engine.asked, greaterThan(2));
+    });
+
+    test('sounds that wait are all sent once there is room '
+        '(SEG-345)', () async {
+      final (player, ticks) = await start(
+        (_) async =>
+            LiveSample(channels: 1, sampleRate: 44100, int16: Int16List(4)),
+      );
+      engine.room = 0;
+      InstrumentsWorkingCopy slots(List<int> slots) => InstrumentsWorkingCopy(
+        instruments: [
+          for (final slot in slots)
+            Instrument(
+              id: 'i$slot',
+              name: 'I$slot',
+              slot: slot,
+              sound: sound([zone('Samples/$slot.wav')]),
+            ),
+        ],
+      );
+      player.apply(slots([0, 1, 2]));
+      await settle(ticks);
+      await seconds(ticks, 1);
+      engine.room = 1 << 40;
+      // One second, and a snapshot for each of the others.
+      for (var i = 0; i < 64; i++) {
+        await settle(ticks);
+      }
+      for (final slot in [0, 1, 2]) {
+        expect(engine.simulatedSampleZones(slot), hasLength(1));
+      }
+    });
+
     test(
       'a sound that is refused although it fits waits too (SEG-345)',
       () async {
@@ -973,11 +1031,11 @@ void main() {
         await settle(ticks);
         await seconds(ticks, 1);
         engine.instrumentCalls.clear();
-        await seconds(ticks, 3);
-        // Each try, and the empty set that frees what it copied.
+        await seconds(ticks, 14);
+        // Each wait is twice as long as the one before.
         expect(handed(), lessThanOrEqualTo(9));
         engine.refuseSamples = false;
-        await seconds(ticks, 1);
+        await seconds(ticks, 16);
         expect(engine.simulatedSampleZones(2), hasLength(1));
       },
     );
@@ -1122,6 +1180,23 @@ void main() {
       await player.retryMissingSamples();
       await settle();
       expect(engine.simulatedPadSamples(2), hasLength(2));
+      // Pads that do not fit are silent until they do (SEG-345).
+      engine.room = 0;
+      player.apply(copyOf(kit([pad('Samples/Kick.wav', 5)])));
+      for (var i = 0; i < 14; i++) {
+        await settle();
+      }
+      expect(engine.simulatedPadSamples(2), isEmpty);
+      engine.instrumentCalls.clear();
+      for (var i = 0; i < 60; i++) {
+        await settle();
+      }
+      expect(engine.instrumentCalls, isNot(contains('setPadSamples')));
+      engine.room = 1 << 40;
+      for (var i = 0; i < 60; i++) {
+        await settle();
+      }
+      expect(engine.simulatedPadSamples(2).single.pad, 5);
       // A slot that plays another device with pads hands them to it.
       final cell = abletonDevices['DrumCell']!;
       player.apply(

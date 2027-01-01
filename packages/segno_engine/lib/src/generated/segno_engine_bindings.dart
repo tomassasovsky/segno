@@ -1640,9 +1640,8 @@ external int le_engine_instrument_note_on(
   int velocity,
 );
 
-/// Whether memory has room for `bytes` more of the instruments' sounds. The
-/// oldest Undo steps are given up for it when that makes the room, and none when
-/// it does not. 0 for no engine and before configure.
+/// Whether memory has room for `bytes` more of the instruments' sounds, with the
+/// old Undo steps that a sound takes the place of. None goes for the question. 0 for no engine and before configure.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int64)>()
 external int le_engine_instrument_sound_fits(
   ffi.Pointer<le_engine> engine,

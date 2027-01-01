@@ -163,8 +163,8 @@ class InstrumentRepository {
   /// (no device). Each is sent again once there is room ([_retryRefused]).
   final _refused = <({int slot, InstrumentDevice? device}), _Refused>{};
 
-  /// Whether one of [_refused] is being sent again.
-  bool _retrying = false;
+  /// The one of [_refused] that is being sent again.
+  ({({int slot, InstrumentDevice? device}) what, _Refused refused})? _retried;
 
   /// The devices whose pads play samples ([AudioEngine.setPadSamples]).
   static const Set<InstrumentDevice> _padDevices = {
@@ -694,23 +694,27 @@ class InstrumentRepository {
     _reconcile();
   }
 
-  /// Sends what memory has room for by now. One at a time: the room is there
-  /// for one, and the engine gives up old Undo steps to make it.
+  /// Sends what memory has room for by now. One at a time, since the room is
+  /// there for one.
   void _retryRefused() {
     for (final MapEntry(key: what, value: refused)
         in _refused.entries.toList()) {
-      if (!refused.isDue() || _retrying) continue;
+      refused.count();
+      if (_retried != null || !refused.takeTurn()) continue;
       if (!_engine.instrumentSoundFits(refused.bytes)) continue;
       _refused.remove(what);
-      _retrying = true;
-      unawaited(refused.send().whenComplete(() => _retrying = false));
+      _retried = (what: what, refused: refused);
+      unawaited(refused.send().whenComplete(() => _retried = null));
     }
   }
 
   void _refuse(int slot, InstrumentDevice? device, _Refused refused) {
     // Room there was, and it was refused again: that is no matter of a moment.
-    if (_retrying) refused.wait();
-    _refused[(slot: slot, device: device)] = refused;
+    final what = (slot: slot, device: device);
+    if (_retried case (what: final it, refused: final before) when it == what) {
+      refused.waitLongerThan(before);
+    }
+    _refused[what] = refused;
   }
 
   /// Sends every slot and the table that differ from what the engine was
@@ -1366,35 +1370,53 @@ bool _listEquals<T>(List<T> a, List<T>? b) {
 class _Refused {
   new(this.bytes, {required this.send, this.giveUp});
 
-  /// What it takes.
+  /// What the engine keeps of it.
   final int bytes;
 
   /// Reads and sends it again.
   final Future<void> Function() send;
 
-  /// Called once it does not fit for longer than a moment.
+  /// Called once it does not fit for longer than a moment: lets go of what the
+  /// slot played before.
   final void Function()? giveUp;
+
+  /// For so many snapshots memory may only be on its way back: the engine lets
+  /// go of a buffer a few blocks after it is replaced. As many follow for what
+  /// [giveUp] lets go.
+  static const _moment = 6;
+
+  /// Then it waits for a track that is cleared, or for another sound that
+  /// goes: a question about once a second.
+  static const _second = 60;
+
+  /// The longest wait between two questions.
+  static const int _longest = 16 * _second;
+
+  int _every = _second;
 
   /// The snapshots since it was refused.
   int _snapshots = 0;
 
-  /// For so many snapshots the memory may only be on its way back: the engine
-  /// lets go of a buffer a few blocks after it is replaced.
-  static const _moment = 6;
+  bool _isDue = false;
 
-  /// From then on it waits for a track that is cleared, or for another sound
-  /// that goes: a question about once a second.
-  static const _second = 60;
-
-  /// Has it wait without the moment.
-  void wait() {
+  /// For one that was refused again although there was room, as when reading
+  /// its files takes that room: twice as long a wait as [before] had.
+  void waitLongerThan(_Refused before) {
     giveUp?.call();
-    _snapshots = _moment + 1;
+    _every = math.min(2 * before._every, _longest);
+    _snapshots = 2 * _moment;
   }
 
-  /// Whether to ask for its room with this snapshot.
-  bool isDue() {
+  /// Counts a snapshot.
+  void count() {
     if (++_snapshots == _moment + 1) giveUp?.call();
-    return _snapshots <= _moment || _snapshots % _second == 0;
+    _isDue |= _snapshots <= 2 * _moment || _snapshots % _every == 0;
+  }
+
+  /// Whether to ask for its room now, once for each time that it is due.
+  bool takeTurn() {
+    final due = _isDue;
+    _isDue = false;
+    return due;
   }
 }

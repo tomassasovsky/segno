@@ -146,7 +146,7 @@ static void test_sounds_give_up_the_oldest_steps(void) {
 }
 
 /* The app asks for a whole sound before it copies any of it (SEG-345): the
- * answer is the one the sound gets then, and a no takes no step. */
+ * answer is the one the sound gets then, and the question takes no step. */
 static void test_sounds_are_asked_for_whole(void) {
   printf("test_sounds_are_asked_for_whole\n");
   CHECK(le_engine_instrument_sound_fits(NULL, 1) == 0);
@@ -158,13 +158,10 @@ static void test_sounds_are_asked_for_whole(void) {
     CHECK(bytes == snd_bytes(SND_RESPONSE));
     CHECK(le_engine_instrument_effects_bytes(e, NULL, 0, NULL, NULL) == 0);
     CHECK(le_engine_instrument_sound_fits(e, MEM_PLENTY) == 0);
-    CHECK(e->steps_dropped == 0);
     CHECK(le_engine_instrument_sound_fits(e, bytes) == k);
-    const int64_t went = (int64_t)e->steps_dropped;
-    CHECK(k ? went > 0 : went == 0);
-    /* The sound then takes no more than the question did. */
+    CHECK(e->steps_dropped == 0);
     CHECK(snd_do(e, SND_RESPONSE) == (k ? LE_OK : LE_ERR_CAPACITY));
-    CHECK((int64_t)e->steps_dropped == went);
+    CHECK((e->steps_dropped > 0) == k);
     mem_rig_close(e);
   }
 }

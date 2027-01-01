@@ -2204,9 +2204,9 @@ abstract interface class InstrumentHost {
     required List<InstrumentEffectValues> effects,
   });
 
-  /// Whether memory has room for [bytes] more of the instruments' sounds.
-  /// The oldest Undo steps are given up for it when that makes the room, so
-  /// ask only for a sound that is then handed over.
+  /// Whether memory has room for [bytes] more of the instruments' sounds, with
+  /// the old Undo steps that go when a sound takes their place. None goes for
+  /// the question.
   bool instrumentSoundFits(int bytes);
 
   /// The bytes that a slot takes to play [effects].
