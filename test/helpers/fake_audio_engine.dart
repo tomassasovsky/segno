@@ -1812,6 +1812,7 @@ class FakeAudioEngine
     int lane,
     int ordinal, {
     required int frames,
+    RecordedRate? recordedAt,
     bool heard = false,
   }) {
     _imported[(channel, lane, ordinal, heard)] = [];

@@ -133,6 +133,7 @@ class _ImportEngine extends PumpedNativeEngine {
     int lane,
     int ordinal, {
     required int frames,
+    le.RecordedRate? recordedAt,
     bool heard = false,
   }) {
     if (channel == failedChannel) return le.EngineResult.invalid;
@@ -141,6 +142,7 @@ class _ImportEngine extends PumpedNativeEngine {
       lane,
       ordinal,
       frames: frames,
+      recordedAt: recordedAt,
       heard: heard,
     );
     if (result.isOk) staged = true;

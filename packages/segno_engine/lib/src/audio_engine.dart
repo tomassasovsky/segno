@@ -19,6 +19,7 @@ import 'package:segno_engine/src/output_fx_snapshot.dart';
 import 'package:segno_engine/src/perf_target.dart';
 import 'package:segno_engine/src/performance_render_progress.dart';
 import 'package:segno_engine/src/plugin_descriptor.dart';
+import 'package:segno_engine/src/recorded_rate.dart';
 import 'package:segno_engine/src/selected_render.dart';
 import 'package:segno_engine/src/synth_catalogue.dart';
 import 'package:segno_engine/src/track_effect.dart';
@@ -1601,13 +1602,24 @@ abstract interface class SessionIo {
   /// [into]: the clean image (mono), or with [heard] the heard one
   /// (interleaved stereo). Without [into] nothing is copied and the frames
   /// reported are the image's length. `HeldImage` reads one to its end.
+  ///
+  /// With [recorded] it is read as it was recorded, unconverted, which
+  /// [heldRecording] says it can be, and offsets and lengths count recorded
+  /// frames.
   HeldRead readHeldImage(
     int hold,
     int lane, {
     bool heard,
+    bool recorded,
     int offset,
     Float32List? into,
   });
+
+  /// The rate and the recorded frames of the image [hold] keeps, when it is
+  /// still what a session recorded at another rate brought ([beginLayer] with a
+  /// [RecordedRate]). Null for any other image: the device's rate says all
+  /// about it. Throws a [HeldImageGone] when it is gone.
+  ({int frames, int hz})? heldRecording(int hold);
 
   /// Lets go of [hold].
   void releaseHold(int hold);
@@ -1625,6 +1637,12 @@ abstract interface class SessionIo {
   /// the heard image (#1713) of the lane's last image, which must be whole and
   /// as long.
   ///
+  /// With [recordedAt] the image was recorded at another rate, and [frames]
+  /// counts what was recorded. It stays so and is converted as it plays
+  /// (SEG-288). Every lane of an image has the same, lane 0's whole before the
+  /// next one's begins. Returns [EngineResult.capacity] when the memory for it
+  /// cannot be had.
+  ///
   /// Lane 0 comes first. One image of a lane at a time, ordinals contiguous
   /// from 0, each whole before the next; then [finalizeHistory], then
   /// [commitSession]. A clear ends an import that is given up. Returns
@@ -1636,6 +1654,7 @@ abstract interface class SessionIo {
     int lane,
     int ordinal, {
     required int frames,
+    RecordedRate? recordedAt,
     bool heard,
   });
 

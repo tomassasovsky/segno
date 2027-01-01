@@ -4898,6 +4898,7 @@ class _PlayedEngine extends FakePerformanceEngine {
     int hold,
     int lane, {
     bool heard = false,
+    bool recorded = false,
     int offset = 0,
     Float32List? into,
   }) {
@@ -4910,6 +4911,7 @@ class _PlayedEngine extends FakePerformanceEngine {
       hold,
       lane,
       heard: heard,
+      recorded: recorded,
       offset: offset,
       into: into,
     );
