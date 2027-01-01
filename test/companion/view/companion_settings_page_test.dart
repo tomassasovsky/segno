@@ -2,10 +2,13 @@ import 'dart:async';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_repository/companion_repository.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/companion/cubit/companion_cubit.dart';
 import 'package:segno/companion/view/companion_settings_page.dart';
+import 'package:segno/companion/view/qr_picture.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 
 import '../../settings/view/destination_harness.dart';
@@ -88,11 +91,66 @@ void main() {
       await leave(tester);
     });
 
-    testWidgets('says when the console is on no network', (tester) async {
+    testWidgets('shows the link to scan, and a new one with each code', (
+      tester,
+    ) async {
+      await open(tester);
+      final picture = find.byType(QrPicture);
+      final link = repository.state.pairingLink!;
+      expect(PairingLink.tryParse(link)?.code, repository.state.code);
+      expect(tester.widget<QrPicture>(picture).text, link);
+      expect(
+        find.bySemanticsLabel('QR code to scan with the Segno app'),
+        findsOneWidget,
+      );
+
+      repository
+        ..closePairing()
+        ..openPairing();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+
+      final next = repository.state.pairingLink!;
+      expect(next, isNot(link));
+      expect(tester.widget<QrPicture>(picture).text, next);
+      await leave(tester);
+    });
+
+    testWidgets('says how long the code still holds', (tester) async {
+      await open(tester);
+
+      final time = find.byKey(const Key('companion_code_time'));
+      final words = tester.widget<Text>(time).data!;
+      final shown = RegExp(r'^New code in (\d):(\d\d)$').firstMatch(words)!;
+      final left = tester.element(time).read<CompanionCubit>().state;
+      expect(
+        Duration(
+          minutes: int.parse(shown.group(1)!),
+          seconds: int.parse(shown.group(2)!),
+        ),
+        left.codeTimeLeft,
+      );
+      await leave(tester);
+    });
+
+    testWidgets('has nothing to scan on no network, and says why', (
+      tester,
+    ) async {
       server.addresses = [];
       await open(tester);
 
       expect(inside('companion_address', 'Not on a network'), findsOneWidget);
+      expect(
+        inside('companion_code_block', 'Not on a network'),
+        findsOneWidget,
+      );
+      expect(find.byType(QrPicture), findsNothing);
+      expect(code, findsOneWidget);
+
+      server.addresses = ['192.168.1.20'];
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.byType(QrPicture), findsOneWidget);
       await leave(tester);
     });
 

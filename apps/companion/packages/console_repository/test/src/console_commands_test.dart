@@ -655,6 +655,24 @@ void main() {
       });
     });
 
+    for (final command in const [OpenSession('b'), UnknownCommand('later')]) {
+      test(
+        'of ${command.kind}, which no value shows, sends what was given',
+        () {
+          inFakeTime((rig) {
+            rig.link();
+            unawaited(rig.app.edit(command, back: const OpenSession('a')));
+            rig.console.answer(_ok);
+
+            unawaited(rig.app.undo());
+            rig.async.flushMicrotasks();
+
+            expect(rig.console.commands.last.command, const OpenSession('a'));
+          });
+        },
+      );
+    }
+
     const input = 'input/1';
     const output = 'output/1';
     for (final (command, back, key, before, after)
