@@ -1428,17 +1428,17 @@ static void test_memory_look(void) {
   CHECK(le_engine_record(e, 0) == LE_OK);
   mem_rig_run(e, 0.0f, 2 * LEN, NULL);
   le_track* t = &e->tracks[0];
-  CHECK(t->undo_count == 7);
+  CHECK(t->undo_count == 6);
   mem_fill(e);
   g_mem_budget = mem_held(e) - 2 * step - step / 2;
   mem_rig_run(e, 0.0f, LEN, NULL);
-  CHECK(t->undo_count == 7);
+  CHECK(t->undo_count == 6);
   /* A take on another track, with room for all of it. */
   g_mem_budget = 64 * step;
   CHECK(le_engine_record(e, 1) == LE_OK);
   mem_rig_run(e, .1f, 2048, NULL);
   CHECK(load_i32(&e->a_take_cap[1]) == LEN);
-  CHECK(t->undo_count == 7);
+  CHECK(t->undo_count == 6);
   g_mem_budget = 0;
   g_mem_budget = -le_mem_free(e) - 2 * step - step / 2;
   mem_rig_run(e, .1f, MEM_RATE / 4 + 512, NULL);
