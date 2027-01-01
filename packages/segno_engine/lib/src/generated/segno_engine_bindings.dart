@@ -1533,9 +1533,9 @@ external int le_engine_import_begin_own(
   int len,
 );
 
-/// The bytes one image of `frames` frames at `rate`, which stand for `len` of the
-/// device's, takes on one lane when it is imported (le_engine_import_begin,
-/// le_engine_import_begin_own), with `heard` those of its heard image. 0 for an
+/// The bytes one image of `frames` takes on one lane when it is imported, with
+/// `heard` those of its heard image: at the device's rate with `rate` 0
+/// (le_engine_import_begin), else as le_engine_import_begin_own has it. 0 for an
 /// invalid length.
 @ffi.Native<
   ffi.Int64 Function(
