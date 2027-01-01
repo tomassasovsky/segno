@@ -257,6 +257,39 @@ void main() {
     );
   });
 
+  test('tells whether a sound fits, and what effects take', () {
+    final engine = configured();
+    InstrumentEffectValues reverb({InstrumentEffectSound? sound}) =>
+        InstrumentEffectValues(
+          InstrumentEffect.hybridReverb,
+          engine.instrumentEffectDefaults(InstrumentEffect.hybridReverb),
+          sound: sound,
+        );
+    final dry = engine.instrumentEffectsBytes([reverb()]);
+    final wet = engine.instrumentEffectsBytes([
+      reverb(
+        sound: InstrumentEffectSound(
+          samples: Float32List(96000)..[0] = 1,
+          channels: 2,
+          sampleRate: 48000,
+        ),
+      ),
+    ]);
+    expect(dry, greaterThan(0));
+    expect(wet, greaterThan(dry));
+    expect(engine.instrumentEffectsBytes(const []), 0);
+    expect(
+      engine.instrumentEffectsBytes(const [
+        InstrumentEffectValues(InstrumentEffect.mixer, [1]),
+      ]),
+      0,
+    );
+    expect(engine.instrumentSoundFits(1), isTrue);
+    final idle = PumpedNativeEngine();
+    addTearDown(idle.dispose);
+    expect(idle.instrumentSoundFits(1), isFalse);
+  });
+
   test('every device gives one default per parameter, and takes '
       'them back', () {
     final engine = configured();

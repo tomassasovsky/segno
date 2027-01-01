@@ -145,6 +145,27 @@ static void test_sounds_give_up_the_oldest_steps(void) {
   }
 }
 
+/* The app asks for a whole sound before it copies any of it (SEG-345): the
+ * answer is the one the sound gets then, and the question takes no step. */
+static void test_sounds_are_asked_for_whole(void) {
+  printf("test_sounds_are_asked_for_whole\n");
+  CHECK(le_engine_instrument_sound_fits(NULL, 1) == 0);
+  CHECK(le_engine_instrument_effects_bytes(NULL, &kSndGrain, 1, NULL, NULL) == 0);
+  for (int k = 0; k < 2; ++k) {
+    le_engine* e = ask_rig(k ? SND_STEPS : 0);
+    ask_full(e);
+    const int64_t bytes = le_engine_instrument_effects_bytes(e, &kSndHybrid, 1, NULL, &kSndResponse);
+    CHECK(bytes == snd_bytes(SND_RESPONSE));
+    CHECK(le_engine_instrument_effects_bytes(e, NULL, 0, NULL, NULL) == 0);
+    CHECK(le_engine_instrument_sound_fits(e, MEM_PLENTY) == 0);
+    CHECK(le_engine_instrument_sound_fits(e, bytes) == k);
+    CHECK(e->steps_dropped == 0);
+    CHECK(snd_do(e, SND_RESPONSE) == (k ? LE_OK : LE_ERR_CAPACITY));
+    CHECK((e->steps_dropped > 0) == k);
+    mem_rig_close(e);
+  }
+}
+
 static le_engine* snd_take_rig(double sounds) {
   le_test_mem_sounds = (int64_t)(sounds * (double)snd_strip_bytes(TAKE_RATE));
   le_engine* e = le_engine_create();
@@ -1172,6 +1193,7 @@ static void test_laps_in_the_room_for_sounds(void) {
 static void run_memory_sound_tests(void) {
   test_sounds_ask_for_what_they_take();
   test_sounds_give_up_the_oldest_steps();
+  test_sounds_are_asked_for_whole();
   test_sounds_have_their_room();
   test_sounds_and_the_newest_step();
   test_sounds_and_a_cleared_take();

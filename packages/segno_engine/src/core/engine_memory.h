@@ -115,6 +115,9 @@ int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
  * bytes fit. */
 int le_mem_ask_sound(le_engine* e, int64_t bytes, int64_t keep);
 
+/* What le_mem_ask_sound would answer now. No step goes for it. */
+int le_mem_sound_fits(le_engine* e, int64_t bytes, int64_t keep);
+
 /* The same for a copy that is made in the middle of an edit of [ch] and is soon
  * gone again (what a performance recording keeps): nothing on [ch] goes, nor
  * the step that Undo or Redo reaches next on any track. */

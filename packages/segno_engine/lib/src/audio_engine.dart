@@ -2216,6 +2216,14 @@ abstract interface class InstrumentHost {
     required List<InstrumentEffectValues> effects,
   });
 
+  /// Whether memory has room for [bytes] more of the instruments' sounds, with
+  /// the old Undo steps that go when a sound takes their place. None goes for
+  /// the question.
+  bool instrumentSoundFits(int bytes);
+
+  /// The bytes that a slot takes to play [effects].
+  int instrumentEffectsBytes(List<InstrumentEffectValues> effects);
+
   /// Sets every parameter of effect [index] of those [slot] was last given,
   /// which is [values]' effect, from the next block.
   /// [EngineResult.invalid] for an effect the slot does not have there, a
