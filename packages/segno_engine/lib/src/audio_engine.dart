@@ -2149,7 +2149,8 @@ abstract interface class EngineSelectedRender {
   /// [EngineResult.tooLong] (the file is longer than its length),
   /// [EngineResult.modeMismatch] (the length does not fit the loop),
   /// [EngineResult.tracksChanged] (bars beside another take),
-  /// [EngineResult.externalClock] (bars under an external clock),
+  /// [EngineResult.externalClock] (bars under an external clock that is not
+  /// synced, or that runs at another tempo than they give),
   /// [EngineResult.capacity] or [EngineResult.invalid] (another sample rate,
   /// or bars at a tempo outside 30 to 300 BPM).
   RequestAdmission importAudio(ImportRequest request);

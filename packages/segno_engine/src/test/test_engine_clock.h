@@ -531,6 +531,103 @@ static void test_clock_lock_slips_drift(void) {
   le_engine_destroy(e);
 }
 
+static void cl_retempo(cl_master* m, double quarter_bpm);
+
+/* An audio file that sets the loop under the master's clock (SEG-225): cut at
+ * the tempo in force, or 0.04 BPM beside it, it keeps its place on the
+ * master's beats for 80 s, its own length and Overdub. At another tempo, or
+ * with no clock or a lost one, it is refused. Free has no loop to follow it. */
+static void test_clock_import_sets_the_loop(void) {
+  printf("test_clock_import_sets_the_loop\n");
+  for (int k = 0; k < 2; ++k) {
+    mi_fake_capture c;
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_configure(e, 48000, 2, 2, 1000000) == LE_OK);
+    le_engine_set_now_fn_for_test(e, ec_now, NULL);
+    memset(&c, 0, sizeof(c));
+    CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 0) == LE_OK);
+    CHECK(le_engine_set_clock_sync(e, 0, 0, 0) == LE_OK);
+    drain(e);
+    CHECK(it_import(e, 0, 480000, 0, 4) == LE_ERR_EXTERNAL_CLOCK);
+    cl_master m = cl_master_at(e, 97.3, 0.0, 0.0);
+    cl_run(e, &c, &m, 8 * 48000, 256, NULL);
+    const double bpm = load_f32(&e->a_tempo_bpm_bits);
+    CHECK(fabs(bpm - 97.3) < 0.05);
+    const int32_t len =
+        (int32_t)llround(16 * 60.0 * 48000.0 / (bpm + 0.04 * k));
+    CHECK(it_import(e, 0, len - 400, 0, 4) == LE_ERR_EXTERNAL_CLOCK);
+    CHECK(it_import(e, 0, len, 0, 5) == LE_ERR_EXTERNAL_CLOCK);
+    CHECK(it_import(e, 0, len, 0, 4) == LE_OK);
+    le_snapshot rig = it_rig(e);
+    CHECK(rig.tempo_source == LE_TEMPO_SOURCE_EXTERNAL);
+    CHECK(rig.loop_beats == 16);
+    CHECK(rig.master_length_frames == len);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    cl_run(e, &c, &m, 4 * 48000, 256, NULL);
+    CHECK(e->lock_on);
+    double ref = 0.0, worst = 0.0;
+    for (int b = 0; b < 80 * 48000 / 256; ++b) {
+      cl_run(e, &c, &m, 256, 256, NULL);
+      const double at =
+          cl_phase(e, &m) - 384.0 * e->clock.position / e->clock.length;
+      if (b == 0) ref = at;
+      const double off = fabs(remainder(at - ref, 384.0));
+      if (off > worst) worst = off;
+    }
+    CHECK(worst < 0.2); /* of a pulse: 5 ms, a lap's drift at 0.04 BPM */
+    CHECK(e->clock.length == len);
+    CHECK(mi_snapshot(e).clock_detaches == 0u);
+    CHECK(le_overdub_refused(e, 0) == LE_OK);
+    CHECK(le_engine_clear(e, 0) == LE_OK);
+    drain(e);
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+    drain(e);
+    const float set = load_f32(&e->a_tempo_bpm_bits);
+    const int32_t own = (int32_t)llround(16 * 60.0 * 48000.0 / set);
+    CHECK(it_import(e, 1, own, 0, 4) == LE_OK);
+    CHECK(load_f32(&e->a_tempo_bpm_bits) == set);
+    CHECK(it_rig(e).tempo_source == LE_TEMPO_SOURCE_EXTERNAL);
+    ec_silence(e, 3000);
+    CHECK(e->clock_follow.state == LE_CLOCK_FOLLOW_LOST);
+    CHECK(it_import(e, 2, own, 0, 4) == LE_ERR_EXTERNAL_CLOCK);
+    le_engine_destroy(e);
+  }
+}
+
+/* An import that set the loop under the master's clock, undone: the clock moves
+ * to another tempo, and the Redo's loop follows it there (SEG-225). */
+static void test_clock_import_redone_at_another_tempo(void) {
+  printf("test_clock_import_redone_at_another_tempo\n");
+  mi_fake_capture c;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 2, 2, 1000000) == LE_OK);
+  le_engine_set_now_fn_for_test(e, ec_now, NULL);
+  memset(&c, 0, sizeof(c));
+  CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 0) == LE_OK);
+  CHECK(le_engine_set_clock_sync(e, 0, 0, 0) == LE_OK);
+  drain(e);
+  cl_master m = cl_master_at(e, 100.0, 0.0, 0.0);
+  cl_run(e, &c, &m, 8 * 48000, 256, NULL);
+  const double bpm = load_f32(&e->a_tempo_bpm_bits);
+  const int32_t len = (int32_t)llround(16 * 60.0 * 48000.0 / bpm);
+  CHECK(it_import(e, 0, len, 0, 4) == LE_OK);
+  CHECK(bb_recover(e, 0, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(it_rig(e).master_length_frames == 0);
+  cl_retempo(&m, 110.0);
+  cl_run(e, &c, &m, 8 * 48000, 256, NULL);
+  CHECK(fabs(load_f32(&e->a_tempo_bpm_bits) - 110.0) < 0.05);
+  CHECK(bb_recover(e, 0, 1, NULL, 0, NULL) == LE_OK);
+  CHECK(it_rig(e).master_length_frames == len);
+  CHECK(it_rig(e).loop_beats == 16);
+  CHECK(it_rig(e).tempo_source == LE_TEMPO_SOURCE_EXTERNAL);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  cl_run(e, &c, &m, 8 * 48000, 256, NULL);
+  const int32_t at110 = (int32_t)llround(16 * 60.0 * 48000.0 / 110.0);
+  CHECK(abs(it_rig(e).master_length_frames - at110) < 250); /* 0.05 BPM */
+  CHECK(it_rig(e).loop_beats == 16);
+  le_engine_destroy(e);
+}
+
 /* An overdub defers the slips: none while it runs, and the first loop top
  * after it slips the drift of every lap since the last one (clamped to 2 ms
  * a lap). */
