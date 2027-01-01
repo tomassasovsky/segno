@@ -2654,9 +2654,9 @@ class SessionRepository {
   /// The bundle's name for the file that holds [identity], in a session of
   /// [sessionRate]: its digest, so a file's content never changes under its
   /// name. A stereo image is marked, and one recorded at another rate than the
-  /// session's: its samples can be those of another recording (silence is),
-  /// and the two are different files.
-  static String _audioFileOf(SessionAudioIdentity identity, int sessionRate) {
+  /// session's (any, for null): its samples can be those of another recording
+  /// (silence is), and the two are different files.
+  static String _audioFileOf(SessionAudioIdentity identity, int? sessionRate) {
     final digest = identity.audioId.substring('sha256:'.length);
     final stereo = identity.channels == 2 ? '_stereo' : '';
     final rate = identity.sampleRate == sessionRate
@@ -2728,7 +2728,7 @@ class SessionRepository {
           file,
           // Saved when the session had the recording's rate, or another.
           _audioFileOf(identity, identity.sampleRate),
-          _audioFileOf(identity, 0),
+          _audioFileOf(identity, null),
           // By place, in a bundle saved before its audio was named by content.
           place,
         }) {
