@@ -130,6 +130,10 @@ static void le_ca_sleep_ms(int ms) {
 _Static_assert(LE_CACHE_ENTRIES_PER_LANE == LE_SRC_CANDIDATES,
                "every retained source render is published to the callback");
 
+/* The rate a_fx_cache_cap is meant at (le_ca_source_cap): the lowest a session
+ * is recorded at. */
+#define LE_CACHE_CAP_RATE 44100
+
 /* Worker abort-check cadence [B5]: revision/shutdown checked once per this
  * many rendered frames — cheap per block, never per sample. */
 #define LE_CACHE_ABORT_CHECK_FRAMES 4096
@@ -653,6 +657,19 @@ static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
     le_cache_drop_entry(e, c, bk, bt, bl, bi);
   }
   return 1;
+}
+
+/* The budget of what a track sounds wrong without: its Transpose, tempo and
+ * Quantize renders, and the notes found for the last. [cap] holds so many
+ * seconds of them at 44.1 kHz, and this holds as many at any higher rate. So a
+ * session whose renders fit where it was recorded has them on a device that
+ * runs faster too (SEG-288). The prints, which only save processor time, stay
+ * within [cap]. */
+static int64_t le_ca_source_cap(const le_engine* e, int64_t cap) {
+  const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
+  return sr > LE_CACHE_CAP_RATE
+             ? (int64_t)((double)cap * sr / LE_CACHE_CAP_RATE)
+             : cap;
 }
 
 /* A free job slot, or NULL. Looked for before room is made: a render that
@@ -1640,7 +1657,7 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
     lc->state = LE_CACHE_LIVE; /* queue full: retry next tick */
     return;
   }
-  if (!le_cache_ensure_budget(e, c, cap, job_bytes, 0)) {
+  if (!le_cache_ensure_budget(e, c, le_ca_source_cap(e, cap), job_bytes, 0)) {
     lc->state = LE_CACHE_GAVE_UP; /* re-armed by any key change */
     lc->reason = LE_CACHE_REASON_BUDGET;
     return;
@@ -1697,7 +1714,10 @@ static void le_cache_schedule_notes(le_engine* e, struct le_fx_cache* c,
       .kind = LE_CACHE_KIND_NOTES, .len = len, .nbuf = lanes};
   const int64_t job_bytes = le_ca_job_bytes(&planned);
   le_cache_job* job = le_cache_free_job(c);
-  if (job == NULL || !le_cache_ensure_budget(e, c, cap, job_bytes, 0)) return;
+  if (job == NULL || !le_cache_ensure_budget(e, c, le_ca_source_cap(e, cap),
+                                             job_bytes, 0)) {
+    return;
+  }
   float* dry = (float*)malloc((size_t)job_bytes);
   if (dry == NULL) return;
   memset(job->src, 0, sizeof(job->src));

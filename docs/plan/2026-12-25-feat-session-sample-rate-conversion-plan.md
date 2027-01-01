@@ -182,15 +182,21 @@ The waveform is drawn from what plays, so it does not change.
 
 ### Transposed and tempo-changed tracks
 
-These play from prints, rendered in the background and kept within 192 MB
-(`LE_CACHE_DEFAULT_CAP_BYTES`). At a higher rate the prints would be larger. One
-that no longer fitted would leave its track at the recorded pitch, with a
-message.
+These play from prints, rendered in the background from the original at the
+device's rate (`le_cache_render_source`), and kept within 192 MB
+(`LE_CACHE_DEFAULT_CAP_BYTES`). At a higher rate the prints are larger. One that
+no longer fitted would leave its track at the recorded pitch, with a message.
 
-So a print is made from the original, kept at the loop's own rate and read
-through the filter. It takes the memory it took before. The renderer already
-takes its rate and lengths from the job (`le_cache_render_source`). These tracks
-keep the filter's cost while they are transposed or away from their tempo.
+So for these prints the limit is a length of audio, what 192 MB hold at
+44.1 kHz, and not a number of bytes (`le_ca_source_cap`). They take up to 209 MB
+at 48 kHz and 418 MB at 96 kHz, and only when that much is transposed or away
+from its tempo. The prints of effects only save processor time and stay within
+192 MB. The same holds for loops recorded at the device's rate.
+
+The first plan was to keep these prints at the loop's own rate and read them
+through the filter. That takes no more memory than before, but such a track
+would pay for the filter for as long as it plays. As it is, it costs what any
+transposed track costs.
 
 ### Lengths
 
@@ -305,8 +311,7 @@ second after a press of Record.
   each frame. The two copies of the mixer removed that.
 - **The filter's cost lasts until the copies are made.** For eight 30 second
   loops that takes 1.4 to 5.1 seconds of one core, and 15 in the last row. Only
-  a session that leaves no room for copies, and transposed or tempo-changed
-  tracks, keep paying it.
+  a session that leaves no room for copies keeps paying it.
 - **The most expensive blocks are the two at the loop point** (found on a Mac),
   because the prototype wraps every read there by hand. The worst one on the
   console took 80 % of the time a block has in the third row, and 114 % in the
@@ -347,7 +352,7 @@ Four stacked pull requests:
   the history and the save name. It waits for SEG-300's Part 1, which brings the rule for
   free memory. That rule finds a loop's audio only in the ordinary buffers, so
   p3 also makes it count and free the images kept at their own rate.
-- **p4** Prints for Transpose and tempo at the loop's own rate.
+- **p4** Room for the prints of Transpose and tempo changes at any device rate.
 
 Tests (native):
 

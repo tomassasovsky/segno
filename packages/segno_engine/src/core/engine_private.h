@@ -3742,8 +3742,10 @@ struct le_engine {
    * The audio thread never touches this pointer — its whole cache surface is
    * le_lane.a_wet + le_track.a_audio_rev. a_fx_cache_cap is the configurable
    * memory budget in BYTES (entries at 2x frames, toggled pairs, and
-   * in-flight enqueue copies all count); 0 disables caching outright. A
-   * SETTING: seeded in le_engine_create, persists across configure. */
+   * in-flight enqueue copies all count); 0 disables caching outright. The
+   * renders a track sounds wrong without may pass it above 44.1 kHz
+   * (le_ca_source_cap). A SETTING: seeded in le_engine_create, persists across
+   * configure. */
   struct le_fx_cache* cache;
   _Atomic int64_t a_fx_cache_cap;
 

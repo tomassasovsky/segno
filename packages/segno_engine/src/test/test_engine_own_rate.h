@@ -1690,6 +1690,77 @@ static void test_own_rate_prints(void) {
   }
 }
 
+static int own_both_transposed(le_engine* e) {
+  return tp_effective(e, 0) == 5 && tp_effective(e, 1) == 5;
+}
+static int own_second_refused(le_engine* e) {
+  le_lane_cache_info i;
+  le_engine_get_transpose_cache(e, 1, &i);
+  return i.state == LE_CACHE_GAVE_UP && i.reason == LE_CACHE_REASON_BUDGET;
+}
+
+static int own_notes_known(le_engine* e) {
+  return le_engine_read_loop_notes(e, 0, NULL, 0) >= 0;
+}
+
+/* The renders of as many seconds fit whatever the device's rate: two loops
+ * recorded at 44.1 kHz whose Transpose just fits the cap there have it at 48 and
+ * 96 kHz too, and with a tenth less room the second has it at none. The prints
+ * of effects stay within the cap itself. */
+static void test_own_rate_renders_fit_at_any_rate(void) {
+  printf("test_own_rate_renders_fit_at_any_rate\n");
+  static const int32_t devices[] = {44100, 48000, 96000};
+  enum { FRAMES = 14700 };
+  /* The first loop's render, and the second's copy and render. */
+  const int64_t cap = 3 * (FRAMES + 8) * (int64_t)sizeof(float);
+  for (int k = 0; k < 6; ++k) {
+    const int32_t sr = devices[k / 2];
+    const int tight = k & 1;
+    uint64_t id;
+    own_pair p = own_pair_make(sr, LE_LOOPER_MODE_FREE);
+    own_take t = {.rate = 44100, .frames = FRAMES, .lanes = 1};
+    t.len = (int32_t)((int64_t)FRAMES * sr / 44100);
+    le_engine* both[2] = {p.own, p.twin};
+    if (sr == 44100) { /* there it is a loop like any other */
+      static float pcm[FRAMES];
+      for (int32_t i = 0; i < FRAMES; ++i) pcm[i] = own_audio(0, 0, 0, i, FRAMES);
+      for (int n = 0; n < 4; ++n) {
+        CHECK(le_engine_import_track(both[n / 2], n & 1, pcm, FRAMES) == LE_OK);
+      }
+    } else {
+      own_load(&p, 0, &t);
+      own_load(&p, 1, &t);
+    }
+    own_commit(&p, 0);
+    OWN_OK(&p, le_engine_set_fx_cache_cap(e, tight ? cap * 9 / 10 : cap));
+    OWN_OK(&p, le_engine_play(e, 0));
+    OWN_OK(&p, le_engine_play(e, 1));
+    OWN_OK(&p, le_engine_install_transpose(e, 0, 5, &id));
+    own_until(&p, own_transposed, 0);
+    OWN_OK(&p, le_engine_install_transpose(e, 1, 5, &id));
+    own_until(&p, tight ? own_second_refused : own_both_transposed, 0);
+    for (int n = 0; n < 2; ++n) CHECK(tp_effective(both[n], 0) == 5);
+    /* Beside the two renders there is room to look for the notes of one. */
+    if (!tight) own_until(&p, own_notes_known, 0);
+    /* A print takes as much as those three. Above 44.1 kHz it does not fit. */
+    OWN_OK(&p, le_engine_install_transpose(e, 0, 0, &id));
+    OWN_OK(&p, le_engine_install_transpose(e, 1, 0, &id));
+    OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, 0, 1, 1));
+    OWN_OK(&p, le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE));
+    if (sr == 44100 && !tight) {
+      own_until_printed(&p, own_lane_printed, 0);
+    } else {
+      for (int n = 0; n < 200; ++n) {
+        own_settle(&p, 256);
+        for (int m = 0; m < 2; ++m) {
+          CHECK(le_engine_fx_cache_used_bytes(both[m]) <= cap);
+        }
+      }
+    }
+    own_pair_free(&p);
+  }
+}
+
 static int own_track_printing(le_engine* e) {
   le_lane_cache_info i;
   le_engine_get_track_cache(e, 0, &i);
