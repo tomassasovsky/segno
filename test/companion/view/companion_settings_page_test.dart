@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_repository/companion_repository.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/companion/cubit/companion_cubit.dart';
 import 'package:segno/companion/view/companion_settings_page.dart';
 import 'package:segno/companion/view/qr_picture.dart';
 import 'package:segno/settings/view/setup_kit.dart';
@@ -95,8 +97,8 @@ void main() {
       await open(tester);
       final picture = find.byType(QrPicture);
       final link = repository.state.pairingLink!;
-      expect(link.code, repository.state.code);
-      expect(tester.widget<QrPicture>(picture).text, link.text);
+      expect(PairingLink.tryParse(link)?.code, repository.state.code);
+      expect(tester.widget<QrPicture>(picture).text, link);
       expect(
         find.bySemanticsLabel('QR code to scan with the Segno app'),
         findsOneWidget,
@@ -109,8 +111,25 @@ void main() {
       await tester.pump();
 
       final next = repository.state.pairingLink!;
-      expect(next.code, isNot(link.code));
-      expect(tester.widget<QrPicture>(picture).text, next.text);
+      expect(next, isNot(link));
+      expect(tester.widget<QrPicture>(picture).text, next);
+      await leave(tester);
+    });
+
+    testWidgets('says how long the code still holds', (tester) async {
+      await open(tester);
+
+      final time = find.byKey(const Key('companion_code_time'));
+      final words = tester.widget<Text>(time).data!;
+      final shown = RegExp(r'^New code in (\d):(\d\d)$').firstMatch(words)!;
+      final left = tester.element(time).read<CompanionCubit>().state;
+      expect(
+        Duration(
+          minutes: int.parse(shown.group(1)!),
+          seconds: int.parse(shown.group(2)!),
+        ),
+        left.codeTimeLeft,
+      );
       await leave(tester);
     });
 

@@ -368,7 +368,7 @@ class CompanionRepository {
                 for (final host in addresses)
                   (host: host, port: kCompanionPort),
               ],
-            ),
+            ).text,
       devices: _settings.devices,
       connected: {
         for (final MapEntry(key: id, value: link) in _links.entries)

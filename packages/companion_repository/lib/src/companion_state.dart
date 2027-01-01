@@ -1,4 +1,3 @@
-import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_repository/src/companion_device_store.dart';
 import 'package:equatable/equatable.dart';
 
@@ -43,9 +42,9 @@ class CompanionState extends Equatable {
   /// `Timeline.now` (µs), which no clock setting moves. Null without a code.
   final int? codeEndsAt;
 
-  /// What a device scans to pair with [code]. Null without a code, and while
-  /// the console is on no network.
-  final PairingLink? pairingLink;
+  /// What a device scans to pair with [code], as the text of its QR code. Null
+  /// without a code, and while the console is on no network.
+  final String? pairingLink;
 
   /// The paired devices.
   final List<CompanionDevice> devices;

@@ -22,9 +22,12 @@ class QrPicture extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     image: true,
     label: label,
-    child: CustomPaint(
-      painter: _QrPainter(text),
-      child: const SizedBox.expand(),
+    // What changes beside it must not draw it again.
+    child: RepaintBoundary(
+      child: CustomPaint(
+        painter: _QrPainter(text),
+        child: const SizedBox.expand(),
+      ),
     ),
   );
 }

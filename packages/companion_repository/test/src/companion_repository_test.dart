@@ -637,7 +637,7 @@ void main() {
 
         rig.server.addresses = ['192.168.1.20', '10.0.0.4'];
         rig.repository.openPairing();
-        final link = rig.state.pairingLink!;
+        final link = PairingLink.tryParse(rig.state.pairingLink!)!;
         expect(
           link,
           PairingLink(
@@ -651,8 +651,9 @@ void main() {
         );
 
         rig.wait(120000);
-        expect(rig.state.pairingLink!.code, rig.state.code);
-        expect(rig.state.pairingLink!.code, isNot(link.code));
+        final next = PairingLink.tryParse(rig.state.pairingLink!)!;
+        expect(next.code, rig.state.code);
+        expect(next.code, isNot(link.code));
 
         rig.server.addresses = [];
         rig.repository.openPairing();

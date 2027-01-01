@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_repository/companion_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
@@ -168,12 +167,9 @@ class _CodeBlock extends StatelessWidget {
   });
 
   final String code;
-  final PairingLink? link;
+  final String? link;
   final Duration timeLeft;
   final String? arrived;
-
-  /// The side of the picture.
-  static const double _picture = 380;
 
   @override
   Widget build(BuildContext context) {
@@ -243,33 +239,48 @@ class _CodeBlock extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 24),
-          Align(
-            alignment: Alignment.topCenter,
-            child: SizedBox.square(
-              dimension: _picture,
-              child: switch (link) {
-                final link? => QrPicture(
-                  key: const Key('companion_qr'),
-                  text: link.text,
-                  label: l10n.companionQr,
-                ),
-                // There is nowhere for the app to go.
-                null => DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: palette.tag,
-                    borderRadius: BorderRadius.circular(QrPicture.corner),
-                  ),
-                  child: Center(
-                    child: Text(
-                      l10n.companionNoAddress,
-                      style: SetupText.rowValue(context),
-                    ),
-                  ),
-                ),
-              },
+          _LinkPicture(link: link),
+        ],
+      ),
+    );
+  }
+}
+
+/// The [link] to scan, or why there is none.
+class _LinkPicture extends StatelessWidget {
+  const new({required this.link});
+
+  final String? link;
+
+  static const double _side = 380;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: SizedBox.square(
+        dimension: _side,
+        child: switch (link) {
+          final link? => QrPicture(
+            key: const Key('companion_qr'),
+            text: link,
+            label: l10n.companionQr,
+          ),
+          // There is nowhere for the app to go.
+          null => DecoratedBox(
+            decoration: BoxDecoration(
+              color: context.setupPalette.tag,
+              borderRadius: BorderRadius.circular(QrPicture.corner),
+            ),
+            child: Center(
+              child: Text(
+                l10n.companionNoAddress,
+                style: SetupText.rowValue(context),
+              ),
             ),
           ),
-        ],
+        },
       ),
     );
   }
