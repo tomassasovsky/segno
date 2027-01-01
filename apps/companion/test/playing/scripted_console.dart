@@ -106,6 +106,21 @@ class ScriptedConsole extends Mock implements ConsoleRepository {
         ),
       );
 
+  /// Which of the eight tracks play alone, and where what they record goes.
+  void listen({
+    Set<int> solo = const {},
+    Map<int, MonitorThrough> through = const {},
+  }) => say(
+    StateKeys.listen,
+    ListenInfo([
+      for (var channel = 0; channel < 8; channel++)
+        TrackListen(
+          solo: solo.contains(channel),
+          through: through[channel] ?? MonitorThrough.off,
+        ),
+    ]),
+  );
+
   void transport({
     bool playing = true,
     bool? canPlay,

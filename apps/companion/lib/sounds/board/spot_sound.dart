@@ -22,7 +22,11 @@ class const SpotSound({
           (cubit) => (
             cubit.state.loop,
             cubit.state.picture,
-            cubit.state.track?.muted ?? true,
+            switch (cubit.state) {
+              SoundsState(:final track?, :final spot!, :final isSilenced) =>
+                track.muted || isSilenced(spot.index),
+              _ => true,
+            },
           ),
         );
     return builder(

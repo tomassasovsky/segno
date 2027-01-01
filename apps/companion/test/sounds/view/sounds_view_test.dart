@@ -424,9 +424,7 @@ void main() {
         ]);
       });
 
-      testWidgets('mutes an input. A track has no such button here', (
-        tester,
-      ) async {
+      testWidgets('mutes an input', (tester) async {
         await open(tester);
         final l10n = l10nOf(tester);
         await tester.tap(find.text(l10n.soundsMute));
@@ -439,10 +437,64 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(find.text(l10n.trackMuted), findsOneWidget);
+        expect(find.text(l10n.soundsSolo), findsNothing);
+      });
 
+      testWidgets('mutes a track, or lets it play alone, on a tablet', (
+        tester,
+      ) async {
+        console.listen();
+        await open(tester);
+        final l10n = l10nOf(tester);
         await tapTile(tester, 'Track 1');
-        expect(find.text(l10n.soundsMute), findsNothing);
         expect(find.text(l10n.soundsRecordsTo), findsNothing);
+
+        await tester.tap(find.text(l10n.soundsSolo));
+        await tester.tap(find.text(l10n.soundsMute));
+        expect(console.edits.map((edit) => edit.to), const [
+          SetTrackSolo(channel: 0, solo: true),
+          SetTrackMute(channel: 0, muted: true),
+        ]);
+
+        console
+          ..listen(solo: {0})
+          ..rigTrack(0, muted: true);
+        await tester.pump();
+        await tester.pump();
+        CompanionButton button(String label) =>
+            tester.widget(find.widgetWithText(CompanionButton, label));
+        expect(button(l10n.soundsSolo).on, isTrue);
+        expect(button(l10n.trackMuted).on, isTrue);
+      });
+
+      testWidgets('cannot mute a track that is empty or records', (
+        tester,
+      ) async {
+        console.rigTrack(0, state: TrackState.recording);
+        await open(tester);
+        await tapTile(tester, 'Track 1');
+
+        expect(
+          tester
+              .widget<CompanionButton>(
+                find.widgetWithText(CompanionButton, l10nOf(tester).soundsMute),
+              )
+              .onPressed,
+          isNull,
+        );
+      });
+
+      testWidgets('leaves the mute and the solo of a track out on a phone', (
+        tester,
+      ) async {
+        console.listen();
+        await open(tester, size: const Size(390, 720));
+        final l10n = l10nOf(tester);
+        expect(find.text(l10n.soundsMute), findsOneWidget);
+        await tapTile(tester, 'Track 1');
+
+        expect(find.text(l10n.soundsMute), findsNothing);
+        expect(find.text(l10n.soundsSolo), findsNothing);
       });
 
       testWidgets('switches the effects, and the button says that they are '

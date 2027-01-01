@@ -10,16 +10,19 @@ part 'outputs_state.dart';
 /// What plays in which output of the console.
 class OutputsCubit extends Cubit<OutputsState> {
   new({required this._console}) : super(const OutputsState()) {
-    _routes = _console.watchValue<RoutingInfo>(StateKeys.routing).listen((_) {
-      _hearSources();
-      _show();
-    });
+    _hearing = [
+      _console.watchValue<RoutingInfo>(StateKeys.routing).listen((_) {
+        _hearSources();
+        _show();
+      }),
+      _console.watchValue<ListenInfo>(StateKeys.listen).listen((_) => _show()),
+    ];
     _hearSources();
     _show();
   }
 
   final ConsoleRepository _console;
-  late final StreamSubscription<void> _routes;
+  late final List<StreamSubscription<void>> _hearing;
 
   /// The values of the inputs and the tracks, by their keys.
   final Map<String, StreamSubscription<void>> _values = {};
@@ -30,6 +33,7 @@ class OutputsCubit extends Cubit<OutputsState> {
   int _lastTap = 0;
 
   RoutingInfo? get _routing => _console.value(StateKeys.routing);
+  ListenInfo? get _listen => _console.value(StateKeys.listen);
 
   List<PlaySource> get _sources => [
     for (final source in _routing?.plays.keys ?? const <String>[])
@@ -91,6 +95,8 @@ class OutputsCubit extends Cubit<OutputsState> {
           plays: plays,
           name: input.name,
           plugged: input.source,
+          // A console that says nothing of listening cannot change this.
+          heard: _listen == null ? null : input.heard,
           track: [
             for (final MapEntry(key: channel, value: track) in tracks.entries)
               if (track.inputs.contains(index)) channel,
@@ -104,6 +110,7 @@ class OutputsCubit extends Cubit<OutputsState> {
           plays: plays,
           name: track.name,
           track: index,
+          through: _listen?.tracks.elementAtOrNull(index)?.through,
         );
       case PlaySource():
         return OutputSource(source: source, plays: plays);
@@ -126,10 +133,31 @@ class OutputsCubit extends Cubit<OutputsState> {
     if (_asked[square]?.tap == tap) _asked.remove(square);
   }
 
+  /// Hears the live [input] when [heard] says.
+  Future<void> hear(int input, InputHeard heard) async {
+    final before = _console.value<InputInfo>(StateKeys.input(input))?.heard;
+    if (before == null || before == heard) return;
+    await _console.edit(
+      SetInputHeard(input: input, heard: heard),
+      back: SetInputHeard(input: input, heard: before),
+    );
+  }
+
+  /// Sends what the track at [channel] records through its pedals, for the
+  /// player to hear, when [mode] says.
+  Future<void> monitorThrough(int channel, MonitorThrough mode) async {
+    final before = _listen?.tracks.elementAtOrNull(channel)?.through;
+    if (before == null || before == mode) return;
+    await _console.edit(
+      SetMonitorThrough(channel: channel, mode: mode),
+      back: SetMonitorThrough(channel: channel, mode: before),
+    );
+  }
+
   @override
   Future<void> close() async {
     await Future.wait([
-      _routes.cancel(),
+      for (final heard in _hearing) heard.cancel(),
       for (final heard in _values.values) heard.cancel(),
     ]);
     await super.close();

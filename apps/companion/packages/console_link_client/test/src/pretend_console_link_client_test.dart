@@ -638,6 +638,24 @@ void main() {
         });
       });
 
+      test('hears only the tracks that play alone', () {
+        withApp((app) {
+          app
+            ..open(watch: const Watch(CompanionPage.mix))
+            ..run(const SetTrackSolo(channel: 1, solo: true))
+            ..elapse(100);
+          final before = app.of<Meters>().length;
+          app.elapse(1000);
+
+          final tracks = [
+            for (final meters in app.of<Meters>().skip(before))
+              meters.levels.tracks,
+          ];
+          expect(tracks.map((levels) => levels[1]).toSet(), isNot({0}));
+          expect(tracks.map((levels) => levels[2]).toSet(), {0});
+        });
+      });
+
       test('says where the loops are', () {
         withApp((app) {
           app

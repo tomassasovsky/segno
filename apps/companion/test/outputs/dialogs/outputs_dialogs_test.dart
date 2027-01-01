@@ -435,5 +435,126 @@ void main() {
       expect(find.byType(WhereItPlaysDialog), findsNothing);
       expect(button('Guitar', 'Main'), findsOneWidget);
     });
+
+    testWidgets('sets when an input is heard live', (tester) async {
+      console.listen();
+      await tester.pumpSounds(console, size: _tablet);
+      await tap(tester, button('Vocal mic', 'Main'));
+      expect(find.text(l10n.outputsHear), findsOneWidget);
+      expect(find.text(l10n.outputsThrough), findsNothing);
+
+      await tap(tester, find.text(l10n.outputsHearRecording));
+      expect(
+        console.edits.single.to,
+        const SetInputHeard(input: 0, heard: InputHeard.auto),
+      );
+
+      console.input(0, name: 'Vocal mic', heard: InputHeard.auto);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<CompanionSegmented<InputHeard>>(
+              find.byType(CompanionSegmented<InputHeard>),
+            )
+            .selected,
+        InputHeard.auto,
+      );
+    });
+
+    testWidgets('sets what goes through the pedals of a track, says what that '
+        'does and keeps its size', (tester) async {
+      console.listen();
+      await tester.pumpSounds(console, size: _phone);
+      await tester.tapTile('Track 1');
+      await tap(tester, find.byType(PlaysInButton));
+      expect(find.text(l10n.outputsHear), findsNothing);
+      final size = tester.getSize(find.byType(CompanionDialog));
+
+      for (final (mode, word, help) in [
+        (
+          MonitorThrough.armed,
+          l10n.outputsThroughArmed,
+          l10n.outputsThroughArmedHelp,
+        ),
+        (
+          MonitorThrough.recording,
+          l10n.outputsThroughRecording,
+          l10n.outputsThroughRecordingHelp,
+        ),
+        (
+          MonitorThrough.off,
+          l10n.outputsThroughOff,
+          l10n.outputsThroughOffHelp,
+        ),
+      ]) {
+        await tap(tester, find.text(word));
+        expect(
+          console.edits.last.to,
+          SetMonitorThrough(channel: 0, mode: mode),
+        );
+        console.listen(through: {0: mode});
+        await tester.pumpAndSettle();
+
+        expect(
+          [
+            l10n.outputsThroughOffHelp,
+            l10n.outputsThroughArmedHelp,
+            l10n.outputsThroughRecordingHelp,
+          ].where(
+            (text) => find.text(text).hitTestable().evaluate().isNotEmpty,
+          ),
+          [help],
+        );
+        expect(tester.getSize(find.byType(CompanionDialog)), size);
+      }
+    });
+
+    testWidgets('offers neither to a console that does not say how it '
+        'listens', (tester) async {
+      await tester.pumpSounds(console, size: _tablet);
+      await tap(tester, button('Vocal mic', 'Main'));
+
+      expect(find.text(l10n.outputsHear), findsNothing);
+    });
+
+    for (final source in const [PlaySource.input(0), PlaySource.track(0)]) {
+      for (final (size, textScale) in const [
+        (_tablet, 1.3),
+        (_phone, 1.3),
+        (Size(360, 600), 1.3),
+        (_phone, 2.0),
+      ]) {
+        testWidgets(
+          'cuts no text for ${source.kind.name} at ${size.width.toInt()} by '
+          '${size.height.toInt()} at a scale of $textScale, in Spanish',
+          (tester) async {
+            final handle = tester.ensureSemantics();
+            tester.platformDispatcher.textScaleFactorTestValue = textScale;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            console.listen();
+            await tester.pumpSounds(
+              console,
+              size: size,
+              locale: const Locale('es'),
+              view: WhereItPlaysDialog(source: source),
+            );
+
+            expect(tester.takeException(), isNull);
+            expect([
+              for (final why in clippedTexts(tester))
+                if (!why.contains('past the clip')) why,
+            ], isEmpty);
+            await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+            await expectLater(
+              tester,
+              meetsGuideline(labeledTapTargetGuideline),
+            );
+            handle.dispose();
+          },
+        );
+      }
+    }
   });
 }

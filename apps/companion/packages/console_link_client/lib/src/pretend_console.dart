@@ -818,6 +818,7 @@ class PretendConsole {
         _playing ? _rig.levelOf(channel, positionAt(now)) : 0;
     int level(double value, double gain, {required bool muted}) =>
         muted ? 0 : math.min(255, (255 * value * gain).round());
+    final isAnySolo = _rig.tracks.any((track) => track.solo);
 
     return LiveLevels(
       tracks: [
@@ -825,7 +826,7 @@ class PretendConsole {
           level(
             track.recorded ? loop(channel) : 0,
             track.gain,
-            muted: track.muted,
+            muted: track.muted || (isAnySolo && !track.solo),
           ),
       ],
       inputs: {

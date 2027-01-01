@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bloc/bloc.dart';
+import 'package:companion/common/track_mute.dart';
 import 'package:companion/pedals/board/board_cable.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
@@ -27,6 +28,11 @@ class SoundsCubit extends Cubit<SoundsState> {
       _hearing,
       _console.watchValue<ShelfInfo>(StateKeys.shelf),
       (shelf) => _shelf = shelf,
+    );
+    _hear(
+      _hearing,
+      _console.watchValue<ListenInfo>(StateKeys.listen),
+      (listen) => _listen = listen,
     );
     // Read as a whole when it shows, but for the session of the moves.
     _hear(
@@ -63,6 +69,7 @@ class SoundsCubit extends Cubit<SoundsState> {
   int? _pickedInput;
   bool _isPlaying = false;
   ShelfInfo? _shelf;
+  ListenInfo? _listen;
 
   void _hear<T>(
     List<StreamSubscription<void>> among,
@@ -152,6 +159,7 @@ class SoundsCubit extends Cubit<SoundsState> {
         loop: channel == null ? null : clock.track(channel),
         picture: channel == null ? null : clock.picture(channel),
         shelf: _shelf,
+        listen: _listen,
       ),
     );
   }
@@ -364,18 +372,36 @@ class SoundsCubit extends Cubit<SoundsState> {
     );
   }
 
-  /// Silences the chosen input, or lets it be heard again.
+  /// Silences the chosen one, or lets it be heard again.
   void switchMute() {
-    if (_spot case BoardPlace(stage: BoardStage.input, :final index)) {
-      final muted = _inputs[index]?.muted;
-      if (muted == null) return;
-      unawaited(
-        _console.edit(
-          SetInputMute(input: index, muted: !muted),
-          back: SetInputMute(input: index, muted: muted),
-        ),
-      );
+    switch (_spot) {
+      case BoardPlace(stage: BoardStage.input, :final index):
+        final muted = _inputs[index]?.muted;
+        if (muted == null) return;
+        unawaited(
+          _console.edit(
+            SetInputMute(input: index, muted: !muted),
+            back: SetInputMute(input: index, muted: muted),
+          ),
+        );
+      case BoardPlace(:final index):
+        unawaited(_console.switchTrackMute(index));
+      case null:
+        return;
     }
+  }
+
+  /// Lets the chosen track play alone, or with the others again.
+  void switchSolo() {
+    final solo = state.isSolo;
+    if (solo == null) return;
+    final channel = _spot!.index;
+    unawaited(
+      _console.edit(
+        SetTrackSolo(channel: channel, solo: !solo),
+        back: SetTrackSolo(channel: channel, solo: solo),
+      ),
+    );
   }
 
   /// Lets the chosen input record to the track [channel], or no longer.

@@ -140,6 +140,7 @@ typedef _TileFacts = ({
   CompanionIcons? icon,
   bool isMuted,
   bool isEmpty,
+  bool isSilenced,
   bool isChosen,
   Color color,
   List<LookInfo> looks,
@@ -157,6 +158,7 @@ class const _Tile({required final BoardPlace spot}) extends StatelessWidget {
         icon: input.source.icon,
         isMuted: input.muted,
         isEmpty: false,
+        isSilenced: false,
         isChosen: isChosen,
         color: color,
         looks: input.looks,
@@ -169,6 +171,7 @@ class const _Tile({required final BoardPlace spot}) extends StatelessWidget {
       icon: null,
       isMuted: track.muted,
       isEmpty: track.state == TrackState.empty,
+      isSilenced: state.isSilenced(spot.index),
       isChosen: isChosen,
       color: color,
       looks: track.looks,
@@ -201,7 +204,7 @@ class const _TileBody({
     final colors = context.colors;
     final isLow = SoundsStrip._isLow(context);
     final radius = context.spacing.tileCorner;
-    final isDim = facts.isMuted || facts.isEmpty;
+    final isDim = facts.isMuted || facts.isEmpty || facts.isSilenced;
     final mark = facts.isChosen ? colors.onInk : facts.color;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),

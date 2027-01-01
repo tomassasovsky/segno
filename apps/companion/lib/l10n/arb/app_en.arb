@@ -720,6 +720,10 @@
     "@soundsMute": {
         "description": "Button: mutes the track or the input whose pedals are shown"
     },
+    "soundsSolo": "Solo",
+    "@soundsSolo": {
+        "description": "Button: lets the track whose pedals are shown play alone"
+    },
     "soundsEffectsOff": "Effects off",
     "@soundsEffectsOff": {
         "description": "Button: plays the track or the input without its pedals"
@@ -910,6 +914,50 @@
                 "type": "String"
             }
         }
+    },
+    "outputsHear": "Hear it live",
+    "@outputsHear": {
+        "description": "In the dialog of an input: when it is heard while it is played. The words of the console"
+    },
+    "outputsHearNever": "Never",
+    "@outputsHearNever": {
+        "description": "Choice of outputsHear"
+    },
+    "outputsHearRecording": "While recording",
+    "@outputsHearRecording": {
+        "description": "Choice of outputsHear: while a track it records to is armed or records"
+    },
+    "outputsHearAlways": "Always",
+    "@outputsHearAlways": {
+        "description": "Choice of outputsHear"
+    },
+    "outputsThrough": "Monitor through",
+    "@outputsThrough": {
+        "description": "In the dialog of a track: when the live input is heard through the pedals of the track. The words of the console"
+    },
+    "outputsThroughOff": "Off",
+    "@outputsThroughOff": {
+        "description": "Choice of outputsThrough"
+    },
+    "outputsThroughArmed": "Armed",
+    "@outputsThroughArmed": {
+        "description": "Choice of outputsThrough"
+    },
+    "outputsThroughRecording": "Recording",
+    "@outputsThroughRecording": {
+        "description": "Choice of outputsThrough"
+    },
+    "outputsThroughOffHelp": "Your live input keeps its normal sound.",
+    "@outputsThroughOffHelp": {
+        "description": "What outputsThroughOff does"
+    },
+    "outputsThroughArmedHelp": "Your live input goes through this track’s pedals while the track is selected.",
+    "@outputsThroughArmedHelp": {
+        "description": "What outputsThroughArmed does"
+    },
+    "outputsThroughRecordingHelp": "Your live input goes through this track’s pedals while it records.",
+    "@outputsThroughRecordingHelp": {
+        "description": "What outputsThroughRecording does"
     },
     "outputsPlays": "What plays in {output}",
     "@outputsPlays": {

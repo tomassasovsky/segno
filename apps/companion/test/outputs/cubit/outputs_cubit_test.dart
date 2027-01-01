@@ -227,5 +227,59 @@ void main() {
           cubit.switchPlays(const PlaySource.input(7), twoOutputs.first),
       verify: (_) => expect(console.sent, isEmpty),
     );
+
+    group('hearing it live', () {
+      test('is known once the console says how it listens', () async {
+        console.route();
+        final cubit = build();
+        addTearDown(cubit.close);
+        expect(cubit.state.find(const PlaySource.input(0))?.heard, isNull);
+        expect(cubit.state.find(const PlaySource.track(1))?.through, isNull);
+
+        console
+          ..input(0, name: 'Vocal mic', heard: InputHeard.auto)
+          ..listen(through: {1: MonitorThrough.armed});
+        await pumpEventQueue();
+
+        expect(
+          cubit.state.find(const PlaySource.input(0))?.heard,
+          InputHeard.auto,
+        );
+        expect(
+          cubit.state.find(const PlaySource.track(1))?.through,
+          MonitorThrough.armed,
+        );
+        expect(
+          cubit.state.find(const PlaySource.track(2))?.through,
+          MonitorThrough.off,
+        );
+      });
+
+      blocTest<OutputsCubit, OutputsState>(
+        'changes as one step to undo, and only when it is another',
+        setUp: () => console
+          ..route()
+          ..listen(through: {3: MonitorThrough.recording}),
+        build: build,
+        act: (cubit) async {
+          await cubit.hear(0, InputHeard.on);
+          await cubit.hear(0, InputHeard.off);
+          await cubit.hear(9, InputHeard.off);
+          await cubit.monitorThrough(3, MonitorThrough.recording);
+          await cubit.monitorThrough(3, MonitorThrough.armed);
+          await cubit.monitorThrough(9, MonitorThrough.armed);
+        },
+        verify: (_) => expect(console.edits, const [
+          (
+            to: SetInputHeard(input: 0, heard: InputHeard.off),
+            back: SetInputHeard(input: 0, heard: InputHeard.on),
+          ),
+          (
+            to: SetMonitorThrough(channel: 3, mode: MonitorThrough.armed),
+            back: SetMonitorThrough(channel: 3, mode: MonitorThrough.recording),
+          ),
+        ]),
+      );
+    });
   });
 }

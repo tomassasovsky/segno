@@ -39,7 +39,7 @@ class const TrackStrip({required final int channel, super.key})
       pan: PanSlider(
         label: l10n.panOf(track.name),
         text: panText(l10n, track.pan),
-        color: track.status == MixTrackStatus.muted
+        color: track.isOut
             ? context.colors.muted
             : context.colors.track(channel),
         loop: sound,
@@ -165,14 +165,17 @@ class const _TrackName({
     final (word, color) = switch (status) {
       MixTrackStatus.empty => (l10n.mixEmpty, colors.dim),
       MixTrackStatus.recording => (l10n.mixRecording, colors.error),
-      MixTrackStatus.on => (l10n.trackOn, colors.track(channel)),
+      MixTrackStatus.on => (
+        l10n.trackOn,
+        track.isSilenced ? colors.dim : colors.track(channel),
+      ),
       MixTrackStatus.muted => (l10n.trackMuted, colors.dim),
     };
     return MixStripName(
       name: track.name,
       word: word,
       color: color,
-      isOff: status == MixTrackStatus.empty || status == MixTrackStatus.muted,
+      isOff: status == MixTrackStatus.empty || track.isOut,
       label: switch (status) {
         MixTrackStatus.on => l10n.muteTrack(track.name),
         MixTrackStatus.muted => l10n.unmuteTrack(track.name),

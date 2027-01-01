@@ -114,6 +114,25 @@ void main() {
     );
 
     blocTest(
+      'says which tracks are out because others play alone',
+      build: build,
+      act: (_) async {
+        await pumpEventQueue();
+        console
+          ..mixTrack(2, muted: true)
+          ..listen(solo: {1, 2});
+      },
+      verify: (cubit) {
+        final [silenced, alone, muted, ...] = cubit.state.tracks;
+        expect((silenced.isSilent, silenced.isOut), (true, true));
+        // It is still on: the player did not mute it.
+        expect(silenced.status, MixTrackStatus.on);
+        expect((alone.isSilent, alone.isOut), (false, false));
+        expect((muted.isSilenced, muted.isOut), (false, true));
+      },
+    );
+
+    blocTest(
       'has no loops when every track is empty',
       setUp: () {
         for (var channel = 0; channel < 8; channel++) {
