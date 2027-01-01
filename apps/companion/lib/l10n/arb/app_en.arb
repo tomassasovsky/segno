@@ -761,7 +761,7 @@
     "@soundsRecordsTo": {
         "description": "Over the numbers of the tracks an input records to"
     },
-    "soundsRigs": "Inputs and tracks",
+    "soundsRigs": "Inputs, tracks and outputs",
     "@soundsRigs": {
         "description": "Read by a screen reader for the row that chooses whose pedals show"
     },
@@ -855,6 +855,26 @@
     "soundsSaved": "Mine",
     "@soundsSaved": {
         "description": "Beside the families of ready sounds: those that the player saved on Segno"
+    },
+    "soundsAllTracks": "All tracks",
+    "@soundsAllTracks": {
+        "description": "The board that every track runs through, and where its cable starts"
+    },
+    "soundsEverything": "Everything",
+    "@soundsEverything": {
+        "description": "Where the cable of an output starts: everything that plays in it"
+    },
+    "soundsOwnOutputs": "Each track keeps its own output",
+    "@soundsOwnOutputs": {
+        "description": "Under the speaker of all tracks, which has no level and no outputs of its own"
+    },
+    "soundsStereo": "Stereo",
+    "@soundsStereo": {
+        "description": "Choice under the speaker of an output: each side plays its own"
+    },
+    "soundsMono": "Mono",
+    "@soundsMono": {
+        "description": "Choice under the speaker of an output: both sides play the same"
     },
     "@@outputs": "Outputs",
     "outputsButton": "Outputs",
@@ -962,6 +982,22 @@
     "outputsThroughRecordingHelp": "Your live input goes through this track’s pedals while it records.",
     "@outputsThroughRecordingHelp": {
         "description": "What outputsThroughRecording does"
+    },
+    "outputsPlaysHere": "Plays here",
+    "@outputsPlaysHere": {
+        "description": "Button under the speaker of an output, followed by how many inputs, tracks and sounds play in it"
+    },
+    "outputsPlaysHereNow": "What plays in {output}: {count}",
+    "@outputsPlaysHereNow": {
+        "description": "Read by a screen reader for that button",
+        "placeholders": {
+            "output": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
     },
     "outputsPlays": "What plays in {output}",
     "@outputsPlays": {

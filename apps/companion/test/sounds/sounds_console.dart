@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:companion_protocol/companion_protocol.dart';
 
 import '../mix/mix_console.dart' show MixClock;
+import '../outputs/routing.dart';
 import '../playing/scripted_console.dart';
 
 /// A [ScriptedConsole] with two inputs, eight tracks and their boards.
@@ -206,6 +207,37 @@ class SoundsConsole extends ScriptedConsole {
       locked: false,
       looks: const [],
     ),
+  );
+
+  /// Main and Monitor, the boards of both, and that of all tracks.
+  void sharedBoards() {
+    route();
+    [0, 1].forEach(output);
+    say(
+      StateKeys.sharedBoards,
+      const SharedBoardsInfo({
+        'allTracks': [LookInfo(look: 'Reverb', on: true)],
+        'output:0': [],
+        'output:1': [],
+      }),
+    );
+    for (final spot in ['allTracks', 'output:0', 'output:1']) {
+      board(spot, [
+        BoardRun(chains: [spot], pedals: const []),
+      ]);
+      knobs(spot, on: {});
+    }
+  }
+
+  void output(
+    int id, {
+    double gain = 1,
+    double pan = 0,
+    bool muted = false,
+    bool mono = false,
+  }) => say(
+    StateKeys.output(id),
+    OutputMixInfo(gain: gain, pan: pan, muted: muted, mono: mono),
   );
 
   void shelf([ShelfInfo info = shelfInfo]) => say(StateKeys.shelf, info);

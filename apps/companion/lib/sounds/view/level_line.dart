@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:companion/outputs/outputs.dart';
 import 'package:companion/sounds/cubit/levels_cubit.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -8,8 +9,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// How loud the track or the input of [spot] is now. It jumps up and sinks
-/// back. Only the line itself is drawn again, and only while it moves.
+/// How loud [spot] is now: of several tracks, the loudest. It jumps up and
+/// sinks back. Only the line itself is drawn again, and only while it moves.
 class const LevelLine({
   required final BoardPlace spot,
   required final Color color,
@@ -32,8 +33,19 @@ class _LevelLineState extends State<LevelLine>
 
   int _levelIn(LiveLevels levels) {
     final BoardPlace(:stage, :index) = widget.spot;
-    if (stage == BoardStage.input) return levels.inputs[index] ?? 0;
-    return index < levels.tracks.length ? levels.tracks[index] : 0;
+    return switch (stage) {
+      BoardStage.input => levels.inputs[index] ?? 0,
+      BoardStage.track ||
+      BoardStage.loop => levels.tracks.elementAtOrNull(index) ?? 0,
+      BoardStage.allTracks => levels.tracks.fold(0, math.max),
+      BoardStage.output => [
+        for (final OutputSource(:source, :plays)
+            in context.read<OutputsCubit>().state.sources)
+          if (source case PlaySource(kind: .track, index: final channel!)
+              when plays.contains(index))
+            levels.tracks.elementAtOrNull(channel) ?? 0,
+      ].fold(0, math.max),
+    };
   }
 
   void _hear(LiveLevels levels) {

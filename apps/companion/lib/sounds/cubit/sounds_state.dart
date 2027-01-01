@@ -1,12 +1,19 @@
 part of 'sounds_cubit.dart';
 
-/// The tracks and the inputs, and the board of the one that is chosen.
+/// Everything with a board, and the board of the one that is chosen.
 class const SoundsState({
   /// The inputs, by their ids and in the order of the console.
   final Map<int, InputInfo> inputs = const {},
 
   /// The tracks, by their channels.
   final Map<int, TrackInfo> tracks = const {},
+
+  /// The outputs, by their ids and in the order of the console.
+  final Map<int, BoardOutput> outputs = const {},
+
+  /// The boards that several sources run through. Null for a console that
+  /// does not open them from here.
+  final SharedBoardsInfo? shared,
 
   /// Which start of the console and which of the sessions it loaded since the
   /// boards belong to. Null before the first link.
@@ -28,7 +35,7 @@ class const SoundsState({
   final bool isPlaying = false,
 
   /// Where the loop of the chosen track is, on this device's time. Null
-  /// without one, and for an input.
+  /// without one, and for anything else.
   final LoopAnchor? loop,
 
   /// The loudest points of that loop. Null while there is no picture of it.
@@ -41,20 +48,37 @@ class const SoundsState({
   /// Which tracks play alone. Null until the console says it.
   final ListenInfo? listen,
 }) extends Equatable {
-  /// The chosen input, or null when a track is chosen.
+  /// Everything with a board, in the order of the strip.
+  List<BoardPlace> get spots => [
+    for (final id in inputs.keys) BoardPlace.input(id),
+    for (final channel in tracks.keys) BoardPlace.track(channel),
+    for (final spot in [
+      const BoardPlace.allTracks(),
+      for (final id in outputs.keys) BoardPlace.output(id),
+    ])
+      if (shared?.looks.containsKey(spot.text) ?? false) spot,
+  ];
+
+  /// The chosen input, or null when something else is chosen.
   InputInfo? get input => switch (spot) {
     BoardPlace(stage: BoardStage.input, :final index) => inputs[index],
     _ => null,
   };
 
-  /// The chosen track, or null when an input is chosen.
+  /// The chosen track, or null when something else is chosen.
   TrackInfo? get track => switch (spot) {
     BoardPlace(stage: BoardStage.track, :final index) => tracks[index],
     _ => null,
   };
 
-  /// Whether the chosen track plays alone. Null for an input, and for a console
-  /// that did not say.
+  /// The chosen output, or null when something else is chosen.
+  BoardOutput? get output => switch (spot) {
+    BoardPlace(stage: BoardStage.output, :final index) => outputs[index],
+    _ => null,
+  };
+
+  /// Whether the chosen track plays alone. Null for anything else, and for a
+  /// console that did not say.
   bool? get isSolo => switch (spot) {
     BoardPlace(stage: BoardStage.track, :final index) =>
       listen?.tracks.elementAtOrNull(index)?.solo,
@@ -64,14 +88,15 @@ class const SoundsState({
   /// Whether the track at [channel] is silent because others play alone.
   bool isSilenced(int channel) => listen?.silences(channel) ?? false;
 
-  /// How the chosen one is called, or null when nothing is chosen.
-  String? get name => input?.name ?? track?.name;
+  /// What the player calls the chosen one. Null for all tracks, which have no
+  /// name of their own, and when nothing is chosen.
+  String? get name => input?.name ?? track?.name ?? output?.name;
 
-  /// Its level, a linear gain.
-  double? get gain => input?.gain ?? track?.gain;
+  /// Its level, a linear gain. All tracks have none.
+  double? get gain => input?.gain ?? track?.gain ?? output?.mix.gain;
 
-  /// Where it is, from -1 (left) to 1 (right).
-  double? get pan => input?.pan ?? track?.pan;
+  /// Where it is, from -1 (left) to 1 (right). All tracks have none.
+  double? get pan => input?.pan ?? track?.pan ?? output?.mix.pan;
 
   /// The cable that shows, of a track that several inputs record to.
   BoardCable get cable => BoardCable(board: board, picked: pickedInput);
@@ -118,6 +143,8 @@ class const SoundsState({
   List<Object?> get props => [
     inputs,
     tracks,
+    outputs,
+    shared,
     session,
     spot,
     board,
@@ -129,4 +156,13 @@ class const SoundsState({
     shelf,
     listen,
   ];
+}
+
+/// An output with a board.
+class const BoardOutput({
+  required final String name,
+  required final OutputMixInfo mix,
+}) extends Equatable {
+  @override
+  List<Object?> get props => [name, mix];
 }
