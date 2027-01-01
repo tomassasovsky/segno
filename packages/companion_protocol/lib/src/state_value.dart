@@ -6,6 +6,7 @@ import 'package:equatable/equatable.dart';
 part 'state_value_effects.dart';
 part 'state_value_library.dart';
 part 'state_value_mix.dart';
+part 'state_value_routing.dart';
 
 /// What one key of the console's state holds. A key changes as a whole, so
 /// nobody merges inside a value.
@@ -26,6 +27,7 @@ sealed class StateValue extends WireValue {
     StateKeys.instruments => InstrumentsInfo.fromJson(json),
     StateKeys.sessions => SessionsInfo.fromJson(json),
     StateKeys.takes => TakesInfo.fromJson(json),
+    StateKeys.routing => RoutingInfo.fromJson(json),
     _ when StateKeys.channelOf(key) != null => TrackInfo.fromJson(json),
     _ when StateKeys.inputOf(key) != null => InputInfo.fromJson(json),
     _ when key.startsWith(StateKeys.boardPrefix) => BoardInfo.fromJson(json),

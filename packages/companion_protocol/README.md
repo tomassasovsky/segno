@@ -8,7 +8,8 @@ the app's link client and its repositories under `apps/companion`.
 - `Command`, what the player asks for, and `CommandAnswer`, what the console says
   to it.
 - `StateValue`, what each key of the console's state holds. `StateKeys` has the
-  keys and `BoardPlace` the names of the places pedals are in.
+  keys, `BoardPlace` the names of the places pedals are in, and `PlaySource` those
+  of what plays in the outputs.
 - The bodies of the HTTP routes: `HelloReply`, `PairStartAsk`, `PairStarted`,
   `PairFinishAsk`, `PairFinished`, `TakeFilesReply`, `TakePedalsReply`,
   `PedalsAsk`, `TakeBoard`, `RemadeReply` and `RouteRefusal`.

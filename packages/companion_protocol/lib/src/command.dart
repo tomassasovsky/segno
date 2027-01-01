@@ -21,6 +21,7 @@ sealed class Command extends WireValue {
         'inputPan' => SetInputPan.fromJson(json),
         'inputMute' => SetInputMute.fromJson(json),
         'inputRecords' => SetInputRecords.fromJson(json),
+        'playsIn' => SetPlaysIn.fromJson(json),
         'tempo' => SetTempo.fromJson(json),
         'signature' => SetSignature.fromJson(json),
         'clickMode' => SetClickMode.fromJson(json),
@@ -286,6 +287,45 @@ final class SetInputRecords extends Command {
 
   @override
   List<Object?> get props => [input, channel, on];
+}
+
+/// Sets whether a source plays in an output.
+final class SetPlaysIn extends Command {
+  /// Creates a [SetPlaysIn].
+  const new({required this.source, required this.output, required this.on});
+
+  /// Reads a [SetPlaysIn].
+  factory fromJson(Map<String, Object?> json) => SetPlaysIn(
+    source: json.read('source'),
+    output: json.read('output'),
+    on: json.read('on'),
+  );
+
+  /// The source, a `PlaySource.text`.
+  final String source;
+
+  /// The output, an `OutputInfo.id`.
+  final int output;
+
+  /// Whether it plays there.
+  final bool on;
+
+  @override
+  String get kind => 'playsIn';
+
+  @override
+  Object get control => (kind, source, output);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'source': source,
+    'output': output,
+    'on': on,
+  };
+
+  @override
+  List<Object?> get props => [source, output, on];
 }
 
 /// Sets the tempo, or clears it.
