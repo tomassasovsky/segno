@@ -453,6 +453,25 @@ static int effects_fit(le_engine* e, const int32_t* effects, int32_t count, cons
   return bytes == 0 || sound_fits(e, bytes);
 }
 
+LE_EXPORT int32_t le_engine_instrument_sound_fits(le_engine* engine, int64_t bytes) {
+  if (engine == NULL || !configured(engine)) return 0;
+  le_engine_drain_events(engine);
+  le_instruments_collect(engine);
+  return le_mem_sound_fits(engine, bytes, le_take_step_bytes(engine));
+}
+
+LE_EXPORT int64_t le_engine_instrument_effects_bytes(le_engine* engine, const int32_t* effects,
+                                                     int32_t count, const float* values,
+                                                     const le_inst_fx_sound* sounds) {
+  if (engine == NULL || count == 0) return 0;
+  return le_fx_strip_bytes(engine->inst_dev_rate, effects, count, values, sounds);
+}
+
+LE_EXPORT int64_t le_engine_instrument_device_bytes(int32_t device) {
+  const le_inst_device* dv = le_inst_device_find(device);
+  return dv != NULL ? (int64_t)le_inst_device_prefault(dv) : 0;
+}
+
 LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t slot,
                                                    const int32_t* effects, int32_t count,
                                                    const float* values,
@@ -488,6 +507,9 @@ void le_instruments_collect(le_engine* e) {
   for (int32_t k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
     le_rack_collect(rack_at(e, k));
     le_fx_slot_collect(&e->inst_fx[k]);
+    for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+      le_inst_device_collect_samples(le_inst_devices[i].id, dev_at(e, i, k));
+    }
   }
 }
 
@@ -543,6 +565,15 @@ LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slo
                                               sample_rate, markers, marker_count, warp));
 }
 
+LE_EXPORT int32_t le_engine_share_instrument_sample(le_engine* engine, int32_t slot,
+                                                    int32_t chain, const float* zone, int32_t of,
+                                                    const int32_t* markers,
+                                                    int32_t marker_count,
+                                                    const le_sampler_warp* warp) {
+  le_sampler* d = (le_sampler*)instance_at(engine, LE_INST_DEVICE_SAMPLER, slot, chain);
+  return sampler_result(le_sampler_share_sample(d, zone, of, markers, marker_count, warp));
+}
+
 LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot,
                                                       int32_t chain) {
   le_sampler* d = (le_sampler*)instance_at(engine, LE_INST_DEVICE_SAMPLER, slot, chain);
@@ -571,6 +602,13 @@ LE_EXPORT int32_t le_engine_add_pad_sample(le_engine* engine, int32_t device, in
   if (!sample_fits(engine, frames, channels, int16 != NULL)) return LE_ERR_CAPACITY;
   return sampler_result(le_pad_samples_add(d, zone, int16, float32, frames, channels,
                                            sample_rate, markers, marker_count));
+}
+
+LE_EXPORT int32_t le_engine_share_pad_sample(le_engine* engine, int32_t device, int32_t slot,
+                                             int32_t chain, const double* zone, int32_t of,
+                                             const int32_t* markers, int32_t marker_count) {
+  return sampler_result(le_pad_samples_share(pads_at(engine, device, slot, chain), zone, of,
+                                             markers, marker_count));
 }
 
 LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device, int32_t slot,
@@ -1416,6 +1454,14 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
   if (e->inst_notes_timed) le_budget_begin(e, frames);
   publish_sustain(e, s);
   if (frames == 0) return;
+  /* A device that its slot no longer plays gets an empty set of samples, and
+   * must let go of the ones it had (SEG-333). */
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+    for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+      const int32_t id = le_inst_devices[i].id;
+      if (e->inst_device[k] != id) le_inst_device_take_samples(id, dev_at(e, i, k));
+    }
+  }
   /* A slot with a device loaded renders every block, silent or not, so the
    * device's own time (its free-running LFOs, its parameter grid) runs on
    * between notes. */

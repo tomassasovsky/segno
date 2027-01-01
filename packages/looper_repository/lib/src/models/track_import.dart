@@ -59,6 +59,18 @@ class FileTempoTiming extends TrackImportTiming {
   List<Object?> get props => [bars];
 }
 
+/// The file is [bars] bars, stretched to the loop's tempo at its own pitch.
+class AdaptTiming extends TrackImportTiming {
+  /// Creates an [AdaptTiming].
+  const new({required this.bars}) : assert(bars > 0, 'a file has bars');
+
+  /// The bars in the file, as the player counted them.
+  final int bars;
+
+  @override
+  List<Object?> get props => [bars];
+}
+
 /// The file keeps its length and pitch.
 class UnchangedTiming extends TrackImportTiming {
   /// Creates an [UnchangedTiming].
@@ -84,6 +96,12 @@ enum TrackImportRefusal {
 
   /// The bar count gives a tempo outside 30 to 300 BPM.
   tempoRange,
+
+  /// There is no tempo to adapt the file to.
+  noTempo,
+
+  /// The loop's tempo is less than half or more than twice the file's.
+  tooFar,
 
   /// The file is longer than the longest span the loop allows.
   longerThanLoop,

@@ -285,6 +285,21 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     return EngineResult.ok;
   }
 
+  /// Nothing is ever too large here.
+  @override
+  bool instrumentSoundFits(int bytes) => true;
+
+  @override
+  int instrumentEffectsBytes(List<InstrumentEffectValues> effects) =>
+      effects.fold(0, (sum, e) => sum + (e.sound?.samples.lengthInBytes ?? 0));
+
+  @override
+  int instrumentRackBytes(List<InstrumentRackChain> chains) => chains.fold(
+    0,
+    (sum, chain) =>
+        sum + instrumentEffectsBytes(chain.effects) + chain.sampleBytes,
+  );
+
   @override
   EngineResult setInstrumentEffectParams({
     required int slot,

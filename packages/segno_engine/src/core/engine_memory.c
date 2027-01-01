@@ -219,6 +219,11 @@ static int le_mem_start_waits(le_engine* e, int32_t ch) {
          load_i32(&t->a_pending_launch);
 }
 
+int le_mem_settled(le_engine* e, int32_t ch) {
+  return le_mem_quiet(e) && !le_mem_track_busy(e, ch) &&
+         !le_mem_start_waits(e, ch);
+}
+
 /* Whether the callback has finished with an EMPTY [ch]'s own buffer, and no
  * take that waits to start will write it. The callback ends a wait and starts
  * its take in two stores, so what is read here of the two may not fit together.
@@ -632,8 +637,11 @@ int le_mem_make_room(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who) {
   return fits;
 }
 
-int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
-                   int64_t sounds, le_mem_who who) {
+/* le_mem_ask. With [would] no step goes: it is told how many bytes the steps
+ * that would go give back. */
+static int32_t le_mem_ask_or_see(le_engine* e, int32_t ch, int64_t bytes,
+                                 int64_t keep, int64_t sounds, le_mem_who who,
+                                 int64_t* would) {
   const int64_t whole = bytes + keep + sounds;
   int64_t left = le_mem_free(e);
   if (left == INT64_MAX || left >= whole) return LE_OK;
@@ -654,8 +662,17 @@ int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
   if (!fits || !le_mem_plan_fit(e, &all, ch, left, whole, LE_MEM_OVERDUB)) {
     return !quiet || p.waits || all.waits ? LE_ERR_NOT_READY : LE_ERR_CAPACITY;
   }
-  le_mem_carry_out(e, &p);
+  if (would != NULL) {
+    *would = p.bytes;
+  } else {
+    le_mem_carry_out(e, &p);
+  }
   return LE_OK;
+}
+
+int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
+                   int64_t sounds, le_mem_who who) {
+  return le_mem_ask_or_see(e, ch, bytes, keep, sounds, who, NULL);
 }
 
 /* Whether [bytes] that do not fit yet, with [keep] beside them, will in a
@@ -665,10 +682,33 @@ int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
 static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
   if (le_mem_opening(e)) return 1;
   int64_t left = le_mem_free(e);
+  int64_t steps = 0;
   for (int32_t c = 0; c < e->track_count; ++c) {
     for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
       const int64_t gain = le_mem_left_over(e, c, s);
       if (gain > 0) left += gain;
+    }
+    /* So do the spare laps of an overdub that is ending (SEG-343). The lap on
+     * its way out becomes a step: it can only go for the next overdub. */
+    le_track* t = &e->tracks[c];
+    const int32_t st = load_i32(&t->a_state);
+    if ((st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) ||
+        le_mem_start_waits(e, c) || t->length_pending ||
+        t->bounce_inflight != NULL) {
+      continue;
+    }
+    int32_t leaving = load_i32(&t->a_layer_in_flight) != 0;
+    for (int32_t k = 0; k < t->outstanding_count; ++k) {
+      const int32_t slot = t->outstanding_slots[k];
+      if (slot + 1 == t->ahead_slot) continue;
+      const int64_t lap =
+          le_mem_slot_bytes(e, c, slot, load_i32(&t->lanes[0].a_len));
+      if (leaving) {
+        steps += lap;
+      } else {
+        left += lap;
+      }
+      leaving = 0;
     }
   }
   le_mem_plan p;
@@ -676,20 +716,32 @@ static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
   p.later = 1;
   p.busy = 0;
   return le_mem_plan_fit(e, &p, -1, left, bytes, LE_MEM_LAP) &&
-         le_mem_plan_fit(e, &p, -1, left, bytes + keep, LE_MEM_OVERDUB);
+         le_mem_plan_fit(e, &p, -1, left + steps, bytes + keep, LE_MEM_OVERDUB);
 }
 
-int le_mem_ask_sound(le_engine* e, int64_t bytes, int64_t keep) {
+static int le_mem_sound(le_engine* e, int64_t bytes, int64_t keep,
+                        int64_t* would) {
   /* The copies hold more than the reserve can lend until they are gone. The last
    * line would refuse it, but only after steps had gone for it. */
   if (le_own_copy_lent(e) > LE_MEM_RESERVE_BYTES / 2 && le_mem_free(e) < bytes) {
     return 0;
   }
-  const int fits = le_mem_ask(e, -1, bytes, keep, 0, LE_MEM_LAP) == LE_OK ||
+  const int fits = le_mem_ask_or_see(e, -1, bytes, keep, 0, LE_MEM_LAP,
+                                     would) == LE_OK ||
                    le_mem_fits_later(e, bytes, keep);
   /* it is written at once, and a converted copy takes a few blocks to go */
   return fits && le_mem_free(e) - le_own_copy_lent(e) >=
-                     bytes - LE_MEM_RESERVE_BYTES / 2;
+                     bytes - LE_MEM_RESERVE_BYTES / 2 -
+                         (would != NULL ? *would : 0);
+}
+
+int le_mem_ask_sound(le_engine* e, int64_t bytes, int64_t keep) {
+  return le_mem_sound(e, bytes, keep, NULL);
+}
+
+int le_mem_sound_fits(le_engine* e, int64_t bytes, int64_t keep) {
+  int64_t would = 0;
+  return le_mem_sound(e, bytes, keep, &would);
 }
 
 int32_t le_mem_ask_copy(le_engine* e, int32_t ch, int64_t bytes) {

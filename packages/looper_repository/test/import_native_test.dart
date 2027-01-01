@@ -189,6 +189,82 @@ void main() {
       }
     });
 
+    test('adapted, is its bars long at the tempo that was set', () async {
+      for (final mode in le.LooperMode.values) {
+        use(mode);
+        engine
+          ..setTempo(96)
+          ..pump(frames: 0);
+
+        expect(
+          await load(bar, timing: const AdaptTiming(bars: 1)),
+          equals(const TrackImportLanded()),
+          reason: '$mode',
+        );
+
+        // Four beats at 96 BPM, and the tempo stays the player's.
+        expect(engine.exportTrackLane(1, 0), hasLength(120000));
+        expect(engine.snapshot().tempoBpm, equals(96));
+        expect(engine.snapshot().tempoSource, equals(le.TempoSource.manual));
+        await repository.applySession(const SessionRig());
+      }
+    });
+
+    test('adapted, keeps the tempo an undone take left behind', () async {
+      const beat = 28800; // at 100 BPM
+      engine
+        ..record()
+        ..pump(frames: 4 * beat)
+        ..record()
+        ..pump(frames: 0);
+      await pumpEventQueue();
+      expect(repository.undo(), equals(EngineResult.ok));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(engine.snapshot().tracks[0].state, equals(le.TrackState.empty));
+      expect(engine.snapshot().tempoBpm, closeTo(100, 0.01));
+      expect(engine.snapshot().tempoSource, equals(le.TempoSource.derived));
+
+      expect(
+        await load(3 * bar, track: 0, timing: const AdaptTiming(bars: 3)),
+        equals(const TrackImportLanded()),
+      );
+
+      // By its length alone it would read as four bars at 133 BPM.
+      expect(engine.exportTrackLane(0, 0), hasLength(12 * beat));
+      expect(engine.snapshot().tempoBpm, closeTo(100, 0.01));
+      expect(engine.snapshot().loopBeats, equals(12));
+    });
+
+    test('adapted, falls on the beats of the loop it joins', () async {
+      const loop = 2 * 84210; // two bars near 114 BPM
+      for (final (mode, length) in [
+        (le.LooperMode.multi, loop),
+        (le.LooperMode.sync, loop ~/ 2),
+      ]) {
+        use(mode);
+        engine
+          ..setTempo(114)
+          ..importTrack(0, Float32List(loop)..fillRange(0, loop, 0.25))
+          ..commitSession(loop, loopBeats: 8)
+          ..pump(frames: 0);
+
+        expect(
+          await load(bar, timing: const AdaptTiming(bars: 1)),
+          equals(const TrackImportLanded()),
+          reason: '$mode',
+        );
+
+        final take = engine.exportTrackLane(1, 0);
+        expect(take, hasLength(length));
+        // All of the file is in its bar: the middle of one is the middle of
+        // the other, as closely as a stretch keeps a level this slow. What
+        // follows in Multi is silence.
+        expect(take[loop ~/ 4], closeTo(left(bar ~/ 2), 0.0175));
+        expect(take.skip(loop ~/ 2).where((s) => s != 0), isEmpty);
+        await repository.applySession(const SessionRig());
+      }
+    });
+
     test('in Sync is counted from the take that is left', () async {
       use(le.LooperMode.sync);
       engine
