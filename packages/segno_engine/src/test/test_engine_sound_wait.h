@@ -343,9 +343,14 @@ static void test_sound_wait_stays_ended_after_undo(void) {
     CHECK((grid ? le_engine_record(e, 0) : le_engine_undo(e, 0)) == LE_OK);
     tg_advance(e, 40);
     drain(e);
+    for (int i = 0; i < 3; ++i) { /* its spare laps go back (SEG-343) */
+      le_engine_drain_events(e);
+      tg_advance(e, 1);
+    }
     CHECK(sound_wait_pending(e) == 0 && sound_wait_armed(e) == 0);
     sound_wait_play(e, 1, 0, 0.5f, 60);
     tg_advance(e, 100);
+    drain(e);
     CHECK(sound_wait_state(e, 0) == LE_TRACK_PLAYING);
     CHECK(sound_wait_state(e, 1) == LE_TRACK_EMPTY);
     uint64_t request = 0;

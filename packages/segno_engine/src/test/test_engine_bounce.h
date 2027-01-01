@@ -611,8 +611,6 @@ static void test_bounce_names_its_image(void) {
   const le_mix_settings two = bb_lanes(0, 2);
   le_bounce_request b = {id, 0, 1, &two, NULL, 0, NULL};
   uint64_t receipt = 0;
-  /* The overdubbed track holds spare shadows; they do not refuse it. */
-  CHECK(e->tracks[0].outstanding_count > 0);
   CHECK(le_engine_bounce(e, &b, &receipt) == LE_OK);
   const int32_t slot = e->tracks[0].bounce_inflight->target.slot;
   CHECK(slot >= 0);

@@ -127,8 +127,8 @@ static void test_own_memory_of_a_pass(void) {
   }
 }
 
-/* The same after an Undo, when the layer for the pass is there already: what is
- * asked for is the loop's alone, and that is the image the Undo brought back. */
+/* The same after an Undo: the loop is the image the Undo brought back. The
+ * layer of the Redo step gives room for one of the two it asks for. */
 static void test_own_memory_of_a_pass_after_an_undo(void) {
   printf("test_own_memory_of_a_pass_after_an_undo\n");
   static float was[OMEM_LEN], now[OMEM_LEN];
@@ -138,13 +138,14 @@ static void test_own_memory_of_a_pass_after_an_undo(void) {
       le_track* t = &e->tracks[0];
       omem_export(e, was);
       omem_pass(e, how, 8192);
-      CHECK(t->outstanding_count == 1);
+      CHECK(t->outstanding_count == 0); /* its spare went back (SEG-343) */
       CHECK(le_engine_undo(e, 0) == LE_OK);
       mem_rig_run(e, 0.0f, 1024, NULL);
       CHECK(le_own_needs(le_own_at(e, 0, omem_live(e))) != NULL);
       CHECK(le_own_unwritable(e, 0, omem_live(e)));
       /* The Redo step goes for it: a pass ends that one anyway. */
       ask_full(e);
+      if (how == OMEM_IMAGE) g_mem_budget += OMEM_BUFFER;
       g_mem_budget -= !room;
       const int32_t rc = omem_press(e, how);
       CHECK(rc == (room ? LE_OK : LE_ERR_CAPACITY));
