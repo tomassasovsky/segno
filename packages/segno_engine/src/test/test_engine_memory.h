@@ -642,6 +642,8 @@ static void test_memory_all_or_nothing(void) {
   mem_take(&p, 0, 1024);
   for (int i = 0; i < 4; ++i) mem_dub(&p, 0);
   const int64_t one = MEM_STEP;
+  mem_poll(&p);
+  mem_sweep(&p); /* the spare laps go first (SEG-343) */
   int fits = 1;
   CHECK(mem_drop(&p, 0, 4 * one, LE_MEM_LAP, &fits) == 0 && !fits);
   CHECK(mem_drop(&p, 0, 5 * one, LE_MEM_OVERDUB, &fits) == 0 && !fits);
@@ -820,6 +822,8 @@ static void test_memory_peel_on_redo_goes_with_its_overdub(void) {
   le_track* t = &p.b->tracks[0];
   CHECK(t->undo_count == 1 && t->redo_count == 1);
   CHECK(t->redo_stack[0].kind == LE_HIST_PEEL && t->redo_stack[0].slot == -1);
+  mem_poll(&p);
+  mem_sweep(&p); /* the spare laps go first (SEG-343) */
   CHECK(mem_drop(&p, -1, 1, LE_MEM_LAP, NULL) == 2);
   CHECK(t->undo_count == 0 && t->redo_count == 0);
   le_snapshot s;

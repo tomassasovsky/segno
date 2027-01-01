@@ -297,7 +297,6 @@ static int32_t le_track_settled_len(le_track* t) {
 /* Counts every shadow as returned to the pool: the callback drops them. */
 static void le_dub_reclaim(le_track* t) {
   t->outstanding_count = 0;
-  t->back_request = 0;
   t->ahead_slot = 0;
 }
 
@@ -322,60 +321,25 @@ static int le_dub_holds_ahead(const le_track* t) {
   return 0;
 }
 
-/* Asks the callback for the shadows an overdub that is over has left
- * (SEG-343): with the answer they are buffers that no step uses, which go
- * before any Undo step (le_mem_sweep). */
-static void le_dub_ask_back(le_engine* e, int32_t ch) {
+/* Takes back the shadows that the callback holds for no overdub (SEG-343): they
+ * are buffers that no step uses then, which go before any Undo step
+ * (le_mem_sweep). One that a command still brings stays posted. */
+static void le_dub_collect(le_engine* e, int32_t ch) {
   le_track* t = &e->tracks[ch];
-  const int32_t state = le_effective_state(t);
-  if (t->outstanding_count == 0 ||
-      (state != LE_TRACK_PLAYING && state != LE_TRACK_STOPPED) ||
-      le_dub_holds_ahead(t) || !le_mem_settled(e, ch)) {
+  if (t->outstanding_count == 0 || !le_mem_settled(e, ch) ||
+      (le_effective_state(t) != LE_TRACK_EMPTY && le_dub_holds_ahead(t))) {
     return;
   }
-  const uint32_t request = ++e->back_requests != 0 ? e->back_requests
-                                                   : ++e->back_requests;
-  if (le_push_cmd(e, (le_command){.code = LE_CMD_DUB_BACK,
-                                  .lanei = {ch, 0, (int32_t)request}}) !=
-      LE_OK) {
-    return;
-  }
-  t->back_request = request;
-  t->back_count = t->outstanding_count;
-  memcpy(t->back_slots, t->outstanding_slots, sizeof(t->back_slots));
-}
-
-/* The callback let them go. */
-static void le_dub_came_back(le_engine* e, const le_command* evt) {
-  const int32_t ch = evt->evt.channel;
-  if (ch < 0 || ch >= e->track_count) return;
-  le_track* t = &e->tracks[ch];
-  /* A Record kept them, or the track was emptied. */
-  if (t->back_request != evt->evt.generation) return;
-  t->back_request = 0;
-  for (int b = 0; b < t->back_count; ++b) {
+  uint32_t idle =
+      atomic_exchange_explicit(&t->a_dub_idle, 0u, memory_order_acquire);
+  for (; idle != 0; idle >>= LE_DUB_IDLE_BITS) {
+    const int32_t slot = (int32_t)(idle & ((1u << LE_DUB_IDLE_BITS) - 1)) - 1;
     for (int k = 0; k < t->outstanding_count; ++k) {
-      if (t->outstanding_slots[k] != t->back_slots[b]) continue;
+      if (t->outstanding_slots[k] != slot) continue;
       t->outstanding_slots[k] = t->outstanding_slots[--t->outstanding_count];
       break;
     }
-    le_slot_released(e, ch, t->back_slots[b]);
   }
-}
-
-/* Before an overdub that counts on the posted shadows: the callback keeps
- * them, or takes them again. Returns 0 when it cannot be told. */
-int le_dub_keep(le_engine* e, int32_t ch) {
-  le_track* t = &e->tracks[ch];
-  if (t->back_request == 0) return 1;
-  if (le_push_cmd(e, (le_command){.code = LE_CMD_DUB_KEEP,
-                                  .lanei = {ch, 0,
-                                            (int32_t)t->back_request}}) !=
-      LE_OK) {
-    return 0;
-  }
-  t->back_request = 0;
-  return 1;
 }
 
 /* ---- prefaulting what the audio thread writes (#900, rt_alloc.h) ----
@@ -919,7 +883,7 @@ static int64_t le_shadow_bytes(le_engine* e, int32_t ch, int32_t slot,
  * still holds its slots. With [immediate] the first of them is the one a new
  * overdub starts on: it takes the standbys, and alone it may cost the newest
  * step. Any other is a spare: it may use the room for sounds, since the track
- * gives it back once the overdub is over (le_dub_ask_back). The first overdub
+ * gives it back once the overdub is over (le_dub_collect). The first overdub
  * over an image at a rate of its own (SEG-288) also fills the loop's own
  * buffers, which counts with them; [n] is 0 where that is all. Call it before a
  * slot is chosen: making room may free the very buffer the next slot holds, so
@@ -966,7 +930,6 @@ static void le_post_dub_shadows(le_engine* engine, int32_t channel,
   /* Old callback shadows remain owned until the pending Clear completes, and
    * no slot is taken while a Bounce is in flight (see le_bounce_busy). */
   if (t->clear_restore_pending || t->bounce_inflight) return;
-  if (!le_dub_keep(engine, channel)) return;
   const int32_t lanes = le_lanes_active(t);
   const int32_t want = le_layer_slot_frames(engine, le_track_settled_len(t));
   const int running =
@@ -1874,9 +1837,6 @@ static void le_handle_event(le_engine* engine, const le_command* evt,
     case LE_EVT_TAKE_CANCELLED:
       le_handle_take_cancelled(engine, evt);
       break;
-    case LE_EVT_DUB_BACK:
-      le_dub_came_back(engine, evt);
-      break;
     case LE_EVT_HEARD_TAIL: /* #1713 part 3 */
       le_heard_tail_event(engine, evt);
       break;
@@ -2063,7 +2023,7 @@ void le_engine_drain_events(le_engine* engine) {
        * clear always reads 0, never the dead grid's stale length. */
       le_post_dub_shadows(engine, ch, 1);
     } else if (!in_flight) {
-      le_dub_ask_back(engine, ch);
+      le_dub_collect(engine, ch);
     }
     if (t->queued_undo <= 0) continue;
     if (in_flight) continue; /* still capturing/draining: keep waiting */
@@ -2611,10 +2571,7 @@ static int32_t le_prepare_image_punch_in(le_engine* e, int32_t channel) {
   const int posted = le_punch_in_shadows(e, t); /* the spare: see there */
   int missing =
       t->outstanding_count < posted ? posted - t->outstanding_count : 0;
-  if (!le_record_capacity(e, (size_t)missing + 1 + (t->back_request != 0))) {
-    return LE_ERR_INVALID;
-  }
-  (void)le_dub_keep(e, channel);
+  if (!le_record_capacity(e, (size_t)missing + 1)) return LE_ERR_INVALID;
   const int lanes = le_lanes_active(t);
   const int want = le_layer_slot_frames(e, le_track_settled_len(t));
   /* A layer of its own it has to have, besides the one of the pass before that

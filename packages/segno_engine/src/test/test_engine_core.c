@@ -21803,10 +21803,6 @@ static void test_record_refuses_replacing_callback_held_history_shadow(void) {
     CHECK(e->tracks[0].redo_count == 1 && e->tracks[0].redo_stack[0].slot == 0);
     for (int i = 0; i < e->tracks[0].outstanding_count; ++i)
       CHECK(e->tracks[0].outstanding_slots[i] != 1);
-    /* The callback holds the spare laps again: they were on their way back. */
-    CHECK(le_dub_keep(e, 0));
-    drain(e);
-    CHECK(e->tracks[0].outstanding_count > 0 && e->tracks[0].dub_slot >= 0);
     CHECK(capture_guard_block(e, CAPTURE_GUARD_SWAP_CLEAR_SHADOW, 0, image, 1) ==
           LE_ERR_NOT_READY);
     CHECK(load_i32(&e->tracks[0].lanes[0].a_live) == 0);
