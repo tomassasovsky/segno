@@ -267,6 +267,7 @@ void le_own_ahead_block(le_engine* e) {
   struct le_own_ahead* a =
       atomic_load_explicit(&e->own_ahead, memory_order_acquire);
   if (a == NULL) return;
+  uint64_t found = 0, missed = 0; /* of the last callback */
   for (int32_t ch = 0; ch < LE_MAX_TRACKS; ++ch) {
     struct le_own_row* rows = &e->own_rows[ch * LE_OWN_ROWS];
     if (rows[0].ahead == NULL) {
@@ -274,7 +275,17 @@ void le_own_ahead_block(le_engine* e) {
     }
     atomic_store_explicit(&a->track[ch].back, e->tracks[ch].head.reversed != 0,
                           memory_order_relaxed);
+    found += a->track[ch].found;
+    missed += a->track[ch].missed;
+    a->track[ch].found = a->track[ch].missed = 0;
   }
+  le_cb_window* const w = &e->cb_timing.session;
+  atomic_fetch_add_explicit(&w->a_ahead_found, found, memory_order_relaxed);
+  atomic_fetch_add_explicit(&w->a_ahead_missed, missed, memory_order_relaxed);
+#ifdef LE_NATIVE_TESTS
+  atomic_fetch_add_explicit(&le_test_ahead_found, found, memory_order_relaxed);
+  atomic_fetch_add_explicit(&le_test_ahead_missed, missed, memory_order_relaxed);
+#endif
   uint32_t head = atomic_load_explicit(&a->done_head, memory_order_relaxed);
   uint32_t back = atomic_load_explicit(&a->idle_tail, memory_order_relaxed);
   const uint32_t tail = atomic_load_explicit(&a->done_tail,

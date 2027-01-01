@@ -129,11 +129,11 @@ static inline const float* le_own_ahead_at(struct le_own_row* r,
     r->ahead_pcm = at->image == img->id && at->piece == piece ? at->pcm : NULL;
     atomic_store_explicit(&a->reads, (uint64_t)img->id << 32 | (uint32_t)piece,
                           memory_order_relaxed);
-#ifdef LE_NATIVE_TESTS
-    atomic_fetch_add_explicit(
-        r->ahead_pcm != NULL ? &le_test_ahead_found : &le_test_ahead_missed, 1,
-        memory_order_relaxed);
-#endif
+    if (r->ahead_pcm != NULL) {
+      ++a->found;
+    } else {
+      ++a->missed;
+    }
   }
   return r->ahead_pcm;
 }

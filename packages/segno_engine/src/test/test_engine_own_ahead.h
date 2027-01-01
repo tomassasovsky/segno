@@ -83,6 +83,14 @@ static void test_own_ahead_is_there_in_time(void) {
     CHECK(atomic_load(&le_test_ahead_missed) == missed);
   }
   CHECK(atomic_load(&le_test_ahead_found) > 4 * RUN / LE_AHEAD_FRAMES);
+  /* With nobody converting, the callback does it and the count shows it. */
+  const _Atomic uint64_t* const late = &e[1]->cb_timing.session.a_ahead_missed;
+  const uint64_t before = atomic_load(late);
+  for (int32_t f = 0; f < LEN; f += BLOCK) {
+    float in[BLOCK] = {0}, out[2 * BLOCK];
+    le_engine_process(e[1], out, in, BLOCK);
+  }
+  CHECK(atomic_load(late) > before);
   le_engine_destroy(e[0]);
   le_engine_destroy(e[1]);
   le_test_own_ahead = 0;
