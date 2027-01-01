@@ -284,7 +284,7 @@ void main() {
       (SessionError.unsupportedVersion, l10n.sessionLoadNewer),
       (SessionError.unconvertible, l10n.sessionLoadUnconvertible),
       (SessionError.modeMismatch, l10n.sessionLoadModeMismatch),
-      (SessionError.notEnoughMemory, l10n.sessionNotEnoughMemory),
+      (SessionError.notEnoughMemory, null),
     ]) {
       test(error.name, () {
         expect(

@@ -2361,10 +2361,6 @@
     "@sessionTemplateDoesNotFit": {
         "description": "Ed's setup was refused when the new session was about to start because the effects changed after the sheet checked."
     },
-    "sessionNotEnoughMemory": "This session needs more memory than this device has.",
-    "@sessionNotEnoughMemory": {
-        "description": "A session made on a computer with more memory was not opened because its loops do not fit in this device's. The open session plays on."
-    },
     "sessionTrackNamesNotSaved": "The new session started, but its track names could not be saved.",
     "@sessionTrackNamesNotSaved": {
         "description": "Ed's setup started the new session, but writing the track names failed."

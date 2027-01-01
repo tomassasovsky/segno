@@ -598,54 +598,71 @@ void main() {
       expect(find.byKey(const Key('library_return_to_tracks')), findsOneWidget);
     });
 
-    for (final (error, reason) in [
-      (
-        SessionError.unsupportedVersion,
-        (AppLocalizations l10n) => l10n.sessionErrorUnsupportedVersion,
-      ),
-      (
-        SessionError.notEnoughMemory,
-        (AppLocalizations l10n) => l10n.sessionNotEnoughMemory,
-      ),
-    ]) {
-      testWidgets('an Open refused for ${error.name} shows its reason on that '
-          'session', (tester) async {
-        final states = StreamController<SessionState>();
-        addTearDown(states.close);
-        await openLibrary(tester, states: states.stream);
-        await tester.tap(row('s-gig'));
-        await tester.pumpAndSettle();
+    testWidgets('a refused Open shows its reason on that session', (
+      tester,
+    ) async {
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await openLibrary(tester, states: states.stream);
+      await tester.tap(row('s-gig'));
+      await tester.pumpAndSettle();
 
-        states.add(
-          SessionState(
-            status: SessionStatus.failure,
-            error: error,
-            failedSessionId: 's-gig',
-            currentSessionId: 's-cur',
-            sessions: _catalog,
-          ),
-        );
-        await tester.pump();
-        await tester.pump();
+      states.add(
+        SessionState(
+          status: SessionStatus.failure,
+          error: SessionError.unsupportedVersion,
+          failedSessionId: 's-gig',
+          currentSessionId: 's-cur',
+          sessions: _catalog,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
 
-        expect(find.byKey(const Key('library_open_refused')), findsOneWidget);
-        expect(find.text(reason(l10n)), findsOneWidget);
-        // A press that did nothing: a warning (#1562).
-        expect(
-          tester
-              .widget<LibraryRefusalLine>(
-                find.byKey(const Key('library_open_refused')),
-              )
-              .failed,
-          isFalse,
-        );
+      expect(find.byKey(const Key('library_open_refused')), findsOneWidget);
+      expect(find.text(l10n.sessionErrorUnsupportedVersion), findsOneWidget);
+      // A press that did nothing: a warning (#1562).
+      expect(
+        tester
+            .widget<LibraryRefusalLine>(
+              find.byKey(const Key('library_open_refused')),
+            )
+            .failed,
+        isFalse,
+      );
 
-        // The refusal belongs to Night set, not to whatever is selected next.
-        await tester.tap(row('s-new'));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('library_open_refused')), findsNothing);
-      });
-    }
+      // The refusal belongs to Night set, not to whatever is selected next.
+      await tester.tap(row('s-new'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('library_open_refused')), findsNothing);
+    });
+
+    testWidgets('a session whose loops do not fit in memory says that it did '
+        'not open', (tester) async {
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await openLibrary(tester, states: states.stream);
+      await tester.tap(row('s-gig'));
+      await tester.pumpAndSettle();
+      states.add(
+        SessionState(
+          status: SessionStatus.failure,
+          error: SessionError.notEnoughMemory,
+          failedSessionId: 's-gig',
+          currentSessionId: 's-cur',
+          sessions: _catalog,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      final name = _catalog.firstWhere((s) => s.id == 's-gig').name;
+      final line = tester.widget<LibraryRefusalLine>(
+        find.byKey(const Key('library_open_refused')),
+      );
+      expect(line.message, l10n.sessionOpenFailed(name));
+      expect(line.failed, isTrue);
+    });
 
     testWidgets('an Open stopped by missing audio asks for copies of it, and '
         'Cancel leaves its reason on that session (SEG-58)', (tester) async {
@@ -1708,13 +1725,6 @@ void main() {
     testWidgets('any other failed action says it did not work', (tester) async {
       await failWith(tester, SessionError.unknown);
       expect(find.text(l10n.libraryActionFailed), findsOneWidget);
-    });
-
-    testWidgets('a session that does not fit in memory says so on the line', (
-      tester,
-    ) async {
-      await failWith(tester, SessionError.notEnoughMemory);
-      expect(find.text(l10n.sessionNotEnoughMemory), findsOneWidget);
     });
 
     testWidgets("Ed's setup refused at the start says why on the line", (

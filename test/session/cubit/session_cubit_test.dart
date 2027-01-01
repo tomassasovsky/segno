@@ -4343,15 +4343,12 @@ void main() {
         addTearDown(cubit.close);
       });
 
-      void fits(bool Function(int freed) answer) =>
-          when(() => looper.loopsFit(any(), freed: any(named: 'freed')))
-              .thenAnswer(
-                (call) => answer(call.namedArguments[#freed] as int? ?? 0),
-              );
+      void fits(bool Function(int freed) answer) => when(
+        () => looper.loopsFit(any(), freed: any(named: 'freed')),
+      ).thenAnswer((call) => answer(call.namedArguments[#freed] as int? ?? 0));
 
       test('Open gives them that of the loaded backing', () async {
-        final needed = backing.repository.heldBytes;
-        fits((freed) => freed + needed - backing.repository.heldBytes >= needed);
+        fits((freed) => freed >= backing.repository.heldBytes);
 
         await cubit.open('X');
 
