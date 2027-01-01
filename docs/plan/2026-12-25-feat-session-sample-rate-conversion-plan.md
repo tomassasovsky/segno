@@ -373,12 +373,15 @@ Tests (native):
 
 ### Part 2: Open straight into the engine
 
-- **The loader**, in three steps. Reserve, on the control thread: the checks
-  `le_engine_import_layer` makes, and the buffers. Fill, on a worker: read the
-  file in blocks into them. Seal, on the control thread: mark the image staged,
-  or drop it when the fill failed.
-- `le_engine_release_loops` frees every track's buffers once the clear has been
-  applied. It refuses while a track holds a take or can restore one.
+- **The loader**, `le_engine_import_begin` and `le_engine_import_write`. The first
+  makes the checks of an import and takes the buffers. The second is handed the
+  recording block by block, as the app reads it from its file. A history over an
+  image that is not whole is refused, and a Clear ends an import that is given
+  up. The blocks come from the control thread, as a save's do (SEG-300): each is
+  a copy of a few hundred kilobytes, so a worker of the engine's own is not
+  needed.
+- `le_engine_release_loops` gives back the memory of every track once the clear
+  has been applied. It refuses while a track holds a take or can restore one.
   `applySession` calls it after `_awaitCleared`.
 - `SessionBundle` and `SessionRig` carry each recording's file and length
   instead of its samples.
