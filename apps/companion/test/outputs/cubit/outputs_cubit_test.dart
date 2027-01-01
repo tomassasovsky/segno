@@ -262,23 +262,58 @@ void main() {
           ..listen(through: {3: MonitorThrough.recording}),
         build: build,
         act: (cubit) async {
-          await cubit.hear(0, InputHeard.on);
           await cubit.hear(0, InputHeard.off);
-          await cubit.hear(9, InputHeard.off);
           await cubit.monitorThrough(3, MonitorThrough.recording);
           await cubit.monitorThrough(3, MonitorThrough.armed);
           await cubit.monitorThrough(9, MonitorThrough.armed);
         },
-        verify: (_) => expect(console.edits, const [
-          (
-            to: SetInputHeard(input: 0, heard: InputHeard.off),
-            back: SetInputHeard(input: 0, heard: InputHeard.on),
-          ),
-          (
-            to: SetMonitorThrough(channel: 3, mode: MonitorThrough.armed),
-            back: SetMonitorThrough(channel: 3, mode: MonitorThrough.recording),
-          ),
-        ]),
+        verify: (_) {
+          // The console knows the way back of the first.
+          expect(console.sent, const [
+            SetInputHeard(input: 0, heard: InputHeard.off),
+          ]);
+          expect(console.edits, const [
+            (
+              to: SetMonitorThrough(channel: 3, mode: MonitorThrough.armed),
+              back: SetMonitorThrough(
+                channel: 3,
+                mode: MonitorThrough.recording,
+              ),
+            ),
+          ]);
+        },
+      );
+
+      blocTest<OutputsCubit, OutputsState>(
+        'keeps a quick second choice, before the console told of the first',
+        setUp: () => console
+          ..route()
+          ..listen(),
+        build: build,
+        act: (cubit) async {
+          await Future.wait([
+            cubit.hear(0, InputHeard.off),
+            cubit.hear(0, InputHeard.on),
+            cubit.monitorThrough(3, MonitorThrough.armed),
+            cubit.monitorThrough(3, MonitorThrough.off),
+          ]);
+        },
+        verify: (_) {
+          expect(console.sent, const [
+            SetInputHeard(input: 0, heard: InputHeard.off),
+            SetInputHeard(input: 0, heard: InputHeard.on),
+          ]);
+          expect(console.edits, const [
+            (
+              to: SetMonitorThrough(channel: 3, mode: MonitorThrough.armed),
+              back: SetMonitorThrough(channel: 3, mode: MonitorThrough.off),
+            ),
+            (
+              to: SetMonitorThrough(channel: 3, mode: MonitorThrough.off),
+              back: SetMonitorThrough(channel: 3, mode: MonitorThrough.armed),
+            ),
+          ]);
+        },
       );
     });
   });

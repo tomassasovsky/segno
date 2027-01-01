@@ -155,6 +155,11 @@ final class ListenInfo extends StateValue {
   /// Every track, by its channel.
   final List<TrackListen> tracks;
 
+  /// Whether the track at [channel] is silent because others play alone.
+  bool silences(int channel) =>
+      tracks.any((track) => track.solo) &&
+      !(tracks.elementAtOrNull(channel)?.solo ?? false);
+
   @override
   Map<String, Object?> toJson() => {'tracks': _jsonOf(tracks)};
 

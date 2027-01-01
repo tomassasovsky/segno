@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:audio_values/audio_values.dart';
 import 'package:bloc/bloc.dart';
-import 'package:companion/common/track_mute.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:equatable/equatable.dart';

@@ -30,6 +30,10 @@ class OutputsCubit extends Cubit<OutputsState> {
   /// What the last tap on each square asked for, until the console answers. A
   /// quick second tap turns that around, not what the console said before.
   final Map<(PlaySource, int), ({int tap, bool on})> _asked = {};
+
+  /// When the last tap asked to monitor through each track, until the console
+  /// answers.
+  final Map<int, ({int tap, MonitorThrough mode})> _askedThrough = {};
   int _lastTap = 0;
 
   RoutingInfo? get _routing => _console.value(StateKeys.routing);
@@ -135,23 +139,24 @@ class OutputsCubit extends Cubit<OutputsState> {
 
   /// Hears the live [input] when [heard] says.
   Future<void> hear(int input, InputHeard heard) async {
-    final before = _console.value<InputInfo>(StateKeys.input(input))?.heard;
-    if (before == null || before == heard) return;
-    await _console.edit(
-      SetInputHeard(input: input, heard: heard),
-      back: SetInputHeard(input: input, heard: before),
-    );
+    // As in [switchPlays], the answer carries the way back.
+    await _console.send(SetInputHeard(input: input, heard: heard));
   }
 
   /// Sends what the track at [channel] records through its pedals, for the
   /// player to hear, when [mode] says.
   Future<void> monitorThrough(int channel, MonitorThrough mode) async {
-    final before = _listen?.tracks.elementAtOrNull(channel)?.through;
+    final before =
+        _askedThrough[channel]?.mode ??
+        _listen?.tracks.elementAtOrNull(channel)?.through;
     if (before == null || before == mode) return;
+    final tap = ++_lastTap;
+    _askedThrough[channel] = (tap: tap, mode: mode);
     await _console.edit(
       SetMonitorThrough(channel: channel, mode: mode),
       back: SetMonitorThrough(channel: channel, mode: before),
     );
+    if (_askedThrough[channel]?.tap == tap) _askedThrough.remove(channel);
   }
 
   @override

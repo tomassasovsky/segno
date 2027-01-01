@@ -28,6 +28,9 @@ class ScriptedConsole extends Mock implements ConsoleRepository {
   final List<ScriptedHold> holds = [];
   int undos = 0;
 
+  /// The tracks that were to mute, or to come in.
+  final List<int> muteSwitches = [];
+
   /// What the console says to a command.
   CommandAnswer Function(Command command) answer = (_) =>
       const CommandAnswer.ok();
@@ -57,6 +60,9 @@ class ScriptedConsole extends Mock implements ConsoleRepository {
               .listen((_) => listener.add(value<T>(key)))
               .cancel;
       });
+
+  @override
+  Future<void> switchTrackMute(int channel) async => muteSwitches.add(channel);
 
   @override
   ControlHold hold({required Command back}) {

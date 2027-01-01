@@ -244,8 +244,7 @@ void main() {
           ..releaseLevel(0)
           ..holdPan(0)
           ..turnPan(0, 1)
-          ..releasePan(0)
-          ..toggleMute(0),
+          ..releasePan(0),
         verify: (_) {
           expect(console.holds, isEmpty);
           expect(console.sent, isEmpty);
@@ -253,49 +252,11 @@ void main() {
       );
     });
 
-    group('toggleMute', () {
-      const mute = SetTrackMute(channel: 0, muted: true);
-      const unmute = SetTrackMute(channel: 0, muted: false);
-
-      blocTest(
-        'mutes a track, as one step to undo',
-        build: build,
-        act: (cubit) => cubit.toggleMute(0),
-        verify: (_) => expect(console.edits, [(command: mute, back: unmute)]),
-      );
-
-      blocTest(
-        'brings a muted track in, as one step to undo',
-        setUp: () => console.mixTrack(0, muted: true),
-        build: build,
-        act: (cubit) => cubit.toggleMute(0),
-        verify: (_) => expect(console.edits, [(command: unmute, back: mute)]),
-      );
-
-      blocTest(
-        'mutes a track that Stop silenced, with no step to undo',
-        setUp: () => console.mixTrack(0, muted: true, parked: true),
-        build: build,
-        act: (cubit) => cubit.toggleMute(0),
-        verify: (_) {
-          expect(console.sent, [mute]);
-          expect(console.edits, isEmpty);
-        },
-      );
-
-      for (final state in [
-        TrackState.empty,
-        TrackState.recording,
-        TrackState.overdubbing,
-      ]) {
-        blocTest(
-          'sends nothing for a track that is ${state.name}',
-          setUp: () => console.mixTrack(0, state: state),
-          build: build,
-          act: (cubit) => cubit.toggleMute(0),
-          verify: (_) => expect(console.sent, isEmpty),
-        );
-      }
-    });
+    blocTest(
+      'switches the mute of a track',
+      build: build,
+      act: (cubit) => cubit.toggleMute(3),
+      verify: (_) => expect(console.muteSwitches, [3]),
+    );
   });
 }

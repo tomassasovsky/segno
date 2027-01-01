@@ -148,6 +148,7 @@
     "soundsChoose": "Elige un sonido",
     "soundsMute": "Silenciar",
     "soundsSolo": "Solo",
+    "soundsSilencedBySolo": "en silencio mientras otra pista está en solo",
     "soundsEffectsOff": "Sin efectos",
     "soundsEffectsAreOff": "Los efectos están apagados",
     "soundsLoop": "Su loop",

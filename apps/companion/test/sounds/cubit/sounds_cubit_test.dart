@@ -517,44 +517,33 @@ void main() {
         ]),
       );
 
-      for (final (name, muted, parked, edits, sent)
-          in <(String, bool, bool, List<Object>, List<Command>)>[
-            (
-              'mutes the track, and can be taken back',
-              false,
-              false,
-              const [
-                (
-                  to: SetTrackMute(channel: 1, muted: true),
-                  back: SetTrackMute(channel: 1, muted: false),
-                ),
-              ],
-              const [],
-            ),
-            (
-              'mutes a track that Stop silenced, which is no step to undo',
-              true,
-              true,
-              const [],
-              const [SetTrackMute(channel: 1, muted: true)],
-            ),
-          ]) {
-        blocTest<SoundsCubit, SoundsState>(
-          name,
-          setUp: () => console.rigTrack(1, muted: muted, parked: parked),
-          build: build,
-          act: (cubit) async {
-            await heard();
-            cubit
-              ..choose(const BoardPlace.track(1))
-              ..switchMute();
-          },
-          verify: (_) {
-            expect(console.edits, edits);
-            expect(console.sent, sent);
-          },
-        );
-      }
+      blocTest<SoundsCubit, SoundsState>(
+        'switches the mute of the track',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..choose(const BoardPlace.track(1))
+            ..switchMute();
+        },
+        verify: (_) => expect(console.muteSwitches, [1]),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'has no solo for an input, whatever the track of its number has',
+        setUp: () => console.listen(solo: {0}),
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit.switchSolo();
+        },
+        verify: (cubit) {
+          expect(cubit.state.spot, const BoardPlace.input(0));
+          expect(cubit.state.isSolo, isNull);
+          expect(console.sent, isEmpty);
+          expect(console.edits, isEmpty);
+        },
+      );
 
       blocTest<SoundsCubit, SoundsState>(
         'lets the track play alone, and with the others again',

@@ -1,4 +1,3 @@
-import 'package:companion/common/track_mute.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/outputs.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';

@@ -175,7 +175,8 @@ class const _TrackName({
       name: track.name,
       word: word,
       color: color,
-      isOff: status == MixTrackStatus.empty || track.isOut,
+      isMuted: status == MixTrackStatus.muted,
+      isDim: status == MixTrackStatus.empty || track.isOut,
       label: switch (status) {
         MixTrackStatus.on => l10n.muteTrack(track.name),
         MixTrackStatus.muted => l10n.unmuteTrack(track.name),

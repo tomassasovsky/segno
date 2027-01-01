@@ -425,6 +425,7 @@ void main() {
       });
 
       testWidgets('mutes an input', (tester) async {
+        console.listen(solo: {0});
         await open(tester);
         final l10n = l10nOf(tester);
         await tester.tap(find.text(l10n.soundsMute));
@@ -451,10 +452,11 @@ void main() {
 
         await tester.tap(find.text(l10n.soundsSolo));
         await tester.tap(find.text(l10n.soundsMute));
-        expect(console.edits.map((edit) => edit.to), const [
-          SetTrackSolo(channel: 0, solo: true),
-          SetTrackMute(channel: 0, muted: true),
-        ]);
+        expect(
+          console.edits.single.to,
+          const SetTrackSolo(channel: 0, solo: true),
+        );
+        expect(console.muteSwitches, [0]);
 
         console
           ..listen(solo: {0})
@@ -482,6 +484,26 @@ void main() {
               .onPressed,
           isNull,
         );
+      });
+
+      testWidgets('tells a screen reader which tracks a solo silences', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        console
+          ..rigTrack(3, muted: true)
+          ..listen(solo: {0});
+        await open(tester);
+        final l10n = l10nOf(tester);
+
+        for (final label in [
+          'Track 1',
+          'Track 2, ${l10n.soundsSilencedBySolo}',
+          'Track 4, ${l10n.trackMuted}',
+        ]) {
+          expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+        }
+        handle.dispose();
       });
 
       testWidgets('leaves the mute and the solo of a track out on a phone', (

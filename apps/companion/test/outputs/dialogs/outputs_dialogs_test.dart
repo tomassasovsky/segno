@@ -445,7 +445,7 @@ void main() {
 
       await tap(tester, find.text(l10n.outputsHearRecording));
       expect(
-        console.edits.single.to,
+        console.sent.single,
         const SetInputHeard(input: 0, heard: InputHeard.auto),
       );
 

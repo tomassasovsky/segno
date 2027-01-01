@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 
 import '../helpers/companion_rig.dart';
+import '../helpers/full_disk.dart';
 
 extension on CompanionRig {
   List<TrackListen> get listen => shown<ListenInfo>(StateKeys.listen).tracks;
@@ -99,6 +100,20 @@ void main() {
         _refused(CommandReason.noRoom),
       );
       expect(rig.listen[0].through, MonitorThrough.off);
+    });
+
+    test('say when they cannot be saved', () async {
+      final disk = FullDisk();
+      final rig = await CompanionRig.boot(store: disk);
+      disk.full = true;
+
+      expect(
+        await rig.run(const SetMonitorThrough(channel: 0, mode: .armed)),
+        const CommandAnswer.ok(reason: CommandReason.notSaved),
+      );
+      // They are heard all the same.
+      expect(rig.listen[0].through, MonitorThrough.armed);
+      disk.full = false;
     });
 
     test('are told to the app when the console changes them', () async {

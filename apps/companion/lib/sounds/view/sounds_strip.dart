@@ -210,9 +210,13 @@ class const _TileBody({
       borderRadius: BorderRadius.circular(radius),
       child: CompanionTap(
         onTap: () => context.read<SoundsCubit>().choose(spot),
-        label: facts.isMuted
-            ? '${facts.name}, ${context.l10n.trackMuted}'
-            : facts.name,
+        label: [
+          facts.name,
+          if (facts.isMuted)
+            context.l10n.trackMuted
+          else if (facts.isSilenced)
+            context.l10n.soundsSilencedBySolo,
+        ].join(', '),
         selected: facts.isChosen,
         radius: radius,
         ground: facts.isChosen ? facts.color : colors.tile,
