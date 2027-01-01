@@ -145,6 +145,8 @@ check "the kernel's patch names the queues the script looks for" 3 \
 check "and gives each a cpumask" 3 "$(grep -c '^+.*WQ_SYSFS' "$patch")"
 check "the kernel recipe applies it" 1 \
     "$(grep -c "^SRC_URI += \"file://${patch##*/}\"" "$layer/recipes-kernel/linux/linux-raspberrypi_%.bbappend")"
+check "the rule waits for the card's PCM, which the script looks for" 1 \
+    "$(grep -c '^ACTION=="add", SUBSYSTEM=="sound", KERNEL=="pcmC\*"' "$here/../files/98-segno-rtirq.rules")"
 check "the rule is installed" 1 \
     "$(grep -c 'install -m 0644 .*98-segno-rtirq.rules' "$here/../segno-bundle.bb")"
 

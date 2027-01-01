@@ -7,5 +7,8 @@
 # (RestrictRealtime in its unit), so it asks systemd. `restart`, since the unit
 # stays active after its run, and because a run that an event finds in progress
 # must not be the last one.
+#
+# The PCM rather than the card: the kernel adds the card first, and segno-rtirq
+# takes a card without a PCM for a MIDI keyboard.
 ACTION=="add", SUBSYSTEM=="workqueue", KERNEL=="rtw88*", RUN+="/usr/bin/systemctl --no-block restart segno-rtirq.service"
-ACTION=="add", SUBSYSTEM=="sound", KERNEL=="card*", RUN+="/usr/bin/systemctl --no-block restart segno-rtirq.service"
+ACTION=="add", SUBSYSTEM=="sound", KERNEL=="pcmC*", RUN+="/usr/bin/systemctl --no-block restart segno-rtirq.service"
