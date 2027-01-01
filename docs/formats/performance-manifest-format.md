@@ -238,7 +238,7 @@ float WAV the length of the take:
 | `stems/wet/track<c>-lane<l>.wav` | The same lane after its volume, its effect chain (or its heard image, #1713), its mute, the track's solo, gain and fade, and Cut: what the lane sent to the output, before its pan, folded to mono `(L + R) / 2`. |
 | `stems/wet/master.wav` | Every lane's routed contribution (after its pan and output routing) summed, then the captured destination's output chain, and under Follow output its level and mute. Not written for a take armed before capture destinations (see below). |
 | `stems/heard/track<c>.wav` | For a track whose Track stage (`trackChains`) held an effect at any time of the take (SEG-362): the track as it was heard, **stereo**. Its lanes at their pans, through the Track stage chain, with the track's gain, fade, mute and solo. An input the player heard through that chain (events.log 337) is not in it: it is in the input's own recording. A take too long for a stereo file has none. No output routing, All tracks chain or output chain. |
-| `stems/stems.json` | The index of the stems this render published. |
+| `stems/stems.json` | The index of the stems the take has. |
 
 ```jsonc
 { "version": 1, "lanes": [
@@ -249,12 +249,16 @@ float WAV the length of the take:
 ] }
 ```
 
-Each entry names a lane and the stems of it that rendered; a stem that
-failed is left out, and so is a lane with neither. `tracks` lists the heard
+Each entry names a lane and the stems of it that are there; one that is
+missing is left out, and so is a lane with neither. `tracks` lists the heard
 stems, and is there with none in it too: an index without `tracks` is from a
-render before SEG-362, whose tracks may lack one. When a stem failed the
+render before SEG-362, whose tracks may lack one. When a stem is missing the
 index also has `"partial": true`; a render before SEG-295 did not say so. A
-companion is lent the stems only from an index without it. A take with no looper
+companion is lent the stems only from an index without it. With
+`"final": true` beside it, the take does not hold what the missing stems are
+made of (a layer lost in a crash), and no render can bring them. Without it,
+the render could not write them, as on a full drive, and the DAW project and
+the DAW package render the take again first (SEG-327). A take with no looper
 track gets an index with no lanes, so a take with no index at all is one
 that was never rendered this way (it failed, or predates #1824): the DAW
 project and the DAW package render its stems before they write its set, and
@@ -262,7 +266,11 @@ never replace its `project.als` with one that has no stems. A reader lists the l
 stems from the index and never from the file names. A render writes the
 index once it has sealed its stems, under `stems/stems.json.part` and
 renamed into place, so an index on disk always describes one whole render.
-A render cancelled part way leaves the previous render's stems and index.
+A render cancelled part way leaves the previous render's stems and index. So
+does one that fails: a stem it could not write stays as an earlier render
+left it, when that is a whole one of the take's rate and length, and the index
+names it. A master without every track does not replace an earlier one, and an
+index that cannot be written leaves the earlier one.
 
 The lanes a track renders run up to the last lane that holds material: a
 take in either snapshot (`pcmRef`) or a lane of a layer. A lane that neither

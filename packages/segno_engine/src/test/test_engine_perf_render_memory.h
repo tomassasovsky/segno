@@ -319,32 +319,69 @@ static void test_perf_render_runs_through_reconfigure(void) {
   render_memory_clean(dir);
 }
 
-/* A re-render leaves only its own stems: one it could not write takes the
- * earlier render's away, so a bundle never mixes two renders' stems. */
-static void test_perf_render_rerender_leaves_only_its_own_stems(void) {
-  printf("test_perf_render_rerender_leaves_only_its_own_stems\n");
-  enum { FRAMES = 200000 };
-  const char* dir = render_memory_fixture("memory-rerender", FRAMES);
-  le_engine* e = le_engine_create();
-  CHECK(le_perf_render_begin(e, dir) == LE_OK);
-  test_wait_for_render(e, 60000);
-  render_memory_check_stems(dir, FRAMES);
+static void render_memory_index(const char* dir, char* index, size_t size) {
+  char path[700];
+  snprintf(path, sizeof(path), "%s/stems/stems.json", dir);
+  index[read_file_for_test(path, index, size - 1)] = '\0';
+}
 
-  le_perf_render_force_dry_write_failure_for_test(0);
+/* Renders [dir] again with the writes of channel [failing]'s dry stem failing,
+ * as on a full drive (-1: none does). */
+static void render_memory_again(le_engine* e, const char* dir, int failing) {
+  le_perf_render_force_dry_write_failure_for_test(failing);
   CHECK(le_perf_render_begin(e, dir) == LE_OK);
   test_wait_for_render(e, 60000);
   le_perf_render_force_dry_write_failure_for_test(-1);
+}
 
-  CHECK(!render_memory_exists(dir, "stems/dry/track0-lane0.wav")); /* the old one */
-  float v = 0.0f;
-  CHECK(render_memory_stem(dir, "stems/wet/track0-lane0.wav", FRAMES - 1, 1, &v) ==
-        (int64_t)FRAMES);
-  CHECK(render_memory_stem(dir, "stems/dry/track1-lane0.wav", FRAMES - 1, 1, &v) ==
-        (int64_t)FRAMES);
-  /* The master is this render's: track 1 alone, track 0 failed. */
+/* A re-render that cannot write a stem leaves the earlier render's where it was
+ * (SEG-327), with the index and the master that go with it. */
+static void test_perf_render_rerender_keeps_what_it_cannot_write(void) {
+  printf("test_perf_render_rerender_keeps_what_it_cannot_write\n");
+  enum { FRAMES = 200000 };
+  const char* dir = render_memory_fixture("memory-rerender", FRAMES);
+  static char whole[2048], index[2048];
+  float v = 0.0f, master = 0.0f;
+  le_engine* e = le_engine_create();
+  /* The first render loses a stem: the index says so, and that another render
+   * may bring it. */
+  render_memory_again(e, dir, 0);
+  CHECK(!render_memory_exists(dir, "stems/dry/track0-lane0.wav"));
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strstr(index, "\"partial\":true}") != NULL);
+  /* The next one does. */
+  render_memory_again(e, dir, -1);
+  render_memory_check_stems(dir, FRAMES);
+  render_memory_index(dir, whole, sizeof(whole));
+  CHECK(strstr(whole, "partial") == NULL);
+  CHECK(render_memory_stem(dir, "stems/wet/master.wav", FRAMES - 1, 1,
+                           &master) == (int64_t)FRAMES);
+  /* One more, which loses it again, takes nothing away. */
+  render_memory_again(e, dir, 0);
+  render_memory_check_stems(dir, FRAMES);
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strcmp(index, whole) == 0);
   CHECK(render_memory_stem(dir, "stems/wet/master.wav", FRAMES - 1, 1, &v) ==
         (int64_t)FRAMES);
-  CHECK(fabsf(v - 0.25f) < 1e-6f);
+  CHECK(v == master);
+  /* An index that cannot be written leaves the earlier one. */
+  char part[700];
+  snprintf(part, sizeof(part), "%s/stems/stems.json.part", dir);
+  test_render_mkdir(part);
+  render_memory_again(e, dir, 0);
+  render_memory_check_stems(dir, FRAMES);
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strcmp(index, whole) == 0);
+  CHECK(rmdir(part) == 0);
+  /* A file that is no stem of the take is not taken for one. */
+  char stem[700];
+  snprintf(stem, sizeof(stem), "%s/stems/dry/track0-lane0.wav", dir);
+  const float other[4] = {0};
+  test_write_wav_mono(stem, other, 4, 48000);
+  render_memory_again(e, dir, 0);
+  CHECK(!render_memory_exists(dir, "stems/dry/track0-lane0.wav"));
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strstr(index, "\"partial\":true}") != NULL);
   le_engine_destroy(e);
   render_memory_clean(dir);
 }

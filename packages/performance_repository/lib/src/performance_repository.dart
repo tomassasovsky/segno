@@ -2224,19 +2224,25 @@ class PerformanceRepository {
 
   static const String _stemIndex = 'stems/stems.json';
 
-  /// Whether the last render of the take in [dir] lost no stem. One that lost
-  /// some still writes its index, with what there is ([stemsRendered]).
-  bool _hasEveryStem(String dir) {
-    if (!_isDirectory('$dir/stems') || _fileBytes('$dir/$_stemIndex') == null) {
-      return false;
-    }
+  /// Whether the take in [dir] has every stem. A render that lost some still
+  /// writes its index, with what there is.
+  bool _hasEveryStem(String dir) =>
+      _isDirectory('$dir/stems') &&
+      _fileBytes('$dir/$_stemIndex') != null &&
+      _stemsIn(dir) == _Stems.all;
+
+  /// What the render's index in [dir] says of the take's stems.
+  _Stems _stemsIn(String dir) {
     try {
-      final index = jsonDecode(File('$dir/$_stemIndex').readAsStringSync());
-      return index is! Map || index['partial'] != true;
+      return switch (jsonDecode(File('$dir/$_stemIndex').readAsStringSync())) {
+        {'partial': true, 'final': true} => _Stems.allThereCanBe,
+        {'partial': true} => _Stems.some,
+        _ => _Stems.all,
+      };
     } on FormatException {
-      return true;
+      return _Stems.all;
     } on FileSystemException {
-      return false;
+      return _Stems.none;
     }
   }
 
@@ -2503,10 +2509,16 @@ class PerformanceRepository {
   /// a take whose stems are coming from one that has none.
   String? get renderingTake => rendering ? _renderDir : null;
 
-  /// Whether the take in [dir] has rendered stems: the render's index,
-  /// `stems/stems.json`, is there (#1824). A take rendered before the lanes
-  /// had their own stems has none, and renders again ([renderStems]).
-  bool stemsRendered(String dir) => File('$dir/stems/stems.json').existsSync();
+  /// Whether the take in [dir] has the stems a render can give it (#1824).
+  ///
+  /// A take rendered before the lanes had their own stems has none, and one
+  /// whose render lost some, as on a full drive, can still get them (SEG-327):
+  /// both render again ([renderStems]). A take that lost a track's sound in a
+  /// crash never has that track's stems, and is not rendered for them again.
+  bool stemsRendered(String dir) => switch (_stemsIn(dir)) {
+    _Stems.all || _Stems.allThereCanBe => true,
+    _Stems.some || _Stems.none => false,
+  };
 
   /// Renders the stems of the finished take in [dir] in the engine's render
   /// slot, as its finalize does, and waits for the render: polled every
@@ -2514,7 +2526,7 @@ class PerformanceRepository {
   /// cancelled, removing what it had begun) as soon as [cancelled] says so.
   /// Returns whether the take has its stems afterwards: false when the
   /// render could not start (the slot is busy), read no manifest, was
-  /// cancelled, or wrote no index.
+  /// cancelled, wrote no index, or lost a stem it could have written.
   Future<bool> renderStems(
     String dir, {
     bool Function()? cancelled,
@@ -3658,4 +3670,19 @@ class _WrittenLoops {
 
   /// The length of each lane's loop, and whether its heard image is there too.
   final Map<int, ({int frames, bool heard})> lanes;
+}
+
+/// What a take has of its stems.
+enum _Stems {
+  /// None: it was not rendered, or its render wrote no index.
+  none,
+
+  /// Some. A render lost the others, and the next one can write them.
+  some,
+
+  /// Some, and no render can give it the others.
+  allThereCanBe,
+
+  /// Every one.
+  all,
 }

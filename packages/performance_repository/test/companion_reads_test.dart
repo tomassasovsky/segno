@@ -408,7 +408,6 @@ void main() {
 
       expect(capture.stemsReady, isFalse);
       expect(namesOf(capture).where((f) => f.startsWith('stems')), isEmpty);
-      expect(repo.stemsRendered(dir), isTrue);
     });
 
     test('leaves the stems out when their index is no text', () async {
