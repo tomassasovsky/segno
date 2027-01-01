@@ -6,6 +6,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_mute.dart';
+import 'package:segno/app/monitor_routing.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 /// Per-hardware-input live-monitor configuration.
@@ -551,17 +552,12 @@ class MonitorCubit({
   /// heard is heard from then on, and both of a pair are heard as its left
   /// one is.
   Future<void> setOutputMask(int input, int mask, {bool hear = false}) {
-    final members = _membersOf(input);
-    final shown = members.first.mode;
-    final heard = shown == MonitorMode.off ? MonitorMode.on : shown;
-    return setEach(
-      masks: {for (final each in members) each.input: mask},
-      modes: {
-        if (hear)
-          for (final each in members)
-            if (each.mode != heard) each.input: heard,
-      },
+    final (:masks, :modes) = monitorRoutes(
+      {for (final each in _membersOf(input)) each.input: each.mode},
+      mask,
+      hear: hear,
     );
+    return setEach(masks: masks, modes: modes);
   }
 
   /// Sets and persists when each input of [modes] is heard and where each of
@@ -578,14 +574,12 @@ class MonitorCubit({
             .copyWith(mode: modes[input], outputMask: masks[input]),
     ];
     emit(next.fold(state, (state, monitor) => state.withInput(monitor)));
-    // The outputs first: it is never heard where it played before.
-    for (final MapEntry(:key, :value) in masks.entries) {
-      _repository.setMonitorOutput(input: key, mask: value);
-    }
-    for (final MapEntry(:key, :value) in modes.entries) {
-      _repository.setMonitorInputMode(input: key, mode: value);
-    }
-    await Future.wait([for (final monitor in next) _persistMonitor(monitor)]);
+    await applyMonitorRoutes(
+      repository: _repository,
+      settings: _settings,
+      persistence: _fxPersistence,
+      routes: (masks: masks, modes: modes),
+    );
   }
 
   /// Sets and persists the output gain (silence to unity) of [input], or of

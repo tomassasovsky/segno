@@ -122,12 +122,20 @@ class PretendTrackValues {
 
   /// `TrackInfo.inputs`, one for each of its lanes.
   final List<int> inputs;
+
+  /// The outputs it plays in.
+  List<int> outputs = [0];
 }
 
 /// An input of a [PretendRig].
 class PretendInputValues {
   /// Creates a [PretendInputValues].
-  new(this.name, this.source, {required this.gain});
+  new(
+    this.name,
+    this.source, {
+    required this.gain,
+    this.outputs = const [0],
+  });
 
   /// Its name.
   final String name;
@@ -143,6 +151,9 @@ class PretendInputValues {
 
   /// `InputInfo.muted`.
   bool muted = false;
+
+  /// The outputs it is heard in.
+  List<int> outputs;
 }
 
 /// What one session of the pretend console holds. It keeps the player's
@@ -203,7 +214,12 @@ class PretendRig {
 
   /// Its inputs, by id.
   final Map<int, PretendInputValues> inputs = {
-    0: PretendInputValues('Vocal mic', InputSource.mic, gain: 0.856),
+    0: PretendInputValues(
+      'Vocal mic',
+      InputSource.mic,
+      gain: 0.856,
+      outputs: const [0, 1],
+    ),
     1: PretendInputValues('Guitar', InputSource.guitar, gain: 0.766),
     2: PretendInputValues('Keyboard', InputSource.keys, gain: 0.903),
   };

@@ -40,6 +40,14 @@ void main() {
         rig.shown<InputInfo>(StateKeys.input(0), language: 'es').name,
         'Entrada 1',
       );
+      expect(
+        rig
+            .shown<RoutingInfo>(StateKeys.routing, language: 'es')
+            .outputs
+            .single
+            .jacks,
+        'Salidas 1–2',
+      );
       Iterable<String> keys() =>
           rig.bridge.view(boards: const {}, language: 'en', shelf: false).keys;
       // The console reads these from its disk first.
@@ -54,6 +62,7 @@ void main() {
         StateKeys.input(0),
         StateKeys.input(1),
         StateKeys.click,
+        StateKeys.routing,
         StateKeys.instruments,
         StateKeys.sessions,
         StateKeys.takes,
