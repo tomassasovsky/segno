@@ -3589,12 +3589,12 @@ class SessionRepository {
                   '${wav.frames} frames, not stereo beside ${clean.frames}',
             );
           }
-          heardLayers.add(wav.lasting(layers.last.length));
+          heardLayers.add(wav.lasting(layers.last.lengthFrames));
         }
         // Every image is as long as its lineage gives (#1168), and every
         // lane of the track carries the same lengths: refused here, before
         // the rig is cleared, as the engine's finalize would refuse it.
-        final lengths = [for (final layer in layers) layer.length];
+        final lengths = [for (final layer in layers) layer.lengthFrames];
         final reason =
             lane.history.lengthMalformation(lengths) ??
             (trackLengths == null || _same(lengths, trackLengths)

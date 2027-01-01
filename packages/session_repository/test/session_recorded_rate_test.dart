@@ -272,12 +272,12 @@ void main() {
     ]) {
       expect(audio.sampleRate, 44100);
       expect(audio.frames, 700);
-      expect(audio.length, length);
+      expect(audio.lengthFrames, length);
       expect(await samplesOf(audio), samples);
     }
     final back = await repository(first).read(bundle());
     expect(back.session, saved);
-    expect(back.laneStems[(0, 0)]!.single.length, 700);
+    expect(back.laneStems[(0, 0)]!.single.lengthFrames, 700);
   });
 
   test('a recording longer than any loop is refused, at the rate it was '

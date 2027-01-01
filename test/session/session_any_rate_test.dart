@@ -259,6 +259,37 @@ void main() {
     expect(loop.lengthFrames, 10001);
   });
 
+  for (final rate in [48000, 88200, 96000]) {
+    test('a loop of an odd length that was halved goes back to its length at '
+        '$rate Hz', () async {
+      // Four beats at 120 bpm, a frame short.
+      final first = _Console(44100, root);
+      await first.apply(
+        SessionRig(
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+          loopBeats: 4,
+          baseLengthFrames: 88199,
+          tracks: [track(0, 88199)],
+        ),
+      );
+      expect(
+        await first.looper.editLength(channel: 0, edit: LengthEdit.firstHalf),
+        EngineResult.ok,
+      );
+      await first.save('first');
+      await first.close();
+
+      final there = _Console(rate, root);
+      await there.open('first');
+      final half = there.engine.snapshot().tracks[0].lengthFrames;
+      expect(half, 44100 * rate ~/ 44100);
+      expect(there.looper.undo(), EngineResult.ok);
+      there.engine.pump(frames: 0);
+      expect(there.engine.snapshot().tracks[0].lengthFrames, half * 2 - 1);
+    });
+  }
+
   test('it sounds at the pitch and the time it was recorded at', () async {
     // 20 turns of a sine in a tenth of a second.
     double at(double seconds) => .2 * math.sin(2 * math.pi * 200 * seconds);

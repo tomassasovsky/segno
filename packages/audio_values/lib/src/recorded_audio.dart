@@ -9,8 +9,8 @@ abstract class RecordedAudio {
     required this.frames,
     this.channels = 1,
     this.sampleRate,
-    int? length,
-  }) : length = length ?? frames;
+    int? lengthFrames,
+  }) : lengthFrames = lengthFrames ?? frames;
 
   /// The frames it holds.
   final int frames;
@@ -19,7 +19,7 @@ abstract class RecordedAudio {
   final int? sampleRate;
 
   /// How long it is in its loop, in frames of the device's rate.
-  final int length;
+  final int lengthFrames;
 
   /// Samples per frame, interleaved.
   final int channels;

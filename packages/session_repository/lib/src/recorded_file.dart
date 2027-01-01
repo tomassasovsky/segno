@@ -17,11 +17,11 @@ class RecordedFile extends RecordedAudio {
     required super.frames,
     super.channels,
     super.sampleRate,
-    super.length,
+    super.lengthFrames,
   });
 
-  /// The recording where it is [length] frames long in its loop.
-  RecordedFile lasting(int length) => RecordedFile(
+  /// The recording where it is [lengthFrames] frames long in its loop.
+  RecordedFile lasting(int lengthFrames) => RecordedFile(
     path,
     track: track,
     lane: lane,
@@ -29,7 +29,7 @@ class RecordedFile extends RecordedAudio {
     frames: frames,
     channels: channels,
     sampleRate: sampleRate,
-    length: length,
+    lengthFrames: lengthFrames,
   );
 
   /// The file.

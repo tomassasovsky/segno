@@ -6118,10 +6118,11 @@ class LooperRepository {
   /// it is.
   static RecordedRate? _recordedAt(RecordedAudio audio, int deviceRate) {
     final rate = audio.sampleRate;
-    if (rate == null || (rate == deviceRate && audio.length == audio.frames)) {
+    if (rate == null ||
+        (rate == deviceRate && audio.lengthFrames == audio.frames)) {
       return null;
     }
-    return RecordedRate(rate, length: audio.length);
+    return RecordedRate(rate, length: audio.lengthFrames);
   }
 
   /// Applies a loaded session [rig] to the engine THROUGH this repository —
@@ -6954,7 +6955,9 @@ class LooperRepository {
         final finalized = _engine.finalizeHistory(
           track.channel,
           primary.history.toEngine,
-          imageLengths: [for (final layer in primary.layers) layer.length],
+          imageLengths: [
+            for (final layer in primary.layers) layer.lengthFrames,
+          ],
         );
         if (!finalized.isOk) {
           throw StateError(
@@ -7085,7 +7088,7 @@ class LooperRepository {
                 return actual.state == engine.TrackState.stopped &&
                     actual.reversed == track.reversed &&
                     actual.transpose.stored == track.transposeSemitones &&
-                    actual.lengthFrames == primary.live.length &&
+                    actual.lengthFrames == primary.live.lengthFrames &&
                     // A step can have gone since, for what asked for memory.
                     actual.undoDepth <= primary.undoCount &&
                     actual.redoDepth <= primary.redoCount;

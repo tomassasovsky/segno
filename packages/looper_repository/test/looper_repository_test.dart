@@ -259,7 +259,7 @@ final _laneSnapshot = EngineSnapshot(
 
 /// Four frames made at a rate of their own.
 class _RatedRecording extends RecordedAudio {
-  const new() : super(frames: 4, sampleRate: 44100);
+  const new({super.sampleRate = 44100, super.lengthFrames}) : super(frames: 4);
 
   @override
   Stream<Float32List> blocks() => Stream.value(Float32List(4));
@@ -7703,6 +7703,62 @@ void main() {
       engine.room = -1; // the reserve is in use
       expect(repo.loopsFit(const SessionRig()), isTrue);
     });
+
+    for (final (:why, :recording, :at) in const [
+      (
+        why: 'made at another rate',
+        recording: _RatedRecording(sampleRate: 96000, lengthFrames: 2),
+        at: le.RecordedRate(96000, length: 2),
+      ),
+      (
+        why: 'of the rate of the device that stands for another length',
+        recording: _RatedRecording(sampleRate: 48000, lengthFrames: 5),
+        at: le.RecordedRate(48000, length: 5),
+      ),
+      (
+        why: 'the device could have made',
+        recording: _RatedRecording(sampleRate: 48000, lengthFrames: 4),
+        at: null,
+      ),
+    ]) {
+      test('the engine is told the same of a recording $why when it is asked '
+          'for the memory and when it loads it (SEG-288)', () async {
+        engine
+          ..nextSnapshot = clearedSnapshot()
+          ..room = 16;
+        final repo = buildRepo()..startEngine(const EngineConfig());
+        addTearDown(repo.dispose);
+        final rig = SessionRig(
+          baseLengthFrames: recording.lengthFrames,
+          tracks: [
+            SessionRigTrack(
+              fadeAmount: 1,
+              reversed: false,
+              channel: 0,
+              lanes: [
+                SessionRigLane(
+                  lane: 0,
+                  layers: [recording],
+                  volume: 1,
+                  muted: false,
+                  outputMask: 0x3,
+                  inputChannel: 0,
+                ),
+              ],
+            ),
+          ],
+        );
+
+        expect(repo.loopsFit(rig), isTrue);
+        final asked = (frames: 4, recordedAt: at);
+        expect(engine.measuredLayers.toSet(), {asked});
+
+        engine.measuredLayers.clear();
+        await repo.applySession(rig, clearPollInterval: Duration.zero);
+        expect(engine.measuredLayers.toSet(), {asked});
+        expect(engine.begunLayers, [asked]);
+      });
+    }
 
     test('asks the engine for its state as often for a long history of '
         'recordings as for a short one (SEG-288)', () async {

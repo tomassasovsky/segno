@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:audio_values/audio_values.dart' show LooperMode;
+import 'package:audio_values/audio_values.dart'
+    show HistoryEntry, LooperMode, TrackHistory;
 import 'package:segno_engine/segno_engine.dart' show kMaxLoopSeconds;
 import 'package:session_repository/src/models/session.dart';
 
@@ -11,10 +12,10 @@ typedef RecordedLength = ({int frames, int rate});
 /// with them counted at [rate] (SEG-288).
 ///
 /// The tracks still fit their loop, frame for frame: what was so many loops
-/// stays so many, and equal lengths stay equal. A loop that has a layer
-/// recorded at [rate] gets the length it had then, so a session that comes
-/// back to its first rate has its first lengths. [recordedOf] tells how a
-/// layer was recorded.
+/// stays so many, and equal lengths stay equal. A loop gets its length from how
+/// its layers were recorded, so a session that comes back to its first rate has
+/// its first lengths, whatever rates it was saved at meanwhile. [recordedOf]
+/// tells how a layer was recorded.
 Session sessionAtRate(
   Session session,
   int rate, {
@@ -48,31 +49,31 @@ Session sessionAtRate(
     }
   }
 
-  // None for a layer the device could have recorded as it is.
-  int? layerAt(SessionLayer layer, _Clock clock) {
+  SessionLayer layerAt(SessionLayer layer, _Clock clock) {
     final length = clock.lengthAt(lengthOf(layer));
-    return recordedOf(layer) == (frames: length, rate: rate) ? null : length;
+    return SessionLayer(
+      file: layer.file,
+      identity: layer.identity,
+      heard: layer.heard,
+      heardIdentity: layer.heardIdentity,
+      // None for a layer the device could have recorded as it is.
+      lengthFrames: recordedOf(layer) == (frames: length, rate: rate)
+          ? null
+          : length,
+    );
   }
 
-  Map<String, dynamic> laneAt(SessionLane lane, _Clock clock) {
-    final json = lane.toJson();
-    return {
-      ...json,
-      'layers': [
-        for (final layer in lane.layers)
-          {...layer.toJson(), 'lengthFrames': layerAt(layer, clock)},
-      ],
-      'history': [
-        for (final entry
-            in (json['history'] as List).cast<Map<String, dynamic>>())
-          {
-            ...entry,
-            if (entry['start'] case final int start)
-              'start': start.sign * clock.lengthAt(start.abs()),
-          },
-      ],
-    };
-  }
+  SessionLane laneAt(SessionLane lane, _Clock clock) => lane.withLayers(
+    [for (final layer in lane.layers) layerAt(layer, clock)],
+    history: TrackHistory([
+      for (final entry in lane.history.entries)
+        HistoryEntry(
+          entry.kind,
+          skipped: entry.skipped,
+          start: entry.start.sign * clock.lengthAt(entry.start.abs()),
+        ),
+    ], undoCount: lane.history.undoCount),
+  );
 
   return Session.fromJson({
     ...session.toJson(),
@@ -88,7 +89,8 @@ Session sessionAtRate(
           'lengthFrames': clockOf(track).lengthAt(track.lengthFrames),
           'spanFrames': clockOf(track).lengthAt(track.spanFrames),
           'lanes': [
-            for (final lane in track.lanes) laneAt(lane, clockOf(track)),
+            for (final lane in track.lanes)
+              laneAt(lane, clockOf(track)).toJson(),
           ],
         },
     ],
@@ -120,7 +122,11 @@ class _Clock {
 
   late final int _unitAt = _at(
     _unit,
-    images.where((image) => image.length % _unit == 0),
+    [
+      for (final (:length, :recorded) in images)
+        if (_unitsIn(length) case (:final units, :final short)?)
+          (units: units, short: short, recorded: recorded),
+    ],
     // The clock itself is two of its halves, also with no image that long.
     most: frames ~/ _unit,
   );
@@ -128,35 +134,57 @@ class _Clock {
   /// What [length] is at the new rate.
   int lengthAt(int length) {
     if (length == 0) return 0;
-    if (length % _unit == 0) return length ~/ _unit * _unitAt;
-    return _at(length, images.where((image) => image.length == length));
+    if (_unitsIn(length) case (:final units, :final short)?) {
+      return units * _unitAt - short;
+    }
+    // A step that was halved from here on stays the half, rounded up.
+    var half = _unit;
+    var at = _unitAt;
+    while (half > length) {
+      half = (half + 1) ~/ 2;
+      at = (at + 1) ~/ 2;
+    }
+    if (half == length) return at;
+    return _at(length, [
+      for (final image in images)
+        if (image.length == length)
+          (units: 1, short: 0, recorded: image.recorded),
+    ]);
   }
 
-  /// What [unit] is at the new rate, as the first of [whole] that was recorded
-  /// at that rate has it, or else by the ratio of the rates. Each of [whole]
-  /// is a number of units long, and the longest, or [most] units, still fits in
-  /// the engine.
+  /// How many units [length] is, or null where it is no number of them. Half
+  /// of a loop is rounded up, so a length from before one or more halves can
+  /// be a few frames short. The engine undoes them only when as many are
+  /// missing as were then.
+  ({int units, int short})? _unitsIn(int length) {
+    final units = (length + _unit - 1) ~/ _unit;
+    final short = units * _unit - length;
+    final halved = units & (units - 1) == 0 && short < units;
+    return short == 0 || halved ? (units: units, short: short) : null;
+  }
+
+  /// What [unit] is at the new rate. It is worked out from how a layer of
+  /// [whole] was recorded, one at that rate if there is any: a length that was
+  /// rounded at each rate it passed would be off by a few frames. Each of
+  /// [whole] is a number of units long, and the longest, or [most] units,
+  /// still fits in the engine.
   int _at(
     int unit,
-    Iterable<({int length, RecordedLength recorded})> whole, {
+    List<({int units, int short, RecordedLength recorded})> whole, {
     int most = 1,
   }) {
-    final exact = unit * ratio;
-    var at = exact.round();
-    var longest = most;
-    for (final image in whole) {
-      longest = math.max(longest, image.length ~/ unit);
+    var exact = unit * ratio;
+    for (final (:units, :short, :recorded) in [
+      ...whole.where((image) => image.recorded.rate == rate),
+      ...whole.where((image) => image.recorded.rate != rate),
+    ]) {
+      final made = (recorded.frames + short) / units * rate / recorded.rate;
+      // More than a millisecond off, it is not what the session says it is.
+      if ((made - exact).abs() * 1000 > rate) continue;
+      exact = made;
+      break;
     }
-    for (final (:length, :recorded) in whole) {
-      final units = length ~/ unit;
-      // The session's length was rounded to a frame of the other rate.
-      if (recorded.rate == rate &&
-          recorded.frames % units == 0 &&
-          (recorded.frames ~/ units - exact).abs() <= math.max(1, ratio)) {
-        at = recorded.frames ~/ units;
-        break;
-      }
-    }
-    return at.clamp(1, rate * kMaxLoopSeconds ~/ longest);
+    final longest = whole.fold(most, (n, image) => math.max(n, image.units));
+    return exact.round().clamp(1, rate * kMaxLoopSeconds ~/ longest);
   }
 }

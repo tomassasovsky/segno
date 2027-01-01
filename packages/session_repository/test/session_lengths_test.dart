@@ -297,6 +297,113 @@ void main() {
     },
   );
 
+  test('a loop that was halved goes back to twice its length, less the frames '
+      'the half was rounded by', () {
+    for (final from in _rates) {
+      for (final to in _rates) {
+        for (var long = 95990; long < 95999; long++) {
+          final half = (long + 1) ~/ 2;
+          final quarter = (half + 1) ~/ 2;
+          final there = _opened(
+            _session(from, [
+              _track(
+                0,
+                [_layer(long), _layer(half), _layer(quarter)],
+                history: const [
+                  HistoryEntry(HistoryKind.length),
+                  HistoryEntry(HistoryKind.length),
+                ],
+              ),
+            ], base: quarter),
+            to,
+          );
+          final at = there.baseLengthFrames;
+          final why = '$long frames from $from to $to';
+          expect(
+            (at - quarter * to / from).abs(),
+            lessThanOrEqualTo(1),
+            reason: why,
+          );
+          expect(_lengths(there).single, [
+            at * 4 - (quarter * 4 - long),
+            at * 2 - (quarter * 2 - half),
+            at,
+          ], reason: why);
+        }
+      }
+    }
+  });
+
+  test('a loop with the half of it to redo halves to that again', () {
+    final there = _opened(
+      _session(44100, [
+        _track(
+          0,
+          [_layer(95999), _layer(48000), _layer(24000)],
+          undo: 0,
+          history: const [
+            HistoryEntry(HistoryKind.length),
+            HistoryEntry(HistoryKind.length),
+          ],
+        ),
+      ], base: 95999),
+      48000,
+    );
+    final [loop, half, quarter] = _lengths(there).single;
+    expect(loop, (95999 * 48000 / 44100).round());
+    expect(half, (loop + 1) ~/ 2);
+    expect(quarter, (half + 1) ~/ 2);
+  });
+
+  test('the first lengths come back also after several other rates', () {
+    for (final (:first, :others) in [
+      (first: 96000, others: [48000, 88200]),
+      (first: 88200, others: [44100, 96000]),
+      (first: 192000, others: [48000, 88200, 44100]),
+    ]) {
+      for (var half = 133300; half < 133400; half++) {
+        final session = _session(first, [
+          _track(0, [_layer(half * 2)]),
+          _track(1, [_layer(half)]),
+          _track(2, [_layer(half * 8)]),
+        ], base: half * 2);
+        final back = [...others, first].fold(session, _opened);
+        final why = '$half at $first, by way of $others';
+        expect(back.baseLengthFrames, half * 2, reason: why);
+        expect(_lengths(back), _lengths(session), reason: why);
+        expect(
+          [
+            for (final track in back.tracks)
+              track.lanes.single.layers.single.lengthFrames,
+          ],
+          [null, null, null],
+          reason: why,
+        );
+      }
+    }
+  });
+
+  test('a loop doubled up to the longest there is still fits at the other '
+      'rate', () {
+    final there = _opened(
+      _session(48000, [
+        _track(
+          0,
+          [for (var n = 0; n <= 6; n++) _layer(450000 << n)],
+          history: [
+            for (var n = 0; n < 6; n++) const HistoryEntry(HistoryKind.length),
+          ],
+        ),
+      ], mode: LooperMode.free),
+      44100,
+    );
+    final lengths = _lengths(there).single;
+    expect(lengths.last, lessThanOrEqualTo(600 * 44100));
+    for (var n = 2; n <= 6; n++) {
+      expect(lengths[n], lengths[n - 1] * 2);
+    }
+  });
+
   test('a loop keeps at least one frame', () {
     final session = _session(96000, [
       _track(0, [_layer(1)]),
