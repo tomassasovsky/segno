@@ -76,6 +76,10 @@ int64_t le_mem_free(le_engine* e);
  * to start on it. Control thread. */
 int le_mem_settled(le_engine* e, int32_t ch);
 
+/* The same once what no loop and no step uses is given back, as far as [bytes]
+ * need it. Control thread, when le_mem_make_room may be called. */
+int64_t le_mem_free_unused(le_engine* e, int64_t bytes);
+
 /* Who asks for room, which decides whether the newest step of all tracks may
  * go for it. */
 typedef enum {

@@ -3871,6 +3871,7 @@ static int32_t le_clear_track(le_engine* engine, int32_t channel,
    * control-thread-only fix. */
   le_engine_drain_events(engine);
   le_finish_clear(engine, channel, freeze, keep ? &restore : NULL);
+  le_import_end(engine, channel);
   return LE_OK;
 }
 
