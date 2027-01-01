@@ -222,8 +222,8 @@ own clock. Two clocks of the same length are one clock.
 
 After a tempo change the engine works out the loop's length itself, and it can
 differ from the mapped one by a few frames. So `_retimeSession` checks that the
-tempo is the session's instead of comparing the length; a refused change still
-fails. A loop at the 600 second limit can come out a few frames past it by that
+tempo is the session's and the length within a millisecond; a refused change
+still fails. A loop at the 600 second limit can come out a few frames past it by that
 rounding. `le_retime_length` then stops at the limit instead of refusing.
 
 ### The saved session

@@ -7185,8 +7185,8 @@ class LooperRepository {
   /// tempo (#1179): the engine retimes from the recorded pair, so the clock
   /// lands exactly on the saved master and every take at the ratio it had. The
   /// engine counts the length of the loop at its own rate, a few frames from
-  /// the saved one where that was another (SEG-288), so the tempo says whether
-  /// it took it. A retime the engine refuses fails the recall.
+  /// the saved one where that was another (SEG-288). A retime it refuses, or
+  /// that comes to another loop than the saved one, fails the recall.
   Future<void> _retimeSession(
     SessionRig rig, {
     required Duration interval,
@@ -7197,7 +7197,10 @@ class LooperRepository {
     }
     for (var attempt = 0; attempt < attempts; attempt++) {
       if (_engine.commandsSettled) {
-        if ((_engine.snapshot().tempoBpm - rig.tempoBpm).abs() >= 0.05) {
+        final now = _engine.snapshot();
+        final off = (now.masterLengthFrames - rig.baseLengthFrames).abs();
+        if ((now.tempoBpm - rig.tempoBpm).abs() >= 0.05 ||
+            off * 1000 > now.sampleRate) {
           throw StateError('session retime was refused');
         }
         _reproject();
