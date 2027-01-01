@@ -26,6 +26,9 @@ const List<Command> commandExamples = [
   SetInputPan(input: 1, pan: 0.25),
   SetInputMute(input: 0, muted: true),
   SetInputRecords(input: 1, channel: 4, on: true),
+  SetInputHeard(input: 1, heard: InputHeard.auto),
+  SetMonitorThrough(channel: 0, mode: MonitorThrough.recording),
+  SetTrackSolo(channel: 0, solo: true),
   SetPlaysIn(source: 'input:32', output: 1, on: true),
   SetOutputLevel(output: 1, gain: 0.75),
   SetOutputPan(output: 1, pan: -0.5),
@@ -172,6 +175,10 @@ final Map<String, StateValue> stateExamples = {
     muted: false,
     mono: true,
   ),
+  StateKeys.listen: const ListenInfo([
+    TrackListen(solo: false, through: MonitorThrough.armed),
+    TrackListen(solo: true, through: MonitorThrough.off),
+  ]),
   StateKeys.backing: const BackingInfo(gain: 1.25, pan: 0.5),
   StateKeys.clickPan: const ClickPanInfo(pan: -0.25),
   StateKeys.board('track:0'): const BoardInfo(

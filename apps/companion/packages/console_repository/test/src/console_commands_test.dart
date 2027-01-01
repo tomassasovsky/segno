@@ -651,6 +651,27 @@ void main() {
             inputOf(muted: true),
           ),
           (
+            const SetInputHeard(input: 1, heard: InputHeard.auto),
+            const SetInputHeard(input: 1, heard: InputHeard.on),
+            input,
+            inputOf(),
+            inputOf(heard: InputHeard.auto),
+          ),
+          (
+            const SetMonitorThrough(channel: 1, mode: MonitorThrough.armed),
+            const SetMonitorThrough(channel: 1, mode: MonitorThrough.off),
+            StateKeys.listen,
+            listenOf(),
+            listenOf(through: MonitorThrough.armed),
+          ),
+          (
+            const SetTrackSolo(channel: 1, solo: true),
+            const SetTrackSolo(channel: 1, solo: false),
+            StateKeys.listen,
+            listenOf(),
+            listenOf(solo: true),
+          ),
+          (
             const SetOutputLevel(output: 1, gain: 0.5),
             const SetOutputLevel(output: 1, gain: 1),
             output,

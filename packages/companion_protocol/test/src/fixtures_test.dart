@@ -11,6 +11,7 @@ import '../helpers/examples.dart';
 const _kinds = {
   'trackLevel', 'trackPan', 'trackMute', //
   'inputLevel', 'inputPan', 'inputMute', 'inputRecords',
+  'inputHeard', 'monitorThrough', 'trackSolo',
   'playsIn',
   'outputLevel', 'outputPan', 'outputMute', 'outputMono',
   'backingLevel', 'backingPan', 'clickPan',

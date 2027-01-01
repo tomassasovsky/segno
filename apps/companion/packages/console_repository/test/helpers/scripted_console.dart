@@ -280,17 +280,30 @@ TrackInfo trackOf({
   looks: const [],
 );
 
-InputInfo inputOf({double gain = 1, double pan = 0, bool muted = false}) =>
-    InputInfo(
-      name: 'Voice',
-      source: InputSource.mic,
-      pair: false,
-      gain: gain,
-      pan: pan,
-      muted: muted,
-      heard: InputHeard.on,
-      looks: const [],
-    );
+InputInfo inputOf({
+  double gain = 1,
+  double pan = 0,
+  bool muted = false,
+  InputHeard heard = InputHeard.on,
+}) => InputInfo(
+  name: 'Voice',
+  source: InputSource.mic,
+  pair: false,
+  gain: gain,
+  pan: pan,
+  muted: muted,
+  heard: heard,
+  looks: const [],
+);
+
+/// The second of two tracks as given, and the first as any.
+ListenInfo listenOf({
+  bool solo = false,
+  MonitorThrough through = MonitorThrough.off,
+}) => ListenInfo([
+  const TrackListen(solo: false, through: MonitorThrough.off),
+  TrackListen(solo: solo, through: through),
+]);
 
 TransportInfo transportOf({
   double bpm = 100,

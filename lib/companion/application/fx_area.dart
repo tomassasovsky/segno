@@ -5,6 +5,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/companion/application/board_infos.dart';
 import 'package:segno/companion/application/bridge_area.dart';
+import 'package:segno/companion/application/command_answers.dart';
 import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/effect_boards.dart';
 import 'package:segno/companion/application/effect_sounds.dart';
@@ -116,7 +117,7 @@ class FxArea extends BridgeArea {
           index,
           control.written(to),
         );
-        return _answerOf(result.status);
+        return answerOfFx(result.status);
       });
 
   /// Puts a pedal on a board.
@@ -371,10 +372,10 @@ class FxArea extends BridgeArea {
       if (changes.isNotEmpty && session == _looper.sessionRevision) {
         await back();
       }
-      return _answerOf(status);
+      return answerOfFx(status);
     }
     if (changes.isEmpty) return const CommandAnswer.ok();
-    return _answerOf(
+    return answerOfFx(
       status,
       undo: _keep(deviceId, {
         for (final (:address, before: _, :after) in changes)
@@ -406,10 +407,10 @@ class FxArea extends BridgeArea {
 
     if (!_isDone(result.status)) {
       back();
-      return _answerOf(result.status);
+      return answerOfFx(result.status);
     }
     if (result.back.isEmpty) return const CommandAnswer.ok();
-    return _answerOf(
+    return answerOfFx(
       result.status,
       undo: _keep(deviceId, {
         for (final address in addresses) address: _boards.chainAt(address),
@@ -426,7 +427,7 @@ class FxArea extends BridgeArea {
     EditStep(
       revision: _looper.sessionRevision,
       stands: () => chainsStand(left, _boards.chainAt),
-      back: () async => _answerOf(await back()),
+      back: () async => answerOfFx(await back()),
     ),
   );
 
@@ -437,23 +438,6 @@ class FxArea extends BridgeArea {
     FxEditStatus.refused ||
     FxEditStatus.overBudget ||
     FxEditStatus.stale => false,
-  };
-
-  static CommandAnswer _answerOf(
-    FxEditStatus status, {
-    String? undo,
-  }) => switch (status) {
-    FxEditStatus.applied ||
-    FxEditStatus.unchanged => CommandAnswer.ok(undo: undo),
-    FxEditStatus.unsaved => CommandAnswer.ok(
-      reason: CommandReason.notSaved,
-      undo: undo,
-    ),
-    FxEditStatus.overBudget => const CommandAnswer.refused(
-      CommandReason.noRoom,
-    ),
-    FxEditStatus.stale => const CommandAnswer.refused(CommandReason.notFound),
-    FxEditStatus.refused => const CommandAnswer.refused(CommandReason.notReady),
   };
 
   @override

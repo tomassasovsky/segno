@@ -3,7 +3,7 @@
 library;
 
 export 'package:audio_values/audio_values.dart'
-    show ClickMode, LooperMode, RecordTiming, TrackState;
+    show ClickMode, LooperMode, MonitorThrough, RecordTiming, TrackState;
 
 export 'src/board_place.dart';
 export 'src/clock_sync.dart';

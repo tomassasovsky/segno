@@ -142,3 +142,46 @@ final class ClickPanInfo extends StateValue {
   @override
   List<Object?> get props => [pan];
 }
+
+/// How each track is listened to, beside its level and its mute.
+final class ListenInfo extends StateValue {
+  /// Creates a [ListenInfo].
+  const new(this.tracks);
+
+  /// Reads a [ListenInfo].
+  factory fromJson(Map<String, Object?> json) =>
+      ListenInfo(json.readObjects('tracks', TrackListen.fromJson));
+
+  /// Every track, by its channel.
+  final List<TrackListen> tracks;
+
+  @override
+  Map<String, Object?> toJson() => {'tracks': _jsonOf(tracks)};
+
+  @override
+  List<Object?> get props => [tracks];
+}
+
+/// How one track is listened to.
+final class TrackListen extends WireValue {
+  /// Creates a [TrackListen].
+  const new({required this.solo, required this.through});
+
+  /// Reads a [TrackListen].
+  factory fromJson(Map<String, Object?> json) => TrackListen(
+    solo: json.read('solo'),
+    through: json.readEnum('through', MonitorThrough.values),
+  );
+
+  /// Whether it plays alone. While any track does, the others are silent.
+  final bool solo;
+
+  /// When its pedals are heard on the inputs it records.
+  final MonitorThrough through;
+
+  @override
+  Map<String, Object?> toJson() => {'solo': solo, 'through': through.name};
+
+  @override
+  List<Object?> get props => [solo, through];
+}

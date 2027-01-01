@@ -28,6 +28,7 @@ sealed class StateValue extends WireValue {
     StateKeys.sessions => SessionsInfo.fromJson(json),
     StateKeys.takes => TakesInfo.fromJson(json),
     StateKeys.routing => RoutingInfo.fromJson(json),
+    StateKeys.listen => ListenInfo.fromJson(json),
     StateKeys.backing => BackingInfo.fromJson(json),
     StateKeys.clickPan => ClickPanInfo.fromJson(json),
     _ when StateKeys.channelOf(key) != null => TrackInfo.fromJson(json),
