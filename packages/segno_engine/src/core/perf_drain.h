@@ -63,6 +63,10 @@ le_perf_drain* le_perf_drain_start(le_engine* engine,
 uint64_t le_perf_longest_take_frames(int32_t max_seconds, uint64_t rate,
                                      int32_t master_channels);
 
+/* Whether the thread has run its last pass and every loop image it was given is
+ * written: nothing reads the engine's memory any more. 0 on NULL. */
+int le_perf_drain_ended(le_perf_drain* drain);
+
 /* Signals the drain thread to run one final drain-and-flush pass — which
  * also seals every open part — and stop, then joins it and frees `drain`. `reason` is recorded in the final sidecar
  * flush's `stopped_early` field UNLESS the thread already self-stopped for

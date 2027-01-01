@@ -317,10 +317,9 @@ static void test_own_memory_counts_an_image_once(void) {
   mem_rig_close(e);
 }
 
-/* A performance that records gets a copy of what an Undo brings back. An image
- * needs none, whatever is free; the pieces an overdub made do. Without the
- * memory for them the loss is counted, and once more as the next Undo replaces
- * that image, which the performance still has nothing of. */
+/* What an Undo brings back is written for a performance from where it is
+ * (SEG-327), an image as well as the pieces an overdub made: it takes no memory,
+ * whatever is free. */
 static void test_own_memory_of_a_performance_copy(void) {
   printf("test_own_memory_of_a_performance_copy\n");
   static float was[OMEM_LEN], now[OMEM_LEN];
@@ -337,10 +336,8 @@ static void test_own_memory_of_a_performance_copy(void) {
       CHECK(le_engine_undo(e, 0) == LE_OK);
       mem_rig_run(e, 0.0f, 4096, NULL);
       CHECK(atomic_load_explicit(&e->a_perf_layer_overruns,
-                                 memory_order_relaxed) ==
-            (uint32_t)(room ? 0 : 1 + i));
-      CHECK((atomic_load(&e->perf.slot_image[0][omem_live(e)]) != 0) ==
-            (room || i == 1));
+                                 memory_order_relaxed) == 0u);
+      CHECK(atomic_load(&e->perf.slot_image[0][omem_live(e)]) != 0);
     }
     CHECK(t->undo_count == 0 && t->redo_count == 2);
     omem_export(e, now);

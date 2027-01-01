@@ -457,6 +457,11 @@ void le_perf_drain_set_write_budget_for_test(int64_t bytes);
  * surface. */
 void le_perf_drain_set_mid_cycle_hook_for_test(void (*fn)(void*), void* ctx);
 
+/* Runs `fn(ctx)` on the thread that writes loop images, before each block it
+ * reads of one (SEG-327): a test holds the writer there while an image is
+ * partly written. NULL (disabled) by default. */
+void le_perf_drain_set_image_hook_for_test(void (*fn)(void*), void* ctx);
+
 /* Replaces the drain's reading of its volume's free bytes (#1198): the next
  * reading returns `bytes` instead of asking the filesystem. A negative value
  * restores the real reading (the default), LE_PD_VOLUME_FREE_UNREADABLE makes

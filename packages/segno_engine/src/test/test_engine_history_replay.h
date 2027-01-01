@@ -477,10 +477,8 @@ static void test_history_staging_refusal_fails_stem_keeps_undo(void) {
      * without exhausting the manifest. */
     CHECK(le_layer_staging_ring_init(&e->perf.layer_staging_ring,
         e->perf.layer_staging_ring.buffer, 2) == 1);
-    le_staged_layer entry = {.channel = 1, .slot = 0, .frame = 0, .frame_count = 1, .lane_count = 1};
-    entry.lane_pcm[0] = malloc(sizeof(float)); CHECK(entry.lane_pcm[0] != NULL);
-    if (entry.lane_pcm[0]) entry.lane_pcm[0][0] = .5f;
-    CHECK(le_layer_staging_ring_push(&e->perf.layer_staging_ring, entry) == 1);
+    le_staged_layer entry = {.channel = 1, .slot = 0, .frame = 0, .frame_count = 1};
+    CHECK(perf_stage_image(e, entry, .5f) == 1);
     CHECK(le_engine_undo(e, 0) == LE_OK); /* layer Undo: A+B, staging refused */
     const int swap_at = frames;
     le_engine_process(e, output + frames++, &input, 1);
@@ -525,10 +523,8 @@ static void test_history_missing_image_and_manifest_full(void) {
       for (int i = 0; i < 5000 && !atomic_load(&gate.entered); ++i) test_sleep_ms(1);
       CHECK(atomic_load(&gate.entered));
       for (unsigned i = 0; i < LE_LAYER_STAGING_RING_CAPACITY - 1; ++i) {
-        le_staged_layer entry = {.channel = 1, .slot = 0, .frame = i, .frame_count = 1, .lane_count = 1};
-        entry.lane_pcm[0] = malloc(sizeof(float)); CHECK(entry.lane_pcm[0] != NULL);
-        if (entry.lane_pcm[0]) entry.lane_pcm[0][0] = .5f;
-        CHECK(le_layer_staging_ring_push(&e->perf.layer_staging_ring, entry) == 1);
+        le_staged_layer entry = {.channel = 1, .slot = 0, .frame = i, .frame_count = 1};
+        CHECK(perf_stage_image(e, entry, .5f) == 1);
       }
       atomic_store(&gate.release, 1);
       for (int i = 0; i < 5000 && atomic_load(&e->perf.layer_staging_ring.head) !=

@@ -12,6 +12,7 @@
  */
 #include "engine_memory.h"
 #include "engine_hold.h"
+#include "engine_image.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -352,7 +353,8 @@ static int64_t le_mem_left_over(le_engine* e, int32_t ch, int32_t slot) {
   for (int32_t l = 0; l < LE_MAX_LANES && !held; ++l) {
     held = t->lanes[l].pool[slot] != NULL;
   }
-  if (!held || le_mem_named(t, slot, 0, 0) || le_hold_keeps(e, ch, slot)) {
+  if (!held || le_mem_named(t, slot, 0, 0) || le_hold_keeps(e, ch, slot) ||
+      le_image_keeps(e, ch, slot) > 0) {
     return -1;
   }
   return le_mem_slot_bytes(e, ch, slot, load_i32(&t->lanes[0].a_len)) +
@@ -401,7 +403,8 @@ int32_t le_engine_release_loops(le_engine* engine) {
     }
   }
   if (!le_mem_quiet(engine)) return LE_ERR_NOT_READY;
-  int32_t rc = LE_OK;
+  /* What a performance still writes of them goes when it is written. */
+  int32_t rc = engine->perf.images != NULL ? LE_ERR_NOT_READY : LE_OK;
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];
     if (le_mem_track_busy(engine, c) || !le_mem_at_rest(engine, c)) {
@@ -484,11 +487,13 @@ static int32_t le_mem_redo_lost(const le_track* t, int32_t undo) {
 }
 
 /* Whether a step on pool slot [slot] can go now: the callback is through with
- * the slot, and with an EMPTY track's own buffer if it is that one. */
+ * the slot, and with an EMPTY track's own buffer if it is that one, and so is
+ * the file that is written of it: until then it would give nothing back. */
 static int le_mem_can_go(le_engine* e, int32_t ch, int32_t slot) {
   le_track* t = &e->tracks[ch];
   if (slot < 0) return 1; /* a Peel on Redo names none */
   if (!le_block_over(e, e->slot_ticket[ch][slot])) return 0;
+  if (le_image_keeps(e, ch, slot) > 0) return 0;
   return slot != load_i32(&t->lanes[0].a_live) ||
          load_i32(&t->a_state) != LE_TRACK_EMPTY || le_mem_at_rest(e, ch);
 }
@@ -700,7 +705,9 @@ static int32_t le_mem_ask_or_see(le_engine* e, int32_t ch, int64_t bytes,
     p = all;
   }
   if (!fits || !le_mem_plan_fit(e, &all, ch, left, whole, LE_MEM_OVERDUB)) {
-    return !quiet || p.waits || all.waits ? LE_ERR_NOT_READY : LE_ERR_CAPACITY;
+    return !quiet || p.waits || all.waits || le_image_gives_back(e)
+               ? LE_ERR_NOT_READY
+               : LE_ERR_CAPACITY;
   }
   if (would != NULL) {
     *would = p.bytes;

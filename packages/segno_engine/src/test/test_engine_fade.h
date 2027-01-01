@@ -985,10 +985,8 @@ static void test_fade_restore_staging_and_manifest_capacity(void) {
     // parked. The following real restoration must free its refused kind-1 copy.
     for (unsigned i = 0; i < capacity - 1; ++i) {
       le_staged_layer entry = {.channel = 1, .slot = 0, .frame = i,
-                              .frame_count = 1, .lane_count = 1};
-      entry.lane_pcm[0] = malloc(sizeof(float)); CHECK(entry.lane_pcm[0] != NULL);
-      if (entry.lane_pcm[0]) entry.lane_pcm[0][0] = .5f;
-      CHECK(le_layer_staging_ring_push(&e->perf.layer_staging_ring, entry) == 1);
+                              .frame_count = 1};
+      CHECK(perf_stage_image(e, entry, .5f) == 1);
     }
     CHECK(le_engine_undo(e, 0) == LE_OK);
     float input = 0, output = 0;

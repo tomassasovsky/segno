@@ -127,6 +127,12 @@ void le_pcp_read_boot_id(char* out, size_t cap);
 int le_pcp_writer_init(le_pcp_writer* w);
 void le_pcp_writer_free(le_pcp_writer* w);
 
+/* Makes `path`'s bytes durable, whichever descriptor wrote them: Linux syncs
+ * the inode, and on FAT and exFAT the sync also writes the file's directory
+ * entry and allocation. A file that is not there is not an error here (a
+ * part the progress names always exists; this keeps a racing test honest). */
+int le_pcp_sync_file(const char* path);
+
 /* Writes one checkpoint of `progress`: the syncs, then the next slot in
  * capture_dir and, with a mirror, the same slot there. Advances to the other
  * slot only once the take's own slot is written, so a failure never touches

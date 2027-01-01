@@ -627,7 +627,7 @@ static inline void le_slot_released(le_engine* e, int32_t ch, int32_t slot) {
 /* Publishes [slot] live with its staged image identity (#1143): `id` is the
  * perf.slot_image entry the callback will log when it first mixes the slot —
  * a nonzero staged id from le_stage_source_image, or 0 for a slot whose PCM
- * has no immutable copy in this capture (a session import), which the
+ * has no file in this capture (a session import), which the
  * callback logs as 323/0 so the stem fails truthfully.
  * Every control-side a_live publisher goes through here, so a stale entry
  * can never be read for a slot that was published without one. */

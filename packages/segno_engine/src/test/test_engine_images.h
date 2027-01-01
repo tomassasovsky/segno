@@ -1,0 +1,451 @@
+/* A performance's loop images are written from the engine's memory, by a thread
+ * of their own (SEG-327): whatever the player does while one is being written,
+ * and however far the writer is behind, the files hold what they would have. */
+
+#define IMG_LEN 10000 /* five blocks of the writer, on two lanes */
+
+static uint32_t g_img_rand;
+
+/* [frames] of noise on both inputs, with the control side's poll after every
+ * block. It runs ahead of the clock, so it lets the drain follow. */
+static void img_run(le_engine* e, int frames) {
+  float in[2 * 256], out[2 * 256];
+  for (; frames > 0; frames -= 256) {
+    const int n = frames < 256 ? frames : 256;
+    for (int i = 0; i < 2 * n; ++i) {
+      g_img_rand = g_img_rand * 1664525u + 1013904223u;
+      in[i] = (float)(g_img_rand >> 16) / 655360.0f;
+    }
+    const le_audio_ring* ring = &e->perf.master_ring;
+    while (e->perf.drain != NULL &&
+           ((atomic_load(&ring->tail) - atomic_load(&ring->head)) &
+            ring->mask) > ring->capacity / 2) {
+      test_sleep_ms(1);
+    }
+    le_engine_process(e, out, in, (uint32_t)n);
+    le_engine_drain_events(e);
+  }
+}
+
+static void img_press(le_engine* e, int32_t ch, int frames) {
+  int32_t rc = LE_ERR_NOT_READY;
+  for (int i = 0; i < 100 && rc == LE_ERR_NOT_READY; ++i) {
+    rc = le_engine_record(e, ch); /* or what came before is not settled yet */
+    if (rc == LE_ERR_NOT_READY) img_run(e, 256);
+  }
+  CHECK(rc == LE_OK);
+  img_run(e, frames);
+}
+
+static void* img_release(void* arg) {
+  test_sleep_ms(60);
+  atomic_store(&((image_gate*)arg)->release, 1);
+  return NULL;
+}
+
+/* A track of two lanes that plays IMG_LEN frames: recorded here, recorded with
+ * a heard image, or recorded at a rate of its own. */
+enum { IMG_PLAIN, IMG_HEARD, IMG_OWN, IMG_TAKES };
+
+static le_engine* img_rig(int take) {
+  g_img_rand = 327u;
+  le_test_heard_force = take == IMG_HEARD ? 2 : 0;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 2, 2, 4 * IMG_LEN) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  CHECK(le_engine_set_lane_count(e, 0, 2) == LE_OK);
+  drain(e);
+  if (take == IMG_OWN) {
+    enum { RECORDED = IMG_LEN / 2 };
+    static float pcm[2][RECORDED];
+    for (int l = 0; l < 2; ++l) {
+      for (int i = 0; i < RECORDED; ++i) {
+        pcm[l][i] = own_audio(0, l, 0, i, RECORDED);
+      }
+    }
+    le_own_source src = own_source(pcm[0], RECORDED, 24000, IMG_LEN);
+    src.lanes = 2;
+    src.pcm[1] = pcm[1];
+    CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+    CHECK(finalize_layer_history(e, 0, 0, 0, IMG_LEN) == LE_OK);
+    CHECK(le_engine_commit_session(e, 0, 0) == LE_OK);
+    drain(e);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    img_run(e, 512);
+  } else {
+    img_press(e, 0, IMG_LEN);
+    img_press(e, 0, 512);
+  }
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+  return e;
+}
+
+static void img_disarm(le_engine* e, image_gate* gate) {
+  pthread_t release;
+  const int held = gate != NULL && !atomic_load(&gate->release);
+  if (held) CHECK(pthread_create(&release, NULL, img_release, gate) == 0);
+  CHECK(le_perf_disarm(e) == LE_OK); /* waits for every file */
+  CHECK(e->perf.images == NULL);
+  for (int s = 0; s < LE_POOL_SLOTS; ++s) CHECK(e->tracks[0].held[s] == 0);
+  if (held) CHECK(pthread_join(release, NULL) == 0);
+  le_perf_drain_set_image_hook_for_test(NULL, NULL);
+}
+
+/* Everything that replaces a loop or a step, one after another, as fast as the
+ * callback follows. With [gate] the writer stands still somewhere in it. */
+static void img_play(int take, const char* dir, image_gate* gate) {
+  le_engine* e = img_rig(take);
+  if (gate != NULL) le_perf_drain_set_image_hook_for_test(image_hold, gate);
+  CHECK(perf_arm_dir(e, dir) == LE_OK);
+  img_run(e, 256);
+  img_press(e, 0, 3 * IMG_LEN + 700); /* three laps, and a part of one */
+  img_press(e, 0, IMG_LEN);
+  if (gate != NULL) CHECK(image_wait_held(gate));
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  img_run(e, 256);
+  img_press(e, 0, IMG_LEN / 2); /* over the loop that is being written */
+  img_press(e, 0, IMG_LEN);
+  for (int i = 0; i < 3; ++i) {
+    CHECK((i < 2 ? le_engine_undo(e, 0) : le_engine_redo(e, 0)) == LE_OK);
+    img_run(e, 256);
+  }
+  uint64_t id = 0;
+  CHECK(le_engine_edit_length(e, 0, 0, &id) == LE_OK);
+  img_run(e, 512);
+  img_press(e, 0, IMG_LEN / 2);
+  img_press(e, 0, 2 * IMG_LEN);
+  for (int i = 0; i < 2; ++i) { /* the overdub, then the edit */
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    img_run(e, 256);
+  }
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  img_run(e, 256);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  img_run(e, 256);
+  img_press(e, 0, IMG_LEN / 3);
+  img_press(e, 0, IMG_LEN);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  img_press(e, 0, IMG_LEN); /* a new take at once */
+  img_press(e, 0, 512);
+  img_press(e, 0, 2 * IMG_LEN);
+  img_press(e, 0, IMG_LEN);
+  img_press(e, 1, IMG_LEN); /* a second track, and a bounce over it */
+  img_press(e, 1, 512);
+  const le_mix_settings two = bb_lanes(1, 2);
+  CHECK(bb_bounce(e, bb_render(e, 1u), 1, &two) == LE_OK);
+  img_run(e, IMG_LEN);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  img_press(e, 0, IMG_LEN);
+  img_press(e, 0, 256);
+  CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+  img_disarm(e, gate);
+  le_engine_destroy(e);
+  le_test_heard_force = 0;
+}
+
+/* The images that the sidecar in [dir] lists and the master, one after another
+ * in [got]. Returns how many bytes they have. */
+static size_t img_files(const char* dir, unsigned char* got, size_t cap,
+                        int* files) {
+  static char json[1 << 20];
+  char path[900];
+  size_t at = 0;
+  snprintf(path, sizeof(path), "%s/performance.json", dir);
+  CHECK(read_file_for_test(path, json, sizeof(json)) > 0);
+  CHECK(strstr(json, "\"stopped_early\"") == NULL);
+  CHECK(strstr(json, "\"layers_dropped\"") == NULL);
+  *files = count_layer_entries_for_test(json);
+  char name[64];
+  for (int i = 0; i <= *files; ++i) {
+    if (i == *files) {
+      snprintf(name, sizeof(name), "master-001.wav");
+    } else {
+      CHECK(nth_layer_filename_for_test(json, i, name, sizeof(name)));
+    }
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    const int n = read_binary_file_for_test(path, got + at, cap - at);
+    CHECK(n > 0);
+    if (n > 0) at += (size_t)n;
+  }
+  CHECK(at < cap);
+  return at;
+}
+
+static void test_images_are_the_same_however_slow_the_writer(void) {
+  printf("test_images_are_the_same_however_slow_the_writer\n");
+  enum { CAP = 32 << 20 };
+  unsigned char* want = malloc(CAP);
+  unsigned char* got = malloc(CAP);
+  for (int take = 0; take < IMG_TAKES; ++take) {
+    char dir[700];
+    snprintf(dir, sizeof(dir), "%s", render_test_dir("images-free"));
+    img_play(take, dir, NULL);
+    int files = 0;
+    const size_t bytes = img_files(dir, want, CAP, &files);
+    printf("  take %d: %d images, %zu bytes\n", take, files, bytes);
+    CHECK(files > 15);
+    static const int passes[] = {0, 2, 7, 13, 22};
+    for (int k = 0; k < 5; ++k) {
+      image_gate gate = {.pass = passes[k]};
+      snprintf(dir, sizeof(dir), "%s", render_test_dir("images-held"));
+      img_play(take, dir, &gate);
+      int held_files = 0;
+      CHECK(img_files(dir, got, CAP, &held_files) == bytes);
+      CHECK(held_files == files);
+      CHECK(memcmp(want, got, bytes) == 0);
+    }
+  }
+  free(want);
+  free(got);
+}
+
+/* The take goes on for longer than the rings hold while an image stands still:
+ * nothing of it is lost, and Stop waits for the image. */
+static void test_images_do_not_hold_the_take_back(void) {
+  printf("test_images_do_not_hold_the_take_back\n");
+  le_engine* e = img_rig(IMG_PLAIN);
+  image_gate gate = {.pass = 1};
+  le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+  const char* dir = render_test_dir("images-behind");
+  CHECK(perf_arm_dir(e, dir) == LE_OK);
+  img_run(e, 256);
+  img_press(e, 0, 512);
+  img_press(e, 0, IMG_LEN);
+  CHECK(image_wait_held(&gate));
+  const int ring = 48000 * atomic_load(&e->a_perf_ring_seconds);
+  for (int i = 0; i < 6; ++i) { /* half of a ring at a time */
+    img_run(e, ring / 2);
+    CHECK(perf_wait_flushed(
+        dir, (unsigned long long)atomic_load(&e->a_perf_frames)));
+  }
+  CHECK(!atomic_load(&gate.release));
+  img_disarm(e, &gate);
+  CHECK(atomic_load(&e->a_perf_zero_filled_frames) == 0);
+  static unsigned char got[8 << 20];
+  int files = 0;
+  (void)img_files(dir, got, sizeof(got), &files);
+  CHECK(files >= 1);
+  le_engine_destroy(e);
+}
+
+/* More images wait than a track has slots. Each slot is given out again with
+ * other buffers, so Undo keeps its steps and nothing is copied or lost. */
+static void test_images_outnumber_the_slots(void) {
+  printf("test_images_outnumber_the_slots\n");
+  enum { PASSES = LE_POOL_SLOTS + 60 };
+  le_engine* e = make_configured_engine();
+  float out[64];
+  const char* dir = render_test_dir("images-many");
+  image_gate gate = {.pass = 0};
+  le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+  CHECK(perf_arm_dir(e, dir) == LE_OK);
+  drain(e);
+  record_base_loop(e, 1.0f);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  for (int pass = 0; pass < PASSES; ++pass) {
+    process_const(e, 0.5f, LOOP_N, out);
+    le_engine_drain_events(e);
+  }
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  settle_dub(e);
+  le_engine_drain_events(e);
+  CHECK(image_wait_held(&gate));
+  CHECK(e->tracks[0].undo_count > LE_POOL_SLOTS / 2);
+  check_content(e, 1.0f + 0.5f * PASSES);
+  CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+  img_disarm(e, &gate);
+  static char json[1 << 20];
+  char path[800], name[64];
+  snprintf(path, sizeof(path), "%s/performance.json", dir);
+  CHECK(read_file_for_test(path, json, sizeof(json)) > 0);
+  CHECK(count_layer_entries_for_test(json) >= PASSES);
+  for (int i = 0; i < PASSES; ++i) {
+    float pcm[LOOP_N];
+    CHECK(nth_layer_filename_for_test(json, i, name, sizeof(name)));
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    CHECK(read_binary_file_for_test(path, (unsigned char*)pcm, sizeof(pcm)) ==
+          sizeof(pcm));
+    for (int k = 0; k < LOOP_N; ++k) CHECK(pcm[k] == 1.0f + 0.5f * (float)i);
+  }
+  le_engine_destroy(e);
+}
+
+/* Record over the loop that is being written takes a copy of what is not
+ * written yet, and only then. Without the memory for it the image is lost and
+ * counted, its file goes, and the player gets the overdub all the same. */
+static void test_image_is_copied_before_the_callback_writes(void) {
+  printf("test_image_is_copied_before_the_callback_writes\n");
+  static float want[ASK_LEN], got[ASK_LEN];
+  for (int room = 0; room < 2; ++room) {
+    le_engine* e = ask_rig(0);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, .01f, ASK_DUB, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, ASK_LEN, NULL);
+    image_gate gate = {.pass = 2};
+    le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+    const char* dir = render_test_dir("images-copy");
+    CHECK(perf_arm_dir(e, dir) == LE_OK);
+    mem_rig_run(e, 0.0f, 1024, NULL);
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, 4096, NULL);
+    CHECK(image_wait_held(&gate));
+    CHECK(le_engine_export_track(e, 0, want, ASK_LEN) == ASK_LEN);
+    ask_full(e);
+    g_mem_budget += room * 2 * ASK_LEN * (int64_t)sizeof(float);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, .05f, ASK_DUB, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, ASK_LEN, NULL);
+    CHECK(atomic_load(&e->a_perf_layer_overruns) == (room ? 0u : 1u));
+    CHECK(le_engine_export_track(e, 0, got, ASK_LEN) == ASK_LEN);
+    CHECK(memcmp(want, got, sizeof(got)) != 0);
+    img_disarm(e, &gate);
+    static char json[65536];
+    char path[800], name[64] = "";
+    snprintf(path, sizeof(path), "%s/performance.json", dir);
+    CHECK(read_file_for_test(path, json, sizeof(json)) > 0);
+    /* The overdub's step, the loop at Stop, and what the Undo brought back. */
+    CHECK(count_layer_entries_for_test(json) == 2 + room);
+    CHECK((strstr(json, "\"layer_overruns\": 1") != NULL) == !room);
+    const char* at = strstr(json, "\"filename\": \"restore-0-");
+    CHECK((at != NULL) == room);
+    if (at != NULL) {
+      CHECK(sscanf(at + strlen("\"filename\": \""), "%63[^\"]", name) == 1);
+      snprintf(path, sizeof(path), "%s/%s", dir, name);
+      CHECK(read_binary_file_for_test(path, (unsigned char*)got,
+                                      sizeof(got)) == sizeof(got));
+      CHECK(memcmp(want, got, sizeof(got)) == 0);
+    }
+    mem_rig_close(e);
+  }
+}
+
+/* A Peel while the callback has still to take a Record press: the overdub goes
+ * over the image that the Peel brought back, which is written to its file as it
+ * came back. */
+static void test_image_under_a_record_on_its_way(void) {
+  printf("test_image_under_a_record_on_its_way\n");
+  static float want[ASK_LEN], got[ASK_LEN];
+  le_engine* e = ask_rig(0);
+  CHECK(le_engine_export_track(e, 0, want, ASK_LEN) == ASK_LEN);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, .01f, ASK_DUB, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, ASK_LEN, NULL);
+  image_gate gate = {.pass = 0};
+  le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+  const char* dir = render_test_dir("images-ahead");
+  CHECK(perf_arm_dir(e, dir) == LE_OK);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  CHECK(le_engine_peel(e, 0) == LE_OK);
+  mem_rig_run(e, .05f, ASK_DUB, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, ASK_LEN, NULL);
+  CHECK(le_engine_export_track(e, 0, got, ASK_LEN) == ASK_LEN);
+  CHECK(memcmp(want, got, sizeof(got)) != 0);
+  img_disarm(e, &gate);
+  char path[800];
+  snprintf(path, sizeof(path), "%s/restore-0-1.pcm", dir);
+  CHECK(read_binary_file_for_test(path, (unsigned char*)got, sizeof(got)) ==
+        sizeof(got));
+  CHECK(memcmp(want, got, sizeof(got)) == 0);
+  mem_rig_close(e);
+}
+
+/* What goes wrong on the drive while an image is written ends the take as
+ * WRITE_FAILED, and Stop comes back: a full drive, and one that was pulled.
+ * The loop plays on, and a new take starts at once. */
+static void test_image_write_failure_ends_the_take(void) {
+  printf("test_image_write_failure_ends_the_take\n");
+  for (int pulled = 0; pulled < 2; ++pulled) {
+    le_engine* e = img_rig(IMG_PLAIN);
+    image_gate gate = {.pass = pulled ? 0 : 1};
+    le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+    char dir[700], away[720];
+    snprintf(dir, sizeof(dir), "%s", render_test_dir("images-failed"));
+    snprintf(away, sizeof(away), "%s-away", dir);
+    CHECK(perf_arm_dir(e, dir) == LE_OK);
+    img_run(e, 256);
+    img_press(e, 0, 512);
+    if (pulled) { /* before the drain opens the image's file */
+      CHECK(rename(dir, away) == 0);
+    }
+    img_press(e, 0, IMG_LEN);
+    if (!pulled) {
+      CHECK(image_wait_held(&gate));
+      le_perf_drain_set_write_budget_for_test(0);
+    }
+    atomic_store(&gate.release, 1);
+    CHECK(poll_drain_self_stopped_for_test(e->perf.drain, 10000));
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.perf_stop_reason == LE_PERF_STOP_WRITE_FAILED);
+    CHECK(le_engine_undo(e, 0) == LE_OK); /* nothing is staged any more */
+    img_run(e, 256);
+    for (int i = 0; i < 2000 && e->perf.images != NULL; ++i) {
+      test_sleep_ms(1); /* until the drain's thread is over */
+      le_engine_drain_events(e);
+    }
+    CHECK(e->perf.images == NULL);
+    CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+    img_disarm(e, NULL);
+    le_perf_drain_set_write_budget_for_test(-1);
+    if (pulled) CHECK(rename(away, dir) == 0);
+    CHECK(perf_arm_dir(e, render_test_dir("images-after")) == LE_OK);
+    img_run(e, 256);
+    img_press(e, 0, 512);
+    img_press(e, 0, IMG_LEN);
+    img_disarm(e, NULL);
+    static unsigned char got[1 << 20];
+    int files = 0;
+    (void)img_files(render_test_dir("images-after"), got, sizeof(got), &files);
+    CHECK(files >= 1);
+    le_engine_destroy(e);
+  }
+}
+
+/* The engine is reconfigured, or destroyed, while an image is being written:
+ * both wait for the file, which is whole. */
+static void test_image_survives_the_engine(void) {
+  printf("test_image_survives_the_engine\n");
+  static unsigned char want[1 << 20], got[1 << 20];
+  size_t bytes = 0;
+  for (int how = 0; how < 3; ++how) { /* Stop, a device change, closing */
+    le_engine* e = img_rig(IMG_HEARD);
+    image_gate gate = {.pass = 2};
+    if (how > 0) le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+    const char* dir = render_test_dir("images-quit");
+    CHECK(perf_arm_dir(e, dir) == LE_OK);
+    img_run(e, 256);
+    img_press(e, 0, 512);
+    img_press(e, 0, IMG_LEN);
+    CHECK(le_engine_clear(e, 0) == LE_OK); /* frees what is being written */
+    img_run(e, 256);
+    pthread_t release;
+    if (how > 0) {
+      CHECK(image_wait_held(&gate));
+      CHECK(pthread_create(&release, NULL, img_release, &gate) == 0);
+    }
+    if (how == 0) img_disarm(e, NULL);
+    if (how == 1) CHECK(le_engine_configure(e, 44100, 2, 2, IMG_LEN) == LE_OK);
+    if (how < 2) CHECK(e->perf.images == NULL);
+    le_engine_destroy(e);
+    if (how > 0) CHECK(pthread_join(release, NULL) == 0);
+    le_perf_drain_set_image_hook_for_test(NULL, NULL);
+    le_test_heard_force = 0;
+    static char json[65536];
+    char path[800], name[64] = "";
+    snprintf(path, sizeof(path), "%s/performance.json", dir);
+    CHECK(read_file_for_test(path, json, sizeof(json)) > 0);
+    CHECK(count_layer_entries_for_test(json) >= 1);
+    CHECK(nth_layer_filename_for_test(json, 0, name, sizeof(name)));
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    const size_t n =
+        read_binary_file_for_test(path, how ? got : want, sizeof(want));
+    if (how == 0) bytes = n;
+    CHECK(n == bytes && n == (size_t)IMG_LEN * 6 * sizeof(float));
+    CHECK(how == 0 || memcmp(want, got, n) == 0);
+  }
+}
