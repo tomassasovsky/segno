@@ -652,26 +652,9 @@ void le_own_attached(le_engine* e, int32_t ch, int32_t slot, int32_t l,
 
 /* ---- the image (control thread, but for le_own_release) ---- */
 
-/* [frames] samples of [in], every [stride]th, and the first [tail] of them
- * again: a loop shorter than the tail repeats in it. */
-static float* le_own_copy(const float* in, int32_t frames, int32_t stride,
-                          int32_t tail) {
-  float* out = (float*)le_rt_alloc(((size_t)frames + (size_t)tail) *
-                                   sizeof(float));
-  if (out == NULL) return NULL;
-  if (stride == 1) {
-    memcpy(out, in, (size_t)frames * sizeof(float));
-  } else {
-    for (int32_t j = 0; j < frames; ++j) {
-      out[j] = in[(size_t)j * (size_t)stride];
-    }
-  }
-  for (int32_t j = 0; j < tail; ++j) out[(size_t)frames + j] = out[j];
-  return out;
-}
-
-struct le_own_image* le_own_make(le_engine* e, const le_own_source* src) {
-  const struct le_rate_table* table = le_own_table(e, src->rate);
+struct le_own_image* le_own_begin(le_engine* e, int32_t frames, int32_t rate,
+                                  int32_t len) {
+  const struct le_rate_table* table = le_own_table(e, rate);
   if (table == NULL) return NULL;
   if (e->own_rows == NULL) {
     e->own_rows = (struct le_own_row*)le_rt_alloc_prefaulted(
@@ -684,28 +667,64 @@ struct le_own_image* le_own_make(le_engine* e, const le_own_source* src) {
   if (img == NULL) return NULL;
   atomic_init(&img->refs, 1);
   img->id = ++e->own_next_id;
-  img->frames = src->frames;
-  img->len = src->len;
-  img->rate = src->rate;
-  for (int32_t l = 0; l < src->lanes; ++l) {
-    if (src->pcm[l] != NULL) img->lanes = l + 1;
-  }
+  img->frames = frames;
+  img->len = len;
+  img->rate = rate;
   img->table = table;
-  int ok = 1;
-  for (int32_t l = 0; l < src->lanes && ok; ++l) {
-    if (src->pcm[l] != NULL) {
-      img->pcm[l] = le_own_copy(src->pcm[l], src->frames, 1, table->taps);
-      ok = img->pcm[l] != NULL;
-    }
-    for (int p = 0; p < LE_HEARD_PLANES && ok && src->heard[l] != NULL; ++p) {
-      img->plane[p][l] = le_own_copy(src->heard[l] + p, src->frames,
-                                     LE_HEARD_PLANES, table->taps);
-      ok = img->plane[p][l] != NULL;
+  return img;
+}
+
+int le_own_add(struct le_own_image* img, int32_t l, int heard) {
+  const size_t bytes =
+      ((size_t)img->frames + (size_t)img->table->taps) * sizeof(float);
+  float* part[LE_HEARD_PLANES] = {NULL};
+  for (int p = 0; p < (heard ? LE_HEARD_PLANES : 1); ++p) {
+    part[p] = (float*)le_rt_alloc(bytes);
+    if (part[p] == NULL) {
+      while (--p >= 0) le_rt_free(part[p]);
+      return 0;
     }
   }
-  if (!ok) {
-    le_own_release(img);
-    return NULL;
+  if (heard) {
+    for (int p = 0; p < LE_HEARD_PLANES; ++p) img->plane[p][l] = part[p];
+  } else {
+    img->pcm[l] = part[0];
+    if (l >= img->lanes) img->lanes = l + 1;
+  }
+  return 1;
+}
+
+void le_own_put(struct le_own_image* img, int32_t l, int heard, int32_t at,
+                const float* pcm, int32_t n) {
+  const int count = heard ? LE_HEARD_PLANES : 1;
+  for (int p = 0; p < count; ++p) {
+    float* const out = heard ? img->plane[p][l] : img->pcm[l];
+    if (count == 1) {
+      memcpy(out + at, pcm, (size_t)n * sizeof(float));
+    } else {
+      for (int32_t j = 0; j < n; ++j) out[at + j] = pcm[count * j + p];
+    }
+    if (at + n < img->frames) continue;
+    /* The first frames again: a loop shorter than them repeats in them. */
+    for (int32_t j = 0; j < img->table->taps; ++j) {
+      out[(size_t)img->frames + j] = out[j];
+    }
+  }
+}
+
+struct le_own_image* le_own_make(le_engine* e, const le_own_source* src) {
+  struct le_own_image* img = le_own_begin(e, src->frames, src->rate, src->len);
+  if (img == NULL) return NULL;
+  for (int32_t l = 0; l < src->lanes; ++l) {
+    for (int heard = 0; heard < 2; ++heard) {
+      const float* pcm = heard ? src->heard[l] : src->pcm[l];
+      if (pcm == NULL) continue;
+      if (!le_own_add(img, l, heard)) {
+        le_own_release(img);
+        return NULL;
+      }
+      le_own_put(img, l, heard, 0, pcm, src->frames);
+    }
   }
   return img;
 }
@@ -808,6 +827,12 @@ int le_own_publish(le_engine* e, int32_t ch, int32_t slot,
   le_own_count_heard(e, ch, own, 1);
   le_own_list(e, ch, own);
   atomic_store_explicit(&e->own[ch][slot], own, memory_order_release);
+  return 1;
+}
+
+int le_own_stage(le_engine* e, int32_t ch, int32_t slot, int32_t l, int heard) {
+  if (!le_own_add(le_own_image_of(le_own_at(e, ch, slot)), l, heard)) return 0;
+  if (heard) le_heard_slots_add(e, &e->heard[ch][l], 1);
   return 1;
 }
 

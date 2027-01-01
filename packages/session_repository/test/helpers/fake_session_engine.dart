@@ -492,6 +492,7 @@ class FakeSessionEngine
     int lane,
     int ordinal, {
     required int frames,
+    RecordedRate? recordedAt,
     bool heard = false,
   }) => EngineResult.ok;
 
@@ -511,7 +512,8 @@ class FakeSessionEngine
   int? sessionRoom() => null;
 
   @override
-  int importBytes(int frames, {bool heard = false}) => 0;
+  int importBytes(int frames, {RecordedRate? recordedAt, bool heard = false}) =>
+      0;
 
   /// Each seeded image is its own content: the key is the PCM's identity.
   @override

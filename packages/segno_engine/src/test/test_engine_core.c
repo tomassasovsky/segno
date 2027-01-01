@@ -43284,6 +43284,8 @@ int main(void) {
   SHARD(test_session_load_in_blocks);
   SHARD(test_session_load_refusals);
   SHARD(test_session_load_torn);
+  SHARD(test_session_load_own_rate_in_blocks);
+  SHARD(test_session_load_own_rate_refusals);
   SHARD(test_session_release_loops);
   SHARD(test_session_release_checks);
   SHARD(test_session_room);

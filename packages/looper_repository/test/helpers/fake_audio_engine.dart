@@ -1964,6 +1964,7 @@ class FakeAudioEngine
     int lane,
     int ordinal, {
     required int frames,
+    RecordedRate? recordedAt,
     bool heard = false,
   }) {
     calls.add(heard ? 'beginLayerHeard' : 'beginLayer');
@@ -2011,7 +2012,8 @@ class FakeAudioEngine
 
   /// Four bytes a sample, without the engine's rounding.
   @override
-  int importBytes(int frames, {bool heard = false}) => frames * (heard ? 8 : 4);
+  int importBytes(int frames, {RecordedRate? recordedAt, bool heard = false}) =>
+      frames * (heard ? 8 : 4);
 
   /// If `> 0`, [releaseLoops] returns [EngineResult.notReady] this many times
   /// (decrementing), as while the audio thread still reads a cleared loop.

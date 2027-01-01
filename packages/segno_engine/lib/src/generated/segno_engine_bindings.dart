@@ -1387,6 +1387,47 @@ external int le_engine_hold_read(
   ffi.Pointer<ffi.Uint32> stamp,
 );
 
+/// le_engine_hold_read of such an image as it was recorded, sample for sample:
+/// `offset` and `frames` count recorded frames. LE_ERR_NOT_FOUND for any other
+/// image. Control thread.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Pointer<ffi.Uint32>,
+  )
+>()
+external int le_engine_hold_read_recorded(
+  ffi.Pointer<le_engine> engine,
+  int hold,
+  int lane,
+  int heard,
+  int offset,
+  int frames,
+  ffi.Pointer<ffi.Float> out,
+  ffi.Pointer<ffi.Uint32> stamp,
+);
+
+/// Whether a held image is still what a session recorded at another rate brought
+/// (le_engine_import_begin_own), with nothing recorded over it since: returns its
+/// recorded frames, and its rate in `rate`, for le_engine_hold_read_recorded. 0
+/// for any other image, which the device's rate says all about.
+/// LE_ERR_NOT_READY and LE_ERR_NOT_FOUND as le_engine_hold_read. Control
+/// thread.
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Pointer<ffi.Int32>)
+>()
+external int le_engine_hold_recorded(
+  ffi.Pointer<le_engine> engine,
+  int hold,
+  ffi.Pointer<ffi.Int32> rate,
+);
+
 /// Lets go of a hold. LE_ERR_INVALID for an id that is not held.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_hold_release(ffi.Pointer<le_engine> engine, int hold);
@@ -1438,13 +1479,55 @@ external int le_engine_import_begin(
   int frames,
 );
 
-/// The bytes one image of `frames` takes on one lane when it is imported
-/// (le_engine_import_begin), with `heard` those of its heard image. 0 for an
+/// le_engine_import_begin for an image that was recorded at another rate: `frames`
+/// frames at `rate` that stand for `len` frames of the device. It stays as it was
+/// recorded and is converted as it plays (SEG-288), so it takes the memory it
+/// took there, and a save gets it back unchanged (le_engine_hold_read_recorded).
+/// le_engine_finalize_history is given `len` for it. Every lane of an image has
+/// the same three, and lane 0's is whole before the next lane's begins.
+/// LE_ERR_INVALID also for an image at the device's rate and length, and
+/// LE_ERR_CAPACITY when the memory cannot be had. Control thread.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+  )
+>()
+external int le_engine_import_begin_own(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int lane,
+  int ordinal,
+  int heard,
+  int frames,
+  int rate,
+  int len,
+);
+
+/// The bytes one image of `frames` frames at `rate`, which stand for `len` of the
+/// device's, takes on one lane when it is imported (le_engine_import_begin,
+/// le_engine_import_begin_own), with `heard` those of its heard image. 0 for an
 /// invalid length.
-@ffi.Native<ffi.Int64 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
+@ffi.Native<
+  ffi.Int64 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+  )
+>()
 external int le_engine_import_bytes(
   ffi.Pointer<le_engine> engine,
   int frames,
+  int rate,
+  int len,
   int heard,
 );
 

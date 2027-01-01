@@ -31,6 +31,7 @@ mixin CopiedHolds implements SessionIo {
     int hold,
     int lane, {
     bool heard = false,
+    bool recorded = false,
     int offset = 0,
     Float32List? into,
   }) {
@@ -47,6 +48,9 @@ mixin CopiedHolds implements SessionIo {
     into.setRange(0, count, pcm, from);
     return HeldFrames(count ~/ channels, stamp: 1);
   }
+
+  @override
+  ({int frames, int hz})? heldRecording(int hold) => null;
 
   @override
   void releaseHold(int hold) {

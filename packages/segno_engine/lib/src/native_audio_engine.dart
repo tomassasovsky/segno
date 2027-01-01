@@ -28,6 +28,7 @@ import 'package:segno_engine/src/output_fx_snapshot.dart';
 import 'package:segno_engine/src/perf_target.dart';
 import 'package:segno_engine/src/performance_render_progress.dart';
 import 'package:segno_engine/src/plugin_descriptor.dart';
+import 'package:segno_engine/src/recorded_rate.dart';
 import 'package:segno_engine/src/selected_render.dart';
 import 'package:segno_engine/src/synth_catalogue.dart';
 import 'package:segno_engine/src/track_effect.dart';
@@ -1432,11 +1433,12 @@ class NativeAudioEngine implements AudioEngine {
     int lane,
     int ordinal, {
     required int frames,
+    RecordedRate? recordedAt,
     bool heard = false,
   }) {
     _checkAlive();
-    return EngineResult.fromCode(
-      le_engine_import_begin(
+    return EngineResult.fromCode(switch (recordedAt) {
+      null => le_engine_import_begin(
         _engine,
         channel,
         lane,
@@ -1444,7 +1446,17 @@ class NativeAudioEngine implements AudioEngine {
         heard ? 1 : 0,
         frames,
       ),
-    );
+      RecordedRate(:final hz, :final length) => le_engine_import_begin_own(
+        _engine,
+        channel,
+        lane,
+        ordinal,
+        heard ? 1 : 0,
+        frames,
+        hz,
+        length,
+      ),
+    });
   }
 
   @override
@@ -1493,9 +1505,15 @@ class NativeAudioEngine implements AudioEngine {
   static const _unknownRoom = 0x7fffffffffffffff;
 
   @override
-  int importBytes(int frames, {bool heard = false}) {
+  int importBytes(int frames, {RecordedRate? recordedAt, bool heard = false}) {
     _checkAlive();
-    return le_engine_import_bytes(_engine, frames, heard ? 1 : 0);
+    return le_engine_import_bytes(
+      _engine,
+      frames,
+      recordedAt?.hz ?? 0,
+      recordedAt?.length ?? frames,
+      heard ? 1 : 0,
+    );
   }
 
   @override
@@ -1534,6 +1552,7 @@ class NativeAudioEngine implements AudioEngine {
     int hold,
     int lane, {
     bool heard = false,
+    bool recorded = false,
     int offset = 0,
     Float32List? into,
   }) {
@@ -1542,7 +1561,10 @@ class NativeAudioEngine implements AudioEngine {
     final buf = samples == 0 ? nullptr : malloc<Float>(samples);
     final stamp = calloc<Uint32>();
     try {
-      final n = le_engine_hold_read(
+      final read = recorded
+          ? le_engine_hold_read_recorded
+          : le_engine_hold_read;
+      final n = read(
         _engine,
         hold,
         lane,
@@ -1561,13 +1583,33 @@ class NativeAudioEngine implements AudioEngine {
         );
       }
       if (into != null && n > 0) {
-        final read = heard ? 2 * n : n;
-        into.setRange(0, read, buf.asTypedList(read));
+        final count = heard ? 2 * n : n;
+        into.setRange(0, count, buf.asTypedList(count));
       }
       return HeldFrames(n, stamp: stamp.value);
     } finally {
       calloc.free(stamp);
       if (buf != nullptr) malloc.free(buf);
+    }
+  }
+
+  @override
+  ({int frames, int hz})? heldRecording(int hold) {
+    _checkAlive();
+    final rate = calloc<Int32>();
+    try {
+      final frames = le_engine_hold_recorded(_engine, hold, rate);
+      if (frames > 0) return (frames: frames, hz: rate.value);
+      if (frames == 0) return null;
+      if (frames == le_result.LE_ERR_NOT_READY.value ||
+          frames == le_result.LE_ERR_NOT_FOUND.value) {
+        throw const HeldImageGone();
+      }
+      throw StateError(
+        'hold $hold cannot be read: ${EngineResult.fromCode(frames).name}',
+      );
+    } finally {
+      calloc.free(rate);
     }
   }
 

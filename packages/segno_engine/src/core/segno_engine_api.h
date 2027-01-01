@@ -5117,6 +5117,22 @@ LE_EXPORT int32_t le_engine_hold_read(le_engine* engine, int32_t hold,
                                       int32_t offset, int32_t frames,
                                       float* out, uint32_t* stamp);
 
+/* Whether a held image is still what a session recorded at another rate brought
+ * (le_engine_import_begin_own), with nothing recorded over it since: returns its
+ * recorded frames, and its rate in `rate`, for le_engine_hold_read_recorded. 0
+ * for any other image, which the device's rate says all about.
+ * LE_ERR_NOT_READY and LE_ERR_NOT_FOUND as le_engine_hold_read. Control
+ * thread. */
+LE_EXPORT int32_t le_engine_hold_recorded(le_engine* engine, int32_t hold,
+                                          int32_t* rate);
+
+/* le_engine_hold_read of such an image as it was recorded, sample for sample:
+ * `offset` and `frames` count recorded frames. LE_ERR_NOT_FOUND for any other
+ * image. Control thread. */
+LE_EXPORT int32_t le_engine_hold_read_recorded(
+    le_engine* engine, int32_t hold, int32_t lane, int32_t heard,
+    int32_t offset, int32_t frames, float* out, uint32_t* stamp);
+
 /* Lets go of a hold. LE_ERR_INVALID for an id that is not held. */
 LE_EXPORT int32_t le_engine_hold_release(le_engine* engine, int32_t hold);
 
@@ -5172,6 +5188,19 @@ LE_EXPORT int32_t le_engine_import_begin(le_engine* engine, int32_t channel,
                                          int32_t lane, int32_t ordinal,
                                          int32_t heard, int32_t frames);
 
+/* le_engine_import_begin for an image that was recorded at another rate: `frames`
+ * frames at `rate` that stand for `len` frames of the device. It stays as it was
+ * recorded and is converted as it plays (SEG-288), so it takes the memory it
+ * took there, and a save gets it back unchanged (le_engine_hold_read_recorded).
+ * le_engine_finalize_history is given `len` for it. Every lane of an image has
+ * the same three, and lane 0's is whole before the next lane's begins.
+ * LE_ERR_INVALID also for an image at the device's rate and length, and
+ * LE_ERR_CAPACITY when the memory cannot be had. Control thread. */
+LE_EXPORT int32_t le_engine_import_begin_own(le_engine* engine, int32_t channel,
+                                             int32_t lane, int32_t ordinal,
+                                             int32_t heard, int32_t frames,
+                                             int32_t rate, int32_t len);
+
 /* The next `frames` frames of the image le_engine_import_begin staged last on
  * the lane: mono, or interleaved stereo for its `heard` image. LE_ERR_INVALID
  * for another image, for more than it still waits for, or once the track was
@@ -5195,10 +5224,12 @@ LE_EXPORT int32_t le_engine_release_loops(le_engine* engine);
  * uses on the way. Control thread. */
 LE_EXPORT int64_t le_engine_session_room(le_engine* engine);
 
-/* The bytes one image of `frames` takes on one lane when it is imported
- * (le_engine_import_begin), with `heard` those of its heard image. 0 for an
+/* The bytes one image of `frames` takes on one lane when it is imported, with
+ * `heard` those of its heard image: at the device's rate with `rate` 0
+ * (le_engine_import_begin), else as le_engine_import_begin_own has it. 0 for an
  * invalid length. */
 LE_EXPORT int64_t le_engine_import_bytes(le_engine* engine, int32_t frames,
+                                         int32_t rate, int32_t len,
                                          int32_t heard);
 
 /* Loads `frames` mono frames into track `channel`'s lane `lane` at image
