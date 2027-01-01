@@ -653,6 +653,12 @@ static void le_mem_carry_out(le_engine* e, const le_mem_plan* p) {
   if (e->mem_copying == 0) le_bounce_groups_settle(e);
 }
 
+int64_t le_mem_free_unused(le_engine* e, int64_t bytes) {
+  const int64_t left = le_mem_free(e);
+  return left >= bytes || le_mem_opening(e) ? left
+                                            : le_mem_sweep(e, bytes, left);
+}
+
 int le_mem_make_room(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who) {
   int64_t left = le_mem_free(e);
   if (left >= bytes) return 1;
