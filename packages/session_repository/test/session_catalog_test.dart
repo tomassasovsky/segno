@@ -8,6 +8,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart'
     hide AuditionStart, AuditionState, EngineResult, LooperMode, TempoSource;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 import 'package:wav_codec/wav_codec.dart';
 
 import 'helpers/bundle_files.dart';
@@ -629,7 +630,7 @@ void main() {
         // The renamed bundle still loads.
         final bundle = await repo().read(dir);
         expect(bundle.session.name, 'New name');
-        expect(bundle.laneStems[(0, 0)], hasLength(2));
+        expect((await stemsOf(bundle.laneStems))[(0, 0)], hasLength(2));
       },
     );
 

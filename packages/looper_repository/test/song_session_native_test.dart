@@ -49,7 +49,7 @@ void main() {
   SessionRigLane lane(int index, Float32List pcm, {bool muted = false}) =>
       SessionRigLane(
         lane: index,
-        layers: [pcm],
+        layers: [RecordedSamples(pcm)],
         volume: 1,
         muted: muted,
         outputMask: 1,
@@ -101,7 +101,7 @@ void main() {
             lanes: [
               SessionRigLane(
                 lane: 0,
-                layers: layers,
+                layers: [for (final pcm in layers) RecordedSamples(pcm)],
                 volume: 1,
                 muted: false,
                 outputMask: 1,

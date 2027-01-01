@@ -140,7 +140,7 @@ void main() {
         lanes: [
           SessionRigLane(
             lane: 0,
-            layers: [Float32List.fromList(pcm)],
+            layers: [RecordedSamples(Float32List.fromList(pcm))],
             volume: 1,
             muted: false,
             outputMask: 1,

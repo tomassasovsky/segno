@@ -20,6 +20,7 @@ import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/test_log.dart';
@@ -218,8 +219,9 @@ void main() {
         'back', () async {
       final id = await savedWithAudio();
       final audio = await audioOf(id);
-      final stems = (await sessions.read(await sessions.bundlePathOf(id)))
-          .laneStems;
+      final stems = await stemsOf(
+        (await sessions.read(await sessions.bundlePathOf(id))).laneStems,
+      );
       final mixdown = await mixdownOf(id);
       await clearAll();
 
@@ -241,13 +243,10 @@ void main() {
       // a Redo, as the Undo of a Clear all leaves it.
       final restored = await sessions.read(await sessions.bundlePathOf(id));
       expect(restored.session.tracks.map((t) => t.channel), [0, 1]);
-      expect(restored.laneStems.keys, stems.keys);
+      final now = await stemsOf(restored.laneStems);
+      expect(now.keys, stems.keys);
       for (final key in stems.keys) {
-        expect(
-          restored.laneStems[key]!.first,
-          stems[key]!.single,
-          reason: '$key',
-        );
+        expect(now[key]!.first, stems[key]!.single, reason: '$key');
       }
       expect(await audioOf(id), containsAll(audio));
       expect(await mixdownOf(id), mixdown);

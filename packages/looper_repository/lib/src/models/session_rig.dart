@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:audio_values/audio_values.dart';
 import 'package:looper_repository/src/models/fx_chain_envelope.dart';
 import 'package:looper_repository/src/models/input_monitor.dart';
@@ -48,17 +46,17 @@ class SessionRigLane {
   /// The lane's mono audio images, oldest undo → live → newest redo: one per
   /// [history] entry except redo-side Peel markers, plus the live image
   /// ([TrackHistory.imageCount]).
-  final List<Float32List> layers;
+  final List<RecordedAudio> layers;
 
   /// Each of [layers]' heard image (#1713), interleaved stereo and in the
-  /// same order, empty for an image without one; empty as a whole for a
+  /// same order, null for an image without one; empty as a whole for a
   /// lane with none. An image restored without one plays clean through the
   /// lane's chain.
-  final List<Float32List> heard;
+  final List<RecordedAudio?> heard;
 
-  /// The heard image of the image at [ordinal], empty when it has none.
-  Float32List heardAt(int ordinal) =>
-      ordinal < heard.length ? heard[ordinal] : Float32List(0);
+  /// The heard image of the image at [ordinal], null when it has none.
+  RecordedAudio? heardAt(int ordinal) =>
+      ordinal < heard.length ? heard[ordinal] : null;
 
   /// Playback gain in `0..LE_MAX_GAIN` (2.0, +6.02 dB headroom above unity).
   final double volume;
@@ -85,8 +83,8 @@ class SessionRigLane {
   /// Index into [layers] of the live (currently playing) buffer.
   int get liveIndex => undoCount;
 
-  /// The lane's live (currently playing) buffer.
-  Float32List get livePcm => layers[liveIndex];
+  /// The lane's live (currently playing) recording.
+  RecordedAudio get live => layers[liveIndex];
 }
 
 /// One track's restored lanes inside a [SessionRig].

@@ -1422,7 +1422,7 @@ void main() {
     expect(sourceImages[(0, 0)]!.pan, -.25);
     final pcm = Float32List.fromList([.125, -.375, .5]);
     audio
-      ..importLayer(0, 0, 0, pcm)
+      ..importTrackLane(0, 0, pcm)
       ..laneMute[(0, 0)] = true
       ..laneFxParam[(0, 0, 0, 0)] = .35
       ..calls.clear()

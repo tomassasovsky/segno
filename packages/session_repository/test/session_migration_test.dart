@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 
 import 'helpers/fake_session_engine.dart';
 
@@ -226,8 +227,8 @@ void main() {
         expect(lane10.muted, isTrue);
         final lane20 = session.tracks[2].lanes.single;
         expect((lane20.undoCount, lane20.redoCount), (2, 1));
-        expect(bundle.laneStems[(2, 0)], hasLength(4));
-        expect(bundle.laneStems[(0, 1)]![2], hasLength(2400));
+        expect((await stemsOf(bundle.laneStems))[(2, 0)], hasLength(4));
+        expect((await stemsOf(bundle.laneStems))[(0, 1)]![2], hasLength(2400));
 
         // FX: every chain string verbatim; the Master insert, which ran on the
         // summed tracks before monitoring joined, is the All tracks chain.
@@ -1145,7 +1146,10 @@ void main() {
         HistoryEntry(HistoryKind.length, start: 2400),
       ]);
       expect(
-        [for (final pcm in bundle.laneStems[(4, 0)]!) pcm.length],
+        [
+          for (final pcm in (await stemsOf(bundle.laneStems))[(4, 0)]!)
+            pcm.length,
+        ],
         [2400, 4800, 2400],
       );
       expect(bundle.session.trackNames, {0: 'Guitar', 4: 'Coro 2'});
@@ -1173,7 +1177,7 @@ void main() {
       expect(lanes[1].inputChannel, 1);
       expect(lanes[1].recordedInput, 3);
       // Each layer's heard image, empty for the one without (#1713).
-      final heard = bundle.heardStems[(0, 0)]!;
+      final heard = (await stemsOf(bundle.heardStems))[(0, 0)]!;
       expect(heard, hasLength(3));
       expect(heard[0], hasLength(4800));
       expect(heard[0].take(2), [0.0625, -0.0625]);
@@ -1720,7 +1724,10 @@ void main() {
       expect(lane.layers.single.file, 'track1.wav');
       expect((lane.volume, lane.muted, lane.outputMask), (0.5, true, 0x3));
       expect(lane.inputChannel, -1);
-      expect(bundle.laneStems[(1, 0)]!.single, hasLength(4800));
+      expect(
+        (await stemsOf(bundle.laneStems))[(1, 0)]!.single,
+        hasLength(4800),
+      );
     });
 
     for (final (name, version) in const [

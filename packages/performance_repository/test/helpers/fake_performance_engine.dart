@@ -311,23 +311,28 @@ class FakePerformanceEngine
       ordinal == 0 ? exportTrackLaneHeard(channel, lane) : Float32List(0);
 
   @override
-  EngineResult importLayerHeard(
-    int channel,
-    int lane,
-    int ordinal,
-    Float32List pcm,
-  ) => EngineResult.ok;
-
-  @override
   int trackAudioRev(int channel) => _tracks[channel].audioRev;
 
   @override
-  EngineResult importLayer(
+  EngineResult beginLayer(
+    int channel,
+    int lane,
+    int ordinal, {
+    required int frames,
+    bool heard = false,
+  }) => EngineResult.ok;
+
+  @override
+  EngineResult writeLayer(
     int channel,
     int lane,
     int ordinal,
-    Float32List pcm,
-  ) => EngineResult.ok;
+    Float32List pcm, {
+    bool heard = false,
+  }) => EngineResult.ok;
+
+  @override
+  EngineResult releaseLoops() => EngineResult.ok;
 
   @override
   TrackHistory exportHistory(int channel) => TrackHistory.none;

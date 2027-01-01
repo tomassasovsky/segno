@@ -257,6 +257,17 @@ final _laneSnapshot = EngineSnapshot(
   ]),
 );
 
+/// Four frames long, of which only two can be read.
+class _BrokenRecording extends RecordedAudio {
+  const new() : super(frames: 4);
+
+  @override
+  Stream<Float32List> blocks() async* {
+    yield Float32List.fromList([1, 2]);
+    throw const FormatException('ends early');
+  }
+}
+
 class _RefusingLaneMuteEngine extends FakeAudioEngine {
   bool refuseMute = false;
 
@@ -348,7 +359,7 @@ void main() {
               SessionRigLane(
                 lane: 0,
                 layers: [
-                  Float32List.fromList([.5, .5, .5, .5]),
+                  RecordedSamples(Float32List.fromList([.5, .5, .5, .5])),
                 ],
                 volume: 1,
                 muted: false,
@@ -7320,7 +7331,7 @@ void main() {
       lanes: [
         SessionRigLane(
           lane: 0,
-          layers: [pcm],
+          layers: [RecordedSamples(pcm)],
           volume: volume,
           muted: muted,
           outputMask: outputMask,
@@ -7532,7 +7543,7 @@ void main() {
           containsAllInOrder(<String>[
             'clear',
             'clear',
-            'importLayer',
+            'beginLayer',
             'finalizeHistory',
             'commitSession',
             'setLaneMute',
@@ -7628,6 +7639,88 @@ void main() {
       expect(replacements, isEmpty);
     });
 
+    test('frees the loops before it, once the engine is done with them, and '
+        'then loads (SEG-288)', () async {
+      engine
+        ..nextSnapshot = clearedSnapshot()
+        ..releaseNotReadyCountdown = 2;
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+      final pcm = Float32List.fromList([1, 2, 3, 4]);
+
+      await repo.applySession(
+        SessionRig(baseLengthFrames: 4, tracks: [rigTrack(0, pcm)]),
+        clearPollInterval: Duration.zero,
+      );
+
+      expect(
+        engine.calls.where((c) => c == 'releaseLoops' || c == 'beginLayer'),
+        ['releaseLoops', 'releaseLoops', 'releaseLoops', 'beginLayer'],
+      );
+      expect(engine.importedLayers[(0, 0, 0)], pcm);
+    });
+
+    test('loads also when the engine never gives the loops back '
+        '(SEG-288)', () async {
+      engine
+        ..nextSnapshot = clearedSnapshot()
+        ..releaseNotReadyCountdown = 100;
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+      final pcm = Float32List.fromList([1, 2, 3, 4]);
+
+      await repo.applySession(
+        SessionRig(baseLengthFrames: 4, tracks: [rigTrack(0, pcm)]),
+        clearPollInterval: Duration.zero,
+        clearPollAttempts: 3,
+      );
+
+      expect(engine.calls.where((c) => c == 'releaseLoops'), hasLength(3));
+      expect(engine.importedLayers[(0, 0, 0)], pcm);
+    });
+
+    test('a recording that ends early fails the load and leaves no track '
+        '(SEG-288)', () async {
+      engine.nextSnapshot = clearedSnapshot();
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+
+      await expectLater(
+        repo.applySession(
+          const SessionRig(
+            baseLengthFrames: 4,
+            tracks: [
+              SessionRigTrack(
+                fadeAmount: 1,
+                reversed: false,
+                channel: 0,
+                lanes: [
+                  SessionRigLane(
+                    lane: 0,
+                    layers: [_BrokenRecording()],
+                    volume: 1,
+                    muted: false,
+                    outputMask: 0x3,
+                    inputChannel: 0,
+                  ),
+                ],
+              ),
+            ],
+          ),
+          clearPollInterval: Duration.zero,
+        ),
+        throwsFormatException,
+      );
+
+      expect(engine.importedLayers, isEmpty);
+      expect(engine.calls, isNot(contains('finalizeHistory')));
+      expect(engine.calls, isNot(contains('commitSession')));
+      expect(
+        engine.calls.lastIndexOf('clear'),
+        greaterThan(engine.calls.indexOf('beginLayer')),
+      );
+    });
+
     test('an empty rig imports nothing and establishes no master', () async {
       engine.nextSnapshot = clearedSnapshot();
       final repo = buildRepo()..startEngine(const EngineConfig());
@@ -7638,7 +7731,7 @@ void main() {
         clearPollInterval: Duration.zero,
       );
 
-      expect(engine.calls, isNot(contains('importLayer')));
+      expect(engine.calls, isNot(contains('beginLayer')));
       expect(engine.calls, isNot(contains('commitSession')));
       expect(engine.committedBaseFrames, isNull);
     });
@@ -7927,7 +8020,7 @@ void main() {
       );
 
       final modeIndex = engine.calls.indexOf('setLooperMode');
-      final importIndex = engine.calls.indexOf('importLayer');
+      final importIndex = engine.calls.indexOf('beginLayer');
       expect(modeIndex, greaterThanOrEqualTo(0));
       expect(importIndex, greaterThanOrEqualTo(0));
       expect(modeIndex, lessThan(importIndex));
@@ -8489,7 +8582,7 @@ void main() {
                 lanes: [
                   SessionRigLane(
                     lane: 0,
-                    layers: [lane0],
+                    layers: [RecordedSamples(lane0)],
                     volume: 0.5,
                     muted: false,
                     outputMask: 0x1,
@@ -8497,7 +8590,7 @@ void main() {
                   ),
                   SessionRigLane(
                     lane: 1,
-                    layers: [lane1],
+                    layers: [RecordedSamples(lane1)],
                     volume: 0.25,
                     muted: true,
                     outputMask: 0x2,
@@ -8553,7 +8646,11 @@ void main() {
                 lanes: [
                   SessionRigLane(
                     lane: 0,
-                    layers: [undo0, live, redo0],
+                    layers: [
+                      RecordedSamples(undo0),
+                      RecordedSamples(live),
+                      RecordedSamples(redo0),
+                    ],
                     volume: 1,
                     muted: false,
                     outputMask: 0x3,
@@ -8598,8 +8695,8 @@ void main() {
                 lanes: [
                   SessionRigLane(
                     lane: 0,
-                    layers: [undo0, live],
-                    heard: [heard0, Float32List(0)],
+                    layers: [RecordedSamples(undo0), RecordedSamples(live)],
+                    heard: [RecordedSamples(heard0, channels: 2), null],
                     volume: 1,
                     muted: false,
                     outputMask: 0x3,
@@ -8617,9 +8714,9 @@ void main() {
 
         expect(engine.importedHeard, {(0, 0, 0): heard0});
         final imports = engine.calls
-            .where((c) => c == 'importLayer' || c == 'importLayerHeard')
+            .where((c) => c == 'beginLayer' || c == 'beginLayerHeard')
             .toList();
-        expect(imports, ['importLayer', 'importLayerHeard', 'importLayer']);
+        expect(imports, ['beginLayer', 'beginLayerHeard', 'beginLayer']);
       },
     );
 
@@ -8643,9 +8740,9 @@ void main() {
                 SessionRigLane(
                   lane: 0,
                   layers: [
-                    Float32List.fromList([1, 1]),
+                    RecordedSamples(Float32List.fromList([1, 1])),
                   ],
-                  heard: [heard],
+                  heard: [RecordedSamples(heard, channels: 2)],
                   volume: 1,
                   muted: false,
                   outputMask: 0x3,
@@ -8659,7 +8756,7 @@ void main() {
       );
 
       expect(engine.importedHeard, {(0, 0, 0): heard});
-      expect(engine.calls.where((c) => c == 'importLayerHeard'), hasLength(3));
+      expect(engine.calls.where((c) => c == 'beginLayerHeard'), hasLength(3));
     });
 
     test(
@@ -8686,7 +8783,11 @@ void main() {
                 lanes: [
                   SessionRigLane(
                     lane: 0,
-                    layers: [original, doubled, original],
+                    layers: [
+                      RecordedSamples(original),
+                      RecordedSamples(doubled),
+                      RecordedSamples(original),
+                    ],
                     volume: 1,
                     muted: false,
                     outputMask: 0x3,

@@ -11,6 +11,7 @@ import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/test_log.dart';
@@ -65,7 +66,7 @@ void main() {
       expect(saved.tracks.single.fadeAmount, closeTo(.75, 1e-6));
       final read = await sessions.read(directory.path);
       expect(read.session.tracks.single.fadeAmount, closeTo(.75, 1e-6));
-      expect(read.laneStems[(0, 0)]!.single, everyElement(.5));
+      expect(await samplesOf(read.laneStems[(0, 0)]!.single), everyElement(.5));
       engine.pump(frames: 8000);
       final fade = engine.snapshot().tracks[0].fade;
       expect(fade.amount, closeTo(.5, 1e-6));

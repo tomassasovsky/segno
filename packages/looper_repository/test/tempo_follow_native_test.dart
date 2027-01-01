@@ -172,7 +172,7 @@ void main() {
               lanes: [
                 SessionRigLane(
                   lane: 0,
-                  layers: [late],
+                  layers: [RecordedSamples(late)],
                   volume: 1,
                   muted: false,
                   outputMask: 1,
@@ -221,10 +221,12 @@ void main() {
             SessionRigLane(
               lane: 0,
               layers: [
-                Float32List.fromList(
-                  List.generate(
-                    frames,
-                    (i) => 0.25 * math.sin(2 * math.pi * 220 * i / _rate),
+                RecordedSamples(
+                  Float32List.fromList(
+                    List.generate(
+                      frames,
+                      (i) => 0.25 * math.sin(2 * math.pi * 220 * i / _rate),
+                    ),
                   ),
                 ),
               ],

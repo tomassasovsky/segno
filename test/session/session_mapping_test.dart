@@ -42,6 +42,7 @@ import 'package:segno_engine/segno_engine.dart'
     show EngineSnapshot, LaneSnapshot, TrackSnapshot;
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
@@ -194,7 +195,10 @@ void main() {
       expect(savedLane['balance'], closeTo(0.5, 1e-6));
 
       final bundle = await files.read(directory.path);
-      expect(bundle.laneStems[(0, 0)]!.single.first, closeTo(0.4, 1e-6));
+      expect(
+        (await samplesOf(bundle.laneStems[(0, 0)]!.single)).first,
+        closeTo(0.4, 1e-6),
+      );
       final rig = rigFromBundle(bundle);
       final recalledEngine = FakeAudioEngine()..nextSnapshot = empty;
       final recalled = LooperRepository(engine: recalledEngine)
@@ -661,10 +665,10 @@ void main() {
 
       final rig = rigFromBundle((
         session: read,
-        heardStems: const <(int, int), List<Float32List>>{},
-        laneStems: {
+        heardStems: const <(int, int), List<RecordedAudio>>{},
+        laneStems: <(int, int), List<RecordedAudio>>{
           (0, 0): [
-            Float32List.fromList([1, 1, 1, 1]),
+            RecordedSamples(Float32List.fromList([1, 1, 1, 1])),
           ],
         },
       ));
@@ -1008,9 +1012,9 @@ void main() {
             ],
           ),
         ]),
-        heardStems: const <(int, int), List<Float32List>>{},
-        laneStems: {
-          (0, 0): [pcm],
+        heardStems: const <(int, int), List<RecordedAudio>>{},
+        laneStems: <(int, int), List<RecordedAudio>>{
+          (0, 0): [RecordedSamples(pcm)],
         },
       ));
       final lane = rig.tracks.single.lanes.single;
@@ -1056,9 +1060,9 @@ void main() {
             ),
           ],
         ),
-        heardStems: const <(int, int), List<Float32List>>{},
-        laneStems: {
-          (0, 0): [pcm],
+        heardStems: const <(int, int), List<RecordedAudio>>{},
+        laneStems: <(int, int), List<RecordedAudio>>{
+          (0, 0): [RecordedSamples(pcm)],
         },
       );
 
@@ -1088,7 +1092,7 @@ void main() {
           overdubDecay: 40,
           loopBars: 7,
         ),
-        heardStems: const <(int, int), List<Float32List>>{},
+        heardStems: const <(int, int), List<RecordedAudio>>{},
         laneStems: const {},
       ));
 
@@ -1144,9 +1148,9 @@ void main() {
             ),
           ],
         ),
-        heardStems: const <(int, int), List<Float32List>>{},
-        laneStems: {
-          (0, 0): [pcm],
+        heardStems: const <(int, int), List<RecordedAudio>>{},
+        laneStems: <(int, int), List<RecordedAudio>>{
+          (0, 0): [RecordedSamples(pcm)],
         },
       ));
       expect(rig.recordedTempoBpm, 120);
@@ -1197,9 +1201,9 @@ void main() {
             ),
           ],
         ),
-        heardStems: const <(int, int), List<Float32List>>{},
-        laneStems: {
-          (1, 0): [Float32List(16)],
+        heardStems: const <(int, int), List<RecordedAudio>>{},
+        laneStems: <(int, int), List<RecordedAudio>>{
+          (1, 0): [RecordedSamples(Float32List(16))],
         },
       ));
       expect(rig.tracks.single.anchorLap, 2);
@@ -1216,7 +1220,7 @@ void main() {
           baseLengthFrames: 4,
           tracks: [],
         ),
-        heardStems: const <(int, int), List<Float32List>>{},
+        heardStems: const <(int, int), List<RecordedAudio>>{},
         laneStems: const {},
       ));
 
@@ -1248,7 +1252,7 @@ void main() {
             encoded: '',
           ),
         ),
-        heardStems: const <(int, int), List<Float32List>>{},
+        heardStems: const <(int, int), List<RecordedAudio>>{},
         laneStems: const {},
       ));
 
@@ -1268,7 +1272,7 @@ void main() {
               encoded: '',
             ),
           ),
-          heardStems: const <(int, int), List<Float32List>>{},
+          heardStems: const <(int, int), List<RecordedAudio>>{},
           laneStems: const {},
         )),
         throwsFormatException,
@@ -1314,9 +1318,9 @@ void main() {
             ),
           ],
         ),
-        heardStems: const <(int, int), List<Float32List>>{},
-        laneStems: {
-          (0, 0): [pcm],
+        heardStems: const <(int, int), List<RecordedAudio>>{},
+        laneStems: <(int, int), List<RecordedAudio>>{
+          (0, 0): [RecordedSamples(pcm)],
         },
       );
 
@@ -1365,9 +1369,9 @@ void main() {
             ),
           ],
         ),
-        heardStems: const <(int, int), List<Float32List>>{},
-        laneStems: {
-          (0, 0): [pcm],
+        heardStems: const <(int, int), List<RecordedAudio>>{},
+        laneStems: <(int, int), List<RecordedAudio>>{
+          (0, 0): [RecordedSamples(pcm)],
         },
       );
 
@@ -1386,7 +1390,7 @@ void main() {
       expect(loopFx.slotId, isNull);
     });
 
-    test('maps every lane that has decoded audio', () {
+    test('maps every lane that has a recording', () async {
       final l0 = Float32List.fromList([1, 1, 1, 1]);
       final l1 = Float32List.fromList([2, 2, 2, 2]);
       final bundle = (
@@ -1403,18 +1407,18 @@ void main() {
             ],
           ),
         ]),
-        heardStems: const <(int, int), List<Float32List>>{},
-        laneStems: {
-          (0, 0): [l0],
-          (0, 1): [l1],
+        heardStems: const <(int, int), List<RecordedAudio>>{},
+        laneStems: <(int, int), List<RecordedAudio>>{
+          (0, 0): [RecordedSamples(l0)],
+          (0, 1): [RecordedSamples(l1)],
         },
       );
 
       final rig = rigFromBundle(bundle);
       expect(rig.tracks, hasLength(1));
       expect(rig.tracks.single.lanes, hasLength(2));
-      expect(rig.tracks.single.lanes[0].livePcm, l0);
-      expect(rig.tracks.single.lanes[1].livePcm, l1);
+      expect(await samplesOf(rig.tracks.single.lanes[0].live), l0);
+      expect(await samplesOf(rig.tracks.single.lanes[1].live), l1);
     });
 
     test("carries each track's playback direction to the rig", () {
@@ -1431,10 +1435,10 @@ void main() {
               lanes: [lane(0, 'track${channel}_lane0_L0.wav')],
             ),
         ]),
-        heardStems: const <(int, int), List<Float32List>>{},
-        laneStems: {
-          (0, 0): [pcm],
-          (1, 0): [pcm],
+        heardStems: const <(int, int), List<RecordedAudio>>{},
+        laneStems: <(int, int), List<RecordedAudio>>{
+          (0, 0): [RecordedSamples(pcm)],
+          (1, 0): [RecordedSamples(pcm)],
         },
       );
       final rig = rigFromBundle(bundle);
@@ -1461,19 +1465,19 @@ void main() {
         layers: [for (final f in files) SessionLayer(file: f)],
       );
       final l0 = [
-        Float32List.fromList([1]),
-        Float32List.fromList([2]),
-        Float32List.fromList([3]),
+        RecordedSamples(Float32List.fromList([1])),
+        RecordedSamples(Float32List.fromList([2])),
+        RecordedSamples(Float32List.fromList([3])),
       ];
       final l1 = [
-        Float32List.fromList([4]),
-        Float32List.fromList([5]),
-        Float32List.fromList([6]),
+        RecordedSamples(Float32List.fromList([4])),
+        RecordedSamples(Float32List.fromList([5])),
+        RecordedSamples(Float32List.fromList([6])),
       ];
       final heard1 = [
-        Float32List(0),
-        Float32List.fromList([.5, -.5]),
-        Float32List(0),
+        null,
+        RecordedSamples(Float32List.fromList([.5, -.5]), channels: 2),
+        null,
       ];
       final bundle = (
         session: sessionWith([
@@ -1500,7 +1504,7 @@ void main() {
       expect(lanes[0].heard, isEmpty);
       expect(lanes[1].heard, heard1);
       expect(lanes[1].heardAt(1), heard1[1]);
-      expect(lanes[1].heardAt(0), isEmpty);
+      expect(lanes[1].heardAt(0), isNull);
       expect(lanes[0].layers, l0);
       expect(lanes[0].history, history);
       expect(lanes[0].undoCount, 1);
@@ -1508,7 +1512,7 @@ void main() {
       expect(lanes[0].liveIndex, 1);
       expect(lanes[1].layers, l1);
       expect(lanes[1].undoCount, 1);
-      expect(lanes[1].livePcm, l1[1]);
+      expect(lanes[1].live, l1[1]);
     });
 
     test('keeps settings for recorded, empty, and dropped-audio tracks', () {
@@ -1549,9 +1553,9 @@ void main() {
             ),
           ],
         ),
-        heardStems: const <(int, int), List<Float32List>>{},
-        laneStems: {
-          (0, 0): [pcm],
+        heardStems: const <(int, int), List<RecordedAudio>>{},
+        laneStems: <(int, int), List<RecordedAudio>>{
+          (0, 0): [RecordedSamples(pcm)],
         },
       );
       final rig = rigFromBundle(bundle);
@@ -1585,10 +1589,10 @@ void main() {
             ],
           ),
         ]),
-        // Lane 1 has no decoded audio.
-        heardStems: const <(int, int), List<Float32List>>{},
-        laneStems: {
-          (0, 0): [l0],
+        // Lane 1 has no recording.
+        heardStems: const <(int, int), List<RecordedAudio>>{},
+        laneStems: <(int, int), List<RecordedAudio>>{
+          (0, 0): [RecordedSamples(l0)],
         },
       );
 
@@ -1618,11 +1622,11 @@ void main() {
             lanes: [lane(0, 'track1_lane0_L0.wav')],
           ),
         ]),
-        // Only track 0's audio decoded.
-        heardStems: const <(int, int), List<Float32List>>{},
-        laneStems: {
+        // Only track 0 has recordings.
+        heardStems: const <(int, int), List<RecordedAudio>>{},
+        laneStems: <(int, int), List<RecordedAudio>>{
           (0, 0): [
-            Float32List.fromList([1, 1, 1, 1]),
+            RecordedSamples(Float32List.fromList([1, 1, 1, 1])),
           ],
         },
       );

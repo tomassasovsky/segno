@@ -1869,15 +1869,15 @@ class FakeAudioEngine
     return Float32List(0);
   }
 
-  /// Lane-0 live PCM passed to [importLayer], keyed by channel — kept for the
+  /// Lane-0 live PCM passed to [writeLayer], keyed by channel — kept for the
   /// single-lane assertions existing tests make.
   final Map<int, Float32List> importedTracks = {};
 
-  /// Live-buffer (ordinal 0) PCM passed to [importLayer], keyed by
+  /// Live-buffer (ordinal 0) PCM passed to [writeLayer], keyed by
   /// `(channel, lane)`. Sufficient for the single-layer restore assertions.
   final Map<(int, int), Float32List> importedLanes = {};
 
-  /// Every layer PCM passed to [importLayer], keyed by
+  /// Every layer PCM passed to [writeLayer], keyed by
   /// `(channel, lane, ordinal)`.
   final Map<(int, int, int), Float32List> importedLayers = {};
 
@@ -1887,7 +1887,7 @@ class FakeAudioEngine
   /// The image lengths passed to [finalizeHistory], keyed by channel.
   final Map<int, List<int>> finalizedLengths = {};
 
-  /// Result returned by [importLayer] once any [importFailCountdown] is spent.
+  /// Result returned by [beginLayer] once any [importFailCountdown] is spent.
   EngineResult importResult = EngineResult.ok;
 
   /// If `> 0`, the first import (lane 0, ordinal 0) returns
@@ -1922,8 +1922,10 @@ class FakeAudioEngine
   }
 
   @override
-  EngineResult importTrackLane(int channel, int lane, Float32List pcm) =>
-      importLayer(channel, lane, 0, pcm);
+  EngineResult importTrackLane(int channel, int lane, Float32List pcm) {
+    final begun = beginLayer(channel, lane, 0, frames: pcm.length);
+    return begun.isOk ? writeLayer(channel, lane, 0, pcm) : begun;
+  }
 
   @override
   int trackAudioRev(int channel) => 0;
@@ -1946,51 +1948,73 @@ class FakeAudioEngine
     return Float32List(0);
   }
 
-  /// Every heard image passed to [importLayerHeard], keyed by
+  /// Every heard image passed to [writeLayer], keyed by
   /// `(channel, lane, ordinal)`.
   final Map<(int, int, int), Float32List> importedHeard = {};
 
-  /// If `> 0`, [importLayerHeard] returns [EngineResult.notReady] this many
-  /// times (decrementing), as while a heard attach is in flight.
+  /// If `> 0`, [beginLayer] of a heard image returns [EngineResult.notReady]
+  /// this many times (decrementing), as while a heard attach is in flight.
   int importHeardNotReadyCountdown = 0;
 
+  final Map<(int, int, int, bool), List<double>> _imported = {};
+
   @override
-  EngineResult importLayerHeard(
+  EngineResult beginLayer(
     int channel,
     int lane,
-    int ordinal,
-    Float32List pcm,
-  ) {
-    calls.add('importLayerHeard');
-    if (importHeardNotReadyCountdown > 0) {
+    int ordinal, {
+    required int frames,
+    bool heard = false,
+  }) {
+    calls.add(heard ? 'beginLayerHeard' : 'beginLayer');
+    if (heard && importHeardNotReadyCountdown > 0) {
       importHeardNotReadyCountdown--;
       return EngineResult.notReady;
     }
-    if (importResult.isOk) importedHeard[(channel, lane, ordinal)] = pcm;
+    // Only the very first import (lane 0, ordinal 0) races the clear ack.
+    if (!heard && lane == 0 && ordinal == 0 && importFailCountdown > 0) {
+      importFailCountdown--;
+      return EngineResult.invalid;
+    }
+    if (importResult.isOk) _imported[(channel, lane, ordinal, heard)] = [];
     return importResult;
   }
 
   @override
-  EngineResult importLayer(
+  EngineResult writeLayer(
     int channel,
     int lane,
     int ordinal,
-    Float32List pcm,
-  ) {
-    calls.add('importLayer');
-    // Only the very first import (lane 0, ordinal 0) races the clear ack.
-    if (lane == 0 && ordinal == 0 && importFailCountdown > 0) {
-      importFailCountdown--;
-      return EngineResult.invalid;
+    Float32List pcm, {
+    bool heard = false,
+  }) {
+    final image = Float32List.fromList(
+      _imported[(channel, lane, ordinal, heard)]!..addAll(pcm),
+    );
+    if (heard) {
+      importedHeard[(channel, lane, ordinal)] = image;
+      return EngineResult.ok;
     }
-    if (importResult.isOk) {
-      importedLayers[(channel, lane, ordinal)] = pcm;
-      if (ordinal == 0) {
-        importedLanes[(channel, lane)] = pcm;
-        if (lane == 0) importedTracks[channel] = pcm;
-      }
+    importedLayers[(channel, lane, ordinal)] = image;
+    if (ordinal == 0) {
+      importedLanes[(channel, lane)] = image;
+      if (lane == 0) importedTracks[channel] = image;
     }
-    return importResult;
+    return EngineResult.ok;
+  }
+
+  /// If `> 0`, [releaseLoops] returns [EngineResult.notReady] this many times
+  /// (decrementing), as while the audio thread still reads a cleared loop.
+  int releaseNotReadyCountdown = 0;
+
+  @override
+  EngineResult releaseLoops() {
+    calls.add('releaseLoops');
+    if (releaseNotReadyCountdown > 0) {
+      releaseNotReadyCountdown--;
+      return EngineResult.notReady;
+    }
+    return EngineResult.ok;
   }
 
   @override
