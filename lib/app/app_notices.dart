@@ -114,7 +114,6 @@ abstract final class AppNoticeId {
   static const sessionKeptApart = 'sessionKeptApart';
   static const sessionAudioDropped = 'sessionAudioDropped';
   static const sessionAudioDroppedUndo = 'sessionAudioDropped_undo';
-  static const sessionOpenSetup = 'session_openSetup';
   static const performance = 'performance';
   static const looperMode = 'looperMode';
   static const loopSettings = 'loopSettings';

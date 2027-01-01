@@ -4,9 +4,9 @@ import 'package:audio_values/audio_values.dart';
 import 'package:looper_repository/src/engine_contract.dart';
 import 'package:looper_repository/src/models/session_rig.dart';
 
-/// The bytes an image of `frames` takes on one lane, with `heard` those of its
-/// heard image.
-typedef ImageBytes = int Function(int frames, {bool heard});
+/// The bytes `audio` takes as the image of one lane, with `heard` as its heard
+/// image.
+typedef ImageBytes = int Function(RecordedAudio audio, {bool heard});
 
 /// The bytes the loops of [tracks] take, without their Undo and Redo steps.
 int loopBytes(List<SessionRigTrack> tracks, ImageBytes bytesOf) => [
@@ -64,9 +64,9 @@ int _trackBytes(SessionRigTrack track, ImageBytes bytesOf) {
 int _stepBytes(SessionRigTrack track, int ordinal, ImageBytes bytesOf) {
   var bytes = 0;
   for (final lane in track.lanes) {
-    bytes += bytesOf(lane.layers[ordinal].frames);
+    bytes += bytesOf(lane.layers[ordinal]);
     if (lane.heardAt(ordinal) case final heard?) {
-      bytes += bytesOf(heard.frames, heard: true);
+      bytes += bytesOf(heard, heard: true);
     }
   }
   return bytes;

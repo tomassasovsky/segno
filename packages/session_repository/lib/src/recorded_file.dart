@@ -16,7 +16,21 @@ class RecordedFile extends RecordedAudio {
     required this.offset,
     required super.frames,
     super.channels,
+    super.sampleRate,
+    super.length,
   });
+
+  /// The recording where it is [length] frames long in its loop.
+  RecordedFile lasting(int length) => RecordedFile(
+    path,
+    track: track,
+    lane: lane,
+    offset: offset,
+    frames: frames,
+    channels: channels,
+    sampleRate: sampleRate,
+    length: length,
+  );
 
   /// The file.
   final String path;

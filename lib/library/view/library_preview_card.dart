@@ -306,7 +306,6 @@ class LibraryPreviewRefusals extends StatelessWidget {
         session.status != SessionStatus.failure || session.failedSessionId != id
         ? null
         : switch (session.error) {
-            SessionError.sampleRateMismatch => l10n.sessionErrorSampleRate,
             SessionError.unsupportedVersion =>
               l10n.sessionErrorUnsupportedVersion,
             SessionError.unconvertible => l10n.sessionErrorUnconvertible,
@@ -343,13 +342,11 @@ class LibraryPreviewRefusals extends StatelessWidget {
       LibraryListenRefusal.busy ||
       null => false,
     };
-    // A session this rig cannot take as it is (another rate, a newer
-    // Segno) or not yet (something else in flight) is a warning; one that
-    // did not load is red (#1562).
+    // A session this rig cannot take as it is (a newer Segno) or not yet
+    // (something else in flight) is a warning; one that did not load is red
+    // (#1562).
     final openFailed = switch (session.error) {
-      SessionError.sampleRateMismatch ||
-      SessionError.unsupportedVersion ||
-      SessionError.busy => false,
+      SessionError.unsupportedVersion || SessionError.busy => false,
       _ => true,
     };
     return Column(

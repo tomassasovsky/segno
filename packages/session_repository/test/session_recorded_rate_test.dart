@@ -8,6 +8,7 @@ import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:segno_engine/testing.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:session_repository/src/session_audio_files.dart';
+import 'package:session_repository/testing.dart';
 import 'package:wav_codec/wav_codec.dart';
 
 import 'helpers/bundle_files.dart';
@@ -225,6 +226,92 @@ void main() {
         Session.fromJson(manifest(copy)),
       ),
       isEmpty,
+    );
+  });
+
+  test('a session opens at another rate with its recordings as they were '
+      'made, and back at the first with its first lengths', () async {
+    final loop = ramp(700, 1);
+    final heard = ramp(1400, 20);
+    final first = FakeSessionEngine(sampleRate: 44100)
+      ..seedTrack(0, loop)
+      ..seedHeard(0, 0, [heard]);
+    final saved = await save(first);
+
+    final there = await repository(FakeSessionEngine(sampleRate: 96000))
+        .read(bundle());
+
+    final length = (700 * 96000 / 44100).round();
+    expect(there.session.sampleRate, 96000);
+    expect(there.session.baseLengthFrames, length);
+    expect(there.session.tracks.single.lengthFrames, length);
+    for (final (audio, samples) in [
+      (there.laneStems[(0, 0)]!.single, loop),
+      (there.heardStems[(0, 0)]!.single!, heard),
+    ]) {
+      expect(audio.sampleRate, 44100);
+      expect(audio.frames, 700);
+      expect(audio.length, length);
+      expect(await samplesOf(audio), samples);
+    }
+    final back = await repository(first).read(bundle());
+    expect(back.session, saved);
+    expect(back.laneStems[(0, 0)]!.single.length, 700);
+  });
+
+  test('a recording longer than any loop is refused, at the rate it was '
+      'recorded at', () async {
+    await save(FakeSessionEngine()..seedTrack(0, played));
+    final file = File('${bundle()}/${Session.manifestName}');
+    final json = manifest(bundle());
+    final layer =
+        ((((json['tracks'] as List).single as Map)['lanes'] as List).single
+                as Map)['layers']
+            as List;
+    (layer.single as Map<String, dynamic>)
+      ..['lengthFrames'] = 8
+      ..remove('audioId');
+    file.writeAsStringSync(jsonEncode(json));
+    // A second longer than the longest loop, at one frame a second.
+    File(layerPath(bundle())!).writeAsBytesSync(wav(Float32List(601), 1, 1));
+
+    await expectLater(
+      repository(FakeSessionEngine()).read(bundle()),
+      throwsA(
+        isA<SessionCorruptLayers>().having(
+          (e) => e.reason,
+          'reason',
+          contains('longer than any loop'),
+        ),
+      ),
+    );
+  });
+
+  test('lanes of one track whose recordings differ are refused', () async {
+    await save(
+      FakeSessionEngine()
+        ..seedTrack(0, played)
+        ..seedLane(0, 1, ramp(8, 6)),
+    );
+    final file = File('${bundle()}/${Session.manifestName}');
+    final json = manifest(bundle());
+    final lanes = ((json['tracks'] as List).single as Map)['lanes'] as List;
+    (((lanes.last as Map)['layers'] as List).single as Map<String, dynamic>)
+      ..['lengthFrames'] = 8
+      ..remove('audioId');
+    file.writeAsStringSync(jsonEncode(json));
+    File(layerPath(bundle(), lane: 1)!)
+        .writeAsBytesSync(wav(ramp(7, 6), 1, 44100));
+
+    await expectLater(
+      repository(FakeSessionEngine()).read(bundle()),
+      throwsA(
+        isA<SessionCorruptLayers>().having(
+          (e) => e.reason,
+          'reason',
+          contains('differ from lane 0'),
+        ),
+      ),
     );
   });
 }

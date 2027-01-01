@@ -81,6 +81,11 @@ _Static_assert(LE_PERF_LOG_RING_CAPACITY >
  * exactly (#1179 Part 4a M1): the MIDI clock plan's real-change threshold. */
 #define LE_TEMPO_SNAP_BPM 0.05f
 
+/* How far past the longest loop a retime may come out and still stop there: a
+ * frame of the slowest device rate is a little over two of the fastest, or over
+ * four at 192 kHz. */
+#define LE_RETIME_SLACK_FRAMES 5
+
 /* Per-track buffer pool size: one live buffer plus up to LE_POOL_SLOTS-1 undo/
  * redo layers (one per overdub pass). Buffers are allocated lazily, so memory
  * grows only as deep as the user actually overdubs; past the cap the oldest
@@ -5274,7 +5279,7 @@ static inline int le_tempo_held(le_engine* e) {
 int32_t le_tempo_follow_now(le_engine* e);
 
 /* The shared clock's length retimed from [len] to [bpm], or 0 when it would
- * leave 1..max_loop_frames. [ref_bpm] and [ref_len] are
+ * leave 1..max_loop_frames by more than a rounding. [ref_bpm] and [ref_len] are
  * the recorded reference; near it [bpm] becomes the recorded tempo. Reads
  * only published state otherwise, so either thread may ask. */
 static inline int32_t le_retime_length(le_engine* e, float* bpm,
@@ -5311,6 +5316,12 @@ static inline int32_t le_retime_length(le_engine* e, float* bpm,
     }
   }
   to = (to + whole - 1) / whole * whole;
+  /* A loop that was as long as can be at another device rate comes out a few
+   * frames longer here (SEG-288). */
+  const int64_t over = to - e->max_loop_frames;
+  if (over > 0 && over <= whole + LE_RETIME_SLACK_FRAMES) {
+    to = e->max_loop_frames / whole * whole;
+  }
   return to < 1 || to > e->max_loop_frames ? 0 : (int32_t)to;
 }
 

@@ -1126,14 +1126,11 @@ void main() {
         'version': Session.formatVersion,
       });
       expect(conversion.notes, isEmpty);
-      expect(
-        [
-          for (final track in bundle.session.tracks)
-            for (final lane in track.lanes)
-              for (final layer in lane.layers) layer.lengthFrames,
-        ],
-        everyElement(isNull),
-      );
+      expect([
+        for (final track in bundle.session.tracks)
+          for (final lane in track.lanes)
+            for (final layer in lane.layers) layer.lengthFrames,
+      ], everyElement(isNull));
     });
 
     test('the current schema opens with no conversion', () async {
@@ -1479,14 +1476,6 @@ void main() {
       final dir = copyFixture('v7_master_full');
       rewrite(dir, (m) => m['tempoBpm'] = 400);
       await expectRefused(dir, isA<SessionUnconvertible>());
-    });
-
-    test('recorded at another sample rate', () async {
-      await expectRefused(
-        copyFixture('v7_master_full'),
-        isA<SessionSampleRateMismatch>(),
-        engine: FakeSessionEngine(sampleRate: 44100),
-      );
     });
   });
 

@@ -44,6 +44,7 @@ import 'package:session_repository/src/session_audio_files.dart';
 import 'package:session_repository/src/session_controls.dart';
 import 'package:session_repository/src/session_exception.dart';
 import 'package:session_repository/src/session_id.dart';
+import 'package:session_repository/src/session_lengths.dart';
 import 'package:session_repository/src/session_migration.dart';
 import 'package:session_repository/src/session_name.dart';
 import 'package:session_repository/src/session_without_audio.dart';
@@ -3453,13 +3454,15 @@ class SessionRepository {
     return decodeSessionManifest(source, live: live);
   }
 
-  /// The recording in the layer [file] of the bundle [directory]; one that is
-  /// missing or damaged throws [SessionCorruptLayers].
+  /// The recording in the layer [file] of the bundle [directory], made at
+  /// [sampleRate] or else at the rate the file says; one that is missing or
+  /// damaged, or longer than any loop, throws [SessionCorruptLayers].
   Future<RecordedFile> _layerOf(
     String directory,
     String file, {
     required int channel,
     required int lane,
+    required int? sampleRate,
   }) async {
     Never corrupt(String reason) => throw SessionCorruptLayers(
       channel: channel,
@@ -3469,6 +3472,10 @@ class SessionRepository {
     try {
       final path = '$directory/$file';
       final wav = await WavCodec.readFloat32Format(File(path));
+      final rate = sampleRate ?? wav.sampleRate;
+      if (rate > 0 && wav.frames > rate * kMaxLoopSeconds) {
+        corrupt('longer than any loop, ${wav.frames} frames at $rate Hz');
+      }
       return RecordedFile(
         path,
         track: channel,
@@ -3476,6 +3483,7 @@ class SessionRepository {
         offset: wav.offset,
         frames: wav.frames,
         channels: wav.channels,
+        sampleRate: rate,
       );
     } on FileSystemException catch (error) {
       corrupt(error.message);
@@ -3492,11 +3500,10 @@ class SessionRepository {
   /// conversion back once the caller has loaded it. Every refusal leaves the
   /// bundle byte-identical.
   ///
-  /// The stems are raw PCM at the saved rate; loading them on a device running
-  /// a different rate would play the session back at the wrong pitch (there is
-  /// no resampling), so this refuses with [SessionSampleRateMismatch] rather
-  /// than decode something unusable. A session without audio can restore its
-  /// settings at any device sample rate.
+  /// On a device that runs at another rate than the session was saved at, the
+  /// session comes with its lengths at the device's ([sessionAtRate]), and
+  /// each recording as it was made, with its own rate and the length it has in
+  /// its loop (SEG-288).
   ///
   /// With [withoutTracks] only what the session sets up is read, as
   /// [Session.forNewLoop] leaves it, and no recording is looked at.
@@ -3509,7 +3516,7 @@ class SessionRepository {
         .readAsString();
     final decoded = await _decode(source, liveSettings);
     final conversion = decoded.conversion;
-    final session = withoutTracks
+    var session = withoutTracks
         ? decoded.session.forNewLoop(name: decoded.session.name)
         : decoded.session;
     try {
@@ -3522,17 +3529,6 @@ class SessionRepository {
       );
     }
 
-    final current = _engine.snapshot();
-    if (session.tracks.isNotEmpty &&
-        current.sampleRate > 0 &&
-        session.sampleRate > 0 &&
-        current.sampleRate != session.sampleRate) {
-      throw SessionSampleRateMismatch(
-        sessionRate: session.sampleRate,
-        deviceRate: current.sampleRate,
-      );
-    }
-
     // Every recording is checked before anything is read into the rig: one
     // that is not what was recorded is never played, nor saved over the
     // original's identity (SEG-58).
@@ -3540,19 +3536,24 @@ class SessionRepository {
     if (damaged.isNotEmpty) throw SessionAudioDamaged(damaged);
 
     // Every lane's layers in ordinal order (undo… live … redo).
-    final laneStems = <(int, int), List<RecordedAudio>>{};
-    final heardStems = <(int, int), List<RecordedAudio?>>{};
+    final laneStems = <(int, int), List<RecordedFile>>{};
+    final heardStems = <(int, int), List<RecordedFile?>>{};
+    final recorded = <SessionLayer, RecordedLength>{};
     for (final track in session.tracks) {
       List<int>? trackLengths;
+      List<RecordedLength>? trackRecorded;
       for (final lane in track.lanes) {
-        final layers = <RecordedAudio>[];
-        final heardLayers = <RecordedAudio?>[];
+        final layers = <RecordedFile>[];
+        final heardLayers = <RecordedFile?>[];
         for (final layer in lane.layers) {
           final clean = await _layerOf(
             directory,
             layer.file,
             channel: track.channel,
             lane: lane.lane,
+            sampleRate: layer.lengthFrames == null && session.sampleRate > 0
+                ? session.sampleRate
+                : null,
           );
           // The engine takes one channel for a lane.
           if (clean.channels != 1) {
@@ -3562,7 +3563,8 @@ class SessionRepository {
               reason: '${layer.file} is ${clean.channels} channels, not one',
             );
           }
-          layers.add(clean);
+          layers.add(clean.lasting(layer.lengthFrames ?? clean.frames));
+          recorded[layer] = (frames: clean.frames, rate: clean.sampleRate!);
           final heard = layer.heard;
           if (heard == null) {
             heardLayers.add(null);
@@ -3575,6 +3577,7 @@ class SessionRepository {
             heard,
             channel: track.channel,
             lane: lane.lane,
+            sampleRate: clean.sampleRate,
           );
           if (wav.channels != 2 || wav.frames != clean.frames) {
             throw SessionCorruptLayers(
@@ -3585,15 +3588,15 @@ class SessionRepository {
                   '${wav.frames} frames, not stereo beside ${clean.frames}',
             );
           }
-          heardLayers.add(wav);
+          heardLayers.add(wav.lasting(layers.last.length));
         }
         // Every image is as long as its lineage gives (#1168), and every
         // lane of the track carries the same lengths: refused here, before
         // the rig is cleared, as the engine's finalize would refuse it.
-        final lengths = [for (final layer in layers) layer.frames];
+        final lengths = [for (final layer in layers) layer.length];
         final reason =
             lane.history.lengthMalformation(lengths) ??
-            (trackLengths == null || _sameLengths(lengths, trackLengths)
+            (trackLengths == null || _same(lengths, trackLengths)
                 ? null
                 : 'image lengths $lengths differ from lane '
                       '${track.lanes.first.lane}');
@@ -3639,10 +3642,43 @@ class SessionRepository {
                 'base $base nor half of it',
           );
         }
+        // The engine keeps the lanes of an image as one, at one rate.
+        final made = [for (final layer in lane.layers) recorded[layer]!];
+        if (trackRecorded != null && !_same(made, trackRecorded)) {
+          throw SessionCorruptLayers(
+            channel: track.channel,
+            lane: lane.lane,
+            reason:
+                'recordings $made differ from lane ${track.lanes.first.lane}',
+          );
+        }
+        trackRecorded ??= made;
         trackLengths ??= lengths;
         laneStems[(track.channel, lane.lane)] = layers;
         if (heardLayers.any((layer) => layer != null)) {
           heardStems[(track.channel, lane.lane)] = heardLayers;
+        }
+      }
+    }
+    final rate = _engine.snapshot().sampleRate;
+    if (rate > 0 && session.sampleRate > 0 && session.tracks.isNotEmpty) {
+      session = sessionAtRate(
+        session,
+        rate,
+        recordedOf: (layer) => recorded[layer]!,
+      );
+      for (final track in session.tracks) {
+        for (final lane in track.lanes) {
+          for (final stems in [
+            laneStems[(track.channel, lane.lane)],
+            heardStems[(track.channel, lane.lane)],
+          ]) {
+            if (stems == null) continue;
+            for (final (i, layer) in lane.layers.indexed) {
+              final stem = stems[i];
+              stems[i] = stem?.lasting(layer.lengthFrames ?? stem.frames);
+            }
+          }
         }
       }
     }
@@ -4279,7 +4315,7 @@ class _Capture {
   }
 }
 
-bool _sameLengths(List<int> a, List<int> b) {
+bool _same<T>(List<T> a, List<T> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
     if (a[i] != b[i]) return false;

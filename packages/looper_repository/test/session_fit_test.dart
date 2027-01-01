@@ -6,7 +6,8 @@ import 'package:looper_repository/src/session_fit.dart';
 
 const _layer = HistoryEntry(HistoryKind.layer);
 
-int _bytes(int frames, {bool heard = false}) => frames * (heard ? 8 : 4);
+int _bytes(RecordedAudio audio, {bool heard = false}) =>
+    audio.frames * (heard ? 8 : 4);
 
 /// A track of [lanes] lanes whose images are 10 frames long and hold their
 /// ordinal.

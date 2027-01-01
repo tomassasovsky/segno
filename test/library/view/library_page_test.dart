@@ -610,7 +610,7 @@ void main() {
       states.add(
         SessionState(
           status: SessionStatus.failure,
-          error: SessionError.sampleRateMismatch,
+          error: SessionError.unsupportedVersion,
           failedSessionId: 's-gig',
           currentSessionId: 's-cur',
           sessions: _catalog,
@@ -620,7 +620,7 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const Key('library_open_refused')), findsOneWidget);
-      expect(find.text(l10n.sessionErrorSampleRate), findsOneWidget);
+      expect(find.text(l10n.sessionErrorUnsupportedVersion), findsOneWidget);
       // A press that did nothing: a warning (#1562).
       expect(
         tester
@@ -1730,7 +1730,7 @@ void main() {
     ) async {
       await failWith(
         tester,
-        SessionError.sampleRateMismatch,
+        SessionError.unsupportedVersion,
         failedSessionId: 's-gig',
       );
       expect(find.byKey(const Key('library_failure')), findsNothing);
