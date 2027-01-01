@@ -87,9 +87,8 @@ class SavedAudioNoSpace extends PerformanceException {
   String toString() => 'not enough space to save the audio';
 }
 
-/// The take in [dir] has no rendered stems, so
-/// `PerformanceRepository.writeDawProject` did not replace its project with
-/// one that has none.
+/// The take in [dir] lacks stems it should have, so what needs them was not
+/// made without them: its DAW project, or its DAW package.
 class StemsNotRendered implements Exception {
   /// Creates a [StemsNotRendered] for the take in [dir].
   const new(this.dir);
@@ -98,5 +97,5 @@ class StemsNotRendered implements Exception {
   final String dir;
 
   @override
-  String toString() => 'StemsNotRendered: $dir has no stems/stems.json';
+  String toString() => 'StemsNotRendered: $dir lacks stems';
 }

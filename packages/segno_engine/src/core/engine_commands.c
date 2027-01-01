@@ -1739,7 +1739,9 @@ static void le_handle_retired(le_engine* engine, const le_command* evt,
    * always safe. */
   const int32_t len = le_track_settled_len(t);
   if (len > 0) le_shrink_layer(engine, ch, evt->evt.slot, len);
-  if (t->undo_count < LE_POOL_SLOTS) {
+  /* A fade alone is no step: the one below it is the loop from before the lap
+   * it ends, so that step takes it away too (SEG-344). Its slot is free. */
+  if (evt->code != LE_EVT_FADE_RETIRED && t->undo_count < LE_POOL_SLOTS) {
     t->undo_stack[t->undo_count++] = le_hist_layer(evt->evt.slot);
     le_publish_undo_depth(t);
   }
@@ -1783,6 +1785,7 @@ static void le_handle_event(le_engine* engine, const le_command* evt,
                             int replenish) {
   switch (evt->code) {
     case LE_EVT_LAYER_RETIRED:
+    case LE_EVT_FADE_RETIRED:
       le_handle_retired(engine, evt, replenish);
       break;
     case LE_EVT_TAKE_CANCELLED:
@@ -2058,7 +2061,9 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
      * keeps whatever was written after the second (the same merge spare
      * starvation produces). */
     while (le_engine_reopen_layer(engine, ch)) {
-      const le_command synth = {.code = LE_EVT_LAYER_RETIRED,
+      const le_command synth = {.code = t->dub_retire_fade
+                                            ? LE_EVT_FADE_RETIRED
+                                            : LE_EVT_LAYER_RETIRED,
                                 .evt = {ch, t->dub_retire_slot,
                                         t->dub_gen_audio, t->dub_len,
                                         LE_RETIRE_UNLOGGED}};
@@ -2079,9 +2084,9 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
 }
 
 /* Zeroes every active lane's live buffer (control thread) before a fresh capture
- * over an existing master, so any unrecorded tail of a rounded-up multi-loop
- * length plays as silence. The track is EMPTY, so the audio thread is not
- * reading it. (Defining recordings — no master yet — use record_pos bounds and
+ * over another track's loop, recorded or still recording, so any unrecorded tail
+ * of a rounded-up multi-loop length plays as silence. The track is EMPTY, so the
+ * audio thread is not reading it. (Defining recordings use record_pos bounds and
  * need none.) */
 static void le_prepare_new_capture(le_engine* engine, le_track* t,
                                    uint32_t zeroed) {
@@ -3262,8 +3267,12 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       capture_has_master && le_transport_active(engine, channel);
   /* Whether a fresh take zeroes its live slots (le_prepare_new_capture
    * below): its heard image is zeroed with them, and the #1146 guard weighs
-   * the same verdict (#1713). */
-  engine->heard_zero = sound_arm || quantized_arm || capture_has_master;
+   * the same verdict (#1713). Only a take that defines the loop needs none.
+   * One that starts while another track still records the first loop does not
+   * define it, though there is no length yet: its press ends that loop, and
+   * the take is played out to whole loops past what it recorded (SEG-307). */
+  const int zero_live = sound_arm || quantized_arm || !redefine_grid;
+  engine->heard_zero = zero_live;
   /* Whether a fresh take starts with the next block: nothing to wait for, no
    * count-in either. */
   const int at_once = !sound_arm && !quantized_arm && !handoff_arm &&
@@ -3345,11 +3354,6 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
   if (st == LE_TRACK_EMPTY &&
       !(engine->armed[channel] && load_i32(&t->a_pending) &&
         (sound_arm || quantized_arm || handoff_arm))) {
-    /* Zeroing: every deferred arm, and an immediate start over a grid this
-     * capture does not redefine (has_master survives the internal clear). A
-     * Song handoff starts its take at the top of its own clock, like an
-     * immediate one. */
-    const int zero = sound_arm || quantized_arm || capture_has_master;
     int shadow = -1;
     int32_t shadow_frames = engine->max_loop_frames;
     if (le_capture_may_overdub(engine, channel, capture_has_master)) {
@@ -3373,7 +3377,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       }
     }
     if (((t->outstanding_count > 0 && !clear) ||
-         le_capture_prep_touches_pcm(engine, t, zero, shadow, shadow_frames,
+         le_capture_prep_touches_pcm(engine, t, zero_live, shadow, shadow_frames,
                                      image ? image->heard_mask : 0u)) &&
         !(load_i32(&t->a_state) == LE_TRACK_EMPTY &&
           t->empty_command <= atomic_load_explicit(&engine->a_commands_published,
@@ -3494,9 +3498,8 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
     engine->armed[channel] = 1;
     engine->armed_trigger[channel] = 3;
     if (st == LE_TRACK_EMPTY) {
-      le_begin_empty_capture(engine, channel, image != NULL,
-                             capture_has_master);
-      if (capture_has_master) le_prepare_new_capture(engine, t, zeroed_live);
+      le_begin_empty_capture(engine, channel, image != NULL, zero_live);
+      if (zero_live) le_prepare_new_capture(engine, t, zeroed_live);
     } else if (!image && st == LE_TRACK_STOPPED && len > 0) {
       le_begin_punch_in(engine, channel, 0);
     }
@@ -3616,8 +3619,8 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
     engine->armed[channel] = 0;
   }
   if (st == LE_TRACK_EMPTY) {
-    le_begin_empty_capture(engine, channel, image != NULL, has_master);
-    if (has_master) le_prepare_new_capture(engine, t, zeroed_live);
+    le_begin_empty_capture(engine, channel, image != NULL, zero_live);
+    if (zero_live) le_prepare_new_capture(engine, t, zeroed_live);
   }
   if ((st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED) && len > 0) {
     const int32_t prepared = le_admit_punch_in(engine, channel, image);

@@ -33,6 +33,7 @@ The plan, with the reasons for each choice, is
 
 There is no store version. You install the Android app from a file, and you
 build the iOS app yourself.
+[COMPANION_STORES.md](COMPANION_STORES.md) says how to make one.
 
 ## Install it on an Android device
 
@@ -258,8 +259,7 @@ CI uploads both sets as the `companion-screenshots` artifact.
 - Songs, words and stars stay on the device that made them. Two devices do not
   share them, and the console does not have them.
 - On iOS a downloaded take is part of the device's backup.
-- No Spanish speaker has checked the Spanish. The question iOS asks about the
-  local network is in English only.
+- No Spanish speaker has checked the Spanish.
 
 ## Checks still to do on the hardware
 

@@ -608,6 +608,7 @@ class _Drive extends StatelessWidget {
       switch (purpose) {
         ReadPurpose.presetScan => l10n.storagePurposePresetScan,
         ReadPurpose.audioCopy => l10n.storagePurposeAudioCopy,
+        ReadPurpose.audioList => l10n.storagePurposeAudioList,
       };
 
   static String _purposeWords(AppLocalizations l10n, WritePurpose purpose) =>
@@ -618,6 +619,7 @@ class _Drive extends StatelessWidget {
         WritePurpose.backup => l10n.storagePurposeBackup,
         WritePurpose.update => l10n.storagePurposeUpdate,
         WritePurpose.restore => l10n.storagePurposeRestore,
+        WritePurpose.audioImport => l10n.storagePurposeAudioImport,
       };
 }
 

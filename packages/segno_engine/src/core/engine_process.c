@@ -2154,6 +2154,7 @@ static void le_dub_arm(le_track* t, int32_t slot) {
   t->dub_slot = slot;
   t->dub_held = 0;
   t->dub_ended = 0;
+  t->dub_played = 0;
   t->dub_fold = 0;
   memset(t->dub_map, 0, le_dub_map_words(t->dub_len) * sizeof(uint32_t));
 }
@@ -3405,7 +3406,12 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
  * as one undo step. The next pass takes the pre-posted spare at once, also
  * while that is going on; what it writes is saved for both layers first. A pass
  * that ends while an earlier layer is still on its way cannot leave yet, and
- * the one after it merges into its layer. */
+ * the one after it merges into its layer.
+ *
+ * A punch-out at the lap's end fades out at the start of the next one. That
+ * fade is a pass too, since a recorded performance places what was heard by
+ * the passes, but it is no undo step: control files only its audio, and the
+ * lap's own step takes the fade away with the lap (SEG-344). */
 
 /* Whether [t] writes its live slot: it overdubs, or a punch-out's fade is
  * still running. */
@@ -3435,6 +3441,7 @@ static int le_dub_close(le_engine* e, le_track* t) {
   t->dub_map = t->dub_retire_map;
   t->dub_retire_map = map;
   t->dub_retire_slot = t->dub_slot;
+  t->dub_retire_fade = !t->dub_played && t->dub_fold <= 0;
   t->dub_retire_at = t->dub_held >= chunks ? chunks : 0;
   t->dub_slot = -1;
   t->dub_held = 0;
@@ -3552,7 +3559,8 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
  * parked for the next block — never blocked, never dropped. */
 static void le_dub_try_retire(le_engine* e, le_track* t, uint64_t frame) {
   if (!le_dub_whole(t) || t->seam_capture > 0) return;
-  const le_command evt = {.code = LE_EVT_LAYER_RETIRED,
+  const le_command evt = {.code = t->dub_retire_fade ? LE_EVT_FADE_RETIRED
+                                                     : LE_EVT_LAYER_RETIRED,
                           .evt = {(int32_t)(t - e->tracks), t->dub_retire_slot,
                                   t->dub_gen_audio, t->dub_len,
                                   e->perf.armed ? frame : LE_RETIRE_UNLOGGED}};
@@ -12577,6 +12585,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
     if (dub_writes) {
       wdub = le_dub_write_index(seg_base[t], trk_pos[t], tr->dub_offset,
                                 trk_len[t]);
+      if (st[t] == LE_TRACK_OVERDUBBING) tr->dub_played = 1;
       le_dub_guard(e, tr, wdub);
 #ifdef LE_MIX_OWN_TU
       /* Then what is written over is made of its image, where the loop is at a

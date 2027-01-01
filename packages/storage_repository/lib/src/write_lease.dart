@@ -27,10 +27,14 @@ enum WritePurpose {
 
   /// Copying a backup off the volume into the Library. A read hold, as
   /// [update].
-  restore;
+  restore,
+
+  /// Copying an audio file off the volume to load it into a track. A read
+  /// hold, as [update].
+  audioImport;
 
   /// Whether it only reads the volume, so a read-only one serves it.
-  bool get reads => this == update || this == restore;
+  bool get reads => this == update || this == restore || this == audioImport;
 }
 
 /// A write in progress on a destination: where it goes and what it is for.

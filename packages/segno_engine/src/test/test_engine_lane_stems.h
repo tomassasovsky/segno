@@ -334,7 +334,7 @@ static void test_lane_stems_match_live(void) {
                "\"wet\":\"stems/wet/track0-lane1.wav\"},"
                "{\"channel\":0,\"lane\":2,"
                "\"dry\":\"stems/dry/track0-lane2.wav\","
-               "\"wet\":\"stems/wet/track0-lane2.wav\"}],\"tracks\":[]}\n") == 0);
+               "\"wet\":\"stems/wet/track0-lane2.wav\"}],\"tracks\":[],\"renderer\":1}\n") == 0);
 
 done:
   for (int c = 0; c < LST_INPUTS; ++c) free(alone[c]);
@@ -492,7 +492,7 @@ static void test_lane_stems_index_without_tracks(void) {
   static char index[256];
   const size_t n = read_file_for_test(path, index, sizeof(index) - 1);
   index[n] = '\0';
-  CHECK(strcmp(index, "{\"version\":1,\"lanes\":[],\"tracks\":[]}\n") == 0);
+  CHECK(strcmp(index, "{\"version\":1,\"lanes\":[],\"tracks\":[],\"renderer\":1}\n") == 0);
   le_engine_destroy(e);
 }
 

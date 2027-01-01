@@ -427,6 +427,8 @@ class StorageRepository implements ActiveOperationSource {
   /// [StorageFailure.volumeLost] as soon as the volume goes away, even if
   /// [body] is still running; [body]'s own writes then fail on their own, so
   /// a body must stop at its first failure rather than recreate directories.
+  /// With a purpose that only reads ([WritePurpose.reads]) a read-only volume
+  /// serves it too.
   Future<T> withWriteLease<T>(
     StorageDestination target,
     WritePurpose purpose,
@@ -1072,6 +1074,60 @@ class StorageRepository implements ActiveOperationSource {
     return found;
   }
 
+  /// Folders a computer keeps on a drive for itself: what the player deleted
+  /// there is not offered.
+  static const _systemFolders = {r'$recycle.bin', 'system volume information'};
+
+  /// The paths of the audio files on removable volume [generation], in any
+  /// folder, whose names end in one of [extensions] (lowercase, with the
+  /// dot), sorted by file name.
+  ///
+  /// It reads under a [YieldingRead], so it never refuses an eject. A volume
+  /// that cannot be read, or that is ejected or pulled meanwhile, lists
+  /// nothing; a folder that cannot be read is left out. Names that start with
+  /// a dot, such as the `._` files macOS leaves beside each file, are skipped.
+  Future<List<String>> listAudioFiles(
+    int generation, {
+    required Set<String> extensions,
+  }) async {
+    final read = beginYieldingRead(generation, ReadPurpose.audioList);
+    if (read == null) return const [];
+    String name(String path) => path.substring(path.lastIndexOf('/') + 1);
+    final found = <String>[];
+    var mayBePulled = false;
+    try {
+      final folders = [Directory(_mountedPath(generation)!)];
+      while (folders.isNotEmpty && !read.isStopRequested) {
+        try {
+          final entries = folders.removeLast().list(followLinks: false);
+          await for (final entity in entries) {
+            if (read.isStopRequested) return const [];
+            final entry = name(entity.path).toLowerCase();
+            if (entry.startsWith('.')) continue;
+            if (entity is Directory && !_systemFolders.contains(entry)) {
+              folders.add(entity);
+            } else if (entity is File && extensions.any(entry.endsWith)) {
+              found.add(entity.path);
+            }
+          }
+        } on FileSystemException catch (e) {
+          mayBePulled |= _pulledDriveErrors.contains(e.osError?.errorCode);
+        }
+      }
+      // A pulled drive fails its reads before its record goes.
+      if (mayBePulled) {
+        await read.stopRequested.timeout(volumeLossGrace, onTimeout: () {});
+      }
+      if (read.isStopRequested) return const [];
+    } finally {
+      read.release();
+    }
+    return found..sort((a, b) {
+      final byName = name(a).toLowerCase().compareTo(name(b).toLowerCase());
+      return byName != 0 ? byName : a.compareTo(b);
+    });
+  }
+
   /// Copies the update package at [sourcePath], on removable volume
   /// [generation], into [stagingDirectory] on Internal, and returns the path
   /// written (#1270 Part 8).
@@ -1253,7 +1309,7 @@ class StorageRepository implements ActiveOperationSource {
     }
   }
 
-  // The errors a write meets when the drive under it is pulled.
+  // The errors a read or a write meets when the drive under it is pulled.
   static const _pulledDriveErrors = {
     2, // ENOENT: the mount point is gone
     5, // EIO

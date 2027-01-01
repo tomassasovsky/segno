@@ -549,6 +549,9 @@ typedef enum le_command_code {
                             * ended (#1713 part 3): its tail is rendered.
                             * evt arm: channel, slot (the live slot at the
                             * end), generation (le_heard_pass.gen). */
+  LE_EVT_FADE_RETIRED = 103, /* as LE_EVT_LAYER_RETIRED, for a pass that holds
+                              * a punch-out's fade and nothing else: no undo
+                              * step of its own (SEG-344). */
   LE_CMD_SET_FX_RECIPE = 77,
   LE_CMD_SET_RECORD_TIMING = 78, /* one complete timing vector and receipt */
   LE_CMD_STOP_RECORD_CONTROL = 79, /* cohort cancel or non-acquiring capture
