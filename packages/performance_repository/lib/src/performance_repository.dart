@@ -65,6 +65,8 @@ class PerformanceRepository {
   /// [_bootRecoveryRenderTimeout] bounds that wait (default
   /// [defaultBootRecoveryRenderTimeout]) so a wedged render can never park
   /// boot recovery — and [arm]'s render-poll refusal — forever.
+  /// [_owedRenderInterval] is the first wait before a render that gave way to
+  /// an opening session is tried again ([resumeRender]).
   ///
   /// [_storageIo] makes the engine's digest and directory sync, without an
   /// engine; it is called on a background isolate too, so it must be a
@@ -87,6 +89,7 @@ class PerformanceRepository {
     this._now = DateTime.now,
     this._bootRecoveryPollInterval = const Duration(milliseconds: 200),
     this._bootRecoveryRenderTimeout = defaultBootRecoveryRenderTimeout,
+    this._owedRenderInterval = const Duration(seconds: 5),
     this._reserveBytes,
     this._partBytes = RecordedPartWriter.defaultPartBytes,
     this._log,
@@ -98,6 +101,7 @@ class PerformanceRepository {
   final DateTime Function() _now;
   final Duration _bootRecoveryPollInterval;
   final Duration _bootRecoveryRenderTimeout;
+  final Duration _owedRenderInterval;
   final StorageIo Function() _storageIo;
   late final StorageIo _io = _storageIo();
   final int _partBytes;
@@ -519,6 +523,9 @@ class PerformanceRepository {
   /// none is held.
   int? _renderHeldAt;
 
+  /// The takes whose held render is owed until they have their stems.
+  final Set<String> _owed = {};
+
   /// Stops the render that runs, if one does, and has it let go of its memory,
   /// which the loops of a session that opens may need (SEG-288). To everyone
   /// else it runs on; [resumeRender] does it again from its start.
@@ -529,17 +536,52 @@ class PerformanceRepository {
     _renderHeldAt = progress.progressPercent;
   }
 
-  /// Begins what [holdRender] stopped again.
+  /// Begins what [holdRender] stopped again, until the take has its stems: with
+  /// the session open there may still be too little memory for them. Nothing is
+  /// begun when the render had ended before it could be stopped.
   void resumeRender() {
     final dir = _renderDir;
     if (_renderHeldAt == null || dir == null) return;
     _renderHeldAt = null;
-    final result = _engine.renderBegin(dir);
-    if (!result.isOk) _warn(dir, 'stems not rendered: ${result.name}');
+    if (stemsRendered(dir)) return;
+    _beginRender(dir);
+    if (_owed.add(dir)) unawaited(_renderOwed(dir));
   }
+
+  /// Renders the take in [dir] again, each time after a longer wait, until it
+  /// has its stems or is gone, or its render is cancelled.
+  Future<void> _renderOwed(String dir) async {
+    var wait = _owedRenderInterval;
+    while (true) {
+      while (!_disposed && _renderDir == dir && rendering) {
+        await Future<void>.delayed(_bootRecoveryPollInterval);
+      }
+      if (_disposed ||
+          !_owed.contains(dir) ||
+          !_isDirectory(dir) ||
+          stemsRendered(dir)) {
+        break;
+      }
+      _warn(dir, 'stems not rendered yet: tried again in ${wait.inSeconds} s');
+      await Future<void>.delayed(wait);
+      if (wait < _owedRenderLongest) wait *= 2;
+      if (!_disposed &&
+          _owed.contains(dir) &&
+          _armedDir == null &&
+          !_armInFlight &&
+          armBusy == null &&
+          !stemsRendered(dir)) {
+        _beginRender(dir);
+      }
+    }
+    _owed.remove(dir);
+  }
+
+  static const Duration _owedRenderLongest = Duration(minutes: 5);
 
   void _cancelRender() {
     _renderHeldAt = null;
+    _owed.remove(_renderDir);
     _engine.renderCancel();
   }
 

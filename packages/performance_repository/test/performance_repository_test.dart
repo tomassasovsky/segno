@@ -4672,6 +4672,97 @@ void main() {
         expect(repo.rendering, isFalse);
       });
 
+      group('and owed its stems after that', () {
+        late PerformanceRepository owing;
+
+        setUp(() {
+          owing = PerformanceRepository(
+            bootId: () => '',
+            storageIo: fakeStorageIo,
+            engine: engine,
+            exportsRoot: () async => '${tempDir.path}/exports',
+            now: () => clock,
+            guards: GuardRegistry(),
+            bootRecoveryPollInterval: const Duration(milliseconds: 1),
+            owedRenderInterval: const Duration(milliseconds: 2),
+          );
+          addTearDown(owing.dispose);
+          engine.renderProgressAfterBegin = running;
+        });
+
+        Future<void> settle() =>
+            Future<void>.delayed(const Duration(milliseconds: 60));
+
+        test('is rendered again until it has them, and has none of them '
+            'before', () async {
+          final rendered = owing.renderStems(dir, poll: Duration.zero);
+          owing.holdRender();
+          expect(owing.stemsRendered(dir), isFalse);
+
+          // Still too little memory: the render does not start.
+          engine.renderBeginResult = le.EngineResult.device;
+          owing.resumeRender();
+          expect(await rendered, isFalse);
+          expect(owing.stemsRendered(dir), isFalse);
+
+          // It starts, and loses a stem.
+          engine.renderBeginResult = le.EngineResult.ok;
+          await settle();
+          expect(owing.renderingTake, dir);
+          writeIndex('{"lanes":[],"partial":true}');
+          expect(owing.stemsRendered(dir), isFalse);
+          final begun = engine.renderBeginCalls;
+          engine.renderProgress = PerformanceRenderProgress.empty;
+          await settle();
+          expect(engine.renderBeginCalls, begun + 1);
+          expect(engine.lastRenderCaptureDir, dir);
+
+          writeIndex();
+          engine.renderProgress = PerformanceRenderProgress.empty;
+          await settle();
+          expect(owing.stemsRendered(dir), isTrue);
+          expect(engine.renderBeginCalls, begun + 1);
+        });
+
+        test('is not when it had them before it could be stopped', () async {
+          unawaited(owing.renderStems(dir, poll: Duration.zero));
+          owing.holdRender();
+          writeIndex();
+          owing.resumeRender();
+          await settle();
+          expect(engine.renderBeginCalls, 1);
+          expect(owing.rendering, isFalse);
+        });
+
+        test('is not once its render was cancelled', () async {
+          var cancelled = false;
+          final rendered = owing.renderStems(
+            dir,
+            poll: Duration.zero,
+            cancelled: () => cancelled,
+          );
+          owing
+            ..holdRender()
+            ..resumeRender();
+          cancelled = true;
+          expect(await rendered, isFalse);
+          final begun = engine.renderBeginCalls;
+          await settle();
+          expect(engine.renderBeginCalls, begun);
+        });
+
+        test('is not once the take is gone', () async {
+          unawaited(owing.renderStems(dir, poll: Duration.zero));
+          owing.holdRender();
+          engine.renderBeginResult = le.EngineResult.device;
+          owing.resumeRender();
+          Directory(dir).deleteSync(recursive: true);
+          final begun = engine.renderBeginCalls;
+          await settle();
+          expect(engine.renderBeginCalls, lessThanOrEqualTo(begun + 1));
+        });
+      });
+
       test('does nothing with no render', () {
         repo
           ..holdRender()
