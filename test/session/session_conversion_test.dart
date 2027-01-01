@@ -127,6 +127,7 @@ void main() {
     'v31_loop_quantize',
     'v32_note_effects',
     'v33_layers',
+    'v34_recorded_rates',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
@@ -144,7 +145,7 @@ void main() {
       );
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v33') ? isNull : isNotNull,
+        name.startsWith('v34') ? isNull : isNotNull,
       );
     });
   }

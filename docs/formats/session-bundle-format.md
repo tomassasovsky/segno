@@ -4,7 +4,7 @@
 
 A saved session is a directory (a `.segno` **bundle**) holding a JSON manifest,
 one WAV per audio layer, and a flattened mixdown. This document describes the
-current **v33** schema. Decode accepts the current schema only (see
+current **v34** schema. Decode accepts the current schema only (see
 [Versioning](#versioning)).
 
 Related: the performance-capture path stores retiring layers with its own
@@ -23,6 +23,7 @@ sessions/
     audio/                # every recording, named by the SHA-256 of its samples
       <hex>.wav           # a layer: mono 32-bit-float WAV
       <hex>_stereo.wav    # v19: a layer's heard image, stereo 32-bit float
+      <hex>_44100.wav     # v34: a layer recorded at another rate than the session's
       ...
   setlists.json           # the setlists, and the set being played
   <folder>/               # a directory with no manifest: one level of folders
@@ -118,6 +119,7 @@ says what its file must hold:
 | `encoding` | `f32`, little-endian IEEE float32 |
 | `heard` | v19: the heard image's WAV, when it has one |
 | `heardAudio` | the same five identity keys for `heard`, with `channels` `2` |
+| `lengthFrames` | v34: how long the layer is at the session's rate, when it was recorded at another one (`sampleRate`, `frames`) |
 
 A file holds the recording only when all of them match; its name says
 nothing. A layer without a whole, well-formed identity is **unverified**: it
@@ -281,7 +283,7 @@ Note what is *not* here: there are no per-flag manifest fields, and no per-flag
 settings keys either. Every enable bit and every slot id lives inside the one
 string per chain.
 
-## Manifest schema (v33)
+## Manifest schema (v34)
 
 ```jsonc
 {
@@ -510,7 +512,7 @@ and no pairs, and applies that.
 
 ## Versioning
 
-Writing is always the current version (v33). `Session.fromJson` accepts the
+Writing is always the current version (v34). `Session.fromJson` accepts the
 current version only: any other `version` fails with
 `SessionUnsupportedVersion`, and a non-integer `version` with a
 `FormatException`. Inside the current schema, fields that `toJson` omits at
@@ -690,3 +692,5 @@ envelope):
 - **v33** — An instrument's `midi` block says whether it is a `layer`: played
   whichever instrument the keyboard plays (SEG-308). In an older bundle none
   is, so the keyboard plays its instruments one at a time.
+- **v34** — A layer may have been recorded at another rate than the session's
+  (`lengthFrames`, SEG-288). In an older bundle none was.
