@@ -80,7 +80,7 @@ int le_heard_match(le_engine* e, int32_t ch, int32_t l, int32_t slot, int want,
 
 /* The live slot of every active lane of [ch] matched to [mask] (lane l wants
  * an image when bit l is set) for a fresh capture. [zero]: the capture zeroes
- * its clean live slots (one over a master, or deferred); the image's planes
+ * its clean live slots (one over another loop, or deferred); the image's planes
  * are then replaced by zeroed ones, from the lane's heard zero spare when it
  * has one. A defining capture (no master) keeps cap-sized planes as they are,
  * as it keeps its clean slot: it writes from frame 0 and never reads past
