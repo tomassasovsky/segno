@@ -2109,7 +2109,6 @@ class SessionCubit({
   }
 
   static SessionError _classify(SessionException error) => switch (error) {
-    SessionSampleRateMismatch() => SessionError.sampleRateMismatch,
     SessionUnsupportedVersion() => SessionError.unsupportedVersion,
     SessionUnconvertible() => SessionError.unconvertible,
     SessionNameCollision(folder: true) => SessionError.folderNameCollision,

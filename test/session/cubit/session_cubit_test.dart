@@ -573,21 +573,6 @@ void main() {
     );
 
     blocTest<SessionCubit, SessionState>(
-      'open classifies a sample-rate mismatch',
-      setUp: () => stubRead(
-        const SessionSampleRateMismatch(sessionRate: 44100, deviceRate: 48000),
-      ),
-      build: build,
-      act: (cubit) => cubit.open('X'),
-      expect: () => [
-        const SessionState(status: SessionStatus.working),
-        isA<SessionState>()
-            .having((s) => s.status, 'status', SessionStatus.failure)
-            .having((s) => s.error, 'error', SessionError.sampleRateMismatch),
-      ],
-    );
-
-    blocTest<SessionCubit, SessionState>(
       'open rejects a newer version without replacing the open rig',
       setUp: () =>
           stubRead(const SessionUnsupportedVersion(version: 13, supported: 12)),
@@ -669,9 +654,9 @@ void main() {
         SessionError.unknown,
       ),
       (
-        'is at another rate',
-        const SessionSampleRateMismatch(sessionRate: 44100, deviceRate: 48000),
-        SessionError.sampleRateMismatch,
+        'is from a newer version',
+        const SessionUnsupportedVersion(version: 13, supported: 12),
+        SessionError.unsupportedVersion,
       ),
     ]) {
       test('a copy that $what is deleted, and asks for nothing '
@@ -2272,10 +2257,7 @@ void main() {
             liveSettings: any(named: 'liveSettings'),
           ),
         ).thenThrow(
-          const SessionSampleRateMismatch(
-            sessionRate: 44100,
-            deviceRate: 48000,
-          ),
+          const SessionUnsupportedVersion(version: 13, supported: 12),
         );
         final cubit = build();
         addTearDown(cubit.close);
@@ -2295,7 +2277,7 @@ void main() {
         await cubit.open('B');
 
         expect(cubit.state.status, SessionStatus.failure);
-        expect(cubit.state.error, SessionError.sampleRateMismatch);
+        expect(cubit.state.error, SessionError.unsupportedVersion);
         expect(cubit.state.currentSessionId, isNull);
         verifyNoSave();
         verifyNever(() => looper.cancelArm(channel: any(named: 'channel')));

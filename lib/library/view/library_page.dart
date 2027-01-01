@@ -580,7 +580,6 @@ LibraryFailure? libraryFailureOf(SessionState state) {
     SessionError.bootPersistence => null,
     // The stage's own Undo failed; the stage says so.
     SessionError.audioNotRestored => null,
-    SessionError.sampleRateMismatch ||
     SessionError.unsupportedVersion ||
     SessionError.unconvertible ||
     SessionError.audioDamaged ||
