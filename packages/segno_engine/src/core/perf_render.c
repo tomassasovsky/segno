@@ -1389,12 +1389,12 @@ static int le_pr_render_source(const le_pr_track_build* b,
     out[1] = rendered;
     channels = 2;
   }
-  return le_stretch_render_loop_planar(
-             in, channels, last->image_len, out_len, sample_rate,
-             (float)semitones, 8000.0f / (float)sample_rate, 1,
-             LE_CACHE_SOURCE_SEED,
-             sample_rate * LE_CACHE_SOURCE_FOLD_MS / 1000,
-             out) == LE_STRETCH_OK;
+  const int result = le_stretch_render_loop_planar(
+      in, channels, last->image_len, out_len, sample_rate, (float)semitones,
+      8000.0f / (float)sample_rate, 1, LE_CACHE_SOURCE_SEED,
+      sample_rate * LE_CACHE_SOURCE_FOLD_MS / 1000, out);
+  if (result == LE_STRETCH_ERR_ALLOC) le_pr_starved(NULL);
+  return result == LE_STRETCH_OK;
 }
 
 /* A sounding-pitch fact (LE_PLOG_TRANSPOSE, #1179 Part 3a): the material
@@ -3969,6 +3969,7 @@ typedef struct le_pr_stem_file {
   int made;  /* this render's stem is at `path`, or an earlier one's that is
               * the same */
   int there; /* a whole stem is, an older renderer's too (le_pr_stem_find) */
+  int unread; /* what is there cannot be read now, so it may be a whole one */
   char path[LE_PR_FULL_PATH_MAX];
   char part[LE_PR_FULL_PATH_MAX + 8];
 } le_pr_stem_file;
@@ -4007,6 +4008,16 @@ static int le_pr_stem_seal(le_pr_stem_file* s) {
   return 1;
 }
 
+/* Whether a file is at [path] that the drive does not let it read. */
+static int le_pr_stem_unread(const char* path) {
+  FILE* f = fopen(path, "rb");
+  if (f == NULL) return errno != ENOENT;
+  (void)fgetc(f);
+  const int unread = ferror(f);
+  fclose(f);
+  return unread;
+}
+
 /* Whether a whole stem is at [path], of the take's rate and length. */
 static int le_pr_stem_whole(const char* path, const le_pr_manifest* m,
                             int32_t channels) {
@@ -4037,11 +4048,12 @@ static void le_pr_stem_find(le_pr_stem_file* s, const char* path,
                             int same) {
   s->there = s->made || le_pr_stem_whole(path, m, channels);
   s->made = s->there && (s->made || same);
+  s->unread = !s->there && le_pr_stem_unread(path);
 }
 
 /* Removes what is at [path] when it is no stem of the take. */
 static void le_pr_stem_settle(const le_pr_stem_file* s, const char* path) {
-  if (!s->there) remove(path);
+  if (!s->there && !s->unread) remove(path);
 }
 
 /* Which of a track's lanes the callback mixes (#1824): those below its
@@ -4359,6 +4371,7 @@ static void le_pr_heard_close(le_pr_heard_run* h) {
 typedef struct le_pr_stem_index {
   int32_t renderer; /* the number of the render that wrote them; 0: unknown */
   int partial;
+  int final;
 } le_pr_stem_index;
 
 static le_pr_stem_index le_pr_read_stem_index(const char* capture_dir) {
@@ -4370,6 +4383,7 @@ static le_pr_stem_index le_pr_read_stem_index(const char* capture_dir) {
       LE_OK) {
     index.renderer = (int32_t)le_json_number(le_json_get(root, "renderer"), 0);
     index.partial = le_json_bool(le_json_get(root, "partial"), 0);
+    index.final = le_json_bool(le_json_get(root, "final"), 0);
   }
   free(arena.nodes);
   free(text);
@@ -4408,9 +4422,10 @@ static int le_pr_write_stem_index(const char* capture_dir,
     const le_pr_channel_run* c = &runs[i];
     const le_pr_stem_file* dry = &c->dry_file;
     const le_pr_stem_file* wet = &c->wet_file;
-    if (!dry->made || !wet->made) {
+    /* The master lacks one that is gone, its earlier stems there or not. */
+    if (!dry->made || !wet->made || c->gone) {
       partial = 1;
-      final &= c->gone;
+      final &= c->gone && !dry->unread && !wet->unread;
     }
     older |= dry->there > dry->made || wet->there > wet->made;
     if (!dry->there && !wet->there) continue;
@@ -4433,7 +4448,7 @@ static int le_pr_write_stem_index(const char* capture_dir,
     const le_pr_heard_run* h = &heard[i];
     if (h->wanted && !h->file.made) {
       partial = 1;
-      final &= h->gone;
+      final &= h->gone && !h->file.unread;
     }
     older |= h->file.there > h->file.made;
     if (!h->file.there) continue;
@@ -5125,8 +5140,13 @@ static void le_pr_worker_main(void* arg) {
     /* An output chain that could not be set up fails the master from the
      * start: it is not rendered only to be thrown away. */
     if (master != NULL && master->ok && master_fits) {
-      le_pr_stem_open(&master_file, master_path, manifest.sample_rate,
-                      master_channels);
+      /* An earlier one stays when a lane is gone, which it may hold, and when
+       * the render brings other stems: none is written without a lane that
+       * another render can bring. */
+      int keep_master = kept && !earlier.final;
+      for (int i = 0; i < run_count; ++i) keep_master |= same && runs[i].gone;
+      le_pr_stem_begin(&master_file, master_path, &manifest, master_channels,
+                       keep_master);
     }
 
     int cancelled = 0;

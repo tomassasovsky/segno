@@ -319,6 +319,22 @@ static void test_perf_render_runs_through_reconfigure(void) {
   render_memory_clean(dir);
 }
 
+/* Writes 0.9 into channel 0 at the last of [frames] of the stem at [rel], to
+ * see whether a later render writes the stem again. */
+static void render_memory_mark(const char* dir, const char* rel,
+                               uint64_t frames, int channels) {
+  char path[760];
+  snprintf(path, sizeof(path), "%s/%s", dir, rel);
+  const float mark = 0.9f;
+  FILE* f = fopen(path, "r+b");
+  CHECK(f != NULL);
+  if (f == NULL) return;
+  CHECK(fseek(f, (long)(44 + (frames - 1) * sizeof(float) * (uint64_t)channels),
+              SEEK_SET) == 0);
+  CHECK(fwrite(&mark, sizeof(mark), 1, f) == 1);
+  CHECK(fclose(f) == 0);
+}
+
 static void render_memory_index(const char* dir, char* index, size_t size) {
   char path[700];
   snprintf(path, sizeof(path), "%s/stems/stems.json", dir);
@@ -405,4 +421,76 @@ static void test_perf_render_rerender_keeps_what_it_cannot_write(void) {
   CHECK(strcmp(index, whole) == 0);
   le_engine_destroy(e);
   render_memory_clean(dir);
+}
+
+/* A render leaves a stem as it is only when the index says that the take is
+ * partial and that this renderer wrote it. */
+static void test_perf_render_rerender_writes_again(void) {
+  printf("test_perf_render_rerender_writes_again\n");
+  enum { FRAMES = 2 * RM_LOOP };
+  const char* const wet = "stems/wet/track0-lane0.wav";
+  const char* dir = render_memory_fixture("memory-again", FRAMES);
+  static char index[2048];
+  float v = 0.0f;
+  le_engine* e = le_engine_create();
+  render_memory_again(e, dir, -1);
+  /* A whole take is rendered whole. */
+  render_memory_mark(dir, wet, FRAMES, 1);
+  render_memory_again(e, dir, -1);
+  render_memory_check_stems(dir, FRAMES);
+  /* A partial one of this renderer keeps the stems it has... */
+  char path[700];
+  snprintf(path, sizeof(path), "%s/stems/dry/track0-lane0.wav", dir);
+  CHECK(remove(path) == 0);
+  render_memory_again(e, dir, 0);
+  render_memory_mark(dir, wet, FRAMES, 1);
+  render_memory_again(e, dir, 0);
+  CHECK(render_memory_stem(dir, wet, FRAMES - 1, 1, &v) == (int64_t)FRAMES);
+  CHECK(v == 0.9f);
+  /* ...and one of another renderer does not. */
+  render_memory_index(dir, index, sizeof(index));
+  char* const renderer = strstr(index, "\"renderer\":1,\"partial\":true}");
+  CHECK(renderer != NULL);
+  if (renderer != NULL) renderer[strlen("\"renderer\":")] = '0';
+  snprintf(path, sizeof(path), "%s/stems/stems.json", dir);
+  FILE* f = fopen(path, "wb");
+  CHECK(f != NULL);
+  if (f != NULL) {
+    fputs(index, f);
+    fclose(f);
+  }
+  render_memory_again(e, dir, -1);
+  render_memory_check_stems(dir, FRAMES);
+  le_engine_destroy(e);
+  render_memory_clean(dir);
+}
+
+/* A render that brings a lane's missing stem leaves the heard stem of the track
+ * as it is, and the track succeeds. */
+static void test_perf_render_kept_heard_stem_stands(void) {
+  printf("test_perf_render_kept_heard_stem_stands\n");
+  const char* const heard = "stems/heard/track0.wav";
+  rmk_take t = rmk_play("rmk-kept", rmk_first_pedals(), 0);
+  CHECK(t.succeeded == 1);
+  char path[700];
+  snprintf(path, sizeof(path), "%s/stems/dry/track0-lane0.wav", t.dir);
+  CHECK(remove(path) == 0);
+  le_engine* e = le_engine_create();
+  render_memory_again(e, t.dir, 0);
+  CHECK(!rmk_exists(path));
+  render_memory_mark(t.dir, heard, t.frames, 2);
+  render_memory_again(e, t.dir, -1);
+  CHECK(rmk_exists(path));
+  int32_t channel = -1, succeeded = -1;
+  CHECK(le_perf_render_track_status(e, 0, &channel, &succeeded) == LE_OK);
+  CHECK(channel == 0 && succeeded == 1);
+  float v = 0.0f;
+  CHECK(render_memory_stem(t.dir, heard, t.frames - 1, 2, &v) ==
+        (int64_t)t.frames);
+  CHECK(v == 0.9f);
+  static char index[4096];
+  render_memory_index(t.dir, index, sizeof(index));
+  CHECK(strstr(index, heard) != NULL && strstr(index, "partial") == NULL);
+  le_engine_destroy(e);
+  free(t.live);
 }

@@ -27343,6 +27343,45 @@ static void test_perf_render_multi_channel_dry_fail_isolated(void) {
     CHECK(fabsf(master[i] - (healthy_value + failing_value)) < 1e-5f);
   }
 
+  /* A track whose sound is gone by now keeps its stems and the master that
+   * holds it, and no further render is asked for. */
+  CHECK(remove(wav_path0) == 0);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "stems/wet/track0-lane0.wav") != NULL);
+  CHECK(strstr(index, "\"partial\":true,\"final\":true}") != NULL);
+  CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) ==
+       (int32_t)capture_frames);
+  CHECK(fabsf(master[0] - (healthy_value + failing_value)) < 1e-5f);
+  /* Nor does one go that cannot be read for a while. */
+  char dry_path[700];
+  snprintf(dry_path, sizeof(dry_path), "%s/stems/dry/track0-lane0.wav", dir);
+  CHECK(chmod(dry_path, 0) == 0);
+  FILE* readable = fopen(dry_path, "rb"); /* root reads it all the same */
+  const int shut = readable == NULL;
+  if (readable != NULL) fclose(readable);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(!shut || strstr(index, "\"partial\":true}") != NULL);
+  CHECK(chmod(dry_path, 0600) == 0);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "stems/dry/track0-lane0.wav") != NULL);
+  /* Without that master, the new one is the mix of what is left. */
+  char master_path[700];
+  snprintf(master_path, sizeof(master_path), "%s/stems/wet/master.wav", dir);
+  CHECK(remove(master_path) == 0);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) ==
+       (int32_t)capture_frames);
+  CHECK(fabsf(master[0] - failing_value) < 1e-5f);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "\"partial\":true,\"final\":true}") != NULL);
+
   le_engine_destroy(e);
 }
 
@@ -43957,6 +43996,8 @@ int main(void) {
   SHARD(test_perf_arm_skips_loopback_inputs);
   SHARD(test_perf_render_runs_through_reconfigure);
   SHARD(test_perf_render_rerender_keeps_what_it_cannot_write);
+  SHARD(test_perf_render_rerender_writes_again);
+  SHARD(test_perf_render_kept_heard_stem_stands);
   SHARD(test_perf_render_concurrent_with_live_engine);
   SHARD(test_perf_render_partial_success);
   SHARD(test_perf_render_missing_or_corrupt_manifest);
