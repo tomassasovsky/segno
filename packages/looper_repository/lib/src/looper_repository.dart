@@ -6393,9 +6393,25 @@ class LooperRepository {
     // the
     // rig restore below re-grows and re-routes the tracks this session
     // defines.
-    // Imports grow settled EMPTY tracks; the final canonical mix publishes
-    // exact counts after import, without a queued reset racing that growth.
+    // The lane counts go in one edit, and the import waits for it: a track
+    // left with more lanes than this session has would be refused for the
+    // audio those lack.
     if (_intendRunning) {
+      _mixRevision = (_mixRevision + 1) & 0xffffffff;
+      if (_mixRevision == 0) _mixRevision = 1;
+      _requireSessionSetting(
+        _engine
+            .setMix(
+              EngineMixSettings(
+                revision: _mixRevision,
+                laneCounts: {
+                  for (var channel = 0; channel < trackCount; channel++)
+                    channel: 1,
+                },
+              ),
+            )
+            .toRepo,
+      );
       for (var channel = 0; channel < trackCount; channel++) {
         _engine
           ..setLaneInput(channel: channel, lane: 0, inputChannel: 0)

@@ -4322,8 +4322,8 @@ LE_EXPORT int32_t le_perf_set_follow_output(le_engine* engine, int32_t follow);
  * log/test-only in v3 (the lane-card debug glyph is a later part [R27]). */
 
 /* Default wet-cache memory budget in bytes (appliance-tuned: ~5 stereo 30 s
- * entries at 48 kHz). Seeded once in le_engine_create; persists across
- * configure like the tempo/click settings. */
+ * entries at 48 kHz), for a device at 44.1 kHz. At a higher rate the budget holds
+ * as many seconds (SEG-288). */
 #define LE_CACHE_DEFAULT_CAP_BYTES (192ll * 1024 * 1024) /* the prints'
      * 64 MiB plus Transpose's source renders (#1179): eight single-lane 30 s
      * tracks at 96 kHz (11.5 MiB each) and one job in flight; sized against
@@ -5164,6 +5164,41 @@ LE_EXPORT int32_t le_engine_export_track_lane_heard(le_engine* engine,
                                                     int32_t channel,
                                                     int32_t lane, float* out,
                                                     int32_t max_frames);
+
+/* Stages the image at `ordinal` (which becomes the pool slot index) of track
+ * `channel`'s lane `lane`, `frames` frames long, into an EMPTY track, and takes
+ * its memory. le_engine_import_write then hands it its audio, block by block, so
+ * a recording goes from its file into the loop without a copy of it in memory.
+ * With `heard` nonzero it begins the heard image (#1713) of the clean image
+ * begun last on the lane, which must be whole and as long.
+ *
+ * Lane 0 comes first. One image of a lane at a time, each whole before the next,
+ * from ordinal 0, where the lane starts over; then le_engine_finalize_history and le_engine_commit_session,
+ * which refuse a track with an image that is not whole. A lane >= the active
+ * count is activated. An import that is given up is ended by a Clear of the
+ * track.
+ * Returns LE_OK, LE_ERR_NOT_READY while a heard image of the track is in flight,
+ * or LE_ERR_INVALID as le_engine_import_layer. Control thread. */
+LE_EXPORT int32_t le_engine_import_begin(le_engine* engine, int32_t channel,
+                                         int32_t lane, int32_t ordinal,
+                                         int32_t heard, int32_t frames);
+
+/* The next `frames` frames of the image le_engine_import_begin staged last on
+ * the lane: mono, or interleaved stereo for its `heard` image. LE_ERR_INVALID
+ * for another image, for more than it still waits for, or once the track was
+ * cleared. Control thread. */
+LE_EXPORT int32_t le_engine_import_write(le_engine* engine, int32_t channel,
+                                         int32_t lane, int32_t ordinal,
+                                         int32_t heard, const float* pcm,
+                                         int32_t frames);
+
+/* Gives back the memory of every loop, before a session is opened in its place:
+ * the takes nothing can bring back and the buffers their steps left.
+ * LE_ERR_INVALID while a track holds a take or can restore one (also until a
+ * Clear has run), and LE_ERR_NOT_READY while the callback or a hold
+ * (le_engine_hold_image) may still read a buffer: ask again in a moment. Control
+ * thread. */
+LE_EXPORT int32_t le_engine_release_loops(le_engine* engine);
 
 /* Loads `frames` mono frames into track `channel`'s lane `lane` at image
  * `ordinal` (which becomes the pool slot index), staging a reconstruction into
