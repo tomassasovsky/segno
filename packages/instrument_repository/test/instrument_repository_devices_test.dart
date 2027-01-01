@@ -1109,13 +1109,16 @@ void main() {
         await settle(ticks);
         player.letSoundsGo(); // no session opens
         await settle(ticks);
-        expect(engine.simulatedSampleZones(0), hasLength(1));
+        final held = engine.simulatedSampleZones(0);
+        expect(held, hasLength(1));
+        expect(player.soundBytes, held.single.int16!.lengthInBytes);
 
         player
           ..holdSounds()
           ..letSoundsGo();
         await settle(ticks);
         expect(engine.simulatedSampleZones(0), isEmpty);
+        expect(player.soundBytes, 0);
 
         player.releaseSounds();
         await settle(ticks);

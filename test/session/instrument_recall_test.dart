@@ -93,11 +93,16 @@ class _Looper extends LooperRepository {
   /// Answers [loopsFit], when given.
   bool Function()? fits;
 
+  /// The same with the memory of the sounds free.
+  bool Function()? fitsFreed;
+
   /// Called as a session's loops go in.
   void Function()? onApply;
 
   @override
-  bool loopsFit(SessionRig rig) => fits?.call() ?? super.loopsFit(rig);
+  bool loopsFit(SessionRig rig, {int freed = 0}) =>
+      (freed > 0 ? fitsFreed : fits)?.call() ??
+      super.loopsFit(rig, freed: freed);
 
   @override
   Future<void> applySession(
@@ -715,6 +720,7 @@ void main() {
       int? atApply;
       looper
         ..fits = (() => samples() == 0)
+        ..fitsFreed = (() => true)
         ..onApply = () => atApply = samples();
 
       await session.open(same);
@@ -723,6 +729,51 @@ void main() {
 
       expect(session.state.status, SessionStatus.success);
       expect(atApply, 0);
+      expect(samples(), 1);
+    });
+
+    test('is not taken from a sound that stays for loops that would not fit '
+        'without it either', () async {
+      await session.saveAs('Same');
+      final same = await idOf('Same');
+      await session.open(await idOf('Open'));
+      await pumpEventQueue();
+      final asked = <int>{};
+      looper
+        ..fits = () {
+          asked.add(samples());
+          return false;
+        }
+        ..fitsFreed = () => false;
+
+      await session.open(same);
+      await pumpEventQueue();
+
+      expect(session.state.error, SessionError.notEnoughMemory);
+      expect(asked, {1});
+      expect(samples(), 1);
+    });
+
+    test('goes back to a sound that went when the loops do not fit after '
+        'all', () async {
+      await session.saveAs('Same');
+      final same = await idOf('Same');
+      await session.open(await idOf('Open'));
+      await pumpEventQueue();
+      final asked = <int>{};
+      looper
+        ..fits = () {
+          asked.add(samples());
+          return false;
+        }
+        ..fitsFreed = () => true;
+
+      await session.open(same);
+      await tick();
+      await pumpEventQueue();
+
+      expect(session.state.error, SessionError.notEnoughMemory);
+      expect(asked, {1, 0});
       expect(samples(), 1);
     });
 

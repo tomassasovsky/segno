@@ -102,6 +102,9 @@ class SessionSettingsCoordinator {
   /// (SEG-300).
   void holdSounds() => _instruments?.repository.holdSounds();
 
+  /// The bytes that the sounds the engine holds take.
+  int get soundBytes => _instruments?.repository.soundBytes ?? 0;
+
   /// Lets go of the sounds that stay as well, when the loops need their memory.
   void letSoundsGo() => _instruments?.repository.letSoundsGo();
 

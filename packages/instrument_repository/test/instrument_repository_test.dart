@@ -268,6 +268,20 @@ void main() {
       await pump();
     });
 
+    test('a synth, which takes no memory, plays on when the sounds go '
+        '(SEG-300)', () async {
+      repository.apply(two);
+      await pump();
+      engine.instrumentCalls.clear();
+      repository
+        ..holdSounds()
+        ..letSoundsGo();
+      await pump();
+      repository.releaseSounds();
+      await pump();
+      expect(engine.instrumentCalls, isEmpty);
+    });
+
     test('a note that finds no sound while a session opens is no audio '
         'failure (SEG-300)', () async {
       repository.apply(two);

@@ -1648,10 +1648,13 @@ class SessionCubit({
   }
 
   /// Whether the memory can hold the loops of [rig], if need be without any
-  /// sound: the sounds then take what the loops leave. [soundsGo] says that
-  /// some are going already.
+  /// sound: the sounds then take what the loops leave. They stay when the loops
+  /// would not fit without them either. [soundsGo] says that some are going
+  /// already.
   Future<bool> _loopsFit(SessionRig rig, {required bool soundsGo}) async {
     if (await _loopsFitNow(rig, soundsGo: soundsGo)) return true;
+    final freed = _captureSettings.soundBytes;
+    if (!_looper.loopsFit(rig, freed: freed)) return false;
     _captureSettings.letSoundsGo();
     return await _loopsFitNow(rig, soundsGo: true);
   }

@@ -327,7 +327,8 @@ void main() {
     when(() => looper.sessionRevision).thenReturn(0);
     when(() => looper.stopMutedLanes).thenReturn(const {});
     when(() => looper.mixGeneration).thenReturn(0);
-    when(() => looper.loopsFit(any())).thenReturn(true);
+    when(() => looper.loopsFit(any(), freed: any(named: 'freed')))
+        .thenReturn(true);
     addTearDown(looperStates.close);
     settings = SettingsRepository(store: FakeKeyValueStore());
     fade = FadeSettings(

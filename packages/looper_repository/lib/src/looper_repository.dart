@@ -6096,12 +6096,13 @@ class LooperRepository {
   /// gone (SEG-300). Those of a session from a computer that has more may not
   /// fit: ask before [applySession], which replaces the loops that play. The
   /// Undo and Redo steps do not count, since it leaves out what does not fit.
-  bool loopsFit(SessionRig rig) {
+  /// [freed] bytes more are free by then.
+  bool loopsFit(SessionRig rig, {int freed = 0}) {
     if (rig.tracks.isEmpty) return true;
     final room = _engine.sessionRoom();
     return room == null ||
         loopBytes(rig.tracks, _importBytesAt(_engine.snapshot().sampleRate)) <=
-            room;
+            room + freed;
   }
 
   /// What an image takes on a device that runs at [deviceRate]. It is asked of

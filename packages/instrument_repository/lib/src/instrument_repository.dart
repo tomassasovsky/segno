@@ -164,6 +164,10 @@ class InstrumentRepository {
   /// ([_retryRefused]).
   final _refused = <({int slot, InstrumentDevice? device}), _Refused>{};
 
+  /// The bytes that what each slot was handed takes, by the same key as
+  /// [_refused].
+  final _taken = <({int slot, InstrumentDevice? device}), int>{};
+
   /// The one of [_refused] that is being sent again.
   ({({int slot, InstrumentDevice? device}) what, _Refused refused})? _retried;
 
@@ -207,7 +211,8 @@ class InstrumentRepository {
   /// Whether a session is being opened ([holdSounds]).
   var _soundsHeld = false;
 
-  /// Whether not even a sound that stays is kept meanwhile ([letSoundsGo]).
+  /// Whether a sound that stays and takes memory goes as well meanwhile
+  /// ([letSoundsGo]).
   var _soundsGone = false;
 
   /// Wavetables read, by name, most recently used last.
@@ -452,8 +457,11 @@ class InstrumentRepository {
   /// one that keeps its sound plays on.
   void holdSounds() => _soundsHeld = true;
 
-  /// Lets every sound go until [releaseSounds], also those that stay, when the
-  /// loops need their memory. Only after [holdSounds].
+  /// The bytes that the sounds the engine holds take.
+  int get soundBytes => _taken.values.fold(0, (sum, bytes) => sum + bytes);
+
+  /// Lets every sound that takes memory go until [releaseSounds], also those
+  /// that stay, when the loops need it. Only after [holdSounds].
   void letSoundsGo() {
     if (!_soundsHeld || _soundsGone) return;
     _soundsGone = true;
@@ -684,6 +692,7 @@ class InstrumentRepository {
       }
       _effectsSent.fillRange(0, kMaxInstruments, const []);
       _refused.clear();
+      _taken.clear();
       for (final sent in _zonesSent.values) {
         sent.fillRange(0, kMaxInstruments, null);
       }
@@ -736,6 +745,15 @@ class InstrumentRepository {
       _refused.remove(what);
       _retried = (what: what, refused: refused);
       unawaited(refused.send().whenComplete(() => _retried = null));
+    }
+  }
+
+  void _took(int slot, InstrumentDevice? device, int bytes) {
+    final what = (slot: slot, device: device);
+    if (bytes > 0) {
+      _taken[what] = bytes;
+    } else {
+      _taken.remove(what);
     }
   }
 
@@ -902,7 +920,8 @@ class InstrumentRepository {
     var want = wanted;
     if (_soundsHeld) {
       final sent = _sent[slot];
-      if (!_soundsGone &&
+      final goes = _soundsGone && _taken.keys.any((what) => what.slot == slot);
+      if (!goes &&
           sent != null &&
           sent.patch == want.patch &&
           sent.device == want.device &&
@@ -995,7 +1014,12 @@ class InstrumentRepository {
     // Reading a file takes a while. What the slot plays now does not wait
     // for it in the effects of the sound before.
     if (!effects.every((e) => e.samples.every(_sampleCache.containsKey))) {
-      _engine.setInstrumentEffects(slot: slot, effects: values);
+      final result = _engine.setInstrumentEffects(slot: slot, effects: values);
+      _took(
+        slot,
+        null,
+        result.isOk ? _engine.instrumentEffectsBytes(values) : 0,
+      );
     }
     unawaited(_sendEffectsPlaying(slot, effects, values));
   }
@@ -1049,6 +1073,7 @@ class InstrumentRepository {
     Set<String> missing,
   ) {
     final result = _engine.setInstrumentEffects(slot: slot, effects: values);
+    _took(slot, null, result.isOk ? _engine.instrumentEffectsBytes(values) : 0);
     if (result == le.EngineResult.capacity) {
       // The slot has none now.
       _refuse(
@@ -1192,6 +1217,7 @@ class InstrumentRepository {
         : pads != null
         ? _engine.setPadSamples(slot: slot, device: device, samples: pads)
         : _engine.setInstrumentSamples(slot: slot, zones: played!);
+    _took(slot, device, result.isOk ? bytes : 0);
     if (result == le.EngineResult.capacity) {
       // Frees what was copied.
       if (fits) handNone();
@@ -1321,6 +1347,7 @@ class InstrumentRepository {
     final result = fits
         ? _engine.setInstrumentRack(slot: slot, chains: chains)
         : le.EngineResult.capacity;
+    _took(slot, InstrumentDevice.rack, result.isOk ? bytes : 0);
     // An empty rack frees what was copied, and the rack before stops.
     void handNone() => _engine.setInstrumentRack(slot: slot, chains: const []);
     if (result == le.EngineResult.notRunning) {
