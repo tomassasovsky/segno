@@ -969,7 +969,7 @@ class LibraryFootSwitcher extends StatelessWidget {
   );
 }
 
-/// The row over `Copy to USB`: `Use in loop`, `Use as backing`, and a
+/// The row over `Copy to USB`: `Use as backing`, `Use in loop`, and a
 /// recording's `Rename`.
 class LibraryAudioUseActions extends StatelessWidget {
   /// Creates the row of [item].
@@ -1017,18 +1017,18 @@ class LibraryAudioUseActions extends StatelessWidget {
         spacing: 12,
         children: [
           SetupButton(
-            key: const Key('library_audio_use_in_loop'),
-            label: l10n.useInLoop,
-            onTap: held || loading || adding
-                ? null
-                : () => unawaited(useInLoop(context, item)),
-          ),
-          SetupButton(
             key: const Key('library_audio_use_as_backing'),
             label: l10n.libraryUseAsBacking,
             onTap: held || running
                 ? null
                 : () => unawaited(_useAsBacking(context)),
+          ),
+          SetupButton(
+            key: const Key('library_audio_use_in_loop'),
+            label: l10n.useInLoop,
+            onTap: held || loading || adding
+                ? null
+                : () => unawaited(useInLoop(context, item)),
           ),
           if (item is LibraryRecording)
             SetupButton(
