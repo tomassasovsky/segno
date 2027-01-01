@@ -283,10 +283,46 @@ void main() {
       final there = _Console(rate, root);
       await there.open('first');
       final half = there.engine.snapshot().tracks[0].lengthFrames;
-      expect(half, 44100 * rate ~/ 44100);
+      expect(half, rate);
       expect(there.looper.undo(), EngineResult.ok);
       there.engine.pump(frames: 0);
       expect(there.engine.snapshot().tracks[0].lengthFrames, half * 2 - 1);
+    });
+
+    test('a loop of an odd length that was halved, doubled and undone is '
+        'redone at $rate Hz', () async {
+      final first = _Console(44100, root);
+      await first.apply(
+        SessionRig(
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+          loopBeats: 4,
+          baseLengthFrames: 88195,
+          tracks: [track(0, 88195)],
+        ),
+      );
+      for (final edit in [LengthEdit.firstHalf, LengthEdit.doubled]) {
+        expect(
+          await first.looper.editLength(channel: 0, edit: edit),
+          EngineResult.ok,
+        );
+      }
+      for (var n = 0; n < 2; n++) {
+        expect(first.looper.undo(), EngineResult.ok);
+        first.engine.pump(frames: 0);
+      }
+      await first.save('first');
+      await first.close();
+
+      final there = _Console(rate, root);
+      await there.open('first');
+      int length() => there.engine.snapshot().tracks[0].lengthFrames;
+      final loop = length();
+      for (final redone in [(loop + 1) ~/ 2, (loop + 1) ~/ 2 * 2]) {
+        expect(there.looper.redo(), EngineResult.ok);
+        there.engine.pump(frames: 0);
+        expect(length(), redone);
+      }
     });
   }
 

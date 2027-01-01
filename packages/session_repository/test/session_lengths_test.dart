@@ -355,6 +355,52 @@ void main() {
     expect(quarter, (half + 1) ~/ 2);
   });
 
+  test('every step stays twice or half of the one beside it, and the first '
+      'lengths come back', () {
+    for (final from in _rates) {
+      for (final to in _rates) {
+        for (var long = 95990; long < 96000; long++) {
+          final half = (long + 1) ~/ 2;
+          final quarter = (half + 1) ~/ 2;
+          // Halved twice, then doubled three times.
+          final lengths = [long, half, quarter];
+          for (var n = 1; n <= 3; n++) {
+            lengths.add(quarter << n);
+          }
+          for (var live = 0; live < lengths.length; live++) {
+            final session = _session(from, [
+              _track(
+                0,
+                [for (final length in lengths) _layer(length)],
+                undo: live,
+                history: [
+                  for (var n = 1; n < lengths.length; n++)
+                    const HistoryEntry(HistoryKind.length),
+                ],
+              ),
+            ], base: lengths[live]);
+            final there = _opened(session, to);
+            final why = '$long frames, $live playing, from $from to $to';
+            final at = _lengths(there).single;
+            expect(there.baseLengthFrames, at[live], reason: why);
+            expect(
+              (at[live] - lengths[live] * to / from).abs(),
+              lessThanOrEqualTo(4),
+              reason: why,
+            );
+            expect(at[1], (at[0] + 1) ~/ 2, reason: why);
+            expect(at[2], (at[1] + 1) ~/ 2, reason: why);
+            for (var n = 3; n < at.length; n++) {
+              // Undone to, a doubled loop is the half, rounded up.
+              expect(at[n - 1], (at[n] + 1) ~/ 2, reason: why);
+            }
+            expect(_lengths(_opened(there, from)).single, lengths, reason: why);
+          }
+        }
+      }
+    }
+  });
+
   test('the first lengths come back also after several other rates', () {
     for (final (:first, :others) in [
       (first: 96000, others: [48000, 88200]),

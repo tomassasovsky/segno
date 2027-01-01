@@ -42,29 +42,57 @@ Session sessionAtRate(
     return clock(lengthOf(lane.layers[lane.history.undoCount]));
   }
 
-  for (final track in session.tracks) {
-    final own = clockOf(track);
-    for (final layer in track.lanes.first.layers) {
-      own.images.add((length: lengthOf(layer), recorded: recordedOf(layer)));
+  // What plays first: it says how long the loop is before any step does.
+  for (final plays in [true, false]) {
+    for (final track in session.tracks) {
+      final lane = track.lanes.first;
+      for (final (i, layer) in lane.layers.indexed) {
+        if ((i == lane.undoCount) != plays) continue;
+        clockOf(track).images.add((
+          length: lengthOf(layer),
+          recorded: recordedOf(layer),
+          // A step of the only track takes the loop along to its own length.
+          fits: plays || session.tracks.length > 1,
+        ));
+      }
     }
   }
 
-  SessionLayer layerAt(SessionLayer layer, _Clock clock) {
-    final length = clock.lengthAt(lengthOf(layer));
-    return SessionLayer(
-      file: layer.file,
-      identity: layer.identity,
-      heard: layer.heard,
-      heardIdentity: layer.heardIdentity,
-      // None for a layer the device could have recorded as it is.
-      lengthFrames: recordedOf(layer) == (frames: length, rate: rate)
-          ? null
-          : length,
-    );
+  // Each image from the one beside it, from the one that plays outwards: a
+  // length edit is undone and redone only between lengths that are still twice
+  // and half of each other.
+  List<int> lengthsAt(SessionTrack track) {
+    final clock = clockOf(track);
+    final lane = track.lanes.first;
+    final lengths = [for (final layer in lane.layers) lengthOf(layer)];
+    final live = lane.undoCount;
+    final at = [for (final length in lengths) clock.lengthAt(length)];
+    for (var i = live - 1; i >= 0; i--) {
+      at[i] = _edited(lengths[i + 1], at[i + 1], lengths[i]) ?? at[i];
+    }
+    for (var i = live + 1; i < lengths.length; i++) {
+      at[i] = _edited(lengths[i - 1], at[i - 1], lengths[i]) ?? at[i];
+    }
+    return at;
   }
 
-  SessionLane laneAt(SessionLane lane, _Clock clock) => lane.withLayers(
-    [for (final layer in lane.layers) layerAt(layer, clock)],
+  SessionLayer layerAt(SessionLayer layer, int length) => SessionLayer(
+    file: layer.file,
+    identity: layer.identity,
+    heard: layer.heard,
+    heardIdentity: layer.heardIdentity,
+    // None for a layer the device could have recorded as it is.
+    lengthFrames: recordedOf(layer) == (frames: length, rate: rate)
+        ? null
+        : length,
+  );
+
+  SessionLane laneAt(
+    SessionLane lane,
+    List<int> lengths,
+    _Clock clock,
+  ) => lane.withLayers(
+    [for (final (i, layer) in lane.layers.indexed) layerAt(layer, lengths[i])],
     history: TrackHistory([
       for (final entry in lane.history.entries)
         HistoryEntry(
@@ -83,18 +111,30 @@ Session sessionAtRate(
     'recordedLengthFrames': clock(session.recordedLengthFrames)
         .lengthAt(session.recordedLengthFrames),
     'tracks': [
-      for (final track in session.tracks)
+      for (final (track, lengths) in [
+        for (final track in session.tracks) (track, lengthsAt(track)),
+      ])
         {
           ...track.toJson(),
           'lengthFrames': clockOf(track).lengthAt(track.lengthFrames),
           'spanFrames': clockOf(track).lengthAt(track.spanFrames),
           'lanes': [
             for (final lane in track.lanes)
-              laneAt(lane, clockOf(track)).toJson(),
+              laneAt(lane, lengths, clockOf(track)).toJson(),
           ],
         },
     ],
   });
+}
+
+/// What a step of [length] frames is at the new rate, beside one of [beside]
+/// frames that is [besideAt] there: as long, half of it, rounded up, or what
+/// that is the half of. Null where no length edit leads from one to the other.
+int? _edited(int beside, int besideAt, int length) {
+  if (length == beside) return besideAt;
+  if (length == (beside + 1) ~/ 2) return (besideAt + 1) ~/ 2;
+  final short = beside * 2 - length;
+  return short == 0 || short == 1 ? besideAt * 2 - short : null;
 }
 
 /// A length the takes on it are laid against: the loop, the span of a take
@@ -110,20 +150,23 @@ class _Clock {
   /// The new rate.
   final int rate;
 
-  /// The layers on it, each with its length at the old rate.
-  final List<({int length, RecordedLength recorded})> images = [];
+  /// The layers on it, each with its length at the old rate, and whether that
+  /// has to fit the clock.
+  final List<({int length, RecordedLength recorded, bool fits})> images = [];
 
   /// What divides every length that fits the clock: itself, or its half where
   /// a layer is an odd number of halves.
   late final int _unit =
-      images.any((i) => i.length * 2 % frames == 0 && i.length % frames != 0)
+      images.any(
+        (i) => i.fits && i.length * 2 % frames == 0 && i.length % frames != 0,
+      )
       ? frames ~/ 2
       : frames;
 
   late final int _unitAt = _at(
     _unit,
     [
-      for (final (:length, :recorded) in images)
+      for (final (:length, :recorded, fits: _) in images)
         if (_unitsIn(length) case (:final units, :final short)?)
           (units: units, short: short, recorded: recorded),
     ],
@@ -137,14 +180,6 @@ class _Clock {
     if (_unitsIn(length) case (:final units, :final short)?) {
       return units * _unitAt - short;
     }
-    // A step that was halved from here on stays the half, rounded up.
-    var half = _unit;
-    var at = _unitAt;
-    while (half > length) {
-      half = (half + 1) ~/ 2;
-      at = (at + 1) ~/ 2;
-    }
-    if (half == length) return at;
     return _at(length, [
       for (final image in images)
         if (image.length == length)
