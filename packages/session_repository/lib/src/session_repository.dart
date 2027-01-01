@@ -2751,7 +2751,8 @@ class SessionRepository {
         if (!files.contains(file)) dataBytesOf(identity),
       if (mixFrames > 0) mixFrames * Float32List.bytesPerElement,
       for (final (recording, _) in _mixed(captured))
-        if (recording.sampleRate != rate) recording.played.bytes,
+        if (!identical(recording.image, recording.played))
+          recording.played.bytes,
     ]);
     await each((recording) async {
       if (files.contains(_audioFileOf(identities[recording.place]!, rate))) {
@@ -2809,7 +2810,7 @@ class SessionRepository {
       for (final (recording, gain) in _mixed(kept)) {
         final played = recording.played;
         var file = '$path/${_audioFileOf(identities[recording.place]!, rate)}';
-        if (recording.sampleRate != rate) {
+        if (!identical(recording.image, recording.played)) {
           // The mix is of what plays, which no file holds.
           file = '$path/$audioFolder/.${converted.length}.mix';
           converted.add(File(file));
