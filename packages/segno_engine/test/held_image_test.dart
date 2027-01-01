@@ -11,15 +11,18 @@ class _Engine extends MockAudioEngine {
   final Map<int, void Function()> atRead = {};
   final List<HeldRead> before = [];
   int reads = 0;
+  final Set<bool> askedRecorded = {};
 
   @override
   HeldRead readHeldImage(
     int hold,
     int lane, {
     bool heard = false,
+    bool recorded = false,
     int offset = 0,
     Float32List? into,
   }) {
+    askedRecorded.add(recorded);
     if (into == null) {
       return HeldFrames(pcm.length ~/ (heard ? 2 : 1), stamp: stamp);
     }
@@ -69,6 +72,17 @@ void main() {
       expect(bytes.sublist(0, 4), [1, 2, 3, 4]);
       expect(bytes.sublist(4), Uint8List.sublistView(engine.pcm));
     }
+  });
+
+  test('reads the image as it was recorded only when asked to', () async {
+    await write(HeldImage(engine, 1, lane: 0));
+    expect(engine.askedRecorded, {false});
+    engine.askedRecorded.clear();
+    final (digest, _) = await write(
+      HeldImage(engine, 1, lane: 0, recorded: true),
+    );
+    expect(engine.askedRecorded, {true});
+    expect(digest, digestOf(engine.pcm));
   });
 
   test('waits while an overdub moves the image', () async {

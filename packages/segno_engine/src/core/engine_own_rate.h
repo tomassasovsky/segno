@@ -207,9 +207,29 @@ typedef struct le_own_source {
 
 /* ---- control thread ---- */
 
-/* An image of [src], not yet any slot's: le_own_publish gives it one, or
- * le_own_release frees it. NULL when the memory for it cannot be had. */
+/* An image of [frames] recorded frames that has no lane yet, nor a slot:
+ * le_own_publish gives it one, or le_own_release frees it. NULL when the memory
+ * for it cannot be had. */
+struct le_own_image* le_own_begin(le_engine* e, int32_t frames, int32_t rate,
+                                  int32_t len);
+
+/* Gives [img], which no slot has yet, room for the clean take of lane [l], or for
+ * its heard image; it has none there. Returns 0 when the memory cannot be
+ * had. */
+int le_own_add(struct le_own_image* img, int32_t l, int heard);
+
+/* Puts [n] frames of [pcm], (L, R) pairs for a heard image, at frame [at] of
+ * what le_own_add gave room for. They come in order, to the last frame, and
+ * before a block can read the image. */
+void le_own_put(struct le_own_image* img, int32_t l, int heard, int32_t at,
+                const float* pcm, int32_t n);
+
+/* An image of [src], whole. */
 struct le_own_image* le_own_make(le_engine* e, const le_own_source* src);
+
+/* le_own_add for the image alone in slot [slot] of an EMPTY track, which no
+ * block reads. */
+int le_own_stage(le_engine* e, int32_t ch, int32_t slot, int32_t l, int heard);
 
 /* Makes [img] all the audio of slot [slot], and takes the caller's reference.
  * The caller holds the slot (an EMPTY track's, or one nothing names) and takes
@@ -248,7 +268,7 @@ void le_own_settle(le_engine* e, int32_t ch);
  * once and under the same rules; le_engine_finalize_history publishes the
  * track afterwards. LE_ERR_INVALID for an image at the device's rate, which
  * is le_engine_import_layer's, and LE_ERR_CAPACITY when the memory cannot be
- * had. */
+ * had. An image that comes in blocks is le_engine_import_begin_own's. */
 int32_t le_engine_import_own(le_engine* engine, int32_t channel,
                              int32_t ordinal, const le_own_source* src);
 

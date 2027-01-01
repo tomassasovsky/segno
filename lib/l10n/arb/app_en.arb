@@ -225,14 +225,9 @@
         }
     },
     "sessionDeleteConfirmBody": "This permanently deletes the saved session. The current rig keeps playing.",
-    "sessionErrorSampleRate": "Couldn't load the session — it was recorded at a different sample rate than the current device. Reopen the device at the session's sample rate, then try again.",
     "sessionLoadFailed": "Couldn't load the session",
     "@sessionLoadFailed": {
         "description": "Title of a refused session load in the top bar (#1562)."
-    },
-    "sessionLoadSampleRate": "It was recorded at another sample rate",
-    "@sessionLoadSampleRate": {
-        "description": "Why a session did not load (#1562)."
     },
     "sessionLoadNewer": "It was saved by a newer Segno. Update the app first.",
     "@sessionLoadNewer": {

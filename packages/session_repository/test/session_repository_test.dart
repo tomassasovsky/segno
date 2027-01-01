@@ -2200,19 +2200,6 @@ void main() {
     );
   });
 
-  test('read refuses a session saved at a different sample rate', () async {
-    final source = FakeSessionEngine(sampleRate: 44100)
-      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
-    final dir = '${tempDir.path}/sr';
-    await repoFor(source).save(dir, settings: const SessionSettings());
-
-    final target = FakeSessionEngine(); // 48000 Hz
-    await expectLater(
-      repoFor(target).read(dir),
-      throwsA(isA<SessionSampleRateMismatch>()),
-    );
-  });
-
   test('save then read round-trips a single mono stem exactly', () async {
     final source = FakeSessionEngine()
       ..seedTrack(0, Float32List.fromList([0.1, -0.2, 0.3, -0.4]));

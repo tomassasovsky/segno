@@ -186,6 +186,7 @@ export 'src/plugin_descriptor.dart'
         PluginParamInfo,
         PluginScanProgress,
         PluginSlotHandle;
+export 'src/recorded_rate.dart' show RecordedRate;
 export 'src/selected_render.dart'
     show
         RenderAdmission,

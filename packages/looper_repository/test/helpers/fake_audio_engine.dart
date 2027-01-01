@@ -1958,15 +1958,23 @@ class FakeAudioEngine
 
   final Map<(int, int, int, bool), List<double>> _imported = {};
 
+  /// How long each image of [importedLayers] is in its loop.
+  final Map<(int, int, int), int> _importedLengths = {};
+
+  /// What every [beginLayer] was told of the recording it takes.
+  final List<({int frames, RecordedRate? recordedAt})> begunLayers = [];
+
   @override
   EngineResult beginLayer(
     int channel,
     int lane,
     int ordinal, {
     required int frames,
+    RecordedRate? recordedAt,
     bool heard = false,
   }) {
     calls.add(heard ? 'beginLayerHeard' : 'beginLayer');
+    begunLayers.add((frames: frames, recordedAt: recordedAt));
     if (heard && importHeardNotReadyCountdown > 0) {
       importHeardNotReadyCountdown--;
       return EngineResult.notReady;
@@ -1976,7 +1984,13 @@ class FakeAudioEngine
       importFailCountdown--;
       return EngineResult.invalid;
     }
-    if (importResult.isOk) _imported[(channel, lane, ordinal, heard)] = [];
+    if (importResult.isOk) {
+      _imported[(channel, lane, ordinal, heard)] = [];
+      if (!heard) {
+        _importedLengths[(channel, lane, ordinal)] =
+            recordedAt?.length ?? frames;
+      }
+    }
     return importResult;
   }
 
@@ -2062,7 +2076,7 @@ class FakeAudioEngine
         muted: false,
         // The live image's length: a length edit's images differ (#1168).
         lengthFrames:
-            importedLayers[(entry.key, 0, finalized.undoCount)]?.length ??
+            _importedLengths[(entry.key, 0, finalized.undoCount)] ??
             entry.value.length,
         undoDepth: finalized.undoCount,
         redoDepth: finalized.redoCount,

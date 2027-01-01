@@ -32,6 +32,7 @@ class _PressedEngine extends FakeSessionEngine {
     int hold,
     int lane, {
     bool heard = false,
+    bool recorded = false,
     int offset = 0,
     Float32List? into,
   }) {
@@ -40,6 +41,7 @@ class _PressedEngine extends FakeSessionEngine {
       hold,
       lane,
       heard: heard,
+      recorded: recorded,
       offset: offset,
       into: into,
     );

@@ -5,10 +5,21 @@ import 'dart:typed_data';
 /// memory.
 abstract class RecordedAudio {
   /// Creates a [RecordedAudio].
-  const new({required this.frames, this.channels = 1});
+  const new({
+    required this.frames,
+    this.channels = 1,
+    this.sampleRate,
+    int? lengthFrames,
+  }) : lengthFrames = lengthFrames ?? frames;
 
-  /// Its length.
+  /// The frames it holds.
   final int frames;
+
+  /// The rate it was recorded at; null for the device's.
+  final int? sampleRate;
+
+  /// How long it is in its loop, in frames of the device's rate.
+  final int lengthFrames;
 
   /// Samples per frame, interleaved.
   final int channels;

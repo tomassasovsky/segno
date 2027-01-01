@@ -10,25 +10,6 @@ sealed class SessionException implements Exception {
   const new();
 }
 
-/// The session was recorded at a sample rate that differs from the running
-/// device's. Loading its raw stems would play them back at the wrong pitch
-/// (there is no resampling), so [SessionRepository.read] refuses.
-class SessionSampleRateMismatch extends SessionException {
-  /// Creates a [SessionSampleRateMismatch].
-  const new({required this.sessionRate, required this.deviceRate});
-
-  /// The sample rate the session was recorded at, in Hz.
-  final int sessionRate;
-
-  /// The running device's sample rate, in Hz.
-  final int deviceRate;
-
-  @override
-  String toString() =>
-      'session sample rate $sessionRate Hz does not match the device rate '
-      '$deviceRate Hz';
-}
-
 /// The session manifest declares schema [version], newer than the schema
 /// [supported] this build reads and converts to. [Session.fromJson] alone
 /// also refuses an older schema this way; opening a bundle converts those.

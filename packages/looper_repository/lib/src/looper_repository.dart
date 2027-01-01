@@ -6091,6 +6091,18 @@ class LooperRepository {
     return (result: EngineResult.ok, job: job);
   }
 
+  /// How [audio] stands in its loop when a device at [deviceRate] would have
+  /// recorded it otherwise (SEG-288); null for what it could have recorded as
+  /// it is.
+  static RecordedRate? _recordedAt(RecordedAudio audio, int deviceRate) {
+    final rate = audio.sampleRate;
+    if (rate == null ||
+        (rate == deviceRate && audio.lengthFrames == audio.frames)) {
+      return null;
+    }
+    return RecordedRate(rate, length: audio.lengthFrames);
+  }
+
   /// Applies a loaded session [rig] to the engine THROUGH this repository —
   /// the ONE session-apply path (F2). Every write lands in the remembered
   /// caches as well as the engine, so a device restart / reconnect replays the
@@ -6885,6 +6897,7 @@ class LooperRepository {
 
     requireCurrent();
     _importTracks = state.tracks;
+    final deviceRate = _engine.snapshot().sampleRate;
     try {
       for (final track in rig.tracks) {
         requireCurrent();
@@ -6899,6 +6912,7 @@ class LooperRepository {
             ]) {
               await _importRecording(
                 audio,
+                recordedAt: _recordedAt(audio, deviceRate),
                 heard: heard,
                 channel: track.channel,
                 lane: lane.lane,
@@ -6915,7 +6929,9 @@ class LooperRepository {
         final finalized = _engine.finalizeHistory(
           track.channel,
           primary.history.toEngine,
-          imageLengths: [for (final layer in primary.layers) layer.frames],
+          imageLengths: [
+            for (final layer in primary.layers) layer.lengthFrames,
+          ],
         );
         if (!finalized.isOk) {
           throw StateError(
@@ -7046,7 +7062,7 @@ class LooperRepository {
                 return actual.state == engine.TrackState.stopped &&
                     actual.reversed == track.reversed &&
                     actual.transpose.stored == track.transposeSemitones &&
-                    actual.lengthFrames == primary.live.frames &&
+                    actual.lengthFrames == primary.live.lengthFrames &&
                     actual.undoDepth == primary.undoCount &&
                     actual.redoDepth == primary.redoCount;
               });
@@ -7091,6 +7107,7 @@ class LooperRepository {
   /// again, a few times only: an image it does not take at all fails the load.
   Future<void> _importRecording(
     RecordedAudio audio, {
+    required RecordedRate? recordedAt,
     required bool heard,
     required int channel,
     required int lane,
@@ -7111,6 +7128,7 @@ class LooperRepository {
       lane,
       ordinal,
       frames: audio.frames,
+      recordedAt: recordedAt,
       heard: heard,
     );
 
@@ -7150,8 +7168,10 @@ class LooperRepository {
 
   /// Moves a retimed rig, committed on its recorded master, to the session
   /// tempo (#1179): the engine retimes from the recorded pair, so the clock
-  /// lands exactly on the saved master and every take at the ratio it had.
-  /// A retime the engine refuses fails the recall.
+  /// lands exactly on the saved master and every take at the ratio it had. The
+  /// engine counts the length of the loop at its own rate, a few frames from
+  /// the saved one where that was another (SEG-288). A retime it refuses, or
+  /// that comes to another loop than the saved one, fails the recall.
   Future<void> _retimeSession(
     SessionRig rig, {
     required Duration interval,
@@ -7162,7 +7182,10 @@ class LooperRepository {
     }
     for (var attempt = 0; attempt < attempts; attempt++) {
       if (_engine.commandsSettled) {
-        if (_engine.snapshot().masterLengthFrames != rig.baseLengthFrames) {
+        final now = _engine.snapshot();
+        final off = (now.masterLengthFrames - rig.baseLengthFrames).abs();
+        if ((now.tempoBpm - rig.tempoBpm).abs() >= 0.05 ||
+            off * 1000 > now.sampleRate) {
           throw StateError('session retime was refused');
         }
         _reproject();

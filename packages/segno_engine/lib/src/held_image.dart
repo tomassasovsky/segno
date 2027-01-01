@@ -49,11 +49,21 @@ class HeldImageGone implements Exception {
 /// takes [blockSamples] samples of memory and holds up no frame.
 class HeldImage {
   /// Creates a [HeldImage]. Throws a [HeldImageGone] when it is gone already.
-  new(this._engine, this.hold, {required this.lane, this.heard = false})
-    : frames = switch (_engine.readHeldImage(hold, lane, heard: heard)) {
-        HeldFrames(:final frames) => frames,
-        HeldBusy() || HeldGone() => throw const HeldImageGone(),
-      };
+  new(
+    this._engine,
+    this.hold, {
+    required this.lane,
+    this.heard = false,
+    this.recorded = false,
+  }) : frames = switch (_engine.readHeldImage(
+         hold,
+         lane,
+         heard: heard,
+         recorded: recorded,
+       )) {
+         HeldFrames(:final frames) => frames,
+         HeldBusy() || HeldGone() => throw const HeldImageGone(),
+       };
 
   final SessionIo _engine;
 
@@ -66,6 +76,10 @@ class HeldImage {
   /// Whether the heard image is read (interleaved stereo), not the clean one
   /// (mono).
   final bool heard;
+
+  /// Whether it is read as it was recorded, at the rate of its own that
+  /// [SessionIo.heldRecording] gives, not at the device's.
+  final bool recorded;
 
   /// Its length, 0 when the lane has no such image.
   final int frames;
@@ -130,6 +144,7 @@ class HeldImage {
         hold,
         lane,
         heard: heard,
+        recorded: recorded,
         offset: at,
         into: Float32List.sublistView(block, 0, count * channels),
       )) {

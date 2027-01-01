@@ -44,6 +44,7 @@ import 'package:session_repository/src/session_audio_files.dart';
 import 'package:session_repository/src/session_controls.dart';
 import 'package:session_repository/src/session_exception.dart';
 import 'package:session_repository/src/session_id.dart';
+import 'package:session_repository/src/session_lengths.dart';
 import 'package:session_repository/src/session_migration.dart';
 import 'package:session_repository/src/session_name.dart';
 import 'package:session_repository/src/session_without_audio.dart';
@@ -1587,6 +1588,7 @@ class SessionRepository {
             identity: layer.identity,
             heard: layer.heard,
             heardIdentity: layer.heardIdentity,
+            lengthFrames: layer.lengthFrames,
           );
         }
         if (left.silent.contains(lane.lane)) {
@@ -1597,9 +1599,30 @@ class SessionRepository {
               (File('$source/${beside.file}').lengthSync() -
                       WavCodec.headerBytes) ~/
                   4;
-          layers.add(await _writeSilence(stage, frames, sampleRate));
+          final (file, identity) = await _writeSilence(
+            stage,
+            frames,
+            // At its rate, which the image has on every lane.
+            beside.lengthFrames == null
+                ? sampleRate
+                : beside.identity!.sampleRate,
+            sessionRate: sampleRate,
+          );
+          layers.add(
+            SessionLayer(
+              file: file,
+              identity: identity,
+              lengthFrames: beside.lengthFrames,
+            ),
+          );
         } else if (lost.contains(layer.heard)) {
-          layers.add(SessionLayer(file: layer.file, identity: layer.identity));
+          layers.add(
+            SessionLayer(
+              file: layer.file,
+              identity: layer.identity,
+              lengthFrames: layer.lengthFrames,
+            ),
+          );
         } else {
           layers.add(layer);
         }
@@ -1609,12 +1632,13 @@ class SessionRepository {
     return track.withLanes(lanes);
   }
 
-  /// Writes [frames] of silence into the bundle at [path].
-  Future<SessionLayer> _writeSilence(
+  /// Writes [frames] of silence at [sampleRate] into the bundle at [path].
+  Future<(String, SessionAudioIdentity)> _writeSilence(
     String path,
     int frames,
-    int sampleRate,
-  ) async {
+    int sampleRate, {
+    required int sessionRate,
+  }) async {
     final (file, digest) = await _writeRecording(
       path,
       (to) async {
@@ -1638,6 +1662,7 @@ class SessionRepository {
       frames: frames,
       channels: 1,
       sampleRate: sampleRate,
+      sessionRate: sessionRate,
     );
     final identity = SessionAudioIdentity(
       audioId: 'sha256:$digest',
@@ -1645,7 +1670,7 @@ class SessionRepository {
       sampleRate: sampleRate,
       channels: 1,
     );
-    return SessionLayer(file: file, identity: identity);
+    return (file, identity);
   }
 
   /// Writes [copy], an intact copy of [recording], to the new file [path],
@@ -2627,14 +2652,18 @@ class SessionRepository {
   /// The folder of a bundle its recorded audio is in.
   static const String audioFolder = 'audio';
 
-  /// The bundle's name for the file that holds [identity]: its digest, so a
-  /// file's content never changes under its name. A stereo image is marked:
-  /// its samples can be those of a mono one twice as long (silence is), and
-  /// the two are different files.
-  static String _audioFileOf(SessionAudioIdentity identity) {
+  /// The bundle's name for the file that holds [identity], in a session of
+  /// [sessionRate]: its digest, so a file's content never changes under its
+  /// name. A stereo image is marked, and one recorded at another rate than the
+  /// session's (any, for null): its samples can be those of another recording
+  /// (silence is), and the two are different files.
+  static String _audioFileOf(SessionAudioIdentity identity, int? sessionRate) {
     final digest = identity.audioId.substring('sha256:'.length);
     final stereo = identity.channels == 2 ? '_stereo' : '';
-    return '$audioFolder/$digest$stereo.wav';
+    final rate = identity.sampleRate == sessionRate
+        ? ''
+        : '_${identity.sampleRate}';
+    return '$audioFolder/$digest$stereo$rate.wav';
   }
 
   /// Writes [captured] as a whole bundle into the new or empty directory
@@ -2680,7 +2709,7 @@ class SessionRepository {
           identities[recording.place] = SessionAudioIdentity(
             audioId: 'sha256:$digest',
             frames: recording.image.frames,
-            sampleRate: rate,
+            sampleRate: recording.sampleRate,
             channels: recording.image.channels,
           );
         } on HeldImageGone {
@@ -2694,10 +2723,16 @@ class SessionRepository {
     final files = <String>{};
     if (previous != null) {
       for (final MapEntry(key: place, value: identity) in identities.entries) {
-        final file = _audioFileOf(identity);
+        final file = _audioFileOf(identity, rate);
         if (files.contains(file)) continue;
-        // By place, in a bundle saved before its audio was named by content.
-        for (final name in [file, place]) {
+        for (final name in {
+          file,
+          // Saved when the session had the recording's rate, or another.
+          _audioFileOf(identity, identity.sampleRate),
+          _audioFileOf(identity, null),
+          // By place, in a bundle saved before its audio was named by content.
+          place,
+        }) {
           final kept = '${previous.path}/$name';
           if (await holdsAudio(_storageIo, kept, identity) &&
               _storageIo.linkFile(kept, '$path/$file')) {
@@ -2712,13 +2747,16 @@ class SessionRepository {
     _requireSpace(path, [
       for (final MapEntry(key: file, value: identity) in {
         for (final identity in identities.values)
-          _audioFileOf(identity): identity,
+          _audioFileOf(identity, rate): identity,
       }.entries)
         if (!files.contains(file)) dataBytesOf(identity),
       if (mixFrames > 0) mixFrames * Float32List.bytesPerElement,
+      for (final (recording, _) in _mixed(captured))
+        if (!identical(recording.image, recording.played))
+          recording.played.bytes,
     ]);
     await each((recording) async {
-      if (files.contains(_audioFileOf(identities[recording.place]!))) {
+      if (files.contains(_audioFileOf(identities[recording.place]!, rate))) {
         return null;
       }
       final image = recording.image;
@@ -2728,7 +2766,8 @@ class SessionRepository {
         (to) => image.read(_storageIo, to: to),
         frames: image.frames,
         channels: image.channels,
-        sampleRate: rate,
+        sampleRate: recording.sampleRate,
+        sessionRate: rate,
       );
       files.add(file);
       return digest;
@@ -2742,12 +2781,13 @@ class SessionRepository {
             lane.withLayers([
               for (final layer in lane.layers)
                 SessionLayer(
-                  file: _audioFileOf(identities[layer.file]!),
+                  file: _audioFileOf(identities[layer.file]!, rate),
                   identity: identities[layer.file],
                   heard: layer.heard == null
                       ? null
-                      : _audioFileOf(identities[layer.heard]!),
+                      : _audioFileOf(identities[layer.heard]!, rate),
                   heardIdentity: identities[layer.heard],
+                  lengthFrames: layer.lengthFrames,
                 ),
             ]),
         ]),
@@ -2766,20 +2806,39 @@ class SessionRepository {
     // empty mix leaves none: a re-save of an emptied rig must not keep audio
     // the session no longer holds.
     if (mixFrames > 0) {
+      final converted = <File>[];
+      final loops = <MixedLoop>[];
+      for (final (recording, gain) in _mixed(kept)) {
+        final played = recording.played;
+        var file = '$path/${_audioFileOf(identities[recording.place]!, rate)}';
+        if (!identical(recording.image, recording.played)) {
+          // The mix is of what plays, which no file holds.
+          file = '$path/$audioFolder/.${converted.length}.mix';
+          converted.add(File(file));
+          await WavCodec.writeFloat32(
+            converted.last,
+            played.writeTo,
+            frames: played.frames,
+            sampleRate: rate,
+            channels: played.channels,
+          );
+        }
+        loops.add((
+          path: file,
+          frames: played.frames,
+          channels: played.channels,
+          gain: gain,
+        ));
+      }
       await writeMixdown(
         mixdown.path,
-        [
-          for (final (recording, gain) in _mixed(kept))
-            (
-              path: '$path/${_audioFileOf(identities[recording.place]!)}',
-              frames: recording.image.frames,
-              channels: recording.image.channels,
-              gain: gain,
-            ),
-        ],
+        loops,
         frames: mixFrames,
         sampleRate: rate,
       );
+      for (final file in converted) {
+        file.deleteSync();
+      }
       debugOnSaveWrite?.call(mixdown.path);
     }
     if (previous != null) {
@@ -2828,6 +2887,7 @@ class SessionRepository {
     required int frames,
     required int channels,
     required int sampleRate,
+    required int sessionRate,
   }) async {
     final part = File('$path/$audioFolder/.part');
     final String digest;
@@ -2850,6 +2910,7 @@ class SessionRepository {
         sampleRate: sampleRate,
         channels: channels,
       ),
+      sessionRate,
     );
     part.renameSync('$path/$file');
     debugOnSaveWrite?.call('$path/$file');
@@ -3366,7 +3427,7 @@ class SessionRepository {
 
   /// The names [_audioFileOf] gives.
   static final RegExp _audioFilePattern = RegExp(
-    '^$audioFolder/[0-9a-f]{64}(_stereo)?\\.wav\$',
+    '^$audioFolder/[0-9a-f]{64}(_stereo)?(_[0-9]+)?\\.wav\$',
   );
 
   /// Reads and validates the `.segno` bundle [directory]: decodes the manifest
@@ -3394,13 +3455,15 @@ class SessionRepository {
     return decodeSessionManifest(source, live: live);
   }
 
-  /// The recording in the layer [file] of the bundle [directory]; one that is
-  /// missing or damaged throws [SessionCorruptLayers].
+  /// The recording in the layer [file] of the bundle [directory], made at
+  /// [sampleRate] or else at the rate the file says; one that is missing or
+  /// damaged, or longer than any loop, throws [SessionCorruptLayers].
   Future<RecordedFile> _layerOf(
     String directory,
     String file, {
     required int channel,
     required int lane,
+    required int? sampleRate,
   }) async {
     Never corrupt(String reason) => throw SessionCorruptLayers(
       channel: channel,
@@ -3410,6 +3473,10 @@ class SessionRepository {
     try {
       final path = '$directory/$file';
       final wav = await WavCodec.readFloat32Format(File(path));
+      final rate = sampleRate ?? wav.sampleRate;
+      if (rate > 0 && wav.frames > rate * kMaxLoopSeconds) {
+        corrupt('longer than any loop, ${wav.frames} frames at $rate Hz');
+      }
       return RecordedFile(
         path,
         track: channel,
@@ -3417,6 +3484,7 @@ class SessionRepository {
         offset: wav.offset,
         frames: wav.frames,
         channels: wav.channels,
+        sampleRate: rate,
       );
     } on FileSystemException catch (error) {
       corrupt(error.message);
@@ -3433,11 +3501,10 @@ class SessionRepository {
   /// conversion back once the caller has loaded it. Every refusal leaves the
   /// bundle byte-identical.
   ///
-  /// The stems are raw PCM at the saved rate; loading them on a device running
-  /// a different rate would play the session back at the wrong pitch (there is
-  /// no resampling), so this refuses with [SessionSampleRateMismatch] rather
-  /// than decode something unusable. A session without audio can restore its
-  /// settings at any device sample rate.
+  /// On a device that runs at another rate than the session was saved at, the
+  /// session comes with its lengths at the device's ([sessionAtRate]), and
+  /// each recording as it was made, with its own rate and the length it has in
+  /// its loop (SEG-288).
   ///
   /// With [withoutTracks] only what the session sets up is read, as
   /// [Session.forNewLoop] leaves it, and no recording is looked at.
@@ -3450,7 +3517,7 @@ class SessionRepository {
         .readAsString();
     final decoded = await _decode(source, liveSettings);
     final conversion = decoded.conversion;
-    final session = withoutTracks
+    var session = withoutTracks
         ? decoded.session.forNewLoop(name: decoded.session.name)
         : decoded.session;
     try {
@@ -3463,17 +3530,6 @@ class SessionRepository {
       );
     }
 
-    final current = _engine.snapshot();
-    if (session.tracks.isNotEmpty &&
-        current.sampleRate > 0 &&
-        session.sampleRate > 0 &&
-        current.sampleRate != session.sampleRate) {
-      throw SessionSampleRateMismatch(
-        sessionRate: session.sampleRate,
-        deviceRate: current.sampleRate,
-      );
-    }
-
     // Every recording is checked before anything is read into the rig: one
     // that is not what was recorded is never played, nor saved over the
     // original's identity (SEG-58).
@@ -3481,19 +3537,24 @@ class SessionRepository {
     if (damaged.isNotEmpty) throw SessionAudioDamaged(damaged);
 
     // Every lane's layers in ordinal order (undo… live … redo).
-    final laneStems = <(int, int), List<RecordedAudio>>{};
-    final heardStems = <(int, int), List<RecordedAudio?>>{};
+    final laneStems = <(int, int), List<RecordedFile>>{};
+    final heardStems = <(int, int), List<RecordedFile?>>{};
+    final recorded = <SessionLayer, RecordedLength>{};
     for (final track in session.tracks) {
       List<int>? trackLengths;
+      List<RecordedLength>? trackRecorded;
       for (final lane in track.lanes) {
-        final layers = <RecordedAudio>[];
-        final heardLayers = <RecordedAudio?>[];
+        final layers = <RecordedFile>[];
+        final heardLayers = <RecordedFile?>[];
         for (final layer in lane.layers) {
           final clean = await _layerOf(
             directory,
             layer.file,
             channel: track.channel,
             lane: lane.lane,
+            sampleRate: layer.lengthFrames == null && session.sampleRate > 0
+                ? session.sampleRate
+                : null,
           );
           // The engine takes one channel for a lane.
           if (clean.channels != 1) {
@@ -3503,7 +3564,8 @@ class SessionRepository {
               reason: '${layer.file} is ${clean.channels} channels, not one',
             );
           }
-          layers.add(clean);
+          layers.add(clean.lasting(layer.lengthFrames ?? clean.frames));
+          recorded[layer] = (frames: clean.frames, rate: clean.sampleRate!);
           final heard = layer.heard;
           if (heard == null) {
             heardLayers.add(null);
@@ -3516,6 +3578,7 @@ class SessionRepository {
             heard,
             channel: track.channel,
             lane: lane.lane,
+            sampleRate: clean.sampleRate,
           );
           if (wav.channels != 2 || wav.frames != clean.frames) {
             throw SessionCorruptLayers(
@@ -3526,15 +3589,15 @@ class SessionRepository {
                   '${wav.frames} frames, not stereo beside ${clean.frames}',
             );
           }
-          heardLayers.add(wav);
+          heardLayers.add(wav.lasting(layers.last.lengthFrames));
         }
         // Every image is as long as its lineage gives (#1168), and every
         // lane of the track carries the same lengths: refused here, before
         // the rig is cleared, as the engine's finalize would refuse it.
-        final lengths = [for (final layer in layers) layer.frames];
+        final lengths = [for (final layer in layers) layer.lengthFrames];
         final reason =
             lane.history.lengthMalformation(lengths) ??
-            (trackLengths == null || _sameLengths(lengths, trackLengths)
+            (trackLengths == null || _same(lengths, trackLengths)
                 ? null
                 : 'image lengths $lengths differ from lane '
                       '${track.lanes.first.lane}');
@@ -3580,10 +3643,43 @@ class SessionRepository {
                 'base $base nor half of it',
           );
         }
+        // The engine keeps the lanes of an image as one, at one rate.
+        final made = [for (final layer in lane.layers) recorded[layer]!];
+        if (trackRecorded != null && !_same(made, trackRecorded)) {
+          throw SessionCorruptLayers(
+            channel: track.channel,
+            lane: lane.lane,
+            reason:
+                'recordings $made differ from lane ${track.lanes.first.lane}',
+          );
+        }
+        trackRecorded ??= made;
         trackLengths ??= lengths;
         laneStems[(track.channel, lane.lane)] = layers;
         if (heardLayers.any((layer) => layer != null)) {
           heardStems[(track.channel, lane.lane)] = heardLayers;
+        }
+      }
+    }
+    final rate = _engine.snapshot().sampleRate;
+    if (rate > 0 && session.sampleRate > 0 && session.tracks.isNotEmpty) {
+      session = sessionAtRate(
+        session,
+        rate,
+        recordedOf: (layer) => recorded[layer]!,
+      );
+      for (final track in session.tracks) {
+        for (final lane in track.lanes) {
+          for (final stems in [
+            laneStems[(track.channel, lane.lane)],
+            heardStems[(track.channel, lane.lane)],
+          ]) {
+            if (stems == null) continue;
+            for (final (i, layer) in lane.layers.indexed) {
+              final stem = stems[i];
+              stems[i] = stem?.lasting(layer.lengthFrames ?? stem.frames);
+            }
+          }
         }
       }
     }
@@ -3788,6 +3884,9 @@ class SessionRepository {
         for (final (ordinal, hold) in held.indexed) {
           final clean = HeldImage(_engine, hold, lane: l);
           if (clean.frames == 0) break; // torn history — drop this lane
+          // What a session recorded at another rate brought is saved as that
+          // session had it (SEG-288), and never loses by being converted.
+          final own = _engine.heldRecording(hold);
           _checkLength('track $i lane $l layer $ordinal', clean.frames, cap);
           // The image's heard image (#1713), stereo beside the clean take.
           final heard = HeldImage(_engine, hold, lane: l, heard: true);
@@ -3801,16 +3900,27 @@ class SessionRepository {
           final layer = SessionLayer(
             file: '$name.wav',
             heard: heard.frames == 0 ? null : '${name}_heard.wav',
+            lengthFrames: own == null ? null : clean.frames,
           );
           layerFiles.add(layer);
-          for (final (place, image) in [
+          for (final (place, played) in [
             (layer.file, clean),
             if (layer.heard case final place?) (place, heard),
           ]) {
             ofLane.add((
               place: place,
               layer: layer.file,
-              image: image,
+              image: own == null
+                  ? played
+                  : HeldImage(
+                      _engine,
+                      hold,
+                      lane: l,
+                      heard: played.heard,
+                      recorded: true,
+                    ),
+              played: played,
+              sampleRate: own?.hz ?? snapshot.sampleRate,
               live: ordinal == undoCount,
             ));
           }
@@ -4079,7 +4189,7 @@ class SessionRepository {
   /// shorter ones repeat within it.
   static int _mixFrames(_Capture captured) {
     final lengths = [
-      for (final (recording, _) in _mixed(captured)) recording.image.frames,
+      for (final (recording, _) in _mixed(captured)) recording.played.frames,
     ];
     if (lengths.isEmpty) return 0;
     final cap = _loopCapFrames(captured.snapshot);
@@ -4130,8 +4240,17 @@ int _lcm(int a, int b) => (a == 0 || b == 0) ? 0 : (a ~/ _gcd(a, b)) * b;
 
 /// One recorded image a save puts in the bundle: the name its place (track,
 /// lane, layer) gave it before SEG-58, that of the clean image it belongs to
-/// (itself, but for a heard one), and whether it is the loop that plays.
-typedef _Recording = ({String place, String layer, HeldImage image, bool live});
+/// (itself, but for a heard one), the image as it was recorded, at
+/// `sampleRate`, and as it plays, at the session's, and whether it is the loop
+/// that plays.
+typedef _Recording = ({
+  String place,
+  String layer,
+  HeldImage image,
+  HeldImage played,
+  int sampleRate,
+  bool live,
+});
 
 /// The engine state captured once for a save/export.
 class _Capture {
@@ -4197,7 +4316,7 @@ class _Capture {
   }
 }
 
-bool _sameLengths(List<int> a, List<int> b) {
+bool _same<T>(List<T> a, List<T> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
     if (a[i] != b[i]) return false;

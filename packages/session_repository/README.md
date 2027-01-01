@@ -36,16 +36,16 @@ if (opened.conversion case final conversion?) {
 
 - This package does file I/O and reads the engine; it never applies a session
   to the engine. Applying a loaded bundle is the looper repository's job.
-- The manifest format is at version 16 (`Session.formatVersion`). `open`
+- The manifest carries its version (`Session.formatVersion`). `open`
   converts an older manifest in memory, one step per version.
   `commitConversion` writes the result and keeps the original manifest beside
   it as `session.v<N>.json`.
 - A save writes a new copy of the bundle and swaps it in, so an interrupted
   save leaves the previous one in place. It holds a `sessionWrite` guard on
   the bundle (`operation_guards`) while it writes.
-- `open` refuses a bundle whose audio was recorded at a different sample rate
-  than the running device (`SessionSampleRateMismatch`). There is no
-  resampling.
+- `open` takes a bundle saved at any sample rate. It gives the session's
+  lengths at the device's rate, and each recording as it was made, with its own
+  rate (`RecordedAudio`). The engine converts while it plays.
 
 ## Testing
 

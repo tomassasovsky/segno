@@ -257,6 +257,14 @@ final _laneSnapshot = EngineSnapshot(
   ]),
 );
 
+/// Four frames made at a rate of their own.
+class _RatedRecording extends RecordedAudio {
+  const new({super.sampleRate = 44100, super.lengthFrames}) : super(frames: 4);
+
+  @override
+  Stream<Float32List> blocks() => Stream.value(Float32List(4));
+}
+
 /// Four frames long, of which only two can be read.
 class _BrokenRecording extends RecordedAudio {
   const new() : super(frames: 4);
@@ -7677,6 +7685,95 @@ void main() {
 
       expect(engine.calls.where((c) => c == 'releaseLoops'), hasLength(3));
       expect(engine.importedLayers[(0, 0, 0)], pcm);
+    });
+
+    for (final (:why, :recording, :at) in const [
+      (
+        why: 'made at another rate',
+        recording: _RatedRecording(sampleRate: 96000, lengthFrames: 2),
+        at: le.RecordedRate(96000, length: 2),
+      ),
+      (
+        why: 'of the rate of the device that stands for another length',
+        recording: _RatedRecording(sampleRate: 48000, lengthFrames: 5),
+        at: le.RecordedRate(48000, length: 5),
+      ),
+      (
+        why: 'the device could have made',
+        recording: _RatedRecording(sampleRate: 48000, lengthFrames: 4),
+        at: null,
+      ),
+    ]) {
+      test('the engine is told how a recording $why stands in its loop '
+          '(SEG-288)', () async {
+        engine.nextSnapshot = clearedSnapshot();
+        final repo = buildRepo()..startEngine(const EngineConfig());
+        addTearDown(repo.dispose);
+        final rig = SessionRig(
+          baseLengthFrames: recording.lengthFrames,
+          tracks: [
+            SessionRigTrack(
+              fadeAmount: 1,
+              reversed: false,
+              channel: 0,
+              lanes: [
+                SessionRigLane(
+                  lane: 0,
+                  layers: [recording],
+                  volume: 1,
+                  muted: false,
+                  outputMask: 0x3,
+                  inputChannel: 0,
+                ),
+              ],
+            ),
+          ],
+        );
+
+        await repo.applySession(rig, clearPollInterval: Duration.zero);
+        expect(engine.begunLayers, [(frames: 4, recordedAt: at)]);
+      });
+    }
+
+    test('asks the engine for its state as often for a long history of '
+        'recordings as for a short one (SEG-288)', () async {
+      Future<int> reads(int steps) async {
+        final repo = buildRepo()..startEngine(const EngineConfig());
+        addTearDown(repo.dispose);
+        engine
+          ..nextSnapshot = clearedSnapshot()
+          ..snapshotCalls = 0;
+        final rig = SessionRig(
+          baseLengthFrames: 4,
+          tracks: [
+            SessionRigTrack(
+              fadeAmount: 1,
+              reversed: false,
+              channel: 0,
+              lanes: [
+                SessionRigLane(
+                  lane: 0,
+                  layers: [
+                    for (var i = 0; i <= steps; i++) const _RatedRecording(),
+                  ],
+                  volume: 1,
+                  muted: false,
+                  outputMask: 0x3,
+                  inputChannel: 0,
+                  history: TrackHistory([
+                    for (var i = 0; i < steps; i++)
+                      const HistoryEntry(HistoryKind.layer),
+                  ], undoCount: steps),
+                ),
+              ],
+            ),
+          ],
+        );
+        await repo.applySession(rig, clearPollInterval: Duration.zero);
+        return engine.snapshotCalls;
+      }
+
+      expect(await reads(100), await reads(2));
     });
 
     test('a recording that ends early fails the load and leaves no track '
