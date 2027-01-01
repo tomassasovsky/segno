@@ -1,0 +1,9 @@
+{
+  "key": "output/1",
+  "value": {
+    "gain": 0.75,
+    "pan": -0.5,
+    "muted": false,
+    "mono": true
+  }
+}

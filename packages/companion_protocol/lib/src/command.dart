@@ -22,6 +22,13 @@ sealed class Command extends WireValue {
         'inputMute' => SetInputMute.fromJson(json),
         'inputRecords' => SetInputRecords.fromJson(json),
         'playsIn' => SetPlaysIn.fromJson(json),
+        'outputLevel' => SetOutputLevel.fromJson(json),
+        'outputPan' => SetOutputPan.fromJson(json),
+        'outputMute' => SetOutputMute.fromJson(json),
+        'outputMono' => SetOutputMono.fromJson(json),
+        'backingLevel' => SetBackingLevel.fromJson(json),
+        'backingPan' => SetBackingPan.fromJson(json),
+        'clickPan' => SetClickPan.fromJson(json),
         'tempo' => SetTempo.fromJson(json),
         'signature' => SetSignature.fromJson(json),
         'clickMode' => SetClickMode.fromJson(json),
@@ -326,6 +333,202 @@ final class SetPlaysIn extends Command {
 
   @override
   List<Object?> get props => [source, output, on];
+}
+
+/// Sets how loud an output is.
+final class SetOutputLevel extends Command {
+  /// Creates a [SetOutputLevel].
+  const new({required this.output, required this.gain});
+
+  /// Reads a [SetOutputLevel].
+  factory fromJson(Map<String, Object?> json) => SetOutputLevel(
+    output: json.read('output'),
+    gain: json.readDouble('gain'),
+  );
+
+  /// The output, an `OutputInfo.id`.
+  final int output;
+
+  /// Its linear gain, 0 to 1.
+  final double gain;
+
+  @override
+  String get kind => 'outputLevel';
+
+  @override
+  Object get control => (kind, output);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'output': output,
+    'gain': gain,
+  };
+
+  @override
+  List<Object?> get props => [output, gain];
+}
+
+/// Sets the balance between the jacks of an output.
+final class SetOutputPan extends Command {
+  /// Creates a [SetOutputPan].
+  const new({required this.output, required this.pan});
+
+  /// Reads a [SetOutputPan].
+  factory fromJson(Map<String, Object?> json) =>
+      SetOutputPan(output: json.read('output'), pan: json.readDouble('pan'));
+
+  /// The output, an `OutputInfo.id`.
+  final int output;
+
+  /// -1 to 1.
+  final double pan;
+
+  @override
+  String get kind => 'outputPan';
+
+  @override
+  Object get control => (kind, output);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'output': output,
+    'pan': pan,
+  };
+
+  @override
+  List<Object?> get props => [output, pan];
+}
+
+/// Silences an output or lets it be heard.
+final class SetOutputMute extends Command {
+  /// Creates a [SetOutputMute].
+  const new({required this.output, required this.muted});
+
+  /// Reads a [SetOutputMute].
+  factory fromJson(Map<String, Object?> json) =>
+      SetOutputMute(output: json.read('output'), muted: json.read('muted'));
+
+  /// The output, an `OutputInfo.id`.
+  final int output;
+
+  /// Whether it is silent.
+  final bool muted;
+
+  @override
+  String get kind => 'outputMute';
+
+  @override
+  Object get control => (kind, output);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'output': output,
+    'muted': muted,
+  };
+
+  @override
+  List<Object?> get props => [output, muted];
+}
+
+/// Sets whether both jacks of an output play the same.
+final class SetOutputMono extends Command {
+  /// Creates a [SetOutputMono].
+  const new({required this.output, required this.mono});
+
+  /// Reads a [SetOutputMono].
+  factory fromJson(Map<String, Object?> json) =>
+      SetOutputMono(output: json.read('output'), mono: json.read('mono'));
+
+  /// The output, an `OutputInfo.id`.
+  final int output;
+
+  /// Whether they do.
+  final bool mono;
+
+  @override
+  String get kind => 'outputMono';
+
+  @override
+  Object get control => (kind, output);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'output': output,
+    'mono': mono,
+  };
+
+  @override
+  List<Object?> get props => [output, mono];
+}
+
+/// Sets how loud the backing track is.
+final class SetBackingLevel extends Command {
+  /// Creates a [SetBackingLevel].
+  const new(this.gain);
+
+  /// Reads a [SetBackingLevel].
+  factory fromJson(Map<String, Object?> json) =>
+      SetBackingLevel(json.readDouble('gain'));
+
+  /// Its linear gain, 0 to 2.
+  final double gain;
+
+  @override
+  String get kind => 'backingLevel';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'gain': gain};
+
+  @override
+  List<Object?> get props => [gain];
+}
+
+/// Sets the balance of the backing track.
+final class SetBackingPan extends Command {
+  /// Creates a [SetBackingPan].
+  const new(this.pan);
+
+  /// Reads a [SetBackingPan].
+  factory fromJson(Map<String, Object?> json) =>
+      SetBackingPan(json.readDouble('pan'));
+
+  /// -1 to 1.
+  final double pan;
+
+  @override
+  String get kind => 'backingPan';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'pan': pan};
+
+  @override
+  List<Object?> get props => [pan];
+}
+
+/// Sets where the click is between left and right.
+final class SetClickPan extends Command {
+  /// Creates a [SetClickPan].
+  const new(this.pan);
+
+  /// Reads a [SetClickPan].
+  factory fromJson(Map<String, Object?> json) =>
+      SetClickPan(json.readDouble('pan'));
+
+  /// -1 to 1.
+  final double pan;
+
+  @override
+  String get kind => 'clickPan';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'pan': pan};
+
+  @override
+  List<Object?> get props => [pan];
 }
 
 /// Sets the tempo, or clears it.
