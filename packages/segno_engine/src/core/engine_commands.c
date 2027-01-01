@@ -298,16 +298,26 @@ static int32_t le_track_settled_len(le_track* t) {
 static void le_dub_reclaim(le_track* t) {
   t->outstanding_count = 0;
   t->back_request = 0;
+  t->ahead_slot = 0;
 }
 
-/* Whether the callback holds a lap that a take was given ahead
- * (le_capture_may_overdub). It is as long as the longest take, and its memory
- * was asked for with the take's, so that the next overdub starts however little
- * is free. */
-static int le_dub_holds_ahead(le_engine* e, le_track* t) {
-  const int32_t want = le_layer_slot_frames(e, le_track_settled_len(t));
+/* Counts shadow slot [slot] as the callback's. [ahead]: for a take, before it
+ * is known whether it needs one. */
+static void le_dub_posted(le_track* t, int32_t slot, int ahead) {
+  t->outstanding_slots[t->outstanding_count++] = slot;
+  if (ahead) {
+    t->ahead_slot = slot + 1;
+  } else if (t->ahead_slot == slot + 1) {
+    t->ahead_slot = 0;
+  }
+}
+
+/* Whether the callback still holds the lap that the take was given ahead. Its
+ * memory was asked for with the take's, so that the first overdub starts however
+ * little is free. */
+static int le_dub_holds_ahead(const le_track* t) {
   for (int k = 0; k < t->outstanding_count; ++k) {
-    if (t->lanes[0].pool_cap[t->outstanding_slots[k]] > want) return 1;
+    if (t->outstanding_slots[k] + 1 == t->ahead_slot) return 1;
   }
   return 0;
 }
@@ -320,7 +330,7 @@ static void le_dub_ask_back(le_engine* e, int32_t ch) {
   const int32_t state = le_effective_state(t);
   if (t->outstanding_count == 0 ||
       (state != LE_TRACK_PLAYING && state != LE_TRACK_STOPPED) ||
-      le_dub_holds_ahead(e, t) || !le_mem_settled(e, ch)) {
+      le_dub_holds_ahead(t) || !le_mem_settled(e, ch)) {
     return;
   }
   const uint32_t request = ++e->back_requests != 0 ? e->back_requests
@@ -998,7 +1008,7 @@ static void le_post_dub_shadows(le_engine* engine, int32_t channel,
         LE_OK) {
       return; /* ring full: try again on the next drain/press */
     }
-    t->outstanding_slots[t->outstanding_count++] = slot;
+    le_dub_posted(t, slot, recording || le_track_settled_len(t) == 0);
   }
 }
 
@@ -2706,7 +2716,7 @@ static int32_t le_prepare_image_punch_in(le_engine* e, int32_t channel) {
      * mutation. Shadows precede capture, even if the callback drains now. */
     le_prefault_shadow(e, channel, slot, immediate, 0, standby_mask,
                        heard_standby);
-    t->outstanding_slots[t->outstanding_count++] = slot;
+    le_dub_posted(t, slot, 0);
     /* Handed out for new PCM: no key names it any more (a_src_key). */
     atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
     (void)le_push_cmd(e, (le_command){.code = LE_CMD_DUB_SHADOW,
@@ -3078,7 +3088,7 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
     if (fresh_shadow >= 0) {
       e->ring.buffer[(tail + count++) & e->ring.mask] = (le_command){
           .code = LE_CMD_DUB_SHADOW, .lanei = {channel, 0, fresh_shadow}};
-      t->outstanding_slots[t->outstanding_count++] = fresh_shadow;
+      le_dub_posted(t, fresh_shadow, 1);
       atomic_store_explicit(&t->a_slot_key[fresh_shadow], 0u,
                             memory_order_relaxed);
     }
@@ -5002,7 +5012,7 @@ int32_t le_engine_edit_length(le_engine* e, int32_t channel, int32_t edit,
   const int32_t posted = le_length_post(e, channel, slot, len, start, &fit, 0,
                                         file, audio_rev, request);
   if (posted != LE_OK) return posted;
-  t->outstanding_slots[t->outstanding_count++] = slot; /* pinned until filed */
+  le_dub_posted(t, slot, 0); /* pinned until filed */
   return LE_OK;
 }
 

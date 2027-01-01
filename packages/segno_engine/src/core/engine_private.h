@@ -1849,6 +1849,9 @@ typedef struct le_track {
   int32_t back_slots[4];
   int32_t back_count;
   uint32_t back_request;
+  /* The shadow slot, plus one, that the take was given ahead
+   * (le_capture_may_overdub); 0 for none. */
+  int32_t ahead_slot;
   /* A Bounce install in flight (#1202), until its outcome is filed. Every
    * other history motion on the track waits for it (LE_ERR_NOT_READY); see
    * le_bounce_busy for why no slot can be taken on the track meanwhile. */
