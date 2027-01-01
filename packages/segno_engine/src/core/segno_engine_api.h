@@ -5914,7 +5914,8 @@ typedef struct le_bounce_request {
  * one is recording or waiting to record the take that defines the loop),
  * LE_ERR_TOO_LONG (the file is longer than length_frames: it is never cut),
  * LE_ERR_TRACKS_CHANGED (`bars` beside another take), LE_ERR_EXTERNAL_CLOCK
- * (`bars` under an external clock) and LE_ERR_INVALID (another sample rate, or
+ * (`bars` under an external clock that is not synced, or that runs at another
+ * tempo than they give) and LE_ERR_INVALID (another sample rate, or
  * bars at a tempo outside 30..300 BPM). */
 LE_EXPORT int32_t le_engine_bounce(le_engine* engine,
                                    const le_bounce_request* request,
