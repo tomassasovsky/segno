@@ -161,6 +161,14 @@ static int32_t all_fading(const le_budget* b) {
   return n;
 }
 
+/* Whether a note of the dear loads still fades. */
+static int dear_fades(const le_budget* b, const block* k) {
+  for (int32_t i = 0; i < LE_BUDGET_LOADS; ++i) {
+    if (b->load[i].fading > 0 && is_dear(k, &b->load[i])) return 1;
+  }
+  return 0;
+}
+
 /* Fades the oldest note of the dear loads, or of the others: one let go or
  * held by the pedal, and only without one, one that is held. `spare` leaves
  * the newest note of all alone. Returns 0 when there is none. */
@@ -366,7 +374,7 @@ static int may_start(le_engine* e, const block* k, int32_t started) {
   if (is_dear(k, l)) {
     while (fade_oldest(e, k, 1, 0)) {
     }
-    return 1;
+    return late || !dear_fades(b, k);
   }
   const float cost = (float)n * voice_ns(l) * k->frames + k->start * (float)(1 + started);
   while (playing_ns(b, k, 0, 0) + cost > k->room && fade_oldest(e, k, 0, 0)) {
