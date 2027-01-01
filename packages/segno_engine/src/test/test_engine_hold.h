@@ -271,6 +271,12 @@ static void test_hold_refuses_a_block_an_overdub_wrote_into(void) {
         LE_ERR_NOT_READY);
   le_test_hold_copied_hook = NULL;
   atomic_store(&e->tracks[0].a_src_key, key);
+  /* No recording of another rate, and none once its track is empty. */
+  int32_t rate = 0;
+  CHECK(le_engine_hold_recorded(e, id, &rate) == 0);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 4096, NULL);
+  CHECK(le_engine_hold_recorded(e, id, &rate) == 0);
   CHECK(le_engine_hold_release(e, id) == LE_OK);
   mem_rig_close(e);
 }
