@@ -97,9 +97,13 @@ is in `AGENTS.md`, "Verify loop".
   and every test must pass without the ones before it. The engine source
   list for this script, the benches, the pitch oracle and the test library
   is `ENGINE_SRC` in `src/test/engine_build.sh`. `NATIVE_TESTS_ONLY` takes
-  a comma-separated list of `races`, `core` and `rest`, and
+  a comma-separated list of `races`, `core`, `rest` and `fuzz`, and
   `SEGNO_CORE_PART=k/n` a share of the core shards; CI's ASan job runs as
   three such parts.
+
+  Every night `nightly-fuzz.yaml` runs the decoder fuzzer and the press
+  sequence fuzzer (`test/fuzz/`) with a new seed, and opens a GitHub issue on
+  a failure. Start that workflow with a seed to run it again (SEG-338).
 
   It compiles with `-O1` (SEG-331): without it, the core suite takes about
   three times the processor time. `EXTRA_CFLAGS` comes after it, so `-O0`

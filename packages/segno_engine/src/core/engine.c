@@ -811,10 +811,13 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     tr->dub_slot = -1;
     tr->pending_capture_shadow = 0;
     tr->dub_spare = -1;
+    tr->dub_second_spare = -1;
     tr->dub_retire_slot = -1;
+    tr->dub_retire_fade = 0;
     tr->dub_retire_at = 0;
     tr->dub_held = 0;
     tr->dub_ended = 0;
+    tr->dub_played = 0;
     tr->dub_fold = 0;
     tr->dub_phase = 0;
     tr->dub_len = 0;
@@ -823,6 +826,8 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     atomic_store_explicit(&tr->a_layer_in_flight, 0, memory_order_relaxed);
     atomic_store_explicit(&tr->a_cache_source_readable, 0, memory_order_relaxed);
     tr->outstanding_count = 0;
+    tr->ahead_slot = 0;
+    atomic_store_explicit(&tr->a_dub_idle, 0u, memory_order_relaxed);
     tr->queued_undo = 0;
     tr->dub_punch_out_posted = 0;
     tr->perf_source_slot = -1;
@@ -1493,8 +1498,8 @@ le_engine* le_engine_create(void) {
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       engine->heard[t][l].attach_slot = -1;
-      engine->heard[t][l].import_ordinal = -1;
     }
+    le_import_end(engine, t);
   }
   /* No take has dropped a frame (#1198): 0 would name frame 0. */
   atomic_store_explicit(&engine->a_perf_first_drop_frame, UINT64_MAX,

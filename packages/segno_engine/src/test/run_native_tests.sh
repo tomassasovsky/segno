@@ -69,15 +69,17 @@ esac
 #   core   the core suite's shards; with SEGNO_CORE_PART=k/n only the shards
 #          whose index is k modulo n, so n jobs run the suite between them;
 #   rest   everything else: the effects matrix and equivalence, the pitch
-#          oracle, the decoder fuzz driver and the MIDI suite.
-# Unset, it is all three. (The ASan job runs as such parts, #1771.)
-WANT_CORE=0 WANT_REST=0 WANT_RACES=0
+#          oracle, the decoder fuzz driver and the MIDI suite;
+#   fuzz   the decoder fuzz driver alone (nightly-fuzz.yaml).
+# Unset, it is the first three. (The ASan job runs as such parts, #1771.)
+WANT_CORE=0 WANT_REST=0 WANT_RACES=0 WANT_FUZZ=0
 for part in $(printf '%s' "${NATIVE_TESTS_ONLY:-races,core,rest}" | tr ',' ' '); do
   case "$part" in
     races) WANT_RACES=1 ;;
     core) WANT_CORE=1 ;;
-    rest) WANT_REST=1 ;;
-    *) echo "NATIVE_TESTS_ONLY takes races, core and rest (got $part)" >&2; exit 2 ;;
+    rest) WANT_REST=1 WANT_FUZZ=1 ;;
+    fuzz) WANT_FUZZ=1 ;;
+    *) echo "NATIVE_TESTS_ONLY takes races, core, rest and fuzz (got $part)" >&2; exit 2 ;;
   esac
 done
 CORE_PART="${SEGNO_CORE_PART:-0/1}"
@@ -129,7 +131,7 @@ echo "== compiling (${BUILD_JOBS} at a time${CCACHE:+, through ccache}) =="
 # in sync.
 STRETCH_OBJ="$OBJ/le_stretch.o"
 queue_compile "$STRETCH_OBJ" $CXX -std=c++17 -O2 $EXTRA_CFLAGS src/stretch/le_stretch.cpp
-if [ "$WANT_RACES" = 1 ] || [ "$WANT_REST" = 1 ]; then
+if [ "$WANT_RACES" = 1 ] || [ "$WANT_FUZZ" = 1 ]; then
   engine_objects E0 "$OBJ/e0" $CC $F0
 fi
 # The test hooks build (LE_NATIVE_TESTS): the core suite and the recipe
@@ -167,6 +169,14 @@ if [ "$WANT_REST" = 1 ]; then
   engine_objects E3 "$OBJ/e3" $CC $F3
   queue_compile "$OBJ/test_pitch_oracle.o" $CC $F3 src/test/test_pitch_oracle.c
   queue_compile "$OBJ/pitch_ref.o" $CC $F3 src/test/pitch_ref/pitch_ref.c
+  queue_compile "$OBJ/test_loudness.o" $CC $F0 src/test/test_loudness.c
+  for src in src/test/test_midi_core.c src/midi/midi.c src/midi/midi_backend_linux.c \
+      src/midi/midi_backend_apple.c src/midi/midi_backend_serial.c \
+      src/midi/le_clock_send.c src/midi/le_clock_follow.c; do
+    queue_compile "$OBJ/midi/$(engine_object_name "$src")" $CC $F0 "$src"
+  done
+fi
+if [ "$WANT_FUZZ" = 1 ]; then
   # The decoder fuzz driver takes FUZZ_CFLAGS on top (the ASan job passes
   # UBSan here), engine included.
   F4="$STD $EXTRA_CFLAGS ${FUZZ_CFLAGS:-}"
@@ -176,12 +186,6 @@ if [ "$WANT_REST" = 1 ]; then
     E4=$E0
   fi
   queue_compile "$OBJ/fuzz_backing_decode.o" $CC $F4 src/test/fuzz_backing_decode.c
-  queue_compile "$OBJ/test_loudness.o" $CC $F0 src/test/test_loudness.c
-  for src in src/test/test_midi_core.c src/midi/midi.c src/midi/midi_backend_linux.c \
-      src/midi/midi_backend_apple.c src/midi/midi_backend_serial.c \
-      src/midi/le_clock_send.c src/midi/le_clock_follow.c; do
-    queue_compile "$OBJ/midi/$(engine_object_name "$src")" $CC $F0 "$src"
-  done
 fi
 run_queue
 
@@ -243,7 +247,6 @@ if [ "$WANT_REST" = 1 ]; then
   fi
   lnk segno_pitch_oracle.exe $F3 "$OBJ/test_pitch_oracle.o" "$OBJ/pitch_ref.o" $E3 \
     "$STRETCH_OBJ" $ENGINE_LIBS
-  lnk segno_fuzz_decode.exe $F4 "$OBJ/fuzz_backing_decode.o" $E4 "$STRETCH_OBJ" $ENGINE_LIBS
   # A recording's loudness (SEG-350) needs nothing of the engine.
   lnk segno_loudness_tests.exe $F0 "$OBJ/test_loudness.o" \
     "$OBJ/e0/$(engine_object_name src/core/loudness.c)" -lm
@@ -254,6 +257,9 @@ if [ "$WANT_REST" = 1 ]; then
     midi_objs="$midi_objs $OBJ/midi/$(engine_object_name "$src")"
   done
   lnk segno_midi_tests.exe $F0 $midi_objs $MIDI_LIBS
+fi
+if [ "$WANT_FUZZ" = 1 ]; then
+  lnk segno_fuzz_decode.exe $F4 "$OBJ/fuzz_backing_decode.o" $E4 "$STRETCH_OBJ" $ENGINE_LIBS
 fi
 printf '%s\0' "${L[@]}" | run_commands
 
@@ -293,12 +299,14 @@ if [ "$WANT_REST" = 1 ]; then
   # test/pitch_ref/pitch_ref.c): every case must render bit-identically on the
   # live kernels and the frozen ones.
   add_test pitch-oracle "$OUT/segno_pitch_oracle.exe --ci"
+  add_test loudness "$OUT/segno_loudness_tests.exe"
+fi
+if [ "$WANT_FUZZ" = 1 ]; then
   # The app's audio-file decoder over whole-file mutations of every accepted
   # and refused format (#1200): a bounded, fixed-seed run in every
   # configuration, so the ASan job fuzzes it on every run. SEGNO_FUZZ_ITERATIONS
-  # and SEGNO_FUZZ_SEED widen a local run.
+  # and SEGNO_FUZZ_SEED widen it: nightly-fuzz.yaml does, with a new seed.
   add_test fuzz-decode "$OUT/segno_fuzz_decode.exe"
-  add_test loudness "$OUT/segno_loudness_tests.exe"
 fi
 # The race binaries run in every configuration (their handshakes are
 # functional properties TSAN cannot check); the TSAN job runs only these.

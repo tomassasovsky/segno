@@ -57,7 +57,9 @@ typedef struct le_smp_zone {
   const int32_t* marks;
   int32_t mark_n;
   le_smp_warp warp;
-  void* mem;         /* the allocation the channels, markers and warp live in */
+  void* samples;     /* the allocation the channels live in, or NULL when they
+                      * are those of an earlier zone of the set */
+  void* mem;         /* the allocation the markers and warp live in */
 } le_smp_zone;
 
 typedef struct le_smp_set {
@@ -259,7 +261,16 @@ int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* i
                               const float* float32, int32_t frames, int32_t channels,
                               double sample_rate, const int32_t* markers, int32_t marker_count,
                               const le_sampler_warp* warp);
+/* Adds a zone that plays the sample of the zone added as number `of` (from 0). */
+int32_t le_sampler_share_sample(le_sampler* d, const float* zone, int32_t of,
+                                const int32_t* markers, int32_t marker_count,
+                                const le_sampler_warp* warp);
 int32_t le_sampler_commit_samples(le_sampler* d);
+/* The setter, now and then: frees a set that the audio thread let go. */
+void le_sampler_collect(le_sampler* d);
+/* The audio thread's half, which a render or a note does too: for an instance
+ * that plays nothing, so that it lets its samples go. */
+void le_sampler_take_samples(le_sampler* d);
 /* Frees every set, with no audio thread running (the engine's teardown). */
 void le_sampler_free_samples(le_sampler* d);
 

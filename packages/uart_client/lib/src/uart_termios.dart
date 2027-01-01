@@ -33,23 +33,32 @@ void configureRawUart(String device, int baud) {
   }
   final speed = _speedIsRate ? baud : code;
   final path = device.toNativeUtf8();
-  final fd = _open(path, _oRdonly | _oNoctty | _oNonblock | _oCloexec);
-  malloc.free(path);
-  if (fd < 0) _fail('open', device);
+  const flags = _oRdonly | _oNoctty | _oNonblock | _oCloexec;
+  int fd;
+  try {
+    fd = _open(path, flags);
+    if (fd < 0) fd = _again('open', device, () => _open(path, flags));
+  } finally {
+    malloc.free(path);
+  }
   final wanted = calloc<_Termios>();
   final applied = calloc<_Termios>();
   try {
-    final flags = _fcntl(fd, _fGetfl, 0);
-    if (flags < 0 || _fcntl(fd, _fSetfl, flags & ~_oNonblock) < 0) {
-      _fail('fcntl', device);
+    int clearNonblock() {
+      final status = _fcntl(fd, _fGetfl, 0);
+      return status < 0 ? status : _fcntl(fd, _fSetfl, status & ~_oNonblock);
     }
-    if (_tcgetattr(fd, wanted) != 0) _fail('tcgetattr', device);
+
+    if (clearNonblock() < 0) _again('fcntl', device, clearNonblock);
+    if (_tcgetattr(fd, wanted) < 0) {
+      _again('tcgetattr', device, () => _tcgetattr(fd, wanted));
+    }
     final mode = wanted.ref;
 
     // The stty arguments in order. <baud>:
-    if (_cfsetispeed(wanted, speed) != 0 || _cfsetospeed(wanted, speed) != 0) {
-      _fail('cfsetspeed', device);
-    }
+    int setSpeed() => _cfsetispeed(wanted, speed) | _cfsetospeed(wanted, speed);
+
+    if (setSpeed() < 0) _again('cfsetspeed', device, setSpeed);
     mode
       // cs8 -parenb -cstopb
       ..cCflag = (mode.cCflag & ~_csize) | _cs8
@@ -69,8 +78,12 @@ void configureRawUart(String device, int baud) {
       ..cCc[_vmin] = 0
       ..cCc[_vtime] = 1;
 
-    if (_tcsetattr(fd, _tcsanow, wanted) != 0) _fail('tcsetattr', device);
-    if (_tcgetattr(fd, applied) != 0) _fail('tcgetattr', device);
+    if (_tcsetattr(fd, _tcsanow, wanted) < 0) {
+      _again('tcsetattr', device, () => _tcsetattr(fd, _tcsanow, wanted));
+    }
+    if (_tcgetattr(fd, applied) < 0) {
+      _again('tcgetattr', device, () => _tcgetattr(fd, applied));
+    }
     if (!_same(wanted, applied)) {
       throw FileSystemException(
         'the serial driver did not take every termios setting',
@@ -104,8 +117,23 @@ bool _same(Pointer<_Termios> a, Pointer<_Termios> b) {
   return true;
 }
 
-Never _fail(String call, String device) {
-  final error = _errnoLocation().value;
+/// Repeats an [attempt] that failed, and returns its result, or throws what
+/// `errno` says of it.
+///
+/// The VM may make system calls of its own between a call and Dart code's read
+/// of `errno`, so one reading can be of those (SEG-355). Two in a row that
+/// agree are the call's own. Leaf calls leave the VM no such chance, but one
+/// that waits in the kernel stops every isolate at the next garbage collection.
+int _again(String call, String device, int Function() attempt) {
+  final errno = _errnoLocation();
+  var error = 0;
+  for (var round = 0; round < 5; round++) {
+    final result = attempt();
+    final reading = errno.value;
+    if (result >= 0) return result;
+    if (reading == error) break;
+    error = reading;
+  }
   throw FileSystemException(
     '$call failed',
     device,

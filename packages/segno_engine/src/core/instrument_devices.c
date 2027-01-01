@@ -156,6 +156,17 @@ le_pad_samples* le_inst_device_pads(int32_t id, void* d) {
   return NULL;
 }
 
+void le_inst_device_take_samples(int32_t id, void* d) {
+  if (id == LE_INST_DEVICE_SAMPLER) le_sampler_take_samples((le_sampler*)d);
+  if (id == LE_INST_DEVICE_IMPULSE) le_impulse_take_samples((le_impulse*)d);
+  if (id == LE_INST_DEVICE_DRUM_SAMPLER) le_drum_sampler_take_samples((le_drum_sampler*)d);
+}
+
+void le_inst_device_collect_samples(int32_t id, void* d) {
+  if (id == LE_INST_DEVICE_SAMPLER) le_sampler_collect((le_sampler*)d);
+  le_pad_samples_collect(le_inst_device_pads(id, d));
+}
+
 LE_EXPORT int32_t le_inst_device_defaults(int32_t device, float* out,
                                           int32_t count) {
   const le_inst_device* dv = le_inst_device_find(device);

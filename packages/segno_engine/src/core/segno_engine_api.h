@@ -549,6 +549,9 @@ typedef enum le_command_code {
                             * ended (#1713 part 3): its tail is rendered.
                             * evt arm: channel, slot (the live slot at the
                             * end), generation (le_heard_pass.gen). */
+  LE_EVT_FADE_RETIRED = 103, /* as LE_EVT_LAYER_RETIRED, for a pass that holds
+                              * a punch-out's fade and nothing else: no undo
+                              * step of its own (SEG-344). */
   LE_CMD_SET_FX_RECIPE = 77,
   LE_CMD_SET_RECORD_TIMING = 78, /* one complete timing vector and receipt */
   LE_CMD_STOP_RECORD_CONTROL = 79, /* cohort cancel or non-acquiring capture
@@ -5165,6 +5168,41 @@ LE_EXPORT int32_t le_engine_export_track_lane_heard(le_engine* engine,
                                                     int32_t lane, float* out,
                                                     int32_t max_frames);
 
+/* Stages the image at `ordinal` (which becomes the pool slot index) of track
+ * `channel`'s lane `lane`, `frames` frames long, into an EMPTY track, and takes
+ * its memory. le_engine_import_write then hands it its audio, block by block, so
+ * a recording goes from its file into the loop without a copy of it in memory.
+ * With `heard` nonzero it begins the heard image (#1713) of the clean image
+ * begun last on the lane, which must be whole and as long.
+ *
+ * Lane 0 comes first. One image of a lane at a time, each whole before the next,
+ * from ordinal 0, where the lane starts over; then le_engine_finalize_history and le_engine_commit_session,
+ * which refuse a track with an image that is not whole. A lane >= the active
+ * count is activated. An import that is given up is ended by a Clear of the
+ * track.
+ * Returns LE_OK, LE_ERR_NOT_READY while a heard image of the track is in flight,
+ * or LE_ERR_INVALID as le_engine_import_layer. Control thread. */
+LE_EXPORT int32_t le_engine_import_begin(le_engine* engine, int32_t channel,
+                                         int32_t lane, int32_t ordinal,
+                                         int32_t heard, int32_t frames);
+
+/* The next `frames` frames of the image le_engine_import_begin staged last on
+ * the lane: mono, or interleaved stereo for its `heard` image. LE_ERR_INVALID
+ * for another image, for more than it still waits for, or once the track was
+ * cleared. Control thread. */
+LE_EXPORT int32_t le_engine_import_write(le_engine* engine, int32_t channel,
+                                         int32_t lane, int32_t ordinal,
+                                         int32_t heard, const float* pcm,
+                                         int32_t frames);
+
+/* Gives back the memory of every loop, before a session is opened in its place:
+ * the takes nothing can bring back and the buffers their steps left.
+ * LE_ERR_INVALID while a track holds a take or can restore one (also until a
+ * Clear has run), and LE_ERR_NOT_READY while the callback or a hold
+ * (le_engine_hold_image) may still read a buffer: ask again in a moment. Control
+ * thread. */
+LE_EXPORT int32_t le_engine_release_loops(le_engine* engine);
+
 /* Loads `frames` mono frames into track `channel`'s lane `lane` at image
  * `ordinal` (which becomes the pool slot index), staging a reconstruction into
  * an EMPTY track. Call once per (lane, ordinal) — ordinals contiguous from 0 —
@@ -7329,7 +7367,8 @@ LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t 
  * all off the audio thread and from one thread at a time:
  * le_engine_begin_instrument_samples starts a new set (dropping a set begun
  * and not committed), le_engine_add_instrument_sample copies one zone into
- * it, and le_engine_commit_instrument_samples hands it to the audio thread,
+ * it, le_engine_share_instrument_sample adds one that plays the sample of an
+ * earlier zone of the set (`of`, counted from 0) and copies nothing, and le_engine_commit_instrument_samples hands it to the audio thread,
  * which takes it at the slot's next block (the voices of the set it played
  * fade). A committed set with no zones plays silence, as does a slot that
  * was never given one. The slot keeps its set until another is committed,
@@ -7356,12 +7395,19 @@ LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slo
                                                   const int32_t* markers,
                                                   int32_t marker_count,
                                                   const le_sampler_warp* warp);
+LE_EXPORT int32_t le_engine_share_instrument_sample(le_engine* engine, int32_t slot,
+                                                    int32_t chain, const float* zone, int32_t of,
+                                                    const int32_t* markers,
+                                                    int32_t marker_count,
+                                                    const le_sampler_warp* warp);
 LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot, int32_t chain);
 
 /* The samples `device` (LE_INST_DEVICE_IMPULSE or _DRUM_SAMPLER) plays on
  * slot `slot` or a chain of its rack, handed over as the sample player's are
  * (le_engine_begin_instrument_samples): begin, one add for each pad that has
  * a sample, commit. A pad given no sample is silent.
+ * le_engine_share_pad_sample gives a pad the sample pad `of` was given, and
+ * copies nothing.
  * `zone` holds the LE_PAD_SAMPLE_SETTINGS settings in le_pad_sample_setting
  * order; a pad given two samples plays the last. The Drum Sampler plays pad
  * 0 alone.
@@ -7380,6 +7426,9 @@ LE_EXPORT int32_t le_engine_add_pad_sample(le_engine* engine, int32_t device, in
                                            int32_t frames, int32_t channels,
                                            int32_t sample_rate, const int32_t* markers,
                                            int32_t marker_count);
+LE_EXPORT int32_t le_engine_share_pad_sample(le_engine* engine, int32_t device, int32_t slot,
+                                             int32_t chain, const double* zone, int32_t of,
+                                             const int32_t* markers, int32_t marker_count);
 LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device, int32_t slot,
                                                int32_t chain);
 
@@ -8645,6 +8694,21 @@ LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t sl
                                                    const int32_t* effects, int32_t count,
                                                    const float* values,
                                                    const le_inst_fx_sound* sounds);
+
+/* Whether memory has room for `bytes` more of the instruments' sounds, with the
+ * old Undo steps that a sound takes the place of. None goes for the question. 0 for no engine and before configure. */
+LE_EXPORT int32_t le_engine_instrument_sound_fits(le_engine* engine, int64_t bytes);
+
+/* The bytes that a slot playing these effects takes (the arguments of
+ * le_engine_set_instrument_effects); 0 for none, and for arguments it refuses. */
+LE_EXPORT int64_t le_engine_instrument_effects_bytes(le_engine* engine, const int32_t* effects,
+                                                     int32_t count, const float* values,
+                                                     const le_inst_fx_sound* sounds);
+
+/* The bytes that one instance of `device` takes in a rack as it is handed over,
+ * without its samples and effects; 0 for none and for a code that is no device.
+ * Meld's Noise Loop buffers are not in it: they take memory on their first use. */
+LE_EXPORT int64_t le_engine_instrument_device_bytes(int32_t device);
 
 /* Sets every parameter of effect `index` of the slot's strip, which is an
  * `effect` (its parameter count of them), from the next block. Returns LE_OK,
