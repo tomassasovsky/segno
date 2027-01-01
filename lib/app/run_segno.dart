@@ -154,8 +154,10 @@ Future<void> runSegno(
   );
   // Each open MIDI output lists itself here, and the engine sends on it.
   final openMidiOutputs = OpenMidiOutputs();
+  final audioDecoder = decoder ?? NativeAudioDecoder();
   final looper = LooperRepository(
     engine: audio,
+    decoder: audioDecoder,
     engineSnapshots: engineSnapshots,
     midiOutputs: openMidiOutputs,
   );
@@ -177,11 +179,10 @@ Future<void> runSegno(
   );
   // The engine's volume reading, for the Storage page and the console facts.
   final volumes = performance.volumeSpace;
-  final backingDecoder = decoder ?? NativeAudioDecoder();
   final backing = BackingRepository.forEngine(
     audio,
-    decoder: backingDecoder,
-    store: backingStoreFor(backingDecoder),
+    decoder: audioDecoder,
+    store: backingStoreFor(audioDecoder),
   );
   // Each device's capture lists itself here while open, so instruments play
   // from the capture the controls read, never a second one (#1197 D8).
