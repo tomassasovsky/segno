@@ -384,6 +384,40 @@ static int64_t le_mem_sweep(le_engine* e, int64_t bytes, int64_t left) {
   return now > left ? now : left;
 }
 
+int32_t le_engine_release_loops(le_engine* engine) {
+  if (engine == NULL) return LE_ERR_INVALID;
+  le_engine_drain_events(engine); /* what waits would keep it from ever ending */
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_track* t = &engine->tracks[c];
+    if (load_i32(&t->a_state) != LE_TRACK_EMPTY ||
+        load_i32(&t->lanes[0].a_len) > 0 ||
+        t->undo_count + t->redo_count > 0) {
+      return LE_ERR_INVALID;
+    }
+  }
+  if (!le_mem_quiet(engine)) return LE_ERR_NOT_READY;
+  int32_t rc = LE_OK;
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_track* t = &engine->tracks[c];
+    if (le_mem_track_busy(engine, c) || !le_mem_at_rest(engine, c)) {
+      rc = LE_ERR_NOT_READY;
+      continue;
+    }
+    if (le_mem_erased(engine, c)) le_mem_drop_erased(engine, c);
+    for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
+      if (le_mem_left_over(engine, c, s) < 0) continue;
+      /* A save that still reads a step keeps it until it is done. */
+      if (t->held[s] == 0 &&
+          le_block_over(engine, engine->slot_ticket[c][s])) {
+        le_mem_free_slot(engine, c, s);
+      } else {
+        rc = LE_ERR_NOT_READY;
+      }
+    }
+  }
+  return rc;
+}
+
 /* ---- the plan ---- */
 
 typedef struct le_mem_plan {
@@ -617,6 +651,12 @@ static void le_mem_carry_out(le_engine* e, const le_mem_plan* p) {
   /* A Bounce that lost one of its tracks. In the middle of an edit it waits for
    * the next drain, which every edit begins with. */
   if (e->mem_copying == 0) le_bounce_groups_settle(e);
+}
+
+int64_t le_mem_free_unused(le_engine* e, int64_t bytes) {
+  const int64_t left = le_mem_free(e);
+  return left >= bytes || le_mem_opening(e) ? left
+                                            : le_mem_sweep(e, bytes, left);
 }
 
 int le_mem_make_room(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who) {
