@@ -83,7 +83,7 @@ class const _Board({
   Widget build(BuildContext context) {
     final color = state.colorOf(state.spot, context.colors);
     final hasOutputs = context.select<OutputsCubit, bool>(
-      (cubit) => cubit.state.outputs.isNotEmpty,
+      (cubit) => cubit.state.hasOutputs,
     );
     final sizes = SpeakerSizes.of(
       context,

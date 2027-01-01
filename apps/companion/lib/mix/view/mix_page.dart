@@ -76,7 +76,7 @@ class const _Top() extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasOutputs = context.select<OutputsCubit, bool>(
-      (cubit) => cubit.state.outputs.isNotEmpty,
+      (cubit) => cubit.state.hasOutputs,
     );
     if (!hasOutputs) return const SizedBox.shrink();
     return Padding(

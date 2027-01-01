@@ -41,10 +41,13 @@ class const WhereItPlaysDialog({required final PlaySource source, super.key})
             maintainState: true,
             maintainAnimation: true,
             maintainSize: true,
-            child: Text(
-              l10n.outputsNobody(name),
-              style: context.type.label.copyWith(
-                color: context.colors.attention,
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                l10n.outputsNobody(name),
+                style: context.type.label.copyWith(
+                  color: context.colors.attention,
+                ),
               ),
             ),
           ),

@@ -48,7 +48,7 @@ class const PlaysInButton({required final PlaySource source, super.key})
             context,
             WhereItPlaysDialog(source: source),
             staysWhile: (state) =>
-                state.outputs.isNotEmpty && state.find(source) != null,
+                state.hasOutputs && state.find(source) != null,
           ),
           label: l10n.outputsWhereNow(name, outputs),
           radius: context.spacing.pill,

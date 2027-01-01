@@ -176,34 +176,41 @@ void main() {
       expect(find.text(last).hitTestable(), findsOneWidget);
     });
 
-    for (final (size, textScale) in const [
-      (_tablet, 1.3),
-      (_phone, 1.0),
-      (Size(360, 600), 1.3),
-      (Size(932, 330), 1.0),
+    for (final (size, textScale, outputs) in [
+      (_tablet, 1.3, twoOutputs),
+      (_phone, 1.0, twoOutputs),
+      (const Size(360, 600), 1.3, twoOutputs),
+      (const Size(932, 330), 1.0, twoOutputs),
+      (_tablet, 1.3, manyOutputs(8)),
+      (_phone, 1.3, manyOutputs(8)),
+      (_phone, 2.0, manyOutputs(8)),
     ]) {
-      testWidgets('cuts no text at ${size.width.toInt()} by '
-          '${size.height.toInt()} at a scale of $textScale, in Spanish', (
-        tester,
-      ) async {
-        tester.platformDispatcher.textScaleFactorTestValue = textScale;
-        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        await tester.pumpSounds(
-          console,
-          size: size,
-          locale: const Locale('es'),
-          view: const OutputsTableDialog(),
-        );
+      testWidgets(
+        'cuts no text of ${outputs.length} outputs at ${size.width.toInt()} by '
+        '${size.height.toInt()} at a scale of $textScale, in Spanish',
+        (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = textScale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          console.route(outputs: outputs);
+          await tester.pumpSounds(
+            console,
+            size: size,
+            locale: const Locale('es'),
+            view: const OutputsTableDialog(),
+          );
 
-        expect(tester.takeException(), isNull);
-        expect([
-          for (final why in clippedTexts(tester))
-            // What has scrolled away is whole all the same, and the table
-            // may cut a name that the player gave.
-            if (!why.contains('past the clip') && !why.contains('Vocal mic'))
-              why,
-        ], isEmpty);
-      });
+          expect(tester.takeException(), isNull);
+          expect([
+            for (final why in clippedTexts(tester))
+              // What has scrolled away is whole all the same, and the table
+              // may cut a name that the player gave.
+              if (!why.contains('past the clip') &&
+                  !why.contains('Vocal mic') &&
+                  !why.contains('Front of house left'))
+                why,
+          ], isEmpty);
+        },
+      );
     }
 
     testWidgets('has squares that a finger can hit and a screen reader names', (

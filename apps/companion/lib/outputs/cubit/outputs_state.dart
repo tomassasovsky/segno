@@ -8,6 +8,9 @@ class const OutputsState({
   /// The inputs, the tracks, the backing track and the click, in this order.
   final List<OutputSource> sources = const [],
 }) extends Equatable {
+  /// Whether there is an output to play in.
+  bool get hasOutputs => outputs.isNotEmpty;
+
   /// What the console says of [source], or null when it does not have it.
   OutputSource? find(PlaySource source) {
     for (final each in sources) {

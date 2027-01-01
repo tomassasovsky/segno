@@ -72,32 +72,40 @@ void main() {
       );
     });
 
-    blocTest<OutputsCubit, OutputsState>(
-      'follows a route, a name and a track that an input records to',
-      setUp: () => console.route(),
-      build: build,
-      act: (cubit) async {
-        await pumpEventQueue();
-        console
-          ..route(
-            plays: const {
-              'input:1': [1],
-            },
-          )
-          ..input(1, name: 'Bass')
-          ..rigTrack(5, inputs: [1]);
-      },
-      verify: (cubit) => expect(
-        cubit.state.find(const PlaySource.input(1)),
-        const OutputSource(
-          source: PlaySource.input(1),
-          plays: [1],
-          name: 'Bass',
-          plugged: InputSource.mic,
-          track: 5,
-        ),
-      ),
-    );
+    for (final (what, say, expected)
+        in <(String, void Function(SoundsConsole), Matcher)>[
+          (
+            'a route',
+            (console) => console.route(
+              plays: const {
+                'input:1': [1],
+              },
+            ),
+            isA<OutputSource>().having((it) => it.plays, 'plays', [1]),
+          ),
+          (
+            'a name',
+            (console) => console.input(1, name: 'Bass'),
+            isA<OutputSource>().having((it) => it.name, 'name', 'Bass'),
+          ),
+          (
+            'a track that an input records to',
+            (console) => console.rigTrack(5, inputs: [1]),
+            isA<OutputSource>().having((it) => it.track, 'track', 5),
+          ),
+        ]) {
+      blocTest<OutputsCubit, OutputsState>(
+        'follows $what',
+        setUp: () => console.route(),
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          say(console);
+        },
+        verify: (cubit) =>
+            expect(cubit.state.find(const PlaySource.input(1)), expected),
+      );
+    }
 
     blocTest<OutputsCubit, OutputsState>(
       'forgets what the console no longer has',

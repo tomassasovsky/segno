@@ -49,11 +49,13 @@ class const _Sizes._({
   }) {
     final scale = context.scale;
     final isWide = context.isWide;
-    // Room for a name as “Vocal mic”, and for “Outputs” over a square.
-    final room = width - scale(isWide ? 180 : 124);
+    // Room for a name as “Vocal mic”, and for “Outputs” over a square, in the
+    // player's size of letters.
+    final letters = MediaQuery.textScalerOf(context).scale(1);
+    final room = width - scale(isWide ? 180 : 124) * letters;
     final square = (room / math.max(outputs, 1) - gap).clamp(
-      scale(64),
-      scale(isWide ? 136 : 84),
+      scale(64) * letters,
+      scale(isWide ? 136 : 84) * letters,
     );
     final squares = (square + gap) * outputs;
     return _Sizes._(
@@ -221,13 +223,15 @@ class const _Head({
             ),
             // An output without a name has that of its jacks.
             if (context.isWide && jacks != name)
-              Text(
-                jacks,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.type.caption.copyWith(
-                  color: colors.dim,
-                  fontSize: scale(12),
+              // The numbers are at its end.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  jacks,
+                  style: context.type.caption.copyWith(
+                    color: colors.dim,
+                    fontSize: scale(12),
+                  ),
                 ),
               ),
           ],

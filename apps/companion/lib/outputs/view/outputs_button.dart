@@ -15,15 +15,15 @@ class const OutputsButton({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
-      context.select<OutputsCubit, bool>((cubit) => cubit.state.outputs.isEmpty)
-      ? const SizedBox.shrink()
-      : CompanionButton(
+      context.select<OutputsCubit, bool>((cubit) => cubit.state.hasOutputs)
+      ? CompanionButton(
           label: context.l10n.outputsButton,
           icon: hasIcon ? CompanionIcons.outputs : null,
           onPressed: () => showCubitDialog<OutputsCubit, OutputsState>(
             context,
             const OutputsTableDialog(),
-            staysWhile: (state) => state.outputs.isNotEmpty,
+            staysWhile: (state) => state.hasOutputs,
           ),
-        );
+        )
+      : const SizedBox.shrink();
 }
