@@ -6,9 +6,25 @@ import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/console_link_client.dart';
+import 'package:pairing_crypto/pairing_crypto.dart';
 import 'package:test/test.dart';
 
 const _token = 'secret-token';
+const _accepted = PairAccepted(
+  consoleName: 'Segno',
+  deviceId: '2',
+  token: _token,
+);
+final _certificate = ConsoleCertificate.generate();
+final String _id = consoleIdOf(_certificate.der);
+
+/// What a console with [certificate] shows, and [others] beside it.
+SecurityContext _contextOf(
+  ConsoleCertificate certificate, {
+  String others = '',
+}) => SecurityContext()
+  ..useCertificateChainBytes(utf8.encode('${certificate.pem}$others'))
+  ..usePrivateKeyBytes(utf8.encode(certificate.privateKeyPem));
 const _hello = ClientHello(app: '0.1.0', language: 'en');
 const _file = TakeFileInfo(name: 'stems/a b.wav', bytes: 8, etag: '"1"');
 
@@ -23,13 +39,20 @@ void main() {
 
     setUp(() async {
       requests = [];
-      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
-        ..listen((request) async {
-          requests.add(request);
-          await answer(request);
-        });
+      Future<void> hear(HttpRequest request) async {
+        requests.add(request);
+        await answer(request);
+      }
+
+      server =
+          await HttpServer.bindSecure(
+              InternetAddress.loopbackIPv4,
+              0,
+              _contextOf(_certificate),
+            )
+            ..listen(hear);
       address = ConsoleAddress(server.address.address, server.port);
-      access = ConsoleAccess(address: address, token: _token);
+      access = ConsoleAccess(address: address, consoleId: _id, token: _token);
       client = SocketConsoleLinkClient();
     });
 
@@ -48,7 +71,7 @@ void main() {
     void replyJson(Object json, {int status = HttpStatus.ok}) =>
         reply(utf8.encode(jsonEncode(json)), status: status);
 
-    Future<PairAccepted> pair() => client.pair(
+    Future<FromConsole<PairAccepted>> pair() => client.pair(
       address,
       code: '123456',
       deviceName: 'Phone',
@@ -57,14 +80,10 @@ void main() {
 
     group('the routes', () {
       test('ask who is there without a token', () async {
-        const there = HelloReply(
-          consoleId: '1',
-          consoleName: 'Segno',
-          pairing: true,
-        );
+        const there = HelloReply(consoleName: 'Segno', pairing: true);
         replyJson(there.toJson());
 
-        expect(await client.hello(address), there);
+        expect(await client.hello(address), (consoleId: _id, reply: there));
         expect(requests.single.uri.path, '/hello');
         expect(
           requests.single.headers.value(HttpHeaders.authorizationHeader),
@@ -72,27 +91,57 @@ void main() {
         );
       });
 
-      test('pair with the code', () async {
-        const accepted = PairAccepted(
-          consoleId: '1',
-          consoleName: 'Segno',
-          deviceId: '2',
-          token: _token,
-        );
-        late Object? asked;
-        answer = (request) async {
-          asked = jsonDecode(await utf8.decodeStream(request));
-          request.response.write(CompanionCodec.encode(accepted));
-          await request.response.close();
-        };
+      test('pair with the code, and never send it', () async {
+        final console = _PairingConsole('123456');
+        answer = console.answer;
 
-        expect(await pair(), accepted);
-        expect(requests.single.method, 'POST');
-        expect(asked, {
-          'code': '123456',
-          'deviceName': 'Phone',
-          'installId': 'install-1',
-        });
+        expect(await pair(), (consoleId: _id, reply: _accepted));
+        expect(
+          [for (final request in requests) (request.method, request.uri.path)],
+          [('POST', '/pair/start'), ('POST', '/pair/finish')],
+        );
+        expect(console.finishes.single.deviceName, 'Phone');
+        expect(console.finishes.single.installId, 'install-1');
+        expect(console.heard.join(), isNot(contains('123456')));
+      });
+
+      test('pair with no other code', () async {
+        final console = _PairingConsole('654321');
+        answer = console.answer;
+
+        await expectLater(pair(), throwsA(isA<WrongCode>()));
+      });
+
+      test('pair with nobody who cannot prove that they have the '
+          'code', () async {
+        final console = _PairingConsole('654321')..isHonest = false;
+        answer = console.answer;
+
+        await expectLater(pair(), throwsA(isA<WrongCode>()));
+        expect(console.finishes, hasLength(1));
+      });
+
+      test('pair when the answer is lost on its way', () async {
+        final console = _PairingConsole('123456')..lost = 2;
+        answer = console.answer;
+
+        expect(await pair(), (consoleId: _id, reply: _accepted));
+        expect(console.finishes, hasLength(3));
+        expect(console.finishes.toSet(), hasLength(1));
+      });
+
+      test('give up a pairing whose answers are all lost', () async {
+        final console = _PairingConsole('123456')..lost = 9;
+        answer = console.answer;
+
+        await expectLater(pair(), throwsA(isA<NoConsole>()));
+        expect(console.finishes, hasLength(3));
+      });
+
+      test('take no message that is not one of an exchange', () async {
+        replyJson(PairStarted(exchangeId: '1', message: Uint8List(3)).toJson());
+
+        await expectLater(pair(), throwsA(isA<BadReply>()));
       });
 
       test('give the files and the picture of a take', () async {
@@ -146,7 +195,7 @@ void main() {
       test('take nothing that is not the protocol', () async {
         for (final body in [
           utf8.encode('<html>'),
-          utf8.encode('{"consoleId": 1}'),
+          utf8.encode('{"consoleName": 1}'),
           const [0xff, 0xfe],
           Uint8List(kMaxServerFrameBytes + 1),
         ]) {
@@ -184,7 +233,11 @@ void main() {
         const ConsoleAddress('127.0.0.1', 0),
         const ConsoleAddress('127.0.0.1', 70000),
       ]) {
-        final access = ConsoleAccess(address: address, token: _token);
+        final access = ConsoleAccess(
+          address: address,
+          consoleId: _id,
+          token: _token,
+        );
         for (final call in [
           () => client.hello(address),
           () => client.open(access, hello: _hello),
@@ -196,6 +249,129 @@ void main() {
           await expectLater(call(), throwsA(isA<NoConsole>()));
         }
       }
+    });
+
+    group('another console at the address', () {
+      late ConsoleCertificate other;
+
+      setUp(() => other = ConsoleCertificate.generate());
+
+      /// Every call that carries the token to [address].
+      List<Future<Object?> Function()> callsWith(ConsoleAccess access) => [
+        () => client.open(access, hello: _hello),
+        () => client.takeFiles(access, 'take-1'),
+        () => client.takePeaks(access, 'take-1'),
+        () => client
+            .download(access, takeId: '1', file: _file, to: '/tmp/none')
+            .last,
+        () => client.takePedals(access, 'take-1', language: 'en'),
+        () => client.setTakePedals(
+          access,
+          'take-1',
+          track: 'track:0',
+          ask: const PedalsAsk({}),
+          language: 'en',
+        ),
+        () => client.remade(access, 'take-1', track: 'track:0', name: 'a'),
+        () => client
+            .remadePiece(
+              access,
+              'take-1',
+              track: 'track:0',
+              name: 'a',
+              piece: 0,
+            )
+            .last,
+      ];
+
+      for (final showsBoth in [false, true]) {
+        final and = showsBoth ? ', though it shows the right one too' : '';
+        test('is told nothing$and', () async {
+          final heard = <int>[];
+          final impostor = await SecureServerSocket.bind(
+            InternetAddress.loopbackIPv4,
+            0,
+            _contextOf(other, others: showsBoth ? _certificate.pem : ''),
+          );
+          addTearDown(impostor.close);
+          impostor.listen(
+            (socket) => socket.listen(heard.addAll, onError: (_) {}),
+            onError: (_) {},
+          );
+          final access = ConsoleAccess(
+            address: ConsoleAddress(impostor.address.address, impostor.port),
+            consoleId: _id,
+            token: _token,
+          );
+
+          for (final call in callsWith(access)) {
+            await expectLater(call(), throwsA(isA<NoConsole>()));
+          }
+          await pumpEventQueue();
+          expect(heard, isEmpty);
+        });
+
+        test('is known by its own certificate$and', () async {
+          final impostor = await HttpServer.bindSecure(
+            InternetAddress.loopbackIPv4,
+            0,
+            _contextOf(other, others: showsBoth ? _certificate.pem : ''),
+          );
+          addTearDown(() => impostor.close(force: true));
+          impostor.listen((request) {
+            const reply = HelloReply(consoleName: 'Segno', pairing: true);
+            request.response.write(CompanionCodec.encode(reply));
+            unawaited(request.response.close());
+          });
+
+          final met = await client.hello(
+            ConsoleAddress(impostor.address.address, impostor.port),
+          );
+          expect(met.consoleId, consoleIdOf(other.der));
+        });
+      }
+    });
+
+    test('finds $NoConsole where nobody encrypts, and where the connection '
+        'breaks in the handshake', () async {
+      for (final end in <void Function(Socket)>[
+        (socket) => socket.write('HTTP/1.1 400 Bad Request\r\n\r\n'),
+        (socket) => socket.destroy(),
+      ]) {
+        final other = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(other.close);
+        other.listen((socket) {
+          socket.done.ignore();
+          socket.listen((_) => end(socket), onError: (_) {});
+        });
+
+        await expectLater(
+          client.hello(ConsoleAddress(other.address.address, other.port)),
+          throwsA(isA<NoConsole>()),
+        );
+      }
+    });
+
+    test('leaves no connection open to a console that goes silent in the '
+        'handshake', () async {
+      final silent = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(silent.close);
+      final isEnded = Completer<void>();
+      silent.listen((socket) {
+        socket.done.ignore();
+        socket.listen(
+          (_) {},
+          onError: (_) {},
+          onDone: isEnded.complete,
+          cancelOnError: false,
+        );
+      });
+
+      await expectLater(
+        client.hello(ConsoleAddress(silent.address.address, silent.port)),
+        throwsA(isA<NoConsole>()),
+      );
+      await isEnded.future.timeout(const Duration(seconds: 10));
     });
 
     test('gives up on a console that does not answer', () async {
@@ -646,7 +822,13 @@ void main() {
       });
 
       test('finds $NoSpace on a full disk', () async {
-        answer = send;
+        answer = (request) async {
+          try {
+            await send(request);
+          } on SocketException {
+            // The app hangs up before it has all of the file.
+          }
+        };
         await Link('$to.part').create('/dev/full', recursive: true);
 
         await expectLater(download().last, throwsA(isA<NoSpace>()));
@@ -683,24 +865,33 @@ void main() {
 
       test('that is stopped while it connects asks for nothing', () async {
         answer = send;
-        final connecting = Completer<void>();
-        final connected = Completer<void>();
-        client = SocketConsoleLinkClient(
-          http: HttpClient()
-            ..connectionFactory = (uri, _, _) async {
-              connecting.complete();
-              await connected.future;
-              return await Socket.startConnect(uri.host, uri.port);
-            },
-        );
-        final listening = download().listen(null);
-        await connecting.future;
+        final slow = await RawServerSocket.bind(server.address, 0);
+        addTearDown(slow.close);
+        final asking = client
+            .download(
+              ConsoleAccess(
+                address: ConsoleAddress(slow.address.address, slow.port),
+                consoleId: _id,
+                token: _token,
+              ),
+              takeId: 'take-1',
+              file: _file,
+              to: to,
+            )
+            .listen(null);
+        final accepted = await slow.first;
 
-        final cancelled = listening.cancel();
-        connected.complete();
+        final cancelled = asking.cancel();
+        final console = await RawSecureSocket.secureServer(
+          accepted,
+          _contextOf(_certificate),
+        );
         await cancelled;
 
-        expect(requests, isEmpty);
+        final heard = console
+            .handleError((_) {})
+            .takeWhile((event) => event != RawSocketEvent.readClosed);
+        expect(await heard.contains(RawSocketEvent.read), isFalse);
         expect(folder.listSync(), isEmpty);
       });
 
@@ -736,4 +927,63 @@ void main() {
       });
     });
   });
+}
+
+/// A console's side of a pairing, which shows [_code].
+class _PairingConsole {
+  new(this._code);
+
+  final String _code;
+  late PairingProofs _proofs;
+
+  /// Whether it gives a token only to an app that has the code.
+  bool isHonest = true;
+
+  /// How many of the next answers to the app's proof are lost.
+  int lost = 0;
+
+  /// Every body it got, and the ones that end a pairing.
+  final List<String> heard = [];
+  final List<PairFinishAsk> finishes = [];
+
+  Future<void> answer(HttpRequest request) async {
+    final body = await utf8.decodeStream(request);
+    heard.add(body);
+    final json = CompanionCodec.decodeBody(body);
+    final response = request.response;
+    if (request.uri.path == '/pair/start') {
+      final exchange = PairingExchange(
+        .console,
+        code: _code,
+        certificateDer: _certificate.der,
+      );
+      _proofs = exchange.finish(PairStartAsk.fromJson(json).message);
+      response.write(
+        CompanionCodec.encode(
+          PairStarted(exchangeId: 'exchange-1', message: exchange.message),
+        ),
+      );
+    } else {
+      final ask = PairFinishAsk.fromJson(json);
+      finishes.add(ask);
+      if (lost > 0) {
+        lost--;
+        return (await response.detachSocket(writeHeaders: false)).destroy();
+      }
+      if (isHonest && !_proofs.isTheirs(ask.proof)) {
+        response
+          ..statusCode = RouteReason.wrongCode.status
+          ..write(
+            CompanionCodec.encode(const RouteRefusal(RouteReason.wrongCode)),
+          );
+      } else {
+        response.write(
+          CompanionCodec.encode(
+            PairFinished(proof: _proofs.mine, accepted: _accepted),
+          ),
+        );
+      }
+    }
+    await response.close();
+  }
 }

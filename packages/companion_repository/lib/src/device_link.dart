@@ -194,7 +194,10 @@ class DeviceLink {
     if (watch.page != _watch.page) _sentLevels = null;
     _watch = watch;
     if (!showsLevels) _levels = null;
-    if (watch.page == CompanionPage.sounds) _wantsShelf = true;
+    // Pedals are added on both: Edit is part of Takes.
+    if (watch.page case CompanionPage.sounds || CompanionPage.takes) {
+      _wantsShelf = true;
+    }
     drawWaves();
     changed();
   }

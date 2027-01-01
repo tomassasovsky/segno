@@ -468,15 +468,31 @@ String _encodedAllTracksChain(
 /// each stage's chain-enabled flag alongside, since a bypassed chain must
 /// replay bypassed (R3).
 PerformanceChains performanceChainsFromLooper(LooperRepository looper) {
+  final laneChains = looper.allLaneChains();
+  final inputs = {
+    for (final track in looper.lastState.tracks)
+      for (final (index, lane) in track.lanes.indexed)
+        if (lane.hasContent && lane.recordedInput >= 0)
+          (track.channel, index): lane.recordedInput,
+  };
   return PerformanceChains(
     laneChains: [
-      for (final entry in looper.allLaneChains().entries)
+      for (final MapEntry(:key, :value) in laneChains.entries)
         PerformanceLaneChain(
-          channel: entry.key.$1,
-          lane: entry.key.$2,
-          effects: trackEffectsSnapshot(entry.value.entries),
-          chainEnabled: entry.value.chainEnabled,
+          channel: key.$1,
+          lane: key.$2,
+          effects: trackEffectsSnapshot(value.entries),
+          chainEnabled: value.chainEnabled,
+          input: inputs[key],
         ),
+      for (final MapEntry(:key, value: input) in inputs.entries)
+        if (!laneChains.containsKey(key))
+          PerformanceLaneChain(
+            channel: key.$1,
+            lane: key.$2,
+            effects: const [],
+            input: input,
+          ),
     ],
     monitors: [
       // Every CONFIGURED monitor, not just inputs carrying an FX chain —

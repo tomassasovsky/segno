@@ -11854,7 +11854,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 30
+#define LE_TEST_EVENTS_VERSION 31
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -15330,14 +15330,22 @@ static void test_perf_events_log_table_round_trip_and_frame_accuracy(void) {
   CHECK(find_log_entry(buf, count, 0, LE_CMD_SET_MONITOR_INPUT, &entry) >= 0);
   CHECK(entry.frame == expected_frame);
 
-  CHECK(find_log_entry(buf, count, 0, LE_CMD_SET_MONITOR_INPUT_FX, &entry) >= 0);
+  const int input_fx = find_log_entry(buf, count, 0, LE_CMD_SET_LANE_FX, &entry);
+  CHECK(find_log_entry(buf, count, input_fx + 1, LE_CMD_SET_LANE_FX, &entry) >=
+        0);
   CHECK(entry.frame == expected_frame);
-  CHECK(entry.cmd.fx.type == LE_FX_DELAY);
+  CHECK(entry.cmd.fx.channel == 0 &&
+        entry.cmd.fx.lane == LE_PLOG_LANE_INPUT &&
+        entry.cmd.fx.type == LE_FX_DELAY);
 
-  CHECK(find_log_entry(buf, count, 0, LE_CMD_SET_MONITOR_INPUT_FX_COUNT,
+  const int input_count =
+      find_log_entry(buf, count, 0, LE_CMD_SET_LANE_FX_COUNT, &entry);
+  CHECK(find_log_entry(buf, count, input_count + 1, LE_CMD_SET_LANE_FX_COUNT,
                        &entry) >= 0);
   CHECK(entry.frame == expected_frame);
-  CHECK(entry.cmd.fxcount.channel == 0 && entry.cmd.fxcount.count == 1);
+  CHECK(entry.cmd.fxcount.channel == 0 &&
+        entry.cmd.fxcount.lane == LE_PLOG_LANE_INPUT &&
+        entry.cmd.fxcount.count == 1);
 
   CHECK(find_log_entry(buf, count, 0, LE_CMD_SET_MONITOR_INPUT_OUTPUT,
                        &entry) >= 0);
@@ -15724,9 +15732,9 @@ static void test_perf_events_log_command_storm_no_loss(void) {
 }
 
 /* Acceptance criterion: FX param sweeps are logged with monotonic frames.
- * A lane parameter is logged by the callback at the frame it first applies
- * it (#887 part 4): a value set before a block is that block's first frame,
- * exactly. Monitor parameters are still logged by their setter. */
+ * A lane's or an input's parameter is logged by the callback at the frame it
+ * first applies it (#887 part 4): a value set before a block is that block's
+ * first frame, exactly. */
 static void test_perf_events_log_fx_param_sweep_monotonic_frames(void) {
   printf("test_perf_events_log_fx_param_sweep_monotonic_frames\n");
   le_engine* e = make_configured_engine();
@@ -15737,6 +15745,7 @@ static void test_perf_events_log_fx_param_sweep_monotonic_frames(void) {
   CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE) == LE_OK);
   CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
   CHECK(le_engine_set_monitor_input_fx(e, 0, 0, LE_FX_DELAY) == LE_OK);
+  CHECK(le_engine_set_monitor_input_fx_count(e, 0, 1) == LE_OK);
   drain(e);
 
   const int sweeps = 10;
@@ -15770,7 +15779,10 @@ static void test_perf_events_log_fx_param_sweep_monotonic_frames(void) {
   le_perf_log_entry entry;
   for (size_t i = 0; i < count; ++i) {
     decode_log_entry_at(buf, i, &entry);
-    if (entry.cmd.code != LE_PLOG_SET_LANE_FX_PARAM) continue;
+    if (entry.cmd.code != LE_PLOG_SET_LANE_FX_PARAM ||
+        entry.cmd.fx.lane == LE_PLOG_LANE_INPUT) {
+      continue;
+    }
     if (seen > 0) CHECK(entry.frame >= last_frame);
     CHECK(entry.frame == (uint64_t)seen * LOOP_N); /* the block it applied in */
     last_frame = entry.frame;
@@ -15783,17 +15795,20 @@ static void test_perf_events_log_fx_param_sweep_monotonic_frames(void) {
   }
   CHECK(seen == sweeps);
 
-  /* Monitor FX param sibling: same packing, distinct param value, lane == -1
-   * sentinel (input effects have no lane) — proves the low-byte packing
-   * doesn't collide between the two independently-chosen param indices. */
+  /* The input's sibling: the same code and packing with the input's lane and
+   * another setting. */
   uint64_t last_mon_frame = 0;
   int seen_mon = 0;
   for (size_t i = 0; i < count; ++i) {
     decode_log_entry_at(buf, i, &entry);
-    if (entry.cmd.code != LE_PLOG_SET_MONITOR_FX_PARAM) continue;
+    if (entry.cmd.code != LE_PLOG_SET_LANE_FX_PARAM ||
+        entry.cmd.fx.lane != LE_PLOG_LANE_INPUT) {
+      continue;
+    }
     if (seen_mon > 0) CHECK(entry.frame >= last_mon_frame);
+    CHECK(entry.frame == (uint64_t)seen_mon * LOOP_N);
     last_mon_frame = entry.frame;
-    CHECK(entry.cmd.fx.channel == 0 && entry.cmd.fx.lane == -1);
+    CHECK(entry.cmd.fx.channel == 0);
     CHECK(LE_PLOG_FX_PARAM_INDEX(entry.cmd.fx.index) == 0);
     CHECK(LE_PLOG_FX_PARAM_PARAM(entry.cmd.fx.index) == monitor_param);
     const float value = bits_to_f32((uint32_t)entry.cmd.fx.type);
@@ -36703,8 +36718,9 @@ static void test_fx_enable_fingerprint(void) {
 }
 
 /* Plog emission [R3]: all four enable setters push their pinned payloads
- * (codes 310-313) through the control-side ring into events.log during an
- * armed capture, tagged with the current capture frame. */
+ * (codes 310 and 311, an input's with its own lane) through the control-side
+ * ring into events.log during an armed capture, tagged with the current
+ * capture frame. */
 static void test_fx_enable_plog_events(void) {
   printf("test_fx_enable_plog_events\n");
   le_engine* e = make_configured_engine();
@@ -36744,16 +36760,21 @@ static void test_fx_enable_plog_events(void) {
   CHECK(entry.cmd.lanef.channel == 0 && entry.cmd.lanef.lane == 0 &&
         entry.cmd.lanef.value == 0.0f);
 
-  CHECK(find_log_entry(buf, count, 0, LE_PLOG_SET_MONITOR_FX_ENABLED,
+  int next = find_log_entry(buf, count, 0, LE_PLOG_SET_LANE_FX_ENABLED, &entry);
+  CHECK(find_log_entry(buf, count, next + 1, LE_PLOG_SET_LANE_FX_ENABLED,
                        &entry) >= 0);
   CHECK(entry.frame == expected_frame);
-  CHECK(entry.cmd.fx.channel == 3 && entry.cmd.fx.lane == -1 &&
+  CHECK(entry.cmd.fx.channel == 3 && entry.cmd.fx.lane == LE_PLOG_LANE_INPUT &&
         entry.cmd.fx.index == 1 && entry.cmd.fx.type == 0);
 
-  CHECK(find_log_entry(buf, count, 0, LE_PLOG_SET_MONITOR_FX_CHAIN_ENABLED,
+  next = find_log_entry(buf, count, 0, LE_PLOG_SET_LANE_FX_CHAIN_ENABLED,
+                        &entry);
+  CHECK(find_log_entry(buf, count, next + 1, LE_PLOG_SET_LANE_FX_CHAIN_ENABLED,
                        &entry) >= 0);
   CHECK(entry.frame == expected_frame);
-  CHECK(entry.cmd.arg_i == 3 && entry.cmd.arg_f == 1.0f);
+  CHECK(entry.cmd.lanef.channel == 3 &&
+        entry.cmd.lanef.lane == LE_PLOG_LANE_INPUT &&
+        entry.cmd.lanef.value == 1.0f);
 
   le_engine_destroy(e);
 }
@@ -41755,13 +41776,10 @@ static void test_plog_codes_are_distinct(void) {
       LE_PLOG_UNDO,
       LE_PLOG_REDO,
       LE_PLOG_SET_LANE_FX_PARAM,
-      LE_PLOG_SET_MONITOR_FX_PARAM,
       LE_PLOG_SET_LIMITER,
       LE_PLOG_SET_OVERDUB_FEEDBACK,
       LE_PLOG_SET_LANE_FX_ENABLED,
       LE_PLOG_SET_LANE_FX_CHAIN_ENABLED,
-      LE_PLOG_SET_MONITOR_FX_ENABLED,
-      LE_PLOG_SET_MONITOR_FX_CHAIN_ENABLED,
       LE_PLOG_SET_TRACK_OVERDUB_FEEDBACK,
       LE_PLOG_RECORD_ABORT,
       LE_PLOG_PERF_ARMED,
@@ -41770,6 +41788,8 @@ static void test_plog_codes_are_distinct(void) {
       LE_PLOG_FX_TEMPO,
       LE_PLOG_HEARD_SOURCE,
       LE_PLOG_FX_CHORDS,
+      LE_PLOG_LIVE_TRACK,
+      LE_PLOG_INPUT_HEARD,
       LE_PLOG_CLOCK_TRANSPORT,
       LE_PLOG_CLOCK_SLIP,
       LE_PLOG_CLOCK_LOST,
@@ -42848,6 +42868,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_lane_stems.h"
 #include "test_engine_recipe_stems.h"
 #include "test_engine_remake.h"
+#include "test_engine_input_remake.h"
 #include "test_engine_stop_tail_stems.h"
 #include "test_engine_first_take_stems.h"
 #include "test_engine_perf_autostop.h"
@@ -43217,6 +43238,7 @@ int main(void) {
   SHARD(run_lane_stems_tests);
   SHARD(run_recipe_stems_tests);
   SHARD(run_remake_tests);
+  SHARD(run_input_remake_tests);
   SHARD(run_stop_tail_stems_tests);
   SHARD(run_first_take_stems_tests);
   if (getenv("SEGNO_HISTORY_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -43501,6 +43523,7 @@ int main(void) {
   SHARD(test_perf_autostop_playing_never_stops);
   SHARD(test_perf_autostop_hum_does_not_count);
   SHARD(test_perf_autostop_event_restarts_the_period);
+  SHARD(test_perf_autostop_input_heard_is_no_event);
   SHARD(test_perf_autostop_length_limit);
   SHARD(test_perf_autostop_unattended_loop_stops);
   SHARD(test_perf_autostop_refuses_negative_times);

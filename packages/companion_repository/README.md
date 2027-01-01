@@ -10,10 +10,17 @@ Repository for the phones and tablets that control the console.
 - `CompanionState` is what the console's page shows.
 - `CompanionConsole` is the console as they see it. The app implements it over
   the looper and its settings.
-- `CompanionDeviceStore` keeps the paired devices. The app implements it over its
-  settings, because a repository imports no other one.
+- `CompanionDeviceStore` keeps the paired devices and the console's certificate.
+  The app implements it over its settings, because a repository imports no other
+  one.
 
-Pairing keeps strangers' apps out. It is not security: the link is plain text.
+The console makes its certificate when the server starts for the first time. Its
+fingerprint is the console's id, so a new certificate is a new console.
+
+A device pairs with the six digits on the console's page, and nobody sends them.
+Both sides run an exchange (SPAKE2, in `pairing_crypto`) that also covers the
+certificate each one sees. A machine in between gets neither the digits nor a
+token, and one guess in a million for each try. An exchange lasts 30 seconds.
 
 `package:companion_repository/system.dart` has the server for the composition
 root.

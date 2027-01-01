@@ -36,22 +36,25 @@ class FakeConsoleLinkClient implements ConsoleLinkClient {
   };
 
   @override
-  Future<HelloReply> hello(ConsoleAddress address) => _answer(
-    () => HelloReply(consoleId: name, consoleName: name, pairing: true),
+  Future<FromConsole<HelloReply>> hello(ConsoleAddress address) => _answer(
+    () =>
+        (consoleId: name, reply: HelloReply(consoleName: name, pairing: true)),
   );
 
   @override
-  Future<PairAccepted> pair(
+  Future<FromConsole<PairAccepted>> pair(
     ConsoleAddress address, {
     required String code,
     required String deviceName,
     required String installId,
   }) => _answer(
-    () => PairAccepted(
+    () => (
       consoleId: name,
-      consoleName: name,
-      deviceId: installId,
-      token: 'token-$code',
+      reply: PairAccepted(
+        consoleName: name,
+        deviceId: installId,
+        token: 'token-$code',
+      ),
     ),
   );
 

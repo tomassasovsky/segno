@@ -137,18 +137,20 @@ class TestLinkClient extends PretendConsoleLinkClient {
   int protocol = kCompanionProtocolVersion;
 
   @override
-  Future<HelloReply> hello(ConsoleAddress address) async {
-    final reply = await super.hello(address);
-    return HelloReply(
-      consoleId: reply.consoleId,
-      consoleName: 'Segno',
-      pairing: reply.pairing,
-      protocol: protocol,
+  Future<FromConsole<HelloReply>> hello(ConsoleAddress address) async {
+    final (:consoleId, :reply) = await super.hello(address);
+    return (
+      consoleId: consoleId,
+      reply: HelloReply(
+        consoleName: 'Segno',
+        pairing: reply.pairing,
+        protocol: protocol,
+      ),
     );
   }
 
   @override
-  Future<PairAccepted> pair(
+  Future<FromConsole<PairAccepted>> pair(
     ConsoleAddress address, {
     required String code,
     required String deviceName,

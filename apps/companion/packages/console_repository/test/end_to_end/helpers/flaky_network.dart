@@ -108,7 +108,8 @@ class _Wire {
           onBytes(bytes.length);
         },
         onError: (_) => cut(),
-        onDone: cut,
+        // The app still gets what is on its way.
+        onDone: () => _app.close().whenComplete(cut).ignore(),
       ),
     ];
   }

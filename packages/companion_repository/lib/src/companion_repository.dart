@@ -12,6 +12,7 @@ import 'package:companion_repository/src/live_feed.dart';
 import 'package:companion_repository/src/pairing_codes.dart';
 import 'package:companion_server_client/companion_server_client.dart';
 import 'package:crypto/crypto.dart';
+import 'package:pairing_crypto/pairing_crypto.dart';
 
 /// Pairs phones and tablets, and runs the session of each connected one.
 ///
@@ -52,6 +53,7 @@ class CompanionRepository {
   late final PairingCodes _codes = PairingCodes(
     random: _random,
     now: _now,
+    newId: () => _hex(16),
     onChanged: _publish,
   );
   late final String _consoleBoot = _hex(8);
@@ -98,8 +100,6 @@ class CompanionRepository {
       return;
     }
     _isRead = true;
-    // It is saved with the first change, which turning the server on is.
-    if (_settings.consoleId == null) _change(consoleId: _hex(16));
     _publish();
     unawaited(_settle());
   }
@@ -110,6 +110,7 @@ class CompanionRepository {
     await load();
     _startFailed = false;
     _change(enabled: enabled);
+    if (!enabled) _codes.endExchanges();
     _publish();
     await Future.wait([_save(), _settle()]);
   }
@@ -179,8 +180,16 @@ class CompanionRepository {
 
   Future<void> _start() async {
     try {
+      var certificate = _settings.certificate;
+      if (certificate == null) {
+        certificate = ConsoleCertificate.generate();
+        _change(certificate: certificate);
+        await _save();
+      }
       _server = await _client.bind(
         port: kCompanionPort,
+        certificate: certificate.pem,
+        privateKey: certificate.privateKeyPem,
         requests: _Requests(this),
       );
     } on Object catch (error) {
@@ -221,11 +230,7 @@ class CompanionRepository {
     final link = DeviceLink(
       connection: connection,
       console: _console!,
-      welcome: Welcome(
-        consoleId: _settings.consoleId!,
-        consoleName: consoleName,
-        boot: _consoleBoot,
-      ),
+      welcome: Welcome(consoleName: consoleName, boot: _consoleBoot),
       now: _now,
       onGreeted: (link) {
         _feed.add(link);
@@ -252,10 +257,27 @@ class CompanionRepository {
 
   // The devices.
 
-  Future<PairReply> _pair(PairAsk ask, {required String address}) async {
-    if (_codes.refusalOf(ask, address: address) case final refusal?) {
-      return PairRefused(refusal);
-    }
+  PairStartReply _startPairing(PairStartAsk ask, {required String address}) {
+    // Until the port is free, somebody may still knock.
+    if (_leaving != null) return const PairRefused(.pairingClosed);
+    return _codes.start(
+      ask,
+      address: address,
+      certificateDer: _settings.certificate!.der,
+    );
+  }
+
+  Future<PairFinishReply> _finishPairing(PairFinishAsk ask) async {
+    if (_codes.code == null) return const PairRefused(.pairingClosed);
+    final exchange = _codes.finish(ask);
+    if (exchange == null) return const PairRefused(.wrongCode);
+    final accepted = exchange.accepted ??= _accept(ask);
+    await _save();
+    return PairFinished(proof: exchange.proof, accepted: accepted);
+  }
+
+  /// Makes the device of [ask] a paired one, with a new token.
+  PairAccepted _accept(PairFinishAsk ask) {
     final token = base64UrlEncode(_bytes(32));
     final others = [
       for (final device in _settings.devices)
@@ -273,9 +295,7 @@ class CompanionRepository {
     );
     _change(devices: [...others, device]);
     _publish();
-    await _save();
     return PairAccepted(
-      consoleId: _settings.consoleId!,
       consoleName: consoleName,
       deviceId: device.id,
       token: token,
@@ -303,11 +323,11 @@ class CompanionRepository {
 
   void _change({
     bool? enabled,
-    String? consoleId,
+    ConsoleCertificate? certificate,
     List<CompanionDevice>? devices,
   }) => _settings = CompanionSettings(
     enabled: enabled ?? _settings.enabled,
-    consoleId: consoleId ?? _settings.consoleId,
+    certificate: certificate ?? _settings.certificate,
     devices: devices ?? _settings.devices,
   );
 
@@ -357,14 +377,17 @@ class _Requests implements CompanionRequests {
 
   @override
   HelloReply hello() => HelloReply(
-    consoleId: _repository._settings.consoleId!,
     consoleName: _repository.consoleName,
     pairing: _repository._codes.code != null,
   );
 
   @override
-  Future<PairReply> pair(PairAsk ask, {required String address}) =>
-      _repository._pair(ask, address: address);
+  PairStartReply startPairing(PairStartAsk ask, {required String address}) =>
+      _repository._startPairing(ask, address: address);
+
+  @override
+  Future<PairFinishReply> finishPairing(PairFinishAsk ask) =>
+      _repository._finishPairing(ask);
 
   @override
   Future<String?> deviceOf(String token) async => _repository._deviceOf(token);

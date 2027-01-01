@@ -39,8 +39,9 @@ class const PedalBoard({
   )
   knobBuilder,
 
-  /// The pedal was put where `to` of the others stand before it.
-  required final void Function(PedalInfo pedal, int to) onMove,
+  /// The pedal was put where `to` of the others stand before it. Null when
+  /// they stay as they are.
+  required final void Function(PedalInfo pedal, int to)? onMove,
 
   /// Adds a pedal at the end. The button is not there without it.
   final VoidCallback? onAdd,
@@ -74,7 +75,10 @@ class const PedalBoard({
         ),
         null => null,
       },
-      onMove: (from, to) => onMove(pedals[from], to),
+      onMove: switch (onMove) {
+        final onMove? => (from, to) => onMove(pedals[from], to),
+        null => null,
+      },
       pedalBuilder: (context, index, {required isLifted}) =>
           pedalBuilder(context, pedals[index], isLifted: isLifted),
       knobBuilder: (context, index) => _UnderPedal(

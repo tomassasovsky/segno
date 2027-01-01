@@ -1,0 +1,15 @@
+name: raw_socket_adapter
+description: >-
+  A Socket over a RawSocket, for the HTTP server and client of dart:io on a
+  connection that can be ended in the middle of a TLS handshake. Pure Dart.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dev_dependencies:
+  pairing_crypto:
+    path: ../pairing_crypto
+  test: ^1.25.0
+  very_good_analysis: ^11.0.0

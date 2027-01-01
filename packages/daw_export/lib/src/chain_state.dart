@@ -244,7 +244,8 @@ final class LaneCodes extends OwnerCodes {
   /// The looper track.
   final int channel;
 
-  /// The lane, or -1 for the chain of the whole track.
+  /// The lane, -1 for the chain of the whole track, or -2 for the chain of
+  /// the input that [channel] then is.
   final int lane;
 
   static const int _type = 20; // LE_CMD_SET_LANE_FX
@@ -302,8 +303,9 @@ final class LaneCodes extends OwnerCodes {
   }
 }
 
-/// An input's monitor (`fx` arms carry `{input, lane, ...}`, the chain
-/// switch `{input, value}`).
+/// An input's monitor: a lane's codes with the lane -2 from log version 31,
+/// and codes of its own before (`fx` arms carry `{input, lane, ...}`, the
+/// chain switch `{input, value}`).
 final class MonitorCodes extends OwnerCodes {
   /// Creates the [MonitorCodes] of [input].
   const new(this.input);
@@ -320,10 +322,10 @@ final class MonitorCodes extends OwnerCodes {
   @override
   int? apply(RawLogEntry e, ChainState chain) {
     final p = e.payload;
-    if (!const {_type, _count, _param, _enabled, _chain}.contains(e.code) ||
-        _i32(p, 0) != input) {
-      return null;
+    if (!const {_type, _count, _param, _enabled, _chain}.contains(e.code)) {
+      return LaneCodes(input, -2).apply(e, chain);
     }
+    if (_i32(p, 0) != input) return null;
     switch (e.code) {
       case _type:
         return chain.setType(_i32(p, 8), _i32(p, 12));

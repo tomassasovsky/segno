@@ -250,6 +250,7 @@ class CompanionRig {
       guards: guards,
       engine: engine,
       exportsRoot: () async => '${folder.path}/exports',
+      cacheRoot: () async => '${folder.path}/cache',
     );
     runtime = AppRuntime(
       guards: guards,
