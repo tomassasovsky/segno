@@ -12,10 +12,12 @@ import '../helpers/take_console.dart';
 
 const _access = ConsoleAccess(
   address: ConsoleAddress('segno.local', 7346),
+  consoleId: 'console-1',
   token: 'secret-token',
 );
 const _newAccess = ConsoleAccess(
   address: ConsoleAddress('10.0.0.7', 7346),
+  consoleId: 'console-1',
   token: 'secret-token',
 );
 const _mix = [

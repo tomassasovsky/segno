@@ -143,6 +143,7 @@ class CompanionPlayButton extends StatelessWidget {
     required this.playing,
     required this.label,
     required this.onPressed,
+    this.hasWord = true,
     super.key,
   });
 
@@ -155,6 +156,9 @@ class CompanionPlayButton extends StatelessWidget {
   /// What a tap does. Null when it cannot be used now.
   final VoidCallback? onPressed;
 
+  /// Whether [label] is on it, and not only the picture.
+  final bool hasWord;
+
   @override
   Widget build(BuildContext context) {
     final scale = context.scale;
@@ -164,7 +168,8 @@ class CompanionPlayButton extends StatelessWidget {
       onTap: onPressed,
       radius: context.spacing.pill,
       ground: playing ? colors.raised : colors.ink,
-      minSize: Size(scale(118), scale(context.isWide ? 52 : 48)),
+      label: hasWord ? null : label,
+      minSize: Size(scale(hasWord ? 118 : 64), scale(context.isWide ? 52 : 48)),
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: scale(18), vertical: 4),
         child: Row(
@@ -178,14 +183,15 @@ class CompanionPlayButton extends StatelessWidget {
               color: color,
               stroke: 2.2,
             ),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.type.play.copyWith(color: color),
+            if (hasWord)
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.type.play.copyWith(color: color),
+                ),
               ),
-            ),
           ],
         ),
       ),

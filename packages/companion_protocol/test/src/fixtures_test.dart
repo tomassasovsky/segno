@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 
 import '../helpers/examples.dart';
 
-/// The commands of version 1, as the plan's table names them.
+/// The commands, as the plan's table names them.
 const _kinds = {
   'trackLevel', 'trackPan', 'trackMute', //
   'inputLevel', 'inputPan', 'inputMute', 'inputRecords',
@@ -20,14 +20,14 @@ const _kinds = {
 };
 
 String _read(String name) =>
-    File(p.join('test', 'fixtures', 'v1', '$name.json')).readAsStringSync();
+    File(p.join('test', 'fixtures', 'v2', '$name.json')).readAsStringSync();
 
 void main() {
-  group('the fixtures of version 1', () {
+  group('the fixtures of version 2', () {
     test('are one file for each example', () {
       final files = {
         for (final file in Directory(
-          p.join('test', 'fixtures', 'v1'),
+          p.join('test', 'fixtures', 'v2'),
         ).listSync())
           p.basenameWithoutExtension(file.path),
       };

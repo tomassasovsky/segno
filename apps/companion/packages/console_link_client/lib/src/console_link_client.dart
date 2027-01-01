@@ -5,17 +5,22 @@ import 'package:console_link_client/src/console_address.dart';
 import 'package:console_link_client/src/link_exception.dart';
 import 'package:equatable/equatable.dart';
 
+/// What a console said, and the id of the console that said it. The id is of
+/// the certificate it showed, so no other console can have it.
+typedef FromConsole<T extends WireValue> = ({String consoleId, T reply});
+
 /// Talks to a console. Every method throws a [LinkException], and no other
-/// one.
+/// one. The ones that take a [ConsoleAccess] throw a [NoConsole] when another
+/// console is at its address.
 abstract interface class ConsoleLinkClient {
   /// Asks who is at [address]. It needs no pairing.
-  Future<HelloReply> hello(ConsoleAddress address);
+  Future<FromConsole<HelloReply>> hello(ConsoleAddress address);
 
   /// Pairs this device with the [code] that the console shows.
   ///
   /// Throws: a [WrongCode], a [PairingClosed] or a [SlowDown] when the console
   /// refuses.
-  Future<PairAccepted> pair(
+  Future<FromConsole<PairAccepted>> pair(
     ConsoleAddress address, {
     required String code,
     required String deviceName,

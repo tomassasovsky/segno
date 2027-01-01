@@ -6,6 +6,7 @@ export 'package:console_link_client/console_link_client.dart'
         BadReply,
         ConsoleAccess,
         ConsoleAddress,
+        FromConsole,
         LinkException,
         NoConsole,
         PairingClosed,

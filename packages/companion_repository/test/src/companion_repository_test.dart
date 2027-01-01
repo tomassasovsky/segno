@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_repository/companion_repository.dart';
@@ -9,6 +10,10 @@ import '../helpers/rig.dart';
 
 void main() {
   group('$CompanionRepository server', () {
+    late ConsoleCertificate certificate;
+
+    setUp(() => certificate = ConsoleCertificate.generate());
+
     test('opens no port until the player turns it on', () {
       inFakeTime((rig) {
         unawaited(rig.repository.load());
@@ -31,9 +36,9 @@ void main() {
       () {
         for (final consoleFirst in [true, false]) {
           inFakeTime((rig) {
-            rig.store.saved = const CompanionSettings(
+            rig.store.saved = CompanionSettings(
               enabled: true,
-              consoleId: 'c0',
+              certificate: certificate,
             );
             void attach() => rig.repository.attach(rig.console);
             if (consoleFirst) attach();
@@ -46,26 +51,52 @@ void main() {
               rig.settle();
             }
             expect(rig.state.status, CompanionStatus.on);
-            expect(rig.requests.hello().consoleId, 'c0');
+            expect(rig.server.certificate, certificate.pem);
           });
         }
       },
     );
 
-    test('makes its id once and keeps it', () {
-      late String id;
+    test('makes its certificate once and shows it from then on', () {
       late CompanionSettings saved;
       inFakeTime((rig) {
         rig.start();
-        id = rig.requests.hello().consoleId;
         saved = rig.store.saved;
-        expect(id, matches(RegExp(r'^[0-9a-f]{32}$')));
+        expect(rig.server.certificate, saved.certificate!.pem);
+        expect(rig.server.privateKey, saved.certificate!.privateKeyPem);
         expect(rig.requests.hello().consoleName, 'Segno');
       });
       inFakeTime((rig) {
         rig.store.saved = saved;
         rig.start();
-        expect(rig.requests.hello().consoleId, id);
+        expect(rig.server.certificate, saved.certificate!.pem);
+      });
+    });
+
+    test('makes no certificate while it was never turned on', () {
+      inFakeTime((rig) {
+        unawaited(rig.repository.load());
+        rig.repository.attach(rig.console);
+        unawaited(rig.repository.setEnabled(enabled: false));
+        rig.settle();
+        expect(rig.store.saved.certificate, isNull);
+      });
+    });
+
+    test('has its certificate saved before a device can reach it', () {
+      inFakeTime((rig) {
+        final gate = rig.store.gate = Completer();
+        unawaited(rig.repository.load());
+        rig.repository.attach(rig.console);
+        rig.settle();
+        unawaited(rig.repository.setEnabled(enabled: true));
+        rig.settle();
+        expect(rig.server.port, isNull);
+
+        gate.complete();
+        rig.settle();
+        expect(rig.store.saved.certificate, isNotNull);
+        expect(rig.state.status, CompanionStatus.on);
       });
     });
 
@@ -187,7 +218,10 @@ void main() {
         pairedAt: DateTime(2026),
         tokenHash: 'hash',
       );
-      final saved = CompanionSettings(consoleId: 'c0', devices: [phone]);
+      final saved = CompanionSettings(
+        certificate: certificate,
+        devices: [phone],
+      );
       inFakeTime((rig) {
         rig.store
           ..saved = saved
@@ -206,9 +240,9 @@ void main() {
         unawaited(rig.repository.setEnabled(enabled: true));
         rig.settle();
         expect(rig.state.status, CompanionStatus.on);
-        expect(rig.requests.hello().consoleId, 'c0');
+        expect(rig.server.certificate, certificate.pem);
         final tablet = rig.paired();
-        expect(rig.store.saved.consoleId, 'c0');
+        expect(rig.store.saved.certificate, certificate);
         expect(
           [for (final device in rig.store.saved.devices) device.id],
           ['p', tablet],
@@ -219,7 +253,7 @@ void main() {
     test('stays off when turned off before they could be read', () {
       inFakeTime((rig) {
         rig.store
-          ..saved = const CompanionSettings(enabled: true, consoleId: 'c0')
+          ..saved = CompanionSettings(enabled: true, certificate: certificate)
           ..failure = Exception('disk');
         unawaited(rig.repository.load());
         rig.repository.attach(rig.console);
@@ -229,7 +263,7 @@ void main() {
         unawaited(rig.repository.setEnabled(enabled: false));
         rig.settle();
         expect(rig.state.status, CompanionStatus.off);
-        expect(rig.store.saved, const CompanionSettings(consoleId: 'c0'));
+        expect(rig.store.saved, CompanionSettings(certificate: certificate));
       });
     });
 
@@ -312,6 +346,8 @@ void main() {
   });
 
   group('$CompanionRepository pairing', () {
+    const wrongCode = PairRefused(.wrongCode);
+
     test('pairs nobody while the page is closed', () {
       inFakeTime((rig) {
         rig.start();
@@ -363,21 +399,49 @@ void main() {
       inFakeTime((rig) {
         rig.start();
         rig.repository.openPairing();
-        final code = rig.state.code!;
-        final lost = rig.pair() as PairAccepted;
+        final app = rig.begin() as PairingApp;
+        final lost = rig.finish(app) as PairAccepted;
         rig.wait(1000);
         final shown = rig.state.code;
-        final again = rig.pair(code: code) as PairAccepted;
 
-        expect(again.token, isNot(lost.token));
-        expect(rig.deviceOf(lost.token), isNull);
-        expect(rig.deviceOf(again.token), again.deviceId);
+        // The same, whichever of the two the device kept.
+        expect(rig.finish(app), lost);
+        expect(rig.deviceOf(lost.token), lost.deviceId);
         expect(rig.state.devices, hasLength(1));
         expect(rig.state.code, shown, reason: 'nobody used the new code');
       });
     });
 
-    test('takes a used code from its own device only, and for 30 s', () {
+    test('pairs one device with an exchange, for 30 s from its start', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.openPairing();
+        final app = rig.begin() as PairingApp;
+        expect(rig.finish(app), isA<PairAccepted>());
+        expect(rig.finish(app, installId: 'phone'), wrongCode);
+        rig.wait(29999);
+        expect(rig.finish(app), isA<PairAccepted>());
+        rig.wait(1);
+        expect(rig.finish(app), wrongCode);
+      });
+    });
+
+    test('pairs a device anew with one record and another token', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.openPairing();
+        final before = rig.pair() as PairAccepted;
+        rig.wait(1000);
+        final after = rig.pair() as PairAccepted;
+
+        expect(after.deviceId, before.deviceId);
+        expect(rig.deviceOf(before.token), isNull);
+        expect(rig.deviceOf(after.token), after.deviceId);
+        expect(rig.state.devices, hasLength(1));
+      });
+    });
+
+    test('takes a used code from nobody', () {
       inFakeTime((rig) {
         rig.start();
         rig.repository.openPairing();
@@ -385,12 +449,113 @@ void main() {
         rig
           ..pair()
           ..wait(1000);
+        expect(rig.pair(code: code), wrongCode);
+      });
+    });
+
+    test('ends the exchange of a wrong proof', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.openPairing();
+        final app = rig.begin() as PairingApp;
+        expect(rig.finish(app, proof: Uint8List(32)), wrongCode);
+        expect(rig.finish(app), wrongCode);
+        expect(rig.state.devices, isEmpty);
+      });
+    });
+
+    test('pairs nobody through a machine in between, which shows a '
+        'certificate of its own', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.openPairing();
+        final app = rig.begin(
+          certificateDer: ConsoleCertificate.generate().der,
+        ) as PairingApp;
+        expect(rig.finish(app), wrongCode);
+        expect(rig.state.devices, isEmpty);
+      });
+    });
+
+    test('pairs the first of two devices that have the same code', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.openPairing();
+        final tablet = rig.begin() as PairingApp;
+        final phone = rig.begin(address: '10.0.0.3') as PairingApp;
+        expect(rig.finish(phone, installId: 'phone'), isA<PairAccepted>());
+        expect(rig.finish(tablet), wrongCode);
+        // The other can still ask again.
+        expect(rig.finish(phone, installId: 'phone'), isA<PairAccepted>());
+      });
+    });
+
+    test('pairs a device whose code runs out meanwhile', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.openPairing();
+        rig.wait(119000);
+        final code = rig.state.code;
+        final app = rig.begin() as PairingApp;
+        rig.wait(2000);
+        expect(rig.state.code, isNot(code));
+        expect(rig.finish(app), isA<PairAccepted>());
+      });
+    });
+
+    test('ends the exchanges when the page closes', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.openPairing();
+        final app = rig.begin() as PairingApp;
+        rig.repository.closePairing();
+        expect(rig.finish(app), const PairRefused(.pairingClosed));
+        rig.repository.openPairing();
+        expect(rig.finish(app), wrongCode);
+      });
+    });
+
+    test('ends the exchanges when it is turned off', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.openPairing();
+        final app = rig.begin() as PairingApp;
+        for (final enabled in [false, true]) {
+          unawaited(rig.repository.setEnabled(enabled: enabled));
+          rig.settle();
+        }
+        expect(rig.finish(app), wrongCode);
+      });
+    });
+
+    test('begins none while it is being turned off', () {
+      inFakeTime((rig) {
+        rig.start();
+        final link = rig.online()..stall();
+        rig.console.change({StateKeys.click: click(0.5)});
+        rig
+          ..wait(1000)
+          ..repository.openPairing();
+        unawaited(rig.repository.setEnabled(enabled: false));
+        rig.settle();
+
+        // That device does not go, and the port is still there.
+        expect(link.isClosed, isFalse);
+        expect(rig.pair(), const PairRefused(.pairingClosed));
+      });
+    });
+
+    test('refuses what is no message of an exchange', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.openPairing();
         expect(
-          rig.pair(installId: 'phone', code: code),
-          const PairRefused(RouteReason.wrongCode),
+          rig.requests.startPairing(
+            PairStartAsk(Uint8List(3)),
+            address: '10.0.0.2',
+          ),
+          const PairRefused(.badMessage),
         );
-        rig.wait(29500);
-        expect(rig.pair(code: code), const PairRefused(RouteReason.wrongCode));
       });
     });
 
@@ -431,7 +596,7 @@ void main() {
       inFakeTime((rig) {
         rig.start();
         rig.repository.openPairing();
-        PairReply guess(int host) =>
+        WireValue guess(int host) =>
             rig.pair(installId: '$host', code: 'x', address: '10.0.1.$host');
         for (var second = 0; second < 3; second++) {
           expect(
@@ -507,15 +672,15 @@ void main() {
       });
     });
 
-    test('takes no used code from a device that it forgot', () {
+    test('ends the exchange of a device that it forgot', () {
       inFakeTime((rig) {
         rig.start();
         rig.repository.openPairing();
-        final code = rig.state.code!;
-        final tablet = rig.pair() as PairAccepted;
+        final app = rig.begin() as PairingApp;
+        final tablet = rig.finish(app) as PairAccepted;
         unawaited(rig.repository.forget(tablet.deviceId));
-        rig.wait(1000);
-        expect(rig.pair(code: code), const PairRefused(RouteReason.wrongCode));
+        rig.settle();
+        expect(rig.finish(app), wrongCode);
       });
     });
 

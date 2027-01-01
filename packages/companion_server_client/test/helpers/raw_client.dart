@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// A connection that says exactly what a test wants, which `HttpClient` does
-/// not.
+/// An encrypted connection that says exactly what a test wants, which
+/// `HttpClient` does not.
 class RawClient {
   new _(this.socket) {
     socket.done.ignore();
@@ -16,8 +16,13 @@ class RawClient {
     );
   }
 
-  static Future<RawClient> connect(int port) async =>
-      RawClient._(await Socket.connect(InternetAddress.loopbackIPv4, port));
+  static Future<RawClient> connect(int port) async => RawClient._(
+    await SecureSocket.connect(
+      InternetAddress.loopbackIPv4,
+      port,
+      onBadCertificate: (_) => true,
+    ),
+  );
 
   final Socket socket;
   late final StreamSubscription<Uint8List> _hearing;

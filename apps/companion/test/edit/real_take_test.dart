@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:companion/edit/checks/edit_checks.dart';
 import 'package:companion/edit/edit.dart';
+import 'package:companion/edit/pedals/track_boards.dart';
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/console_link_client.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:document_store_client/testing.dart';
@@ -72,6 +74,7 @@ void main() {
     const takeId = '5e60a7e0000000000000000000000003';
     const access = ConsoleAccess(
       address: ConsoleAddress.pretend,
+      consoleId: 'pretend',
       token: 'pretend',
     );
 
@@ -93,6 +96,10 @@ void main() {
       );
       console = _MockConsoleRepository();
       when(() => console.access).thenReturn(access);
+      when(() => console.state).thenReturn(const ConsoleState());
+      when(() => console.states).thenAnswer((_) => const Stream.empty());
+      when(() => console.watchValue<ShelfInfo>(StateKeys.shelf))
+          .thenAnswer((_) => const Stream.empty());
       await takes.get(
         takeId,
         access: access,
@@ -121,6 +128,7 @@ void main() {
         takes: takes,
         edits: EditRepository(documents: documents, player: player),
         console: console,
+        language: 'en',
       );
       unawaited(cubit.open());
       await cubit.stream.firstWhere(
@@ -236,5 +244,48 @@ void main() {
         await cubit.close();
       },
     );
+
+    test('hears changed pedals in what comes from the console', () async {
+      when(() => console.state)
+          .thenReturn(const ConsoleState(link: ConsoleLinkStatus.online));
+      final cubit = await open();
+      if (!ready(cubit).pedals.isConnected) {
+        await cubit.stream.firstWhere(
+          (state) => (state as EditReady).pedals.isConnected,
+        );
+      }
+      final edit = ready(cubit).edit;
+      final known = ready(cubit).pedals.known;
+      final track = edit.tracks.indexWhere(
+        (track) =>
+            known.chainsOf(track)?.values.any((it) => it.isNotEmpty) ?? false,
+      );
+      final slot = known
+          .chainsOf(edit.tracks[track])!
+          .values
+          .expand((pedals) => pedals)
+          .first
+          .slot;
+      cubit.removePedal(track, slot);
+      await cubit.stream.firstWhere(
+        (state) =>
+            (state as EditReady).edit.tracks[track].pedals?.sound != null &&
+            state.pedals.coming.isNotEmpty,
+      );
+      final done = await cubit.stream.firstWhere(
+        (state) => (state as EditReady).pedals.coming.isEmpty,
+      );
+
+      final changed = (done as EditReady).edit;
+      final edits = EditRepository(documents: documents, player: player);
+      expect(await edits.missingSounds(changed), isEmpty);
+      final heard = await edits.picture(changed, track: track);
+      expect(heard.peaks, isNotEmpty);
+      expect(
+        heard.peaks,
+        isNot((await edits.picture(edit, track: track)).peaks),
+      );
+      await cubit.close();
+    });
   });
 }

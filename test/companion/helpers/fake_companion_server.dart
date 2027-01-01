@@ -31,6 +31,8 @@ class FakeCompanionServer implements CompanionServerClient, CompanionServer {
   @override
   Future<CompanionServer> bind({
     required int port,
+    required String certificate,
+    required String privateKey,
     required CompanionRequests requests,
   }) async {
     binds++;
@@ -138,9 +140,8 @@ Future<SettingsRepository> companionSettings({
   FakeKeyValueStore? store,
 }) async {
   final settings = SettingsRepository(store: store ?? FakeKeyValueStore());
-  await SettingsCompanionDeviceStore(settings).save(
-    CompanionSettings(enabled: enabled, consoleId: 'c0', devices: devices),
-  );
+  await SettingsCompanionDeviceStore(settings)
+      .save(CompanionSettings(enabled: enabled, devices: devices));
   return settings;
 }
 

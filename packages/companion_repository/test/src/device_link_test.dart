@@ -27,10 +27,8 @@ void main() {
       inFakeTime((rig) {
         rig.start();
         final link = rig.online();
-        final Welcome(:consoleName, :consoleId, :boot) =
-            link.got.first as Welcome;
+        final Welcome(:consoleName, :boot) = link.got.first as Welcome;
         expect(consoleName, 'Segno');
-        expect(consoleId, rig.requests.hello().consoleId);
         expect(boot, isNotEmpty);
         expect(link.got[1], Snapshot(revision: 1, state: rig.console.state));
         expect(link.got, hasLength(2));
@@ -42,7 +40,13 @@ void main() {
       inFakeTime((rig) {
         rig.start();
         final link = rig.connect(rig.paired())
-          ..say(const ClientHello(app: '2.0.0', language: 'en', protocol: 2));
+          ..say(
+            const ClientHello(
+              app: '2.0.0',
+              language: 'en',
+              protocol: kCompanionProtocolVersion + 1,
+            ),
+          );
         rig.wait(100);
         expect(link.got, [
           const ServerBye(
@@ -275,6 +279,18 @@ void main() {
           link.take().first,
           Patch(revision: 1, state: {StateKeys.board('track:0'): null}),
         );
+      });
+    });
+
+    test('has the shelf for Takes too, where Edit adds pedals', () {
+      inFakeTime((rig) {
+        rig.start();
+        final link = rig.online()
+          ..take()
+          ..say(const Watch(CompanionPage.takes));
+        rig.wait(100);
+        final patch = link.take().first as Patch;
+        expect(patch.state.keys, contains(StateKeys.shelf));
       });
     });
 

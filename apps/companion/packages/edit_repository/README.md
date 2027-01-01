@@ -27,9 +27,17 @@ take, as the file of what was heard is, and comes in pieces of 20 seconds:
 
     <take>/remade/track-0/<name>/0000.wav
 
-A piece is there once it is whole. `render` has the last sound or refuses, and
-`missingSounds` says what it lacks. It has one file open for each recording that
-it reads.
+A piece is there once it is whole. Where the last sound is not here, the one
+before it plays, and the take where there is none. The change is a join within
+the pieces. `piecesChanged` tells the player that one came. `render` has the
+last sound or refuses, and `missingSounds` says what it lacks.
+
+A take of 20 minutes with eight changed tracks has 480 pieces. The player holds
+no file open that it does not play, but keeps the first 512 KB of each one that
+it was given. All 480 took 240 MB and 0.7 s to open on a Mac (2026-12-31), and
+11 ms to look at again for each change; 16 took 8 MB and 30 ms. So only the
+pieces that are heard within two seconds are open. `render` has one file open
+for each recording that it reads.
 
 An edit is in a document of its own, `edit-` and the id of its take. One that
 cannot be read is set aside, and `open` says so once.

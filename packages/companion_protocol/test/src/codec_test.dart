@@ -76,9 +76,9 @@ void main() {
 
     test('never says what a broken body held', () {
       const secret = '123456';
-      for (final body in ['{"code":"$secret"', '{"code":["$secret"]}']) {
+      for (final body in ['{"message":"$secret"', '{"message":["$secret"]}']) {
         expect(
-          () => PairAsk.fromJson(CompanionCodec.decodeBody(body)),
+          () => PairStartAsk.fromJson(CompanionCodec.decodeBody(body)),
           throwsA(
             isA<CompanionFormatException>().having(
               (e) => '$e',

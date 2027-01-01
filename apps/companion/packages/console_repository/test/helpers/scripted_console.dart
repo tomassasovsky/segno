@@ -105,6 +105,9 @@ class ScriptedNetwork implements ConsoleLinkClient {
   /// Holds the next [hello] back until it completes.
   Completer<void>? stall;
 
+  /// Holds the next [pair] back until it completes.
+  Completer<void>? stallPair;
+
   /// Holds the next [open] back until it completes.
   Completer<void>? stallOpen;
 
@@ -112,31 +115,37 @@ class ScriptedNetwork implements ConsoleLinkClient {
       consoles[address] ?? (throw const NoConsole());
 
   @override
-  Future<HelloReply> hello(ConsoleAddress address) async {
+  Future<FromConsole<HelloReply>> hello(ConsoleAddress address) async {
     asked.add(rig.now ~/ 1000);
     final waiting = stall;
     stall = null;
     await waiting?.future;
-    return _at(address).hello;
+    final console = _at(address);
+    return (consoleId: console.id, reply: console.hello);
   }
 
   @override
-  Future<PairAccepted> pair(
+  Future<FromConsole<PairAccepted>> pair(
     ConsoleAddress address, {
     required String code,
     required String deviceName,
     required String installId,
   }) async {
+    final waiting = stallPair;
+    stallPair = null;
+    await waiting?.future;
     final console = _at(address);
     if (code != '123456') throw const WrongCode();
     console
       ..deviceName = deviceName
       ..token = 'token of $installId';
-    return PairAccepted(
+    return (
       consoleId: console.id,
-      consoleName: console.name,
-      deviceId: 'device-1',
-      token: console.token,
+      reply: PairAccepted(
+        consoleName: console.name,
+        deviceId: 'device-1',
+        token: console.token,
+      ),
     );
   }
 
@@ -188,12 +197,8 @@ class ScriptedConsole {
 
   ScriptedLink get link => links.last;
 
-  HelloReply get hello => HelloReply(
-    consoleId: id,
-    consoleName: name,
-    pairing: false,
-    protocol: protocol,
-  );
+  HelloReply get hello =>
+      HelloReply(consoleName: name, pairing: false, protocol: protocol);
 
   /// The commands of the newest link.
   List<Do> get commands => [...link.sent.whereType<Do>()];
@@ -205,7 +210,7 @@ class ScriptedConsole {
     links.add(link);
     if (greets) {
       link
-        ..say(Welcome(consoleId: id, consoleName: name, boot: boot))
+        ..say(Welcome(consoleName: name, boot: boot))
         ..say(Snapshot(revision: revision, state: {...state}));
     }
     return link;

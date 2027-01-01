@@ -9,12 +9,18 @@ import 'package:document_store_client/document_store_client.dart';
 import 'package:edit_repository/src/edit_run.dart';
 import 'package:edit_repository/src/edit_sound.dart';
 import 'package:edit_repository/src/edit_source.dart';
+import 'package:edit_repository/src/remade_sound.dart';
 import 'package:edit_repository/src/take_edit.dart';
+import 'package:equatable/equatable.dart';
 import 'package:take_player_client/take_player_client.dart';
 import 'package:wav_codec/wav_codec.dart';
 
 /// Plays one edit at a time: it plans the voices of a [TakePlayer] a little
 /// ahead of what is heard.
+///
+/// The files of the take are open while it plays. Of a remade sound only the
+/// pieces are that are soon to be heard: the player keeps 512 KB of each open
+/// file in memory, and a long take has hundreds.
 class EditPlayback {
   /// Creates an [EditPlayback].
   new({required this._player, required this._documents});
@@ -39,6 +45,15 @@ class EditPlayback {
   // The files that are open.
   final Set<PlayerSource> _open = {};
 
+  // The pieces that were closed last, by path.
+  final Map<String, Future<void>> _closing = {};
+
+  // The pieces that did not open. They count as not here, until others come.
+  final Set<String> _broken = {};
+
+  // Counts how often other pieces were here.
+  int _pieces = 0;
+
   // The file with the clicks of each rate, written once by each start of the
   // app: one that was cut short does not stay, and none changes while it plays.
   final Map<int, Future<String>> _clickFiles = {};
@@ -57,7 +72,11 @@ class EditPlayback {
   ///
   /// Throws: an [EditSourceException] when one is not there.
   Future<void> prepare(TakeEdit edit) async {
-    final files = await _load(edit, run: _run);
+    final files = await _load(
+      edit,
+      run: _run,
+      passOf: (files) => _Pass(edit, files, clock: 0, from: 0),
+    );
     // What plays, or is about to, still needs its own.
     if (files == null || _playing != null || _starting != null) return;
     _closeOthers(edit, files);
@@ -84,29 +103,23 @@ class EditPlayback {
     }
     final run = await _end();
     if (run != _run) return;
+    _Pass passOf(_Files files) =>
+        _Pass(edit, files, clock: 0, from: frame, loop: loop, click: click);
     _starting = run;
     final _Files? files;
     try {
       await _player.claim(_lose);
-      files = await _load(edit, run: run, click: click);
+      files = await _load(edit, run: run, click: click, passOf: passOf);
     } finally {
       if (_starting == run) _starting = null;
     }
     if (files == null || run != _run) return;
     _closeOthers(edit, files);
-    final pass = _Pass(
-      edit,
-      files,
-      clock: 0,
-      from: frame,
-      loop: loop,
-      click: click,
-    );
+    final pass = passOf(files);
     // A lane has no file when the take came without it.
-    final first = files.tracks
-        .expand((lanes) => lanes)
-        .where((lane) => !lane.dry)
-        .expand((lane) => lane.parts)
+    final first = files.wetPaths
+        .map((path) => files!.sources[path])
+        .nonNulls
         .firstOrNull;
     if (first == null || pass.end == 0) return _column.add(null);
     final playing = _playing = _Playing(
@@ -115,9 +128,10 @@ class EditPlayback {
       first: pass,
       clock: _player.position.listen(_hear),
     );
+    playing.neededUntil[first.path] = _framesOf(_handover, playing.rate);
     // The clock starts with the first voice, and there can be silence first.
     _player.schedule(
-      first.source,
+      first,
       const VoicePlan(
         at: Duration.zero,
         from: Duration.zero,
@@ -145,6 +159,22 @@ class EditPlayback {
     ));
   }
 
+  /// Goes on with the pieces of remade sounds that are here now.
+  Future<void> piecesChanged() async {
+    _broken.clear();
+    await _choosePieces();
+  }
+
+  Future<void> _choosePieces() async {
+    // Whoever opens files now chooses again.
+    _pieces++;
+    final playing = _playing;
+    if (playing == null) return;
+    final _Pass(:edit, :loop, :click) = playing.passes.last;
+    playing.wanted ??= (edit: edit, loop: loop, click: click, frame: null);
+    await _handOver(playing);
+  }
+
   /// Stops it.
   Future<void> stop() => _end();
 
@@ -158,10 +188,25 @@ class EditPlayback {
     if (playing.isLoading || playing.heard < playing.changedAt) return;
     while (playing.wanted != null) {
       final wanted = playing.wanted!;
+      final (:edit, :loop, :click, :frame) = wanted;
+      _Pass passOf(_Files files) {
+        final at = playing.heard + _framesOf(_ahead, playing.rate);
+        final before = playing.passes.lastWhere((pass) => pass.clock <= at);
+        return _Pass(
+          edit,
+          files,
+          clock: at,
+          from: frame ?? _sameSound(before.edit, edit, before.frameAt(at)),
+          loop: loop,
+          click: click,
+          rise: _framesOf(_handover, playing.rate),
+        );
+      }
+
       final _Files? files;
       playing.isLoading = true;
       try {
-        files = await _load(wanted.edit, run: _run, click: wanted.click);
+        files = await _load(edit, run: _run, click: click, passOf: passOf);
       } on EditSourceException {
         playing.wanted = null;
         rethrow;
@@ -173,27 +218,27 @@ class EditPlayback {
       if (!identical(wanted, playing.wanted)) continue;
       playing.wanted = null;
 
-      final (:edit, :loop, :click, :frame) = wanted;
-      final at = playing.heard + _framesOf(_ahead, playing.rate);
-      playing.changedAt = at;
+      final last = playing.passes.last;
+      if (frame == null &&
+          edit == last.edit &&
+          loop == last.loop &&
+          click == last.click &&
+          files == last.files) {
+        // A piece came that is of nothing in it.
+        continue;
+      }
+      final pass = passOf(files);
+      final at = playing.changedAt = pass.clock;
       _player.endAt(_timeOf(at, playing.rate));
-      final before = playing.passes.lastWhere((pass) => pass.clock <= at);
       for (final pass in playing.passes) {
         pass.voices.clear();
       }
       playing.passes
         ..removeWhere((pass) => pass.clock > at)
-        ..add(
-          _Pass(
-            edit,
-            files,
-            clock: at,
-            from: frame ?? _sameSound(before.edit, edit, before.frameAt(at)),
-            loop: loop,
-            click: click,
-            rise: _framesOf(_handover, playing.rate),
-          ),
-        );
+        ..add(pass);
+      playing.sources.addAll(files.sources);
+      final over = at + _framesOf(_handover, playing.rate);
+      playing.neededUntil.updateAll((_, end) => math.min(end, over));
       _plan(playing);
     }
   }
@@ -250,27 +295,132 @@ class EditPlayback {
       playing.passes.add(next);
     }
     for (final _Pass(:voices) in playing.passes) {
-      while (voices.isNotEmpty && voices.first.at < soon) {
-        final voice = voices.removeFirst();
-        _player.schedule(voice.source, voice.planned(playing.rate));
+      for (final voice in _dueIn(voices, until: soon)) {
+        final source = playing.sources[voice.path];
+        if (source == null) {
+          // It is planned once its piece is open.
+          unawaited(_openPiece(playing, voice.path));
+          continue;
+        }
+        voices.remove(voice);
+        _player.schedule(source, voice.planned(playing.rate));
+        playing.neededUntil.update(
+          voice.path,
+          (end) => math.max(end, voice.end),
+          ifAbsent: () => voice.end,
+        );
       }
+    }
+    // Those that were opened for a change are not planned yet.
+    if (!playing.isLoading) _closePieces(playing);
+  }
+
+  static List<_Voice> _dueIn(Queue<_Voice> voices, {required int until}) =>
+      voices.takeWhile((voice) => voice.at < until).toList();
+
+  Future<void> _openPiece(_Playing playing, String path) async {
+    // A broken one is about to be replaced.
+    if (_broken.contains(path) || !playing.opening.add(path)) return;
+    try {
+      final source = await _openFile(path);
+      if (playing != _playing) return;
+      playing.sources[path] = source;
+      _plan(playing);
+    } on TakePlayerException {
+      _broken.add(path);
+      if (playing != _playing) return;
+      // Without a file that is not there, it goes on as it was.
+      await _choosePieces().onError<EditSourceException>((_, _) {});
+    } finally {
+      playing.opening.remove(path);
     }
   }
 
-  /// Opens the files of [edit]. Null when [run] is over before that: the files
-  /// of another take can be the ones that play by then.
+  /// Closes the pieces that were heard, and those of what played before.
+  void _closePieces(_Playing playing) => _open.removeWhere((source) {
+    final path = source.path;
+    if (!path.startsWith('${playing.source.folder}/$remadeFolder/') ||
+        (playing.neededUntil[path] ?? 0) > playing.heard) {
+      return false;
+    }
+    playing
+      ..neededUntil.remove(path)
+      ..sources.remove(path);
+    _closing[path] = _player.close(source);
+    return true;
+  });
+
+  Future<PlayerSource> _openFile(String path) async {
+    // The player cannot open one that it is closing.
+    await _closing.remove(path);
+    final source = await _player.load(path);
+    _open.add(source);
+    return source;
+  }
+
+  /// The files that [edit] plays from, once those are open that the pass is
+  /// first heard from that [passOf] makes of them. Null when [run] is over
+  /// before that: the files of another take can be the ones that play by then.
   Future<_Files?> _load(
     TakeEdit edit, {
     required int run,
+    required _Pass Function(_Files files) passOf,
     bool click = false,
   }) async {
+    while (true) {
+      final pieces = _pieces;
+      final files = await _choose(edit, run: run, click: click);
+      if (files == null) return null;
+      final isOpen = await _openFirst(files, edit, passOf, run: run);
+      if (run != _run) return null;
+      // Another piece came, or one of these is broken.
+      if (isOpen && pieces == _pieces) return files;
+    }
+  }
+
+  /// Opens the pieces that are heard first. Whether that could be done.
+  Future<bool> _openFirst(
+    _Files files,
+    TakeEdit edit,
+    _Pass Function(_Files files) passOf, {
+    required int run,
+  }) async {
+    if (files.paths.every(files.sources.containsKey)) return true;
+    final _Pass(:voices, :clock) = passOf(files);
+    final until = clock + _framesOf(_horizon, edit.sampleRate);
+    final paths = {
+      for (final voice in _dueIn(voices, until: until)) voice.path,
+      // The clock needs one to start with, also when silence is first.
+      if (!files.wetPaths.any(files.sources.containsKey))
+        ?files.wetPaths.firstOrNull,
+    };
+    for (final path in paths) {
+      if (files.sources.containsKey(path)) continue;
+      try {
+        files.sources[path] = await _openFile(path);
+      } on TakePlayerException {
+        _broken.add(path);
+        return false;
+      }
+      if (run != _run) return false;
+    }
+    return true;
+  }
+
+  /// Chooses what each track of [edit] sounds from, and opens the files of the
+  /// take that are in that.
+  Future<_Files?> _choose(
+    TakeEdit edit, {
+    required int run,
+    required bool click,
+  }) async {
     final EditSource(:folder, :takeId) = edit.source;
+    final sources = <String, PlayerSource>{};
     Future<_Part> open(String path, {int start = 0}) async {
       try {
-        final source = await _player.load(path);
-        _open.add(source);
+        final source = sources[path] = await _openFile(path);
         return (
-          source: source,
+          path: path,
           start: start,
           length: _framesOf(source.length, edit.sampleRate),
         );
@@ -281,44 +431,68 @@ class EditPlayback {
 
     final tracks = <List<_Lane>>[];
     for (final (index, track) in edit.tracks.indexed) {
-      final isDry = edit.columns.any((column) {
-        final cell = column.cells[index];
-        return cell.on && cell.dry;
-      });
       final lanes = <_Lane>[];
-      for (final (lane, :dry) in [
-        for (final lane in track.wet) (lane, dry: false),
-        if (isDry)
-          for (final lane in track.lanes) (lane, dry: true),
-      ]) {
-        if (dry && lane.dry == null) throw EditSourceException(takeId);
-        final parts = <_Part>[];
-        for (final file in dry ? [lane.dry!] : lane.files) {
-          if (run != _run) return null;
-          final last = parts.lastOrNull;
-          final start = last == null ? 0 : last.start + last.length;
-          parts.add(await open('$folder/$file', start: start));
+      for (final dry in [false, if (soundsDry(edit, index)) true]) {
+        final shares = sharesOf(edit, index, dry: dry, broken: _broken);
+        for (final share in shares.where((share) => share.name != null)) {
+          lanes.add(
+            _Lane(
+              parts: [
+                for (final (:path, :start, :length) in share.filesOf(
+                  edit,
+                  index,
+                ))
+                  (path: '$folder/$path', start: start, length: length),
+              ],
+              share: share,
+              dry: dry,
+              pan: (track.pan + track.remadePan).clamp(-1, 1),
+            ),
+          );
         }
-        lanes.add((
-          parts: parts,
-          dry: dry,
-          pan: (track.pan + lane.pan).clamp(-1, 1),
-        ));
+        final played = shares.where((share) => share.name == null).toList();
+        if (played.isEmpty) continue;
+        for (final lane in dry ? track.lanes : track.wet) {
+          final parts = <_Part>[];
+          try {
+            if (dry && lane.dry == null) throw EditSourceException(takeId);
+            for (final file in dry ? [lane.dry!] : lane.files) {
+              if (run != _run) return null;
+              final last = parts.lastOrNull;
+              final start = last == null ? 0 : last.start + last.length;
+              parts.add(await open('$folder/$file', start: start));
+            }
+          } on EditSourceException {
+            // What was muted is silent until its remade sound is here.
+            if (dry && track.pedals != null) continue;
+            rethrow;
+          }
+          for (final share in played) {
+            lanes.add(
+              _Lane(
+                parts: parts,
+                share: share,
+                dry: dry,
+                pan: (track.pan + lane.pan).clamp(-1, 1),
+              ),
+            );
+          }
+        }
       }
       if (run != _run) return null;
       tracks.add(lanes);
     }
-    final clickPath = click ? await _clicks(edit) : null;
+    final clicks = click ? await _clicks(edit) : null;
     if (run != _run) return null;
-    final clicks = clickPath == null ? null : await open(clickPath);
+    if (clicks != null) await open(clicks);
     if (run != _run) return null;
-    return (tracks: tracks, clicks: clicks?.source);
+    return _Files(tracks: tracks, clicks: clicks, sources: sources);
   }
 
   /// Closes what is not of [edit], whose [files] are open.
   void _closeOthers(TakeEdit edit, _Files files) => _open.removeWhere((source) {
     if (source.path.startsWith('${edit.source.folder}/') ||
-        source == files.clicks) {
+        source.path == files.clicks) {
       return false;
     }
     unawaited(_player.close(source));
@@ -355,17 +529,63 @@ class EditPlayback {
 /// What the player is to go on with. Without a frame it stays where it is.
 typedef _Wanted = ({TakeEdit edit, EditLoop? loop, bool click, int? frame});
 
-/// The files of an edit: what each track sounds from, and the clicks.
-typedef _Files = ({List<List<_Lane>> tracks, PlayerSource? clicks});
-typedef _Lane = ({List<_Part> parts, bool dry, double pan});
+/// The files of an edit: what each track sounds from, and the clicks. Two are
+/// the same when they sound the same.
+class _Files extends Equatable {
+  const new({
+    required this.tracks,
+    required this.clicks,
+    required this.sources,
+  });
+
+  final List<List<_Lane>> tracks;
+  final String? clicks;
+
+  /// Those that are open, by path.
+  final Map<String, PlayerSource> sources;
+
+  /// All of them but the clicks, also those that are not open.
+  Iterable<String> get paths => _pathsOf((_) => true);
+
+  /// Those of [paths] that hold what was not muted.
+  Iterable<String> get wetPaths => _pathsOf((lane) => !lane.dry);
+
+  Iterable<String> _pathsOf(bool Function(_Lane lane) which) => tracks
+      .expand((lanes) => lanes)
+      .where(which)
+      .expand((lane) => lane.parts)
+      .map((part) => part.path);
+
+  @override
+  List<Object?> get props => [tracks, clicks];
+}
+
+/// Files that follow each other, and where in the recording they are heard.
+class _Lane extends Equatable {
+  const new({
+    required this.parts,
+    required this.share,
+    required this.dry,
+    required this.pan,
+  });
+
+  final List<_Part> parts;
+  final SoundShare share;
+  final bool dry;
+  final double pan;
+
+  @override
+  List<Object?> get props => [parts, share, dry, pan];
+}
 
 /// A file, and where it is in the recording it is a part of.
-typedef _Part = ({PlayerSource source, int start, int length});
+typedef _Part = ({String path, int start, int length});
 
 /// What plays now. All places are in frames.
 class _Playing {
   new(this.source, this.rate, {required _Pass first, required this.clock})
-    : passes = [first];
+    : passes = [first],
+      sources = {...first.files.sources};
 
   final EditSource source;
   final int rate;
@@ -387,6 +607,15 @@ class _Playing {
 
   /// Whether files are opened for a change.
   bool isLoading = false;
+
+  /// The files that are open, by path.
+  final Map<String, PlayerSource> sources;
+
+  /// The pieces that are being opened.
+  final Set<String> opening = {};
+
+  /// When the last planned voice of each file ends, on the player's clock.
+  final Map<String, int> neededUntil = {};
 }
 
 /// A stretch of an edit that plays once, from the frame [clock] of the player's
@@ -394,11 +623,11 @@ class _Playing {
 class _Pass {
   new(
     this.edit,
-    this._files, {
+    this.files, {
     required this.clock,
     required int from,
-    required this.loop,
-    required this.click,
+    this.loop,
+    this.click = false,
     int? rise,
   }) {
     final looped = _framesIn(edit, loop);
@@ -414,7 +643,7 @@ class _Pass {
   }
 
   final TakeEdit edit;
-  final _Files _files;
+  final _Files files;
   final int clock;
   final EditLoop? loop;
   final bool click;
@@ -434,7 +663,7 @@ class _Pass {
   _Pass? next() => _hasNext
       ? _Pass(
           edit,
-          _files,
+          files,
           clock: end,
           from: edit.startOf(loop!.from),
           loop: loop,
@@ -443,7 +672,7 @@ class _Pass {
       : null;
 
   Iterable<_Voice> _sounds(int? rise) sync* {
-    for (final (track, lanes) in _files.tracks.indexed) {
+    for (final (track, lanes) in files.tracks.indexed) {
       final runs = soundsOf(
         edit,
         track,
@@ -452,15 +681,16 @@ class _Pass {
         rise: rise,
       );
       for (final run in runs) {
-        for (final (:parts, :dry, :pan) in lanes) {
-          if (dry != run.dry) continue;
-          for (final (:source, :start, :length) in parts) {
-            final from = math.max(run.from, start);
-            final to = math.min(run.from + run.length, start + length);
+        for (final _Lane(:parts, :share, :dry, :pan) in lanes) {
+          final heard = dry == run.dry ? share.of(run) : null;
+          if (heard == null) continue;
+          for (final (:path, :start, :length) in parts) {
+            final from = math.max(heard.from, start);
+            final to = math.min(heard.from + heard.length, start + length);
             if (from >= to) continue;
-            final part = run.cut(from - run.from, to - run.from);
+            final part = heard.cut(from - heard.from, to - heard.from);
             yield _Voice(
-              source: source,
+              path: path,
               at: clock + part.at - _range.from,
               from: from - start,
               length: part.length,
@@ -476,8 +706,8 @@ class _Pass {
   /// A click on each beat, higher on the first of a bar. There are none outside
   /// of the loops.
   Iterable<_Voice> _clicks() sync* {
-    final source = _files.clicks;
-    if (source == null) return;
+    final path = files.clicks;
+    if (path == null) return;
     var at = 0;
     for (final EditColumn(:length, :roundLength) in edit.columns) {
       final count = edit.bars * edit.beats;
@@ -489,7 +719,7 @@ class _Pass {
         }
         final tone = _Click.framesOf(edit.sampleRate);
         yield _Voice(
-          source: source,
+          path: path,
           at: clock + frame - _range.from,
           from: beat % edit.beats == 0 ? 0 : tone,
           length: tone,
@@ -505,7 +735,7 @@ class _Pass {
 /// A [VoicePlan] in frames.
 class _Voice {
   const new({
-    required this.source,
+    required this.path,
     required this.at,
     required this.from,
     required this.length,
@@ -513,12 +743,15 @@ class _Voice {
     required this.pan,
   });
 
-  final PlayerSource source;
+  final String path;
   final int at;
   final int from;
   final int length;
   final List<EditLevel> levels;
   final double pan;
+
+  /// The frame of the clock after it.
+  int get end => at + length;
 
   VoicePlan planned(int rate) => VoicePlan(
     at: _timeOf(at, rate),

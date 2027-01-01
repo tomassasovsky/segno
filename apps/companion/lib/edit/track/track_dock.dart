@@ -1,7 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:audio_values/audio_values.dart';
 import 'package:companion/common/level_text.dart';
 import 'package:companion/edit/cubit/edit_cubit.dart';
 import 'package:companion/edit/grid/track_rows.dart';
+import 'package:companion/edit/pedals/track_boards.dart';
+import 'package:companion/edit/pedals/view/track_pedals.dart';
 import 'package:companion/edit/track/track_sound.dart';
 import 'package:companion/edit/view/edit_dock.dart';
 import 'package:companion/l10n/l10n.dart';
@@ -10,23 +14,82 @@ import 'package:edit_repository/edit_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A whole track: how loud it is, where it is and when it comes.
+/// A whole track: how loud it is, where it is and when it comes, or its pedals.
 class const TrackDock({
-  required final TakeEdit edit,
+  required final EditReady ready,
   required final int track,
   super.key,
 }) extends StatelessWidget {
+  /// Room beside the name and the buttons for all of a note.
+  static const double _noteBeside = 800;
+
+  /// How high the dock is with the pedals in it. A low screen has less room
+  /// than they need, and the take makes way.
+  static double _heightOf(BuildContext context) {
+    final Size(:width, :height) = MediaQuery.sizeOf(context);
+    final scale = context.scale;
+    final half = height * .5;
+    return math.max(
+      context.isWide && width < height ? math.min(scale(560), half) : half,
+      math.min(scale(340), height * .8),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final scale = context.scale;
     final cubit = context.read<EditCubit>();
     final wide = context.isWide;
-    final EditTrack(:name, :muted, :alone) = edit.tracks[track];
+    final EditReady(:edit, :pedals, :isPedalsOpen) = ready;
+    final own = edit.tracks[track];
+    final EditTrack(:name, :muted, :alone, :place) = own;
+    final isOpen = isPedalsOpen && place != null;
+    // On a phone held sideways a note over the pedals leaves too little room
+    // for them, and there is some beside the name.
+    final isWaitingBeside =
+        isOpen &&
+        !wide &&
+        MediaQuery.widthOf(context) >= _noteBeside &&
+        pedals.isConnected &&
+        (pedals.coming[track]?.isWaiting ?? false);
+    final asPlayed = isOpen && pedals.known.isChanged(own)
+        ? CompanionButton(
+            label: l10n.editAsPlayed,
+            ground: CompanionButtonGround.raised,
+            onPressed: () => cubit.playAsPlayed(track),
+          )
+        : null;
+    // Not every take has what is needed to change those of what was played
+    // live.
+    final button = place == null
+        ? null
+        : CompanionButton(
+            icon: CompanionIcons.sounds,
+            label: l10n.editPedals,
+            ground: CompanionButtonGround.raised,
+            on: isOpen,
+            onPressed: cubit.togglePedals,
+          );
     return EditDock(
       title: name,
-      subtitle: wide ? l10n.editWholeSong : '',
+      subtitle: wide
+          ? l10n.editWholeSong
+          : isWaitingBeside
+          ? l10n.editWaitsForRecording
+          : '',
       isBesideSmall: true,
+      height: isOpen ? _heightOf(context) : null,
+      action: asPlayed,
+      under: button == null
+          ? null
+          : Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: button),
+                if (asPlayed != null) Flexible(child: asPlayed),
+              ],
+            ),
       beside: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: scale(wide ? 12 : 0),
@@ -47,13 +110,21 @@ class const TrackDock({
                   cubit.change((edit) => edit.mixTrack(track, alone: !alone)),
             ),
           ),
+          if (EditDock.isOneRow(context) && button != null)
+            Flexible(child: button),
         ],
       ),
-      child: TrackSound(
-        track: track,
-        builder: (context, sound) =>
-            _Sliders(edit: edit, track: track, sound: sound),
-      ),
+      child: isOpen
+          ? TrackPedalBoard(
+              key: ValueKey(track),
+              track: track,
+              saysWaiting: !isWaitingBeside,
+            )
+          : TrackSound(
+              track: track,
+              builder: (context, sound) =>
+                  _Sliders(edit: edit, track: track, sound: sound),
+            ),
     );
   }
 }

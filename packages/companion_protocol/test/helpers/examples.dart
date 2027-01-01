@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
 
-/// Every message of version 1, by the name of its file in `fixtures/v1`.
+/// Every message of version 2, by the name of its file in `fixtures/v2`.
 final Map<String, ClientMessage> clientExamples = {
   'client_hello': const ClientHello(app: '1.0.0', language: 'es'),
   'client_watch': const Watch(CompanionPage.sounds, board: 'track:0'),
@@ -49,11 +49,7 @@ const List<Command> commandExamples = [
 
 /// Every message of the console.
 final Map<String, ServerMessage> serverExamples = {
-  'server_welcome': const Welcome(
-    consoleId: '9f8e7d6c5b4a39281706f5e4d3c2b1a0',
-    consoleName: 'Segno',
-    boot: 'b7c1',
-  ),
+  'server_welcome': const Welcome(consoleName: 'Segno', boot: 'b7c1'),
   'server_snapshot': Snapshot(revision: 3, state: stateExamples),
   'server_patch': Patch(
     revision: 3,
@@ -263,21 +259,25 @@ final Map<String, StateValue> stateExamples = {
 
 /// The body of every route.
 final Map<String, WireValue> bodyExamples = {
-  'http_hello': const HelloReply(
-    consoleId: '9f8e7d6c5b4a39281706f5e4d3c2b1a0',
-    consoleName: 'Segno',
-    pairing: true,
+  'http_hello': const HelloReply(consoleName: 'Segno', pairing: true),
+  'http_pair_start_ask': PairStartAsk(Uint8List.fromList([1, 2, 3])),
+  'http_pair_started': PairStarted(
+    exchangeId: 'exchange-1',
+    message: Uint8List.fromList([4, 5, 6]),
   ),
-  'http_pair_ask': const PairAsk(
-    code: '042917',
+  'http_pair_finish_ask': PairFinishAsk(
+    exchangeId: 'exchange-1',
+    proof: Uint8List.fromList([7, 8, 9]),
     deviceName: "Ana's tablet",
     installId: 'install-1',
   ),
-  'http_pair_accepted': const PairAccepted(
-    consoleId: '9f8e7d6c5b4a39281706f5e4d3c2b1a0',
-    consoleName: 'Segno',
-    deviceId: 'device-1',
-    token: 'not-a-real-token',
+  'http_pair_finished': PairFinished(
+    proof: Uint8List.fromList([10, 11, 12]),
+    accepted: const PairAccepted(
+      consoleName: 'Segno',
+      deviceId: 'device-1',
+      token: 'not-a-real-token',
+    ),
   ),
   'http_refusal': const RouteRefusal(RouteReason.wrongCode),
   'http_take_files': const TakeFilesReply(
@@ -329,8 +329,10 @@ WireValue decodeBody(String name, String body) {
   final json = CompanionCodec.decodeBody(body);
   return switch (name) {
     'http_hello' => HelloReply.fromJson(json),
-    'http_pair_ask' => PairAsk.fromJson(json),
-    'http_pair_accepted' => PairAccepted.fromJson(json),
+    'http_pair_start_ask' => PairStartAsk.fromJson(json),
+    'http_pair_started' => PairStarted.fromJson(json),
+    'http_pair_finish_ask' => PairFinishAsk.fromJson(json),
+    'http_pair_finished' => PairFinished.fromJson(json),
     'http_refusal' => RouteRefusal.fromJson(json),
     'http_take_files' => TakeFilesReply.fromJson(json),
     'http_take_pedals' => TakePedalsReply.fromJson(json),

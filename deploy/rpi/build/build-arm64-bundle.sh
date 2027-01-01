@@ -18,8 +18,8 @@
 #                        run it with deploy/rpi/profile-on-device.sh.
 #
 # Output: build/appliance/bundle/ (data/flutter_assets, lib/libapp.so,
-# lib/libsegno_engine.so, flutter-version.json). Point the Yocto build at it
-# with SEGNO_BUNDLE_DIR (deploy/yocto/README.md).
+# lib/libsegno_engine.so, lib/libbssl_dart.so, flutter-version.json). Point the
+# Yocto build at it with SEGNO_BUNDLE_DIR (deploy/yocto/README.md).
 set -euo pipefail
 
 readonly IMAGE="segno-bundle-build"
@@ -56,14 +56,16 @@ docker run --rm --platform linux/arm64 \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   "$IMAGE" ${forward[@]+"${forward[@]}"}
 
-expected="lib/libapp.so lib/libsegno_engine.so data/flutter_assets flutter-version.json"
+expected="lib/libapp.so lib/libsegno_engine.so lib/libbssl_dart.so data/flutter_assets flutter-version.json"
 [ "$bundle_rel" = build/appliance/bundle ] \
   || expected="$expected lib/libflutter_engine.so data/icudtl.dat"
 for f in $expected; do
   [ -e "$bundle_rel/$f" ] || { echo "error: the bundle has no $f" >&2; exit 1; }
 done
-file "$bundle_rel/lib/libsegno_engine.so" | grep -q 'ARM aarch64' \
-  || { echo "error: libsegno_engine.so is not aarch64: $(file -b "$bundle_rel/lib/libsegno_engine.so")" >&2; exit 1; }
+for library in libsegno_engine.so libbssl_dart.so; do
+  file "$bundle_rel/lib/$library" | grep -q 'ARM aarch64' \
+    || { echo "error: $library is not aarch64: $(file -b "$bundle_rel/lib/$library")" >&2; exit 1; }
+done
 
 # The bundle's Dart half (libapp.so) and native half (libsegno_engine.so) meet
 # only through dlsym, which resolves lazily at first call. A .so that is stale

@@ -1,6 +1,6 @@
 {
   "t": "hello",
-  "protocol": 1,
+  "protocol": 2,
   "app": "1.0.0",
   "language": "es"
 }

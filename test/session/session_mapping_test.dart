@@ -753,6 +753,7 @@ void main() {
 
     setUp(() {
       looper = _MockLooperRepository();
+      when(() => looper.lastState).thenReturn(const LooperState());
       when(looper.allLaneChains).thenReturn(const {});
       when(looper.allTrackChains).thenReturn(const {});
       when(looper.allOutputChains).thenReturn(const {});
@@ -777,6 +778,38 @@ void main() {
       expect(
         chains.laneChains.map((c) => (c.channel, c.lane)),
         containsAll(<(int, int)>[(0, 1), (2, 0)]),
+      );
+    });
+
+    test('says what each lane was recorded from, with pedals or without', () {
+      when(looper.allLaneChains).thenReturn({
+        (0, 1): FxChainEnvelope(
+          entries: [BuiltInEffect(type: TrackEffectType.reverb)],
+        ),
+        (0, 2): FxChainEnvelope(
+          entries: [BuiltInEffect(type: TrackEffectType.delay)],
+        ),
+      });
+      when(() => looper.lastState).thenReturn(
+        const LooperState(
+          tracks: [
+            Track(
+              lanes: [
+                // The first input is 0.
+                Lane(recordedInput: 0, lengthFrames: 48),
+                Lane(recordedInput: 5, lengthFrames: 48),
+                Lane(recordedInput: 6),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      final chains = performanceChainsFromLooper(looper).laneChains;
+
+      expect(
+        {for (final c in chains) (c.channel, c.lane): c.input},
+        {(0, 0): 0, (0, 1): 5, (0, 2): null},
       );
     });
 

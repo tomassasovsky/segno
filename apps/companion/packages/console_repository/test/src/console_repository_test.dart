@@ -56,7 +56,11 @@ void main() {
           ]);
           expect(
             rig.app.access,
-            const ConsoleAccess(address: home, token: 'secret'),
+            const ConsoleAccess(
+              address: home,
+              consoleId: 'console-1',
+              token: 'secret',
+            ),
           );
           expect(
             rig.console.link.sent.first,
@@ -423,6 +427,34 @@ void main() {
         });
       });
 
+      test('stays with a console that was chosen meanwhile', () {
+        inFakeTime((rig) {
+          final late = rig.network.stallPair = Completer();
+          rig.network.consoles[_elsewhere] = ScriptedConsole(
+            rig,
+            id: 'console-2',
+            name: 'Rehearsal',
+          );
+          unawaited(
+            rig.app.pair(_elsewhere, code: '123456', deviceName: 'Tablet'),
+          );
+          rig
+            ..wait(400)
+            ..link();
+
+          late.complete();
+          rig.wait(400);
+
+          expect(rig.app.state.link, ConsoleLinkStatus.online);
+          expect(rig.app.state.console?.id, 'console-1');
+          expect(rig.app.state.known.map((console) => console.id), [
+            'console-1',
+            'console-2',
+          ]);
+          expect(rig.tokens.tokens['console-2'], 'token of install-1');
+        });
+      });
+
       test('says who did not take the code', () {
         inFakeTime((rig) {
           expect(
@@ -770,7 +802,10 @@ void main() {
       for (final (end, refusal) in [
         (const LinkEnd(reason: ByeReason.replaced), ConsoleRefusal.replaced),
         (
-          const LinkEnd(reason: ByeReason.wrongVersion, protocol: 2),
+          const LinkEnd(
+            reason: ByeReason.wrongVersion,
+            protocol: kCompanionProtocolVersion + 1,
+          ),
           ConsoleRefusal.appTooOld,
         ),
         (
@@ -907,9 +942,7 @@ void main() {
           rig.console.greets = false;
           unawaited(rig.app.load());
           rig.wait(10);
-          rig.console.link.say(
-            const Welcome(consoleId: 'console-1', consoleName: '', boot: 'b'),
-          );
+          rig.console.link.say(const Welcome(consoleName: '', boot: 'b'));
 
           rig.console.link.say(const Patch(revision: 1, state: {}));
 

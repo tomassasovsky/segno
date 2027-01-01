@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
@@ -8,45 +9,43 @@ import 'package:console_link_client/testing.dart';
 
 /// A console whose takes all have the files of one, in [folder].
 class TakeConsole extends FakeConsoleLinkClient {
-  new _(this.folder);
+  new _(this.folder, this._take);
 
   /// Creates a [TakeConsole] that writes its take at [path]: 6.75 seconds, with
-  /// a second part of the mix from 4.25125 on. With [bassHasPedals] the second
-  /// track had pedals of the whole track.
+  /// a second part of the mix from 4.25125 on. Each more of the [loops] makes
+  /// it 2 seconds longer. With [bassHasPedals] the second track had pedals of
+  /// the whole track.
   static Future<TakeConsole> at(
     String path, {
+    int loops = 2,
     bool bassHasPedals = false,
   }) async {
     final folder = await Directory(path).create();
-    await writePretendTake(folder, bassHasPedals ? _pedals : _take);
-    return TakeConsole._(folder);
+    final take = _takeOf(loops, bassHasPedals: bassHasPedals);
+    await writePretendTake(folder, take);
+    return TakeConsole._(folder, take);
   }
 
-  static const _take = PretendTake(
-    id: '5e60a7e0000000000000000000000002',
-    name: 'perf-20261220-203000',
-    at: '2026-12-20T20:30:00.000Z',
-    bpm: 120,
-    loops: 2,
-    tracks: [
-      PretendTrack('Drums', loops: {0, 1}),
-      PretendTrack('Bass', loops: {1}, pan: -0.25),
-    ],
-    sampleRate: 800,
-  );
+  static PretendTake _takeOf(int loops, {required bool bassHasPedals}) =>
+      PretendTake(
+        id: '5e60a7e0000000000000000000000002',
+        name: 'perf-20261220-203000',
+        at: '2026-12-20T20:30:00.000Z',
+        bpm: 120,
+        loops: loops,
+        tracks: [
+          const PretendTrack('Drums', loops: {0, 1}),
+          PretendTrack(
+            'Bass',
+            loops: const {1},
+            pan: -0.25,
+            hasPedals: bassHasPedals,
+          ),
+        ],
+        sampleRate: 800,
+      );
 
-  static final _pedals = PretendTake(
-    id: _take.id,
-    name: _take.name,
-    at: _take.at,
-    bpm: _take.bpm,
-    loops: _take.loops,
-    tracks: [
-      _take.tracks.first,
-      const PretendTrack('Bass', loops: {1}, pan: -0.25, hasPedals: true),
-    ],
-    sampleRate: _take.sampleRate,
-  );
+  final PretendTake _take;
 
   /// Where the console has the take.
   final Directory folder;
@@ -77,6 +76,59 @@ class TakeConsole extends FakeConsoleLinkClient {
 
   /// The downloads that somebody ended before they were over.
   final List<String> ended = [];
+
+  /// How its remade sound is, each time it is asked: a [RemadeReply] or a
+  /// [LinkException]. The last one stays.
+  late List<Object> remades = [remadeAt(_take.frames)];
+
+  /// The track and the name of the remade sound, for each time that was asked.
+  final List<String> remadesAsked = [];
+
+  /// The pieces it was asked for, in order.
+  final List<int> pieces = [];
+
+  /// What a piece ends with after half of it, once for each in the list.
+  final Map<int, List<LinkException>> pieceFailures = {};
+
+  /// The pieces that stop coming after half of them, without an end.
+  final Set<int> stuckPieces = {};
+
+  /// The pieces that have an end after half of them, as if they were whole.
+  final Set<int> shortPieces = {};
+
+  /// Runs when a piece is asked for, before the console answers.
+  void Function(int piece)? onPiece;
+
+  /// How many pieces are being sent now, and how many were at once.
+  int _sending = 0;
+  int mostAtOnce = 0;
+
+  /// The pieces that somebody ended before they were over.
+  final List<int> piecesEnded = [];
+
+  /// The reply when [frames] of the remade sound are ready.
+  RemadeReply remadeAt(int frames) => RemadeReply(
+    frames == _take.frames ? .ready : .making,
+    frames: frames,
+    total: _take.frames,
+    sampleRate: _take.sampleRate,
+  );
+
+  /// The samples of [piece]: each frame has its place in the take on the left,
+  /// and the same below zero on the right.
+  Uint8List bytesOfPiece(int piece) {
+    final length = kRemadePieceSeconds * _take.sampleRate;
+    final from = piece * length;
+    final to = math.min(from + length, _take.frames);
+    return Uint8List.sublistView(
+      Float32List.fromList([
+        for (var frame = from; frame < to; frame++) ...[
+          frame / _take.frames,
+          -frame / _take.frames,
+        ],
+      ]),
+    );
+  }
 
   /// The names of [asked].
   List<String> get names => [for (final file in asked) file.name];
@@ -111,6 +163,57 @@ class TakeConsole extends FakeConsoleLinkClient {
   Future<Uint8List> takePeaks(ConsoleAccess access, String takeId) async {
     final peaks = await super.takePeaks(access, takeId);
     return peaks..fillRange(0, peaks.length, peak);
+  }
+
+  @override
+  Future<RemadeReply> remade(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required String name,
+  }) async {
+    await super.remade(access, takeId, track: track, name: name);
+    remadesAsked.add('$track/$name');
+    return switch (remades.length > 1 ? remades.removeAt(0) : remades.single) {
+      final RemadeReply reply => reply,
+      final other => throw other as LinkException,
+    };
+  }
+
+  @override
+  Stream<List<int>> remadePiece(
+    ConsoleAccess access,
+    String takeId, {
+    required String track,
+    required String name,
+    required int piece,
+  }) {
+    pieces.add(piece);
+    onPiece?.call(piece);
+    late final StreamController<List<int>> bytes;
+    bytes = StreamController(
+      onListen: () async {
+        mostAtOnce = math.max(mostAtOnce, ++_sending);
+        final all = bytesOfPiece(piece);
+        final half = all.length ~/ 2;
+        bytes.add(all.sublist(0, half));
+        if (stuckPieces.contains(piece)) return;
+        final failures = pieceFailures[piece] ?? const [];
+        if (failures.isNotEmpty) {
+          bytes.addError(failures.removeAt(0));
+        } else if (!shortPieces.contains(piece)) {
+          bytes.add(all.sublist(half));
+        }
+        // The next one can only begin once this one is over.
+        await Future<void>.delayed(Duration.zero);
+        _sending--;
+        await bytes.close();
+      },
+      onCancel: () {
+        if (!bytes.isClosed) piecesEnded.add(piece);
+      },
+    );
+    return bytes.stream;
   }
 
   @override

@@ -149,6 +149,7 @@ class PerformanceLaneChain {
     required this.lane,
     required this.effects,
     this.chainEnabled = true,
+    this.input,
   });
 
   /// Track channel this chain belongs to.
@@ -162,6 +163,53 @@ class PerformanceLaneChain {
 
   /// Whether the chain is engaged as a whole (R15).
   final bool chainEnabled;
+
+  /// The input that the sound in the lane was recorded from, or null when it
+  /// holds none or that is not known.
+  final int? input;
+}
+
+/// The pedals of one chain of a looper track as a take ends (SEG-349). The log
+/// has how they changed, but only their kinds: this is what says which pedals
+/// they are.
+@immutable
+class PerformanceEndChain {
+  /// Creates a [PerformanceEndChain].
+  const new({
+    required this.channel,
+    this.lane,
+    this.input,
+    this.effects = const [],
+  });
+
+  /// Rebuilds a [PerformanceEndChain] from a decoded JSON map.
+  factory fromJson(Map<String, dynamic> json) => PerformanceEndChain(
+    channel: (json['channel'] as num).toInt(),
+    lane: (json['lane'] as num?)?.toInt(),
+    input: (json['input'] as num?)?.toInt(),
+    effects: effectsFromJson(json['effects']),
+  );
+
+  /// The track's channel.
+  final int channel;
+
+  /// The lane whose chain it is, or null for the track's own.
+  final int? lane;
+
+  /// The input that the sound in [lane] was recorded from, where that is
+  /// known.
+  final int? input;
+
+  /// The pedals, in order.
+  final List<EffectSnapshot> effects;
+
+  /// Serializes this chain to a JSON map.
+  Map<String, dynamic> toJson() => {
+    'channel': channel,
+    'lane': ?lane,
+    'input': ?input,
+    if (effects.isNotEmpty) 'effects': [for (final e in effects) e.toJson()],
+  };
 }
 
 /// One hardware input's live-monitor configuration at the moment of a
