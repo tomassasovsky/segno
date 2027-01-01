@@ -192,6 +192,10 @@ static void keep_seed(size_t n) {
   if (n > 0 && g_nseeds < MAX_SEEDS) g_seed_len[g_nseeds++] = n;
 }
 
+static int by_name(const void* a, const void* b) {
+  return strcmp((const char*)a, (const char*)b);
+}
+
 static void build_seeds(void) {
   /* {tag, sub, bits}: accepted first, then refused. */
   static const int formats[][3] = {
@@ -226,18 +230,25 @@ static void build_seeds(void) {
   }
   /* Every fixture: MP3s, MP2, AIFF, FLAC, Wave64 and the reproducers. */
   const char* dir = "src/test/fixtures/backing";
+  static char names[128][256];
+  size_t count = 0;
   DIR* d = opendir(dir);
   if (d != NULL) {
     struct dirent* e;
-    while ((e = readdir(d)) != NULL) {
+    while ((e = readdir(d)) != NULL && count < 128) {
       if (e->d_name[0] == '.' || strstr(e->d_name, ".md") != NULL) continue;
-      char path[1024];
-      snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
-      s = next_seed();
-      if (s == NULL) break;
-      keep_seed(read_file(path, s, MAX_INPUT));
+      snprintf(names[count++], sizeof(names[0]), "%s", e->d_name);
     }
     closedir(d);
+  }
+  /* By name, so a seed gives the same inputs on every machine. */
+  qsort(names, count, sizeof(names[0]), by_name);
+  for (size_t i = 0; i < count; ++i) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
+    s = next_seed();
+    if (s == NULL) break;
+    keep_seed(read_file(path, s, MAX_INPUT));
   }
 }
 

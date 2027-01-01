@@ -944,8 +944,13 @@ void main() {
     const steps = int.fromEnvironment('SEGNO_FUZZ_STEPS', defaultValue: 120);
     const baseSeed = int.fromEnvironment('SEGNO_FUZZ_BASE', defaultValue: 6407);
 
+    // The sequence being played, for a run that crashes or hangs and so never
+    // says it itself.
+    const progress = String.fromEnvironment('SEGNO_FUZZ_PROGRESS');
+
     for (var i = 0; i < seeds; i++) {
       final seed = baseSeed + i * 7919;
+      if (progress.isNotEmpty) File(progress).writeAsStringSync('$seed');
       final actions = _generate(seed, steps);
       final failure = _replay(actions);
       if (failure == null) continue;

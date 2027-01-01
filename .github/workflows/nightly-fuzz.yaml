@@ -74,11 +74,20 @@ jobs:
         env:
           SEED: ${{ needs.seed.outputs.seed }}
         # One test runs all the sequences, so it has no time limit of its own.
+        # A hang ends here as a failure: at the job's limit it would count as
+        # cancelled, and nothing would report it.
         run: >
+          timeout -k 30 2700
           flutter test test/fuzz/control_sequence_fuzz_test.dart
           --timeout none
           --dart-define=SEGNO_FUZZ_BASE="$SEED"
           --dart-define=SEGNO_FUZZ_SEEDS=1500
+          --dart-define=SEGNO_FUZZ_PROGRESS="$RUNNER_TEMP/sequence"
+      - name: The sequence it ended on
+        if: failure()
+        run: |
+          echo "Started by hand with this seed, the run begins with it: $(cat "$RUNNER_TEMP/sequence")" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
 
   decoder:
     needs: seed
@@ -91,13 +100,22 @@ jobs:
       - name: Damaged audio files
         env:
           SEGNO_FUZZ_SEED: ${{ needs.seed.outputs.seed }}
+          TMPDIR: ${{ runner.temp }}/fuzz
         run: >
+          mkdir -p "$TMPDIR" &&
           EXTRA_CFLAGS="-fsanitize=address -fno-omit-frame-pointer -g"
           FUZZ_CFLAGS="-fsanitize=undefined -fno-sanitize-recover=undefined"
           SEGNO_FUZZ_ITERATIONS=300000
           SEGNO_TEST_TIMEOUT=2700
           NATIVE_TESTS_ONLY=fuzz
           bash packages/segno_engine/src/test/run_native_tests.sh
+      - name: Keep the file that failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: damaged-audio-file
+          path: ${{ runner.temp }}/fuzz/**/segno_fuzz_decode_*
+          if-no-files-found: ignore
 
   report:
     needs: [seed, control, decoder]
