@@ -146,7 +146,7 @@ that it is the right one:
   has forgotten it.
 - The picture is drawn with `qr` (BSD-3, pure Dart) and a painter: dark on white,
   with a margin of four modules. The app reads it with `flutter_zxing` (MIT, with
-  the Apache-2.0 zxing-cpp), which needs no network. `mobile_scanner` is out: on
+  the Apache-2.0 C++ reader it wraps), which needs no network. `mobile_scanner` is out: on
   Android it brings Google's closed ML Kit into a GPL app.
 - The camera is off except on the scan page. Without permission or a camera, that
   page says so and offers the typed code. A device without a camera can install
@@ -186,7 +186,7 @@ app undoes it by sending the old value.
 ### Phase 4: Scan in the app
 
 - **Status:** Not started
-- **Scope:** "Connect to Segno", "Scan the code" and "Type the code" as drawn. The list of consoles, the typed address, Forget, the try-out console and the licences stay reachable.
+- **Scope:** "Connect to Segno", "Scan the code" and "Type the code" as drawn. The list of consoles, the typed address, Forget, the try-out console and the license page stay reachable.
 - **Files touched:** `apps/companion/packages/{code_scanner_client,code_scanner_repository}/`, `apps/companion/lib/connect/`, `apps/companion/android/app/src/main/AndroidManifest.xml`, `apps/companion/ios/Runner/Info.plist`
 - **Acceptance criteria:** Scanning pairs and connects with no typing. A code of another console at that address, an old code, no answer, no permission and no camera each say what to do. The camera is off on every other page.
 - **Validation:** apps/companion tests in test/connect, code_scanner_client suite; manual: scan the console with the tablet; `dart analyze` and `dart run tool/check_no_widget_methods.dart` are clean
@@ -252,7 +252,7 @@ app undoes it by sending the old value.
 - **Status:** Not started
 - **Scope:** The actions in the knobs dialog, and Free or Follows the beat.
 - **Files touched:** `lib/companion/application/fx_area.dart`, `lib/looper/application/fx_edits.dart`, `lib/looper/view/sound/board/board_closeup.dart`, `apps/companion/lib/pedals/dialogs/knobs_dialog.dart`
-- **Acceptance criteria:** Each action works on every kind of board and can be undone. Screenshots match `knobs`, `swap` and `copyto`.
+- **Acceptance criteria:** Each action works on every kind of board and can be undone. Screenshots match `knobs`, `swap` and the copy picture.
 - **Validation:** fx_area tests, apps/companion tests in test/sounds; `dart analyze` and `dart run tool/check_no_widget_methods.dart` are clean
 
 ### Phase 13: Saved sounds
