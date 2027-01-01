@@ -195,9 +195,9 @@ class ConsoleRepository {
     _lookAt();
   }
 
-  /// Chooses the [board] of a track or an input, a [BoardPlace.text], whose
-  /// pedals the console sends while [CompanionPage.sounds] shows. It stays
-  /// chosen while another page does.
+  /// Chooses the [board], a [BoardPlace.text], whose pedals the console sends
+  /// while [CompanionPage.sounds] shows. It stays chosen while another page
+  /// does.
   void showBoard(String? board) {
     _board = board;
     _lookAt();
