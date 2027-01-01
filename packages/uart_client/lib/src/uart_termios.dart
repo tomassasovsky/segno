@@ -37,7 +37,7 @@ void configureRawUart(String device, int baud) {
   int fd;
   try {
     fd = _open(path, flags);
-    if (fd < 0) fd = _again('open', device, () => _openLeaf(path, flags));
+    if (fd < 0) fd = _again('open', device, () => _open(path, flags));
   } finally {
     malloc.free(path);
   }
@@ -51,7 +51,7 @@ void configureRawUart(String device, int baud) {
 
     if (clearNonblock() < 0) _again('fcntl', device, clearNonblock);
     if (_tcgetattr(fd, wanted) < 0) {
-      _again('tcgetattr', device, () => _tcgetattrLeaf(fd, wanted));
+      _again('tcgetattr', device, () => _tcgetattr(fd, wanted));
     }
     final mode = wanted.ref;
 
@@ -79,10 +79,10 @@ void configureRawUart(String device, int baud) {
       ..cCc[_vtime] = 1;
 
     if (_tcsetattr(fd, _tcsanow, wanted) < 0) {
-      _again('tcsetattr', device, () => _tcsetattrLeaf(fd, _tcsanow, wanted));
+      _again('tcsetattr', device, () => _tcsetattr(fd, _tcsanow, wanted));
     }
     if (_tcgetattr(fd, applied) < 0) {
-      _again('tcgetattr', device, () => _tcgetattrLeaf(fd, applied));
+      _again('tcgetattr', device, () => _tcgetattr(fd, applied));
     }
     if (!_same(wanted, applied)) {
       throw FileSystemException(
@@ -117,22 +117,22 @@ bool _same(Pointer<_Termios> a, Pointer<_Termios> b) {
   return true;
 }
 
-/// Makes a call that failed once more as [leaf], and returns its result, or
-/// throws what `errno` says of it.
+/// Repeats an [attempt] that failed, and returns its result, or throws what
+/// `errno` says of it.
 ///
-/// Only after a leaf call (`isLeaf: true`) is `errno` the call's own: after any
-/// other, the VM may make system calls of its own before Dart code reads it
-/// (SEG-355). But a leaf call that waits in the kernel stops every isolate at
-/// the next garbage collection, so the first try is not one where it can wait.
-int _again(String call, String device, int Function() leaf) {
+/// The VM may make system calls of its own between a call and Dart code's read
+/// of `errno`, so one reading can be of those (SEG-355). Two in a row that
+/// agree are the call's own. Leaf calls leave the VM no such chance, but one
+/// that waits in the kernel stops every isolate at the next garbage collection.
+int _again(String call, String device, int Function() attempt) {
   final errno = _errnoLocation();
   var error = 0;
-  // The VM may compile what the first round runs, between the call and the
-  // read. The second round finds it compiled.
-  for (var round = 0; round < 2; round++) {
-    final result = leaf();
-    error = errno.value;
+  for (var round = 0; round < 5; round++) {
+    final result = attempt();
+    final reading = errno.value;
     if (result >= 0) return result;
+    if (reading == error) break;
+    error = reading;
   }
   throw FileSystemException(
     '$call failed',
@@ -227,12 +227,6 @@ final int Function(Pointer<Utf8>, int) _open = _libc
       int Function(Pointer<Utf8>, int)
     >('open');
 
-final int Function(Pointer<Utf8>, int) _openLeaf = _libc
-    .lookupFunction<
-      Int32 Function(Pointer<Utf8>, Int32),
-      int Function(Pointer<Utf8>, int)
-    >('open', isLeaf: true);
-
 final int Function(int) _close = _libc
     .lookupFunction<Int32 Function(Int32), int Function(int)>('close');
 
@@ -241,7 +235,7 @@ final int Function(int, int, int) _fcntl = _libc
     .lookupFunction<
       Int32 Function(Int32, Int32, VarArgs<(Int32,)>),
       int Function(int, int, int)
-    >('fcntl', isLeaf: true);
+    >('fcntl');
 
 final int Function(int, Pointer<_Termios>) _tcgetattr = _libc
     .lookupFunction<
@@ -249,35 +243,23 @@ final int Function(int, Pointer<_Termios>) _tcgetattr = _libc
       int Function(int, Pointer<_Termios>)
     >('tcgetattr');
 
-final int Function(int, Pointer<_Termios>) _tcgetattrLeaf = _libc
-    .lookupFunction<
-      Int32 Function(Int32, Pointer<_Termios>),
-      int Function(int, Pointer<_Termios>)
-    >('tcgetattr', isLeaf: true);
-
 final int Function(int, int, Pointer<_Termios>) _tcsetattr = _libc
     .lookupFunction<
       Int32 Function(Int32, Int32, Pointer<_Termios>),
       int Function(int, int, Pointer<_Termios>)
     >('tcsetattr');
 
-final int Function(int, int, Pointer<_Termios>) _tcsetattrLeaf = _libc
-    .lookupFunction<
-      Int32 Function(Int32, Int32, Pointer<_Termios>),
-      int Function(int, int, Pointer<_Termios>)
-    >('tcsetattr', isLeaf: true);
-
 final int Function(Pointer<_Termios>, int) _cfsetispeed = _libc
     .lookupFunction<
       Int32 Function(Pointer<_Termios>, Uint32),
       int Function(Pointer<_Termios>, int)
-    >('cfsetispeed', isLeaf: true);
+    >('cfsetispeed');
 
 final int Function(Pointer<_Termios>, int) _cfsetospeed = _libc
     .lookupFunction<
       Int32 Function(Pointer<_Termios>, Uint32),
       int Function(Pointer<_Termios>, int)
-    >('cfsetospeed', isLeaf: true);
+    >('cfsetospeed');
 
 final int Function(Pointer<_Termios>) _cfgetispeed = _libc
     .lookupFunction<
@@ -294,7 +276,6 @@ final int Function(Pointer<_Termios>) _cfgetospeed = _libc
 final Pointer<Int32> Function() _errnoLocation = _libc
     .lookupFunction<Pointer<Int32> Function(), Pointer<Int32> Function()>(
       '__errno_location',
-      isLeaf: true,
     );
 
 final Pointer<Utf8> Function(int) _strerror = _libc
