@@ -588,7 +588,8 @@ static void test_held_clear_undos_replay(void) {
 static void test_take_that_ends_the_first_loop_drops_the_erased_one(void) {
   printf("test_take_that_ends_the_first_loop_drops_the_erased_one\n");
   enum { CAP = 9600, ERASED = 4800, FIRST = 3200, TAKE = 640 };
-  /* Not Song: there the press waits for the first section to end. */
+  /* Not a section of Song or Band, which waits for the first one to end
+   * (test_waiting_section_drops_the_erased_take). */
   static const int32_t modes[] = {LE_LOOPER_MODE_MULTI, LE_LOOPER_MODE_SYNC,
                                   LE_LOOPER_MODE_BAND, LE_LOOPER_MODE_FREE};
   static float pcm[CAP];
@@ -647,6 +648,95 @@ static void test_take_that_ends_the_first_loop_drops_the_erased_one(void) {
   }
 }
 
+/* A Band section that waits for the first one to end does not play the take
+ * erased from it either. */
+static void test_waiting_section_drops_the_erased_take(void) {
+  printf("test_waiting_section_drops_the_erased_take\n");
+  enum { CAP = 9600, ERASED = 9000, HALF = 1600, TAKE = 640 };
+  static float pcm[CAP];
+  for (int heard = 0; heard < 2; ++heard) {
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_configure(e, 48000, 1, 1, CAP) == LE_OK);
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_BAND) == LE_OK);
+    drain(e);
+    const le_record_image image = {.revision = 1, .lane_mask = 1,
+                                   .gain = {1.0f},
+                                   .heard_mask = (uint32_t)heard};
+    CHECK(le_engine_record_with_image(e, 2, &image) == LE_OK);
+    pump_frames(e, .5f, ERASED);
+    CHECK(le_engine_record(e, 2) == LE_OK);
+    pump_frames(e, 0.0f, 1024);
+    CHECK(le_engine_clear(e, 2) == LE_OK);
+    pump_frames(e, 0.0f, 1024);
+    le_engine_drain_events(e);
+
+    CHECK(le_engine_record_with_image(e, 1, &image) == LE_OK);
+    pump_frames(e, .1f, HALF);
+    CHECK(load_i32(&e->a_master_len) == 0);
+    CHECK(le_engine_record_with_image(e, 2, &image) == LE_OK);
+    pump_frames(e, .1f, HALF);
+    CHECK(load_i32(&e->tracks[2].a_state) != LE_TRACK_RECORDING);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    for (int i = 0; i < CAP / 64 &&
+                    load_i32(&e->tracks[2].a_state) != LE_TRACK_RECORDING; ++i) {
+      pump_frames(e, 0.0f, 64);
+    }
+    CHECK(load_i32(&e->tracks[2].a_state) == LE_TRACK_RECORDING);
+    pump_frames(e, .2f, TAKE);
+    CHECK(le_engine_record(e, 2) == LE_OK);
+    pump_frames(e, 0.0f, CAP);
+
+    const int32_t len = load_i32(&e->tracks[2].lanes[0].a_len);
+    CHECK(len > TAKE);
+    CHECK(le_engine_export_track(e, 2, pcm, CAP) == len);
+    const float* plane = le_heard_plane(
+        &e->heard[2][0], 0, load_i32(&e->tracks[2].lanes[0].a_live));
+    CHECK(!heard || plane != NULL);
+    int erased = 0, taken = 0;
+    for (int32_t i = 0; i < len; ++i) {
+      erased += pcm[i] > .3f || (heard && plane != NULL && plane[i] > .3f);
+      taken += pcm[i] > .15f && pcm[i] < .25f;
+    }
+    CHECK(erased == 0);
+    CHECK(taken > 0);
+    le_engine_destroy(e);
+  }
+}
+
+/* While the first loop records, a Record right behind a Clear of another track
+ * is told to ask again: the callback still plays the buffer the new take needs
+ * empty. */
+static void test_record_behind_a_clear_waits_during_the_first_loop(void) {
+  printf("test_record_behind_a_clear_waits_during_the_first_loop\n");
+  for (int heard = 0; heard < 2; ++heard) {
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_configure(e, 48000, 1, 1, 9600) == LE_OK);
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+    drain(e);
+    const le_record_image image = {.revision = 1, .lane_mask = 1,
+                                   .gain = {1.0f},
+                                   .heard_mask = (uint32_t)heard};
+    CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+    pump_frames(e, .5f, 4800);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    pump_frames(e, 0.0f, 1024);
+    le_engine_drain_events(e);
+    CHECK(le_engine_record_with_image(e, 1, &image) == LE_OK);
+    pump_frames(e, .1f, 1024);
+    CHECK(load_i32(&e->tracks[1].a_state) == LE_TRACK_RECORDING);
+
+    CHECK(le_engine_clear(e, 0) == LE_OK);
+    const le_lane* lane = &e->tracks[0].lanes[0];
+    const float* plays = lane->pool[load_i32(&e->tracks[0].lanes[0].a_live)];
+    CHECK(le_engine_record_with_image(e, 0, &image) == LE_ERR_NOT_READY);
+    CHECK(lane->pool[load_i32(&e->tracks[0].lanes[0].a_live)] == plays);
+    pump_frames(e, .1f, 1024);
+    le_engine_drain_events(e);
+    CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+    le_engine_destroy(e);
+  }
+}
+
 static void run_clear_undo_tests(void) {
   test_undo_at_any_gap_after_a_clear();
   test_presses_behind_a_held_clear_undo();
@@ -661,5 +751,7 @@ static void run_clear_undo_tests(void) {
   test_length_edit_behind_a_held_clear_undo();
   test_held_clear_undo_beside_a_cancelled_take();
   test_take_that_ends_the_first_loop_drops_the_erased_one();
+  test_waiting_section_drops_the_erased_take();
+  test_record_behind_a_clear_waits_during_the_first_loop();
   test_held_clear_undos_replay();
 }
