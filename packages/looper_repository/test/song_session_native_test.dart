@@ -101,7 +101,7 @@ void main() {
             lanes: [
               SessionRigLane(
                 lane: 0,
-                layers: layers,
+                layers: [for (final pcm in layers) RecordedSamples(pcm)],
                 volume: 1,
                 muted: false,
                 outputMask: 1,
