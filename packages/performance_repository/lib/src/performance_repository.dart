@@ -3137,10 +3137,11 @@ class PerformanceRepository {
   /// stream holds, so a render or an export never lays out more than the
   /// audio (#727). A take with no part keeps its `capture_frames`.
   /// [native] is null when the sidecar was lost: the fields the checkpoint
-  /// cannot give (capture overruns and gaps) are then empty. Then, and when
-  /// only the checkpoint was trusted, the layers are those it lists: nothing
-  /// syncs the sidecar while a take runs, so it can be older or newer than
-  /// the files. A layer only the sidecar lists is counted as dropped.
+  /// cannot give (capture overruns and gaps) are then empty. When only the
+  /// checkpoint was trusted, as it always is without a sidecar, the layers
+  /// and the lost log entries are those it lists: nothing syncs the sidecar
+  /// while a take runs, so it can be older or newer than the files. A layer
+  /// only the sidecar lists is counted as dropped.
   Map<String, dynamic> _reconciledFields(
     Map<String, dynamic>? native,
     ReconciledTake reconciled,
@@ -3179,7 +3180,7 @@ class PerformanceRepository {
       'overs': reconciled.parts.fold<int>(0, (sum, p) => sum + p.overs),
       'parts': [for (final p in reconciled.parts) p.toJson()],
     };
-    if (checkpoint != null && (native == null || !reconciled.trustedFiles)) {
+    if (checkpoint != null && !reconciled.trustedFiles) {
       final durable = {for (final l in checkpoint.layers) l['filename']};
       final listed = fields['layers'];
       final dropped = [

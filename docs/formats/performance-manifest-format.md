@@ -630,7 +630,9 @@ written second), and the live `performance.json` is kept there too, so the
 stick's take directory receives no per-cycle file.
 
 **What recovery trusts.** The files as written (every whole frame present in
-every stream) only when the slot's `boot_id` is the current boot, the volume
+every stream) only when `performance.json` reads (without it nothing says which
+layers and lost log entries belong to what came after the slot), the slot's
+`boot_id` is the current boot, the volume
 stayed mounted for the whole take (Internal, or the same
 `volume_generation`), and recovery is not reading the mirror alone.
 Otherwise only the checkpoint's counts: after a power cut or a pulled stick,
@@ -643,8 +645,8 @@ recovered. Audio after it may be unavailable."
 Finalize brings a take's parts to one sealed, consistent state before it
 writes `finalized: true`, on a background isolate:
 
-- **How much counts.** At a Stop (the drain has just stopped, in this boot)
-  every whole frame the files hold. At recovery after a crash, the same only
+- **How much counts.** At a Stop (the drain has just stopped, in this boot,
+  and `performance.json` reads) every whole frame the files hold. At recovery after a crash, the same only
   when the trust rule above holds for a take on Internal (the newest slot's
   `boot_id` is this boot and its `volume_generation` is -1); otherwise only
   the checkpoint's per-stream frames. A take on a USB drive counts only
@@ -678,7 +680,8 @@ writes `finalized: true`, on a background isolate:
 - **A lost sidecar.** A take with checkpoint slots but no readable
   `performance.json` is still found and recovered: the fields come from the
   checkpoint (`sample_rate`, the streams as `channel_layout`, `take_id`,
-  `layers`, `log_overruns`), and `overrun_count`, `zero_filled_frames` and
+  `layers`, `log_overruns`), the take ends at the checkpoint even in the same
+  boot, and `overrun_count`, `zero_filled_frames` and
   `overrun_gaps` are empty. A hidden directory (a delete or a
   discard in progress, which renames the take to `.<slug>.deleting` first)
   is never found as a take.

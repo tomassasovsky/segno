@@ -465,22 +465,46 @@ void main() {
       expect(manifest.containsKey('layers_dropped'), isFalse);
     });
 
-    test('describes the layers from the checkpoint when the app was killed '
-        'and the sidecar does not read', () async {
+    test('ends at the checkpoint when the app was killed in this boot and the '
+        'sidecar does not read', () async {
       final dir = seed('perf-torn-sidecar');
       writeOpenPart('$dir/master-001.wav', stereo(20));
+      File('$dir/events.log').writeAsBytesSync(List.filled(64, 7));
       File('$dir/performance.json').writeAsStringSync('{"sample_rate": 48');
       checkpoint(
         dir,
-        master: [openEntry(1, 10)],
+        master: [openEntry(1, 12)],
+        eventsBytes: 40,
+        logOverruns: 2,
         layers: [layerEntry('layer-0-1.pcm')],
       );
 
       await repo.recoverCapture(dir);
 
       final manifest = manifestOf(dir);
-      expect(manifest['capture_frames'], 20);
+      expect(manifest['capture_frames'], 12);
+      expect(payload('$dir/master-001.wav'), stereo(12));
+      expect(File('$dir/events.log').lengthSync(), 40);
       expect(manifest['layers'], [layerEntry('layer-0-1.pcm')]);
+      expect(manifest['log_overruns'], 2);
+      final aside = '$dir/$afterCheckpointFolder';
+      expect(payload('$aside/master-001.wav'), stereo(8, from: 12));
+      expect(File('$aside/events.log').lengthSync(), 64);
+    });
+
+    test('does not report log entries lost after the checkpoint it ends at, '
+        'which the sidecar counted', () async {
+      final dir = seed('perf-later-overruns');
+      writeOpenPart('$dir/master-001.wav', stereo(20));
+      writeNativeSidecar(dir, captureFrames: 20);
+      final sidecar = manifestOf(dir)..['log_overruns'] = 3;
+      File('$dir/performance.json').writeAsStringSync(jsonEncode(sidecar));
+      checkpoint(dir, master: [openEntry(1, 12)]);
+      bootId = 'boot-b';
+
+      await repo.recoverCapture(dir);
+
+      expect(manifestOf(dir).containsKey('log_overruns'), isFalse);
     });
 
     group('a take an older build was recording', () {

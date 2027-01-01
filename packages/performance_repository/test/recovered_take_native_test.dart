@@ -137,46 +137,46 @@ void main() {
     }
   }
 
-  setUp(() {
-    tempDir = Directory.systemTemp.createTempSync('segno_recovered_take');
-    live = [];
-    cuts = 0;
-    engine = _QuickCheckpoints();
-    expect(
-      engine.start(
-        const le.EngineConfig(
-          inputChannels: 1,
-          outputChannels: 1,
-          maxLoopFrames: 48000,
+  group('a take recovered after a power cut', () {
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('segno_recovered_take');
+      live = [];
+      cuts = 0;
+      engine = _QuickCheckpoints();
+      expect(
+        engine.start(
+          const le.EngineConfig(
+            inputChannels: 1,
+            outputChannels: 1,
+            maxLoopFrames: 48000,
+          ),
         ),
-      ),
-      le.EngineResult.ok,
-    );
-    expect(
-      engine.setMonitorInputMute(input: 0, muted: true),
-      le.EngineResult.ok,
-    );
-    engine.pump(frames: 0);
-    final exports = Directory('${tempDir.path}/exports')..createSync();
-    repository = PerformanceRepository(
-      bootId: () => '',
-      storageIo: le.NativeStorageIo.new,
-      guards: GuardRegistry(),
-      engine: engine,
-      exportsRoot: () async => exports.path,
-    );
-  });
+        le.EngineResult.ok,
+      );
+      expect(
+        engine.setMonitorInputMute(input: 0, muted: true),
+        le.EngineResult.ok,
+      );
+      engine.pump(frames: 0);
+      final exports = Directory('${tempDir.path}/exports')..createSync();
+      repository = PerformanceRepository(
+        bootId: () => '',
+        storageIo: le.NativeStorageIo.new,
+        guards: GuardRegistry(),
+        engine: engine,
+        exportsRoot: () async => exports.path,
+      );
+    });
 
-  tearDown(() {
-    engine.perfDisarm();
-    repository.dispose();
-    engine.dispose();
-    tempDir.deleteSync(recursive: true);
-  });
+    tearDown(() {
+      engine.perfDisarm();
+      repository.dispose();
+      engine.dispose();
+      tempDir.deleteSync(recursive: true);
+    });
 
-  test(
-    'the drive kept an older performance.json than the checkpoint',
-    () async {
+    test('has the sound of its track when performance.json is older than the '
+        'checkpoint', () async {
       record();
       final dir = await arm();
       await written();
@@ -191,20 +191,20 @@ void main() {
       File('${exports.path}/${dir.split('/').last}/performance.json')
           .writeAsStringSync(older);
       expectEverySound(await recover(exports, dir), atLeast: live.length);
-    },
-  );
+    });
 
-  test('the drive lost performance.json', () async {
-    record();
-    final dir = await arm();
-    overdub();
-    expect(engine.undo(), le.EngineResult.ok);
-    play(2 * loop);
-    await written();
-    final exports = cut();
-    File('${exports.path}/${dir.split('/').last}/performance.json')
-        .deleteSync();
-    expectEverySound(await recover(exports, dir), atLeast: live.length);
+    test('has the sound of its track when performance.json is lost', () async {
+      record();
+      final dir = await arm();
+      overdub();
+      expect(engine.undo(), le.EngineResult.ok);
+      play(2 * loop);
+      await written();
+      final exports = cut();
+      File('${exports.path}/${dir.split('/').last}/performance.json')
+          .deleteSync();
+      expectEverySound(await recover(exports, dir), atLeast: live.length);
+    });
   });
 }
 
