@@ -4,6 +4,7 @@ import 'package:companion/songs/view/part_editor.dart';
 import 'package:companion/songs/view/song_editor.dart';
 import 'package:companion/songs/view/song_list.dart';
 import 'package:companion/songs/view/song_row.dart';
+import 'package:companion/songs/view/song_text_field.dart';
 import 'package:companion/words/view/part_bar.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -598,6 +599,44 @@ void main() {
       });
     });
 
+    for (final (size, isOneRow, device) in const [
+      (Size(1024, 768), true, 'in one row on a small tablet'),
+      (Size(667, 375), false, 'in two rows on a small phone on its side'),
+    ]) {
+      testWidgets('fits the buttons of a part in Spanish $device', (
+        tester,
+      ) async {
+        tester.platformDispatcher.localesTestValue = const [Locale('es')];
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        final song = plannedBook.song('Night Bus')!;
+        await open(
+          tester,
+          size: size,
+          planned: SongBook(
+            order: const ['Night Bus'],
+            songs: [
+              song.copyWith(
+                parts: [for (final part in song.parts) part.copyWith(bars: 16)],
+              ),
+            ],
+          ),
+        );
+        // A phone shows the list first.
+        if (find.byType(PartEditor).evaluate().isEmpty) {
+          await tester.tap(find.text('Night Bus').first);
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+
+        Finder inEditor(Finder finder) =>
+            find.descendant(of: find.byType(PartEditor), matching: finder);
+        final copy = tester.getCenter(inEditor(find.text('Copiar')));
+        final length = tester.getCenter(inEditor(find.text('16 compases')));
+        expect((copy.dy - length.dy).abs() < 10, isOneRow);
+        await rest(tester);
+      });
+    }
+
     for (final size in const [_tablet, Size(1133, 744)]) {
       testWidgets('does not break a word of the name of the set in Spanish at '
           '${size.width.toInt()}x${size.height.toInt()}', (tester) async {
@@ -628,6 +667,33 @@ void main() {
         await rest(tester);
       });
     }
+
+    testWidgets('shows a short name whole on a small phone on its side', (
+      tester,
+    ) async {
+      // The longest button beside it is the one of a song without a session.
+      const song = Song(
+        id: 'Night Bus',
+        name: 'Night Bus',
+        parts: [SongPart(name: 'Verse', bars: 4)],
+      );
+      await open(
+        tester,
+        size: const Size(667, 375),
+        planned: const SongBook(order: ['Night Bus'], songs: [song]),
+      );
+      await tester.tap(find.text('Night Bus').first);
+      await tester.pumpAndSettle();
+
+      final name = tester.state<EditableTextState>(
+        find.descendant(
+          of: find.widgetWithText(SongTextField, 'Night Bus'),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(name.renderEditable.maxScrollExtent, 0);
+      await rest(tester);
+    });
 
     for (final size in const [
       _tablet,
