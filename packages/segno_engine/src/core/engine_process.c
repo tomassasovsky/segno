@@ -3625,7 +3625,6 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
       e->heard_retire_slot[t - e->tracks] = t->dub_retire_slot;
       e->heard_retire_gen[t - e->tracks] = t->dub_gen_audio;
       e->heard_retire_len[t - e->tracks] = t->dub_len;
-      e->heard_retire_fade[t - e->tracks] = t->dub_retire_fade;
       e->heard_retire_mask |= 1u << (t - e->tracks);
     } else
 #endif
@@ -14559,9 +14558,7 @@ static LE_BRIDGE_NOINLINE void le_heard_block_end(
     }
     /* Cleared from the track since (le_dub_drop_armed): announced as the
      * plain path would already have, at the boundary. */
-    const le_command evt = {.code = e->heard_retire_fade[t]
-                                        ? LE_EVT_FADE_RETIRED
-                                        : LE_EVT_LAYER_RETIRED,
+    const le_command evt = {.code = LE_EVT_LAYER_RETIRED,
                             .evt = {t, e->heard_retire_slot[t],
                                     e->heard_retire_gen[t],
                                     e->heard_retire_len[t],

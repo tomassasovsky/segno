@@ -9101,6 +9101,46 @@ static void test_record_within_a_fade_at_the_top_is_a_step(void) {
   le_engine_destroy(e);
 }
 
+/* The device goes just after that fade and another Record, while the fade's
+ * layer is still being filled: the lap is the one step, as it is with the device
+ * open. */
+static void test_reopen_after_a_fade_at_the_top_adds_no_step(void) {
+  printf("test_reopen_after_a_fade_at_the_top_adds_no_step\n");
+  enum { LEN = 3 * LE_DRAIN_CHUNK_MAX, MAX = LEN + 60000 };
+  static float base[LEN], now[LEN];
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, MAX) == LE_OK);
+  drain(e);
+  for (int i = 0; i < LEN; ++i) base[i] = .1f + (float)i * 1e-6f;
+  CHECK(le_engine_import_track(e, 0, base, LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  pump_polled(e, 0.0f, LEN);
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, LEN);
+  CHECK(e->clock.position == 0);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, 576); /* the fade, 480, and into its layer's filling */
+  CHECK(t->undo_count == 1);
+  CHECK(layer_filling(t));
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, 64);
+  CHECK(layer_filling(t) && le_dub_written(t));
+
+  int32_t outcome = -1;
+  CHECK(le_engine_reopen_configured(e, 48000, 1, 1, MAX, &outcome, NULL) ==
+        LE_OK);
+  CHECK(outcome == LE_REOPEN_RETAINED);
+  CHECK(t->undo_count == 1);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  drain(e);
+  CHECK(t->undo_count == 0);
+  CHECK(le_engine_export_track(e, 0, now, LEN) == LEN);
+  CHECK(memcmp(now, base, sizeof(now)) == 0);
+  le_engine_destroy(e);
+}
+
 /* D8 overdub rows: the START is subdivision-quantized like a record start;
  * the END stays at the layer boundary (the loop top) exactly as today — a
  * punch-out never fires on a mid-loop subdivision boundary. */
@@ -43896,6 +43936,7 @@ int main(void) {
   SHARD(test_quantize_div_record_end_min_one_unit);
   SHARD(test_overdub_ending_at_the_top_leaves_one_step_a_lap);
   SHARD(test_record_within_a_fade_at_the_top_is_a_step);
+  SHARD(test_reopen_after_a_fade_at_the_top_adds_no_step);
   SHARD(test_quantize_div_overdub_start_quantized_end_layer);
   SHARD(test_quantize_div_granularity_change_reevaluates);
   SHARD(test_quantize_div_off_reverts_pending_to_loop_top);

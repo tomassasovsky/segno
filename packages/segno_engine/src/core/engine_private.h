@@ -4316,7 +4316,6 @@ struct le_engine {
   int32_t heard_retire_slot[LE_MAX_TRACKS];
   uint32_t heard_retire_gen[LE_MAX_TRACKS];
   int32_t heard_retire_len[LE_MAX_TRACKS];
-  int32_t heard_retire_fade[LE_MAX_TRACKS]; /* its dub_retire_fade */
   uint32_t heard_retire_mask;
   /* Control: le_record_impl's verdict that the fresh take it prepares zeroes
    * its live slots, for le_post_record_image. */
