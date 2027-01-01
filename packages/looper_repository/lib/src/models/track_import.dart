@@ -85,8 +85,11 @@ enum TrackImportRefusal {
   /// The destination holds audio, or is about to.
   trackNotEmpty,
 
-  /// An external MIDI clock owns the tempo.
+  /// An external MIDI clock owns the tempo: a file can only adapt to it.
   externalClock,
+
+  /// The external MIDI clock is not steady yet, or is lost.
+  clockNotSynced,
 
   /// The take that defines the loop is still being recorded.
   loopRecording,
