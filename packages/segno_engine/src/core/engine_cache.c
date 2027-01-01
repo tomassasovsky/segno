@@ -590,22 +590,10 @@ static int le_ca_evict_turn(le_engine* e, int32_t kind, int t,
   return keep_used ? 0 : 2;
 }
 
-/* Evicts until [needed] more bytes fit under [cap], by turn
- * (le_ca_evict_turn) and least recently used within one. An evicted lane
- * plays live, where its chain computes the same function; eviction may take
- * the print the audio thread is currently playing (via the retract + quiesce
- * dance — the audible result is the ordinary same-buffer live fallback).
- * Returns 1 when the budget fits. */
-static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
-                                  int64_t cap, int64_t needed,
-                                  int keep_used) {
-  /* The overwhelmingly common case — already under budget — pays one
-   * comparison, not the 128-slot scans below (this runs on every tick). */
-  if (c->used_bytes + needed <= cap) return 1;
-  /* Feasibility first: only entries are evictable (in-flight job bytes are
-   * not), so if evicting EVERYTHING still would not fit, fail without
-   * destroying entries that could keep serving — an infeasible render must
-   * not thrash the survivors away. */
+/* Whether [needed] more bytes fit under [cap] once everything that may go is
+ * gone. Only entries are evictable (in-flight job bytes are not). */
+static int le_cache_can_fit(le_engine* e, struct le_fx_cache* c, int64_t cap,
+                            int64_t needed, int keep_used) {
   int64_t evictable = 0;
   for (int32_t kind = LE_CACHE_KIND_LANE; kind <= LE_CACHE_KIND_SOURCE; ++kind) {
     for (int t = 0; t < LE_MAX_TRACKS; ++t) {
@@ -620,9 +608,27 @@ static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
       }
     }
   }
+  return c->used_bytes - evictable + needed <= cap;
+}
+
+/* Evicts until [needed] more bytes fit under [cap], by turn
+ * (le_ca_evict_turn) and least recently used within one. An evicted lane
+ * plays live, where its chain computes the same function; eviction may take
+ * the print the audio thread is currently playing (via the retract + quiesce
+ * dance — the audible result is the ordinary same-buffer live fallback).
+ * Returns 1 when the budget fits. */
+static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
+                                  int64_t cap, int64_t needed,
+                                  int keep_used) {
+  /* The overwhelmingly common case — already under budget — pays one
+   * comparison, not the 128-slot scans below (this runs on every tick). */
+  if (c->used_bytes + needed <= cap) return 1;
+  /* Feasibility first: if evicting EVERYTHING still would not fit, fail without
+   * destroying entries that could keep serving — an infeasible render must
+   * not thrash the survivors away. */
   /* A cap that shrank below what is protected (needed == 0) still sheds
    * everything evictable; a job that cannot fit sheds nothing. */
-  if (needed > 0 && c->used_bytes - evictable + needed > cap) return 0;
+  if (needed > 0 && !le_cache_can_fit(e, c, cap, needed, keep_used)) return 0;
   while (c->used_bytes + needed > cap) {
     int32_t bk = -1;
     int bt = -1, bl = -1, bi = -1, first = 0;
@@ -674,34 +680,44 @@ void le_cache_seed_cap(le_engine* e) {
       memory_order_relaxed);
 }
 
+/* Who asks le_cache_room, which decides what may go for it. */
+enum {
+  LE_ROOM_PRINT = 0,  /* saves processor time: no print in use, no Undo step */
+  LE_ROOM_FREE = 1,   /* soon gone again, or a render's second try: no step */
+  LE_ROOM_RENDER = 2, /* the track is not heard right without it */
+};
+
 /* Room for a job of [needed] bytes: LE_OK, LE_ERR_CAPACITY, or LE_ERR_NOT_READY
  * when it may fit in a moment. The reserve of SEG-300 covers LE_CACHE_CAP_BYTES
  * of prints and renders. What goes past that asks for its memory: a render may
- * take old Undo steps for it, and a print ([keep_used]), which only saves
- * processor time, takes only what is free. */
+ * take old Undo steps for it, anything else only what is free. Nothing is
+ * evicted before the answer: without the memory it has to fit in what is
+ * covered. */
 static int32_t le_cache_room(le_engine* e, struct le_fx_cache* c, int64_t cap,
-                             int64_t needed, int keep_used) {
+                             int64_t needed, int who) {
   const int64_t covered = LE_CACHE_CAP_BYTES;
-  if (!le_cache_ensure_budget(e, c, cap, needed, keep_used)) {
-    return LE_ERR_CAPACITY;
-  }
-  if (c->used_bytes + needed <= covered) return LE_OK;
-  /* The jobs under way count whole: part of what they take is not written. */
-  int64_t bytes = needed;
-  for (int j = 0; j < LE_CACHE_JOB_SLOTS; ++j) {
-    if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) !=
-        LE_CACHE_JOB_EMPTY) {
-      bytes += le_ca_job_bytes(&c->jobs[j]);
+  const int keep_used = who == LE_ROOM_PRINT;
+  if (cap > covered && c->used_bytes + needed > covered) {
+    if (!le_cache_can_fit(e, c, cap, needed, keep_used)) {
+      return LE_ERR_CAPACITY;
     }
+    /* The jobs under way count whole: part of what they take is not written. */
+    int64_t bytes = needed;
+    for (int j = 0; j < LE_CACHE_JOB_SLOTS; ++j) {
+      if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) !=
+          LE_CACHE_JOB_EMPTY) {
+        bytes += le_ca_job_bytes(&c->jobs[j]);
+      }
+    }
+    const int32_t rc =
+        who == LE_ROOM_RENDER
+            ? le_mem_ask(e, -1, bytes, 0, 0, LE_MEM_LAP)
+            : (le_mem_free(e) >= bytes ? LE_OK : LE_ERR_CAPACITY);
+    if (rc == LE_ERR_NOT_READY) return rc;
+    if (rc != LE_OK) cap = covered;
   }
-  const int32_t rc =
-      keep_used ? (le_mem_free(e) >= bytes ? LE_OK : LE_ERR_CAPACITY)
-                : le_mem_ask(e, -1, bytes, 0, 0, LE_MEM_LAP);
-  if (rc != LE_ERR_CAPACITY) return rc;
-  return le_cache_ensure_budget(e, c, covered < cap ? covered : cap, needed,
-                                keep_used)
-             ? LE_OK
-             : LE_ERR_CAPACITY;
+  return le_cache_ensure_budget(e, c, cap, needed, keep_used) ? LE_OK
+                                                              : LE_ERR_CAPACITY;
 }
 
 /* A free job slot, or NULL. Looked for before room is made: a render that
@@ -1310,7 +1326,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
   const int64_t job_bytes = le_ca_job_bytes(
       &(le_cache_job){.kind = LE_CACHE_KIND_LANE, .len = len});
   le_cache_job* job = le_cache_free_job(c);
-  if (job == NULL || le_cache_room(e, c, cap, job_bytes, 1) != LE_OK) {
+  if (job == NULL || le_cache_room(e, c, cap, job_bytes, LE_ROOM_PRINT) != LE_OK) {
     lc->state = LE_CACHE_LIVE; /* queue full or no room; retry next tick */
     return;
   }
@@ -1544,7 +1560,7 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
   const int64_t job_bytes = le_ca_job_bytes(
       &(le_cache_job){.kind = LE_CACHE_KIND_TRACK, .len = len});
   le_cache_job* job = le_cache_free_job(c);
-  if (job == NULL || le_cache_room(e, c, cap, job_bytes, 1) != LE_OK) {
+  if (job == NULL || le_cache_room(e, c, cap, job_bytes, LE_ROOM_PRINT) != LE_OK) {
     lc->state = LE_CACHE_LIVE;
     return;
   }
@@ -1666,7 +1682,9 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
     lc->state = LE_CACHE_RENDERING;
     return;
   }
-  if (lc->state == LE_CACHE_GAVE_UP) return; /* until the key changes */
+  /* Given up until the key changes, but for want of room: that can come back. */
+  const int refused = lc->reason == LE_CACHE_REASON_BUDGET;
+  if (lc->state == LE_CACHE_GAVE_UP && !refused) return;
   const int32_t est = le_effective_state(tr);
   const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
   if ((est != LE_TRACK_PLAYING && est != LE_TRACK_STOPPED) ||
@@ -1689,16 +1707,18 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
     lc->state = LE_CACHE_LIVE; /* queue full: retry next tick */
     return;
   }
-  const int32_t room = le_cache_room(e, c, cap, job_bytes, 0);
+  const int32_t room = le_cache_room(e, c, cap, job_bytes,
+                                     refused ? LE_ROOM_FREE : LE_ROOM_RENDER);
   if (room == LE_ERR_NOT_READY) {
     lc->state = LE_CACHE_LIVE;
     return;
   }
   if (room != LE_OK) {
-    lc->state = LE_CACHE_GAVE_UP; /* re-armed by any key change */
+    lc->state = LE_CACHE_GAVE_UP;
     lc->reason = LE_CACHE_REASON_BUDGET;
     return;
   }
+  lc->reason = LE_CACHE_REASON_NONE;
   float* dry = (float*)malloc((size_t)nbuf * (size_t)len * sizeof(float));
   if (dry == NULL) {
     lc->state = LE_CACHE_LIVE; /* no memory: retry next tick */
@@ -1751,7 +1771,10 @@ static void le_cache_schedule_notes(le_engine* e, struct le_fx_cache* c,
       .kind = LE_CACHE_KIND_NOTES, .len = len, .nbuf = lanes};
   const int64_t job_bytes = le_ca_job_bytes(&planned);
   le_cache_job* job = le_cache_free_job(c);
-  if (job == NULL || le_cache_room(e, c, cap, job_bytes, 0) != LE_OK) return;
+  if (job == NULL ||
+      le_cache_room(e, c, cap, job_bytes, LE_ROOM_FREE) != LE_OK) {
+    return;
+  }
   float* dry = (float*)malloc((size_t)job_bytes);
   if (dry == NULL) return;
   memset(job->src, 0, sizeof(job->src));
