@@ -169,6 +169,7 @@ struct le_fx_strip {
   int32_t fade; /* the frames a change fades over (5 ms) */
   int32_t latency; /* of its effects that were on when it was built */
   int32_t keeps;   /* le_fx_strip_keeps */
+  int32_t rests;   /* le_fx_strip_rests */
   int counts;      /* le_fx_strip_counts */
   double song;     /* audio thread: the beats at the next frame, as it counts them */
   fx_entry e[]; /* `count`, then the instances */
@@ -183,6 +184,8 @@ void le_fx_strip_free(le_fx_strip* s) {
 }
 
 int32_t le_fx_strip_keeps(const le_fx_strip* s) { return s != NULL ? s->keeps : 0; }
+
+int32_t le_fx_strip_rests(const le_fx_strip* s) { return s->rests; }
 
 int le_fx_strip_counts(const le_fx_strip* s) { return s != NULL && s->counts; }
 
@@ -273,6 +276,10 @@ int32_t le_fx_strip_new(int32_t sample_rate, const int32_t* effects, int32_t cou
     /* those of ten seconds at the most share them */
     if (e->fx->reset != NULL && strip->keeps == 0) strip->keeps = KEEPS_SECONDS * sample_rate;
     if (e->fx->holds != NULL) strip->keeps += e->fx->holds(sample_rate, v);
+    const int32_t rests = e->fx->rests != NULL   ? e->fx->rests(sample_rate, v)
+                          : e->fx->reset != NULL ? INT32_MAX
+                                                 : 0;
+    if (rests > strip->rests) strip->rests = rests;
     strip->counts |= e->fx->counts;
     e->fx->init(e->d, sample_rate, v);
     if (sounds != NULL && sounds[i].frames > 0) {
@@ -402,6 +409,13 @@ void le_fx_strip_run(le_fx_strip* s, float* l, float* r, int32_t n, const le_ins
     if (beat->bpm > 0.0f && e->fx->set_tempo != NULL) e->fx->set_tempo(e->d, beat->bpm);
     if (beat->frame > 0.0 && e->fx->set_beat != NULL) e->fx->set_beat(e->d, &now);
     run_entry(e, l, r, n, step);
+  }
+}
+
+void le_fx_strip_rest(le_fx_strip* s, int32_t frames) {
+  for (int32_t i = 0; i < s->count; ++i) {
+    const fx_entry* e = &s->e[i];
+    if (e->fx->rest != NULL && e->on != 0.0f) e->fx->rest(e->d, frames);
   }
 }
 
