@@ -384,6 +384,36 @@ static int64_t le_mem_sweep(le_engine* e, int64_t bytes, int64_t left) {
   return now > left ? now : left;
 }
 
+int32_t le_engine_release_loops(le_engine* engine) {
+  if (engine == NULL) return LE_ERR_INVALID;
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_track* t = &engine->tracks[c];
+    if (load_i32(&t->a_state) != LE_TRACK_EMPTY ||
+        load_i32(&t->lanes[0].a_len) > 0 ||
+        t->undo_count + t->redo_count > 0) {
+      return LE_ERR_INVALID;
+    }
+  }
+  if (!le_mem_quiet(engine)) return LE_ERR_NOT_READY;
+  int32_t rc = LE_OK;
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    if (le_mem_track_busy(engine, c) || !le_mem_at_rest(engine, c)) {
+      rc = LE_ERR_NOT_READY;
+      continue;
+    }
+    if (le_mem_erased(engine, c)) le_mem_drop_erased(engine, c);
+    for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
+      if (le_mem_left_over(engine, c, s) < 0) continue;
+      if (le_block_over(engine, engine->slot_ticket[c][s])) {
+        le_mem_free_slot(engine, c, s);
+      } else {
+        rc = LE_ERR_NOT_READY;
+      }
+    }
+  }
+  return rc;
+}
+
 /* ---- the plan ---- */
 
 typedef struct le_mem_plan {

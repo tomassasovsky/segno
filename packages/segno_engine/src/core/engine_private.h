@@ -2844,9 +2844,11 @@ typedef struct le_heard {
    * (SEG-198); and the one it goes to. */
   float pre_mix;
   float pre_to;
-  /* Control: the ordinal le_engine_import_layer staged last on this lane
-   * (-1: none), the only one le_engine_import_layer_heard accepts. */
+  /* Control: the ordinal le_engine_import_begin staged last on this lane
+   * (-1: none), the only one that takes a heard image, and the frames its
+   * clean and its heard image still wait for. */
   int32_t import_ordinal;
+  int32_t import_left[2];
 } le_heard;
 
 /* One record of a track's heard log, in the order the first frame loop made
