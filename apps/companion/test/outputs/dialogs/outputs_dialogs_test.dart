@@ -213,6 +213,34 @@ void main() {
       );
     }
 
+    testWidgets('has room for a whole square beside the names at the largest '
+        'letters', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpSounds(
+        console,
+        size: const Size(360, 600),
+        view: const OutputsTableDialog(),
+      );
+
+      expect(tester.takeException(), isNull);
+      final first = tester.getRect(square('Vocal mic', 'Main'));
+      final room = tester.getRect(
+        find
+            .ancestor(
+              of: square('Vocal mic', 'Main'),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is SingleChildScrollView &&
+                    widget.scrollDirection == Axis.horizontal,
+              ),
+            )
+            .first,
+      );
+      expect(first.right, lessThanOrEqualTo(room.right + .1));
+      expect(first.left, greaterThanOrEqualTo(room.left));
+    });
+
     testWidgets('has squares that a finger can hit and a screen reader names', (
       tester,
     ) async {

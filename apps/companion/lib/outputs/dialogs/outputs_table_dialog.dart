@@ -52,9 +52,15 @@ class const _Sizes._({
     // Room for a name as “Vocal mic”, and for “Outputs” over a square, in the
     // player's size of letters.
     final letters = MediaQuery.textScalerOf(context).scale(1);
-    final room = width - scale(isWide ? 180 : 124) * letters;
+    final least = scale(64) * letters;
+    // The names give way to a whole square.
+    final names = math.min(
+      scale(isWide ? 180 : 124) * letters,
+      width - least - gap,
+    );
+    final room = width - names;
     final square = (room / math.max(outputs, 1) - gap).clamp(
-      scale(64) * letters,
+      least,
       scale(isWide ? 136 : 84) * letters,
     );
     final squares = (square + gap) * outputs;
