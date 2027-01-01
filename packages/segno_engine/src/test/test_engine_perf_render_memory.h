@@ -382,6 +382,27 @@ static void test_perf_render_rerender_keeps_what_it_cannot_write(void) {
   CHECK(!render_memory_exists(dir, "stems/dry/track0-lane0.wav"));
   render_memory_index(dir, index, sizeof(index));
   CHECK(strstr(index, "\"partial\":true}") != NULL);
+  /* An older renderer's stem stays until this one can write its own. */
+  render_memory_again(e, dir, -1);
+  render_memory_index(dir, index, sizeof(index));
+  char* const renderer = strstr(index, "\"renderer\":1");
+  CHECK(renderer != NULL);
+  if (renderer != NULL) renderer[strlen("\"renderer\":")] = '0';
+  char path[700];
+  snprintf(path, sizeof(path), "%s/stems/stems.json", dir);
+  FILE* f = fopen(path, "wb");
+  CHECK(f != NULL);
+  if (f != NULL) {
+    fputs(index, f);
+    fclose(f);
+  }
+  render_memory_again(e, dir, 0);
+  render_memory_check_stems(dir, FRAMES);
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strstr(index, "\"renderer\":0,\"partial\":true}") != NULL);
+  render_memory_again(e, dir, -1);
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strcmp(index, whole) == 0);
   le_engine_destroy(e);
   render_memory_clean(dir);
 }

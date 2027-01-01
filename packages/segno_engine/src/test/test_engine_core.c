@@ -26610,6 +26610,9 @@ static void test_perf_render_concurrent_with_live_engine(void) {
 /* Acceptance: a per-stem failure (an unreadable pcmRef) yields partial
  * success — the render still completes, reporting that one track failed
  * while the other succeeded, rather than aborting the whole render. */
+static int32_t test_read_master_stem(const char* dir, float* out,
+                                     int32_t max_frames);
+
 static void test_perf_render_partial_success(void) {
   printf("test_perf_render_partial_success\n");
   const char* dir = render_test_dir("partial");
@@ -26681,6 +26684,29 @@ static void test_perf_render_partial_success(void) {
   CHECK(good == 1);
   CHECK(bad == 1);
   CHECK(test_read_stem(dir, 0, (float[4]){0}, 4) == loop_len);
+  /* Its sound is gone, so the master is the mix without it, and another
+   * render is no use (SEG-327). */
+  CHECK(test_read_master_stem(dir, (float[4]){0}, 4) == loop_len);
+  char index_path[700];
+  char index[512];
+  snprintf(index_path, sizeof(index_path), "%s/stems/stems.json", dir);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "\"partial\":true,\"final\":true}") != NULL);
+
+  /* One that is there and does not open is not gone. */
+  snprintf(wav_path, sizeof(wav_path), "%s/track1-lane0.wav", loops_dir);
+  test_write_wav_mono(wav_path, content, loop_len, sr);
+  CHECK(chmod(wav_path, 0) == 0);
+  FILE* readable = fopen(wav_path, "rb"); /* root reads it all the same */
+  if (readable == NULL) {
+    CHECK(le_perf_render_begin(e, dir) == LE_OK);
+    test_wait_for_render(e, 2000);
+    index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+    CHECK(strstr(index, "\"partial\":true}") != NULL);
+  } else {
+    fclose(readable);
+  }
+  CHECK(chmod(wav_path, 0600) == 0);
 
   le_engine_destroy(e);
 }
@@ -27113,19 +27139,14 @@ static void test_perf_render_arm_disabled_slot_is_silent(void) {
   le_engine_destroy(e);
 }
 
-/* Regression: a dry-stem write failure must exclude that channel's wet
- * content from master.wav even when the wet write for the SAME channel
- * succeeds. Before this fix, the master-accumulation gate in
- * le_pr_worker_main checked `wet_ok` alone, so a dry-write failure paired
- * with a wet-write success still baked that channel's audio into
- * master.wav despite le_perf_render_track_status correctly reporting the
- * channel as failed — violating the "check every track's status before
- * trusting master.wav" contract the surrounding code documents. Forcing
- * only the dry write to fail (le_perf_render_force_dry_write_failure_for_test)
- * leaves the wet write's real filesystem I/O untouched, reproducing that
- * exact scenario deterministically. */
-static void test_perf_render_dry_write_fail_excludes_from_master(void) {
-  printf("test_perf_render_dry_write_fail_excludes_from_master\n");
+/* A dry stem that cannot be written leaves no master.wav, even when the wet
+ * write of the same channel succeeds: le_perf_render_track_status reports the
+ * channel as failed, and nothing tells a master without it from a whole one
+ * (SEG-327). Forcing only the dry write to fail
+ * (le_perf_render_force_dry_write_failure_for_test) leaves the wet write's
+ * real filesystem I/O untouched. */
+static void test_perf_render_dry_write_fail_leaves_no_master(void) {
+  printf("test_perf_render_dry_write_fail_leaves_no_master\n");
   const char* dir = render_test_dir("dry-fail-master");
   const int32_t sr = 4800;
   const int32_t loop_len = 4;
@@ -27187,29 +27208,18 @@ static void test_perf_render_dry_write_fail_excludes_from_master(void) {
     CHECK(fabsf(wet[i] - 0.5f) < 1e-5f);
   }
 
-  /* ...but master.wav must NOT contain it: this channel's `ok` is 0 (the
-   * dry write failed), so the fixed gate (`if (ok && ...)`) must exclude it
-   * from the master sum even though wet_ok was 1. Before the fix (gating on
-   * `wet_ok` alone) this would have been 0.5f, not 0.0f. */
+  /* ...but there is no master.wav: the next render can bring the dry stem,
+   * and the whole mix with it (SEG-327). */
   float master[4];
-  const int32_t master_got =
-      test_read_master_stem(dir, master, (int32_t)capture_frames);
-  CHECK(master_got == (int32_t)capture_frames);
-  for (int32_t i = 0; i < master_got; ++i) {
-    CHECK(master[i] == 0.0f);
-  }
+  CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) <= 0);
 
   le_engine_destroy(e);
 }
 
 /* Regression (isolation): in a MULTI-channel render, forcing one channel's
- * dry write to fail must exclude only that channel from master.wav — a
- * second, healthy channel rendered in the same pass must still succeed and
- * still land correctly in master.wav. This is the channel-selective
- * counterpart to test_perf_render_dry_write_fail_excludes_from_master (which
- * only proves the single-channel case): the earlier single-channel test
- * cannot distinguish a per-channel gate from a process-wide one, since
- * failing "every channel" and failing "the only channel" look identical. */
+ * dry write to fail must fail only that channel: a second, healthy channel
+ * rendered in the same pass must still succeed. The next render brings the
+ * missing stem and the master, and leaves the others where they are. */
 static void test_perf_render_multi_channel_dry_fail_isolated(void) {
   printf("test_perf_render_multi_channel_dry_fail_isolated\n");
   const char* dir = render_test_dir("dry-fail-multi");
@@ -27297,7 +27307,7 @@ static void test_perf_render_multi_channel_dry_fail_isolated(void) {
                "\"wet\":\"stems/wet/track0-lane0.wav\"},"
                "{\"channel\":1,\"lane\":0,"
                "\"wet\":\"stems/wet/track1-lane0.wav\"}],\"tracks\":[],"
-               "\"partial\":true}\n") == 0);
+               "\"renderer\":1,\"partial\":true}\n") == 0);
 
   /* Both channels' wet stems land on disk with real content regardless of
    * status — the forced failure only ever touches channel 1's dry write. */
@@ -27312,16 +27322,25 @@ static void test_perf_render_multi_channel_dry_fail_isolated(void) {
     CHECK(fabsf(wet1[i] - failing_value) < 1e-5f);
   }
 
-  /* master.wav must contain channel 0's healthy content and nothing from
-   * channel 1: if it were 0.7f (healthy_value + failing_value), the gate
-   * would be leaking the failed channel in; if it were 0.0f, the gate would
-   * be over-excluding the healthy channel too (e.g. a process-wide flag
-   * instead of a per-channel one). */
   float master[4];
+  CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) <= 0);
+
+  /* Marked, to see that the next render does not write it again. */
+  char stem_path[700];
+  snprintf(stem_path, sizeof(stem_path), "%s/stems/wet/track0-lane0.wav", dir);
+  const float mark[4] = {0.9f, 0.9f, 0.9f, 0.9f};
+  test_write_wav_mono(stem_path, mark, 4, sr);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "partial") == NULL);
+  CHECK(strstr(index, "stems/dry/track1-lane0.wav") != NULL);
+  CHECK(test_read_wet_stem(dir, 0, wet0, 4) == (int32_t)capture_frames);
+  CHECK(wet0[0] == 0.9f);
   CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) ==
        (int32_t)capture_frames);
   for (int32_t i = 0; i < (int32_t)capture_frames; ++i) {
-    CHECK(fabsf(master[i] - healthy_value) < 1e-5f);
+    CHECK(fabsf(master[i] - (healthy_value + failing_value)) < 1e-5f);
   }
 
   le_engine_destroy(e);
@@ -43945,7 +43964,7 @@ int main(void) {
   SHARD(test_perf_render_wet_fx_sweep);
   SHARD(test_perf_render_wet_octaver_matches_lane_hop_phase);
   SHARD(test_perf_render_arm_disabled_slot_is_silent);
-  SHARD(test_perf_render_dry_write_fail_excludes_from_master);
+  SHARD(test_perf_render_dry_write_fail_leaves_no_master);
   SHARD(test_perf_render_multi_channel_dry_fail_isolated);
   SHARD(test_perf_render_wet_multi_slot_and_count_shrink);
   SHARD(test_perf_render_wet_plugin_passthrough);

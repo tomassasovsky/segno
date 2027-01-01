@@ -246,7 +246,7 @@ float WAV the length of the take:
   { "channel": 0, "lane": 1, "dry": "stems/dry/track0-lane1.wav" }
 ], "tracks": [
   { "channel": 0, "heard": "stems/heard/track0.wav" }
-] }
+], "renderer": 1 }
 ```
 
 Each entry names a lane and the stems of it that are there; one that is
@@ -257,8 +257,12 @@ index also has `"partial": true`; a render before SEG-295 did not say so. A
 companion is lent the stems only from an index without it. With
 `"final": true` beside it, the take does not hold what the missing stems are
 made of (a layer lost in a crash), and no render can bring them. Without it,
-the render could not write them, as on a full drive, and the DAW project and
-the DAW package render the take again first (SEG-327). A take with no looper
+the render could not write them or the master, as on a full drive, and the DAW
+project and the DAW package render the take again first (SEG-327): that render
+writes what is missing and leaves the other stems. `renderer` is the number of
+the render that made the stems (`LE_PR_RENDERER` in `perf_render.c`, raised
+with any change to their sound); an index without it, or with another number,
+has every stem written again by the next render. A take with no looper
 track gets an index with no lanes, so a take with no index at all is one
 that was never rendered this way (it failed, or predates #1824): the DAW
 project and the DAW package render its stems before they write its set, and
@@ -269,8 +273,9 @@ renamed into place, so an index on disk always describes one whole render.
 A render cancelled part way leaves the previous render's stems and index. So
 does one that fails: a stem it could not write stays as an earlier render
 left it, when that is a whole one of the take's rate and length, and the index
-names it. A master without every track does not replace an earlier one, and an
-index that cannot be written leaves the earlier one.
+names it. The index is still `partial`, under the earlier `renderer`, when that
+render was another one. A master is written only with every track that the take
+still holds, and an index that cannot be written leaves the earlier one.
 
 The lanes a track renders run up to the last lane that holds material: a
 take in either snapshot (`pcmRef`) or a lane of a layer. A lane that neither
