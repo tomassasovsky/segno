@@ -139,6 +139,7 @@ void main() {
       engine: engine,
       exportsRoot: () async => '${tempDir.path}/exports',
       now: () => clock,
+      owedRenderInterval: const Duration(milliseconds: 2),
     );
   });
 
@@ -2337,6 +2338,41 @@ void main() {
       expect(dir.existsSync(), isTrue);
       expect(engine.lastRenderCaptureDir, isNull);
       expect(cubit.state, const PerformanceRecorderIdle(notRecovered: 1));
+    });
+
+    test('a later try of stems that gave way to a session does not hold the '
+        'recovering flag (SEG-288)', () async {
+      final crashed = Directory('${tempDir.path}/exports/perf-crashed')
+        ..createSync(recursive: true);
+      File('${crashed.path}/performance.json').writeAsStringSync('{not json');
+      final owed = Directory('${tempDir.path}/exports/perf-owed')..createSync();
+      writeManifest(owed.path);
+      const running = PerformanceRenderProgress(
+        done: false,
+        progressPercent: 10,
+      );
+      engine.renderProgress = running;
+      unawaited(performance.renderStems(owed.path));
+      performance.holdRender();
+      engine
+        ..renderBeginResult = le.EngineResult.device
+        ..renderProgress = PerformanceRenderProgress.empty;
+      performance.resumeRender();
+      engine
+        ..renderBeginResult = le.EngineResult.ok
+        ..lastRenderCaptureDir = null;
+      while (engine.lastRenderCaptureDir == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      engine.renderProgress = running;
+      expect(performance.renderProgress.done, isFalse);
+
+      final cubit = build();
+      addTearDown(cubit.close);
+      await cubit.load();
+
+      expect(cubit.state, const PerformanceRecorderIdle(notRecovered: 1));
+      expect(await performance.arm(), EngineResult.ok);
     });
 
     test('a salvage the app did not survive is not run again at load but '

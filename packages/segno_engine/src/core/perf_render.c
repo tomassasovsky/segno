@@ -3931,8 +3931,8 @@ void le_perf_render_force_dry_write_failure_for_test(int32_t channel) {
 }
 
 /* Test-only: the render worker waits after each block while this is 1, and
- * before it seals a stem while it is 2 (a cancel still ends it), so a test
- * acts on a render known to be there.
+ * before it seals the files of its nth lane while it is 2 + n (a cancel still
+ * ends it), so a test acts on a render known to be there.
  * g_pr_held_for_test reads 1 once a worker is waiting. */
 static _Atomic int g_pr_hold_for_test = 0;
 static _Atomic int g_pr_held_for_test = 0;
@@ -4663,7 +4663,7 @@ static int le_pr_cancelled(le_perf_render* r) {
 }
 
 /* Whether [r] was cancelled; waits here first while a test holds it [at]
- * (1 or 2: le_perf_render_hold_for_test). */
+ * (le_perf_render_hold_for_test). */
 static int le_pr_stopped(le_perf_render* r, int at) {
   while (atomic_load_explicit(&g_pr_hold_for_test, memory_order_acquire) ==
              at &&
@@ -5221,7 +5221,7 @@ static void le_pr_worker_main(void* arg) {
     }
 
     for (int i = 0, k = 0; i < run_count && !cancelled; ++i) {
-      cancelled = le_pr_stopped(r, 2);
+      cancelled = le_pr_stopped(r, 2 + i);
       if (cancelled) break;
       le_pr_channel_run* c = &runs[i];
       while (channels[k] != c->channel) ++k; /* its track's place */
@@ -5232,13 +5232,13 @@ static void le_pr_worker_main(void* arg) {
       le_pr_stem_find(&c->wet_file, c->wet_path, &manifest, 1, same);
     }
     for (int i = 0; i < channel_count && !cancelled; ++i) {
-      cancelled = le_pr_stopped(r, 2);
+      cancelled = le_pr_cancelled(r);
       le_pr_heard_run* h = &heard[i];
       if (cancelled || !h->wanted) continue;
       if (h->file.open && !le_pr_stem_seal(&h->file)) h->ok = 0;
       le_pr_stem_find(&h->file, h->path, &manifest, 2, same);
     }
-    if (!cancelled) cancelled = le_pr_stopped(r, 2);
+    if (!cancelled) cancelled = le_pr_cancelled(r);
     if (!cancelled) {
       le_pr_stem_seal(&master_file);
       if (manifest.rebuilds_master) {

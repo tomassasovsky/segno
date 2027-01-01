@@ -1608,10 +1608,12 @@ class PerformanceRepository {
       // renderBegin would be refused, its wait would watch the WRONG
       // render, and the bundle would land in the recovered area stemless
       // with its marker gone. Stop; the remainder waits for the next boot.
-      if (_armedDir != null || _armInFlight || !renderProgress.done) {
+      // A later try for another take gives way instead.
+      final rendering = !renderProgress.done && !_retrying;
+      if (_armedDir != null || _armInFlight || rendering) {
         final why = [
           if (_armedDir != null || _armInFlight) 'a take is armed',
-          if (!renderProgress.done) 'a render is running',
+          if (rendering) 'a render is running',
         ].join(' and ');
         _log?.call(
           'performance: recovery leaves ${pending.length - i} take(s) for '

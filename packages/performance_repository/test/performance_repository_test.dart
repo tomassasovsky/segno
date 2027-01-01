@@ -4797,6 +4797,24 @@ void main() {
           });
         }
 
+        test('gives way to the recovery of a take', () async {
+          await retrying();
+          final crashed = '${tempDir.path}/exports/perf-crashed';
+          Directory(crashed).createSync();
+          File('$crashed/performance.json')
+              .writeAsStringSync('{"finalized":true}');
+          File('$crashed/${PerformanceRepository.recoveryMarkerName}')
+              .writeAsStringSync('');
+
+          final recovering = owing.runBootRecovery();
+          await settle();
+          expect(engine.lastRenderCaptureDir, crashed);
+
+          engine.renderProgress = PerformanceRenderProgress.empty;
+          await recovering;
+          expect(Directory(crashed).existsSync(), isFalse);
+        });
+
         test('keeps a render that is waited for from a new take when two '
             'sessions open during it', () async {
           unawaited(owing.renderStems(dir, poll: Duration.zero));

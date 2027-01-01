@@ -44152,6 +44152,7 @@ int main(void) {
   SHARD(test_perf_render_memory_is_bounded);
   SHARD(test_perf_render_cancel_leaves_no_partial_stem);
   SHARD(test_perf_render_cancel_ends_loading_and_sealing);
+  SHARD(test_perf_render_cut_while_sealing_is_completed_later);
   SHARD(test_perf_longest_take_fits_one_fat32_file);
   SHARD(test_perf_raw_tap_is_the_clean_input);
   SHARD(test_perf_raw_ring_overflow_counts);
