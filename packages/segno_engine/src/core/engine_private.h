@@ -1795,6 +1795,10 @@ typedef struct le_track {
   uint32_t* dub_map;        /* the chunks dub_slot holds, one bit each */
   uint32_t* dub_retire_map; /* the chunks dub_retire_slot holds */
   int32_t dub_spare; /* next shadow, pre-posted by control (-1 = none) */
+  /* What LE_CMD_DUB_BACK let go last, for an LE_CMD_DUB_KEEP with its number
+   * (0: nothing). */
+  uint32_t back_given;
+  int32_t back_gave[2];
   int32_t dub_held;  /* how many chunks dub_slot holds: 0 until the pass's
                       * first write */
   int32_t dub_ended; /* 1: the pass dub_slot backed up is over, but its layer
@@ -1836,6 +1840,12 @@ typedef struct le_track {
 
   /* ---- control-thread-owned undo bookkeeping ---- */
   int32_t outstanding_slots[4]; /* shadow slots posted, not yet retired */
+  /* The ones of them that the callback was asked to give back once the overdub
+   * was over (SEG-343, le_dub_ask_back), and the number of that request; 0 for
+   * none. */
+  int32_t back_slots[4];
+  int32_t back_count;
+  uint32_t back_request;
   /* A Bounce install in flight (#1202), until its outcome is filed. Every
    * other history motion on the track waits for it (LE_ERR_NOT_READY); see
    * le_bounce_busy for why no slot can be taken on the track meanwhile. */
@@ -4457,6 +4467,7 @@ struct le_engine {
   uint64_t empty_ticket[LE_MAX_TRACKS]; /* seen EMPTY, no take waiting; 0: not */
   int empty_clean[LE_MAX_TRACKS]; /* its own buffer was replaced since */
   int32_t opened_seq;     /* the newest step a session brought (le_hist_entry) */
+  uint32_t back_requests; /* numbers LE_CMD_DUB_BACK (SEG-343) */
   uint64_t mem_looked_at; /* a_frames at the last le_mem_look */
   int32_t mem_copying;    /* le_mem_ask_copy runs for this track + 1, or 0 */
   uint32_t mem_plans;     /* le_mem_plan.id of the last plan */

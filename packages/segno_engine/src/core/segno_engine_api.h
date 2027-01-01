@@ -552,6 +552,8 @@ typedef enum le_command_code {
   LE_EVT_FADE_RETIRED = 103, /* as LE_EVT_LAYER_RETIRED, for a pass that holds
                               * a punch-out's fade and nothing else: no undo
                               * step of its own (SEG-344). */
+  LE_EVT_DUB_BACK = 104, /* LE_CMD_DUB_BACK was carried out. evt arm: channel,
+                          * generation = the command's number. */
   LE_CMD_SET_FX_RECIPE = 77,
   LE_CMD_SET_RECORD_TIMING = 78, /* one complete timing vector and receipt */
   LE_CMD_STOP_RECORD_CONTROL = 79, /* cohort cancel or non-acquiring capture
@@ -630,6 +632,12 @@ typedef enum le_command_code {
                                   * (#1179 Part 4a) */
   LE_CMD_SET_LOOP_QUANTIZE = 148, /* checked internal Quantize setting, and */
   LE_CMD_LOOP_QUANTIZE_BYPASS = 149, /* its "as played" switch (SEG-306) */
+  LE_CMD_DUB_BACK = 150, /* lanei: channel, lane 0, value = a number. The
+                          * callback lets go of the undo layers it holds ready
+                          * for an overdub and answers LE_EVT_DUB_BACK, unless
+                          * one runs or is still on its way out (SEG-343) */
+  LE_CMD_DUB_KEEP = 151, /* lanei, the same number: a Record comes after all,
+                          * so it takes them again if it let them go */
   LE_CMD_SET_PITCH_MODE = 121, /* checked internal Pitch setting (#1179 Part
                                 * 4a-ii); 122-123 are held for #1179 */
 

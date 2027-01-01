@@ -3421,6 +3421,36 @@ static int le_dub_writing(le_track* t) {
          (st == LE_TRACK_PLAYING && t->od_gain > 0.0f);
 }
 
+/* Takes shadow slot [slot] for the running pass, or for the next one when a
+ * pass has begun without. */
+static void le_dub_take_shadow(le_track* t, int32_t slot) {
+  const int mid_pass = le_dub_writing(t) && t->dub_phase > 0;
+  if (t->dub_slot < 0 && !mid_pass) {
+    le_dub_arm(t, slot);
+  } else if (t->dub_spare < 0) {
+    t->dub_spare = slot;
+  }
+}
+
+/* LE_CMD_DUB_BACK [request]: no overdub uses the shadows, so control gets them
+ * back. Without an answer it still counts them as posted. */
+static void le_dub_give_back(le_engine* e, int32_t ch, uint32_t request) {
+  le_track* t = &e->tracks[ch];
+  const int32_t st = load_i32(&t->a_state);
+  if ((st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) || le_dub_writing(t) ||
+      load_i32(&t->a_layer_in_flight) || t->dub_retire_slot >= 0) {
+    return;
+  }
+  const le_command evt = {.code = LE_EVT_DUB_BACK,
+                          .evt = {.channel = ch, .generation = request}};
+  if (!le_ring_push(&e->evt_ring, evt)) return;
+  t->back_given = request;
+  t->back_gave[0] = t->dub_slot;
+  t->back_gave[1] = t->dub_spare;
+  t->dub_slot = -1;
+  t->dub_spare = -1;
+}
+
 /* The pass the armed layer belongs to is over: the layer starts on its way out,
  * and the armed slot is free for the next one. It stays, and what is written
  * next merges into it (dub_ended), while an earlier layer is still on its way
@@ -3584,6 +3614,7 @@ static void le_dub_try_retire(le_engine* e, le_track* t, uint64_t frame) {
  * via the poll-driven replenish once a dub session runs. */
 static void le_dub_drop_armed(le_track* t) {
   t->pending_capture_shadow = 0;
+  t->back_given = 0;
   t->dub_slot = -1;
   t->dub_spare = -1;
   t->dub_retire_slot = -1;
@@ -7426,11 +7457,21 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         t->pending_capture_shadow = slot + 1;
         break;
       }
-      const int mid_pass = le_dub_writing(t) && t->dub_phase > 0;
-      if (t->dub_slot < 0 && !mid_pass) {
-        le_dub_arm(t, slot);
-      } else if (t->dub_spare < 0) {
-        t->dub_spare = slot;
+      le_dub_take_shadow(t, slot);
+      break;
+    }
+    case LE_CMD_DUB_BACK:
+      if (valid_channel(e, cmd->lanei.channel)) {
+        le_dub_give_back(e, cmd->lanei.channel, (uint32_t)cmd->lanei.value);
+      }
+      break;
+    case LE_CMD_DUB_KEEP: {
+      if (!valid_channel(e, cmd->lanei.channel)) break;
+      le_track* t = &e->tracks[cmd->lanei.channel];
+      if (t->back_given != (uint32_t)cmd->lanei.value) break;
+      t->back_given = 0;
+      for (int i = 0; i < 2; ++i) {
+        if (t->back_gave[i] >= 0) le_dub_take_shadow(t, t->back_gave[i]);
       }
       break;
     }

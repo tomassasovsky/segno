@@ -7154,6 +7154,10 @@ enum le_command_code {
   /// a punch-out's fade and nothing else: no undo
   /// step of its own (SEG-344).
   LE_EVT_FADE_RETIRED(103),
+
+  /// LE_CMD_DUB_BACK was carried out. evt arm: channel,
+  /// generation = the command's number.
+  LE_EVT_DUB_BACK(104),
   LE_CMD_SET_FX_RECIPE(77),
 
   /// one complete timing vector and receipt
@@ -7278,6 +7282,16 @@ enum le_command_code {
   /// its "as played" switch (SEG-306)
   LE_CMD_LOOP_QUANTIZE_BYPASS(149),
 
+  /// lanei: channel, lane 0, value = a number. The
+  /// callback lets go of the undo layers it holds ready
+  /// for an overdub and answers LE_EVT_DUB_BACK, unless
+  /// one runs or is still on its way out (SEG-343)
+  LE_CMD_DUB_BACK(150),
+
+  /// lanei, the same number: a Record comes after all,
+  /// so it takes them again if it let them go
+  LE_CMD_DUB_KEEP(151),
+
   /// checked internal Pitch setting (#1179 Part
   /// 4a-ii); 122-123 are held for #1179
   LE_CMD_SET_PITCH_MODE(121),
@@ -7365,6 +7379,7 @@ enum le_command_code {
     101 => LE_EVT_TAKE_CANCELLED,
     102 => LE_EVT_HEARD_TAIL,
     103 => LE_EVT_FADE_RETIRED,
+    104 => LE_EVT_DUB_BACK,
     77 => LE_CMD_SET_FX_RECIPE,
     78 => LE_CMD_SET_RECORD_TIMING,
     79 => LE_CMD_STOP_RECORD_CONTROL,
@@ -7398,6 +7413,8 @@ enum le_command_code {
     120 => LE_CMD_SET_FOLLOW_TEMPO,
     148 => LE_CMD_SET_LOOP_QUANTIZE,
     149 => LE_CMD_LOOP_QUANTIZE_BYPASS,
+    150 => LE_CMD_DUB_BACK,
+    151 => LE_CMD_DUB_KEEP,
     121 => LE_CMD_SET_PITCH_MODE,
     97 => LE_CMD_INSTRUMENT_RESET,
     98 => LE_CMD_SET_NOTES_ROOM,

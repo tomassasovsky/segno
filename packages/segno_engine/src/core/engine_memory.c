@@ -219,6 +219,11 @@ static int le_mem_start_waits(le_engine* e, int32_t ch) {
          load_i32(&t->a_pending_launch);
 }
 
+int le_mem_settled(le_engine* e, int32_t ch) {
+  return le_mem_quiet(e) && !le_mem_track_busy(e, ch) &&
+         !le_mem_start_waits(e, ch);
+}
+
 /* Whether the callback has finished with an EMPTY [ch]'s own buffer, and no
  * take that waits to start will write it. The callback ends a wait and starts
  * its take in two stores, so what is read here of the two may not fit together.

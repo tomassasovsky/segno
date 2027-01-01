@@ -3206,7 +3206,12 @@ static void test_clock_arm_overdub_press(void) {
     (void)ct_start(e, &c, &m, 0xFA);
     ct_run(e, &c, &m, 9600, NULL);
     CHECK(ct_state(e, 1) == LE_TRACK_EMPTY);
-    /* The track is free again on the control side. */
+    /* The track is free again on the control side, once track 0's spare laps
+     * have gone back (SEG-343). */
+    for (int i = 0; i < 3; ++i) {
+      (void)mi_snapshot(e);
+      ct_run(e, &c, &m, 1280, NULL);
+    }
     (void)mi_snapshot(e);
     CHECK(!e->armed[1]);
     le_engine_destroy(e);

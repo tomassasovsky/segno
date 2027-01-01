@@ -617,6 +617,10 @@ static inline int le_block_over(le_engine* e, uint64_t ticket) {
          ticket;
 }
 
+/* Before an overdub of [ch]: the callback keeps the shadows that control has
+ * asked back (SEG-343). Returns 0 when it cannot be told. */
+int le_dub_keep(le_engine* e, int32_t ch);
+
 /* Notes that the callback has just lost pool slot [slot] of [ch]: it played it
  * and plays another one now, or it handed the slot back filled. */
 static inline void le_slot_released(le_engine* e, int32_t ch, int32_t slot) {

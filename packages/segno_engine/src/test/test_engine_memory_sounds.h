@@ -287,10 +287,9 @@ static void test_sounds_room_may_hold_old_steps(void) {
   }
 }
 
-/* A track keeps the spare lap of its last overdub, and nothing takes that back.
- * So with the memory full of loops an overdub goes without one, and the room for
- * the sounds is still there after it. A buffer that overdubs before it left over
- * is no spare then either. Undo takes the last overdub away all the same. */
+/* An overdub with the memory full of loops alone takes its laps from the room
+ * for the sounds, and a sound that comes gets that back. A buffer that overdubs
+ * before it left over goes to the sound as well. */
 static void test_sounds_and_the_spares_of_overdubs(void) {
   printf("test_sounds_and_the_spares_of_overdubs\n");
   enum { LOOPS = 4, LEN = MEM_LOOP };
@@ -438,7 +437,8 @@ static void test_sounds_during_an_overdub(void) {
     if (fits) { /* a step the callback had just let go of goes for the next */
       mem_rig_run(e, 0.0f, 1024, NULL);
       CHECK(snd_small(e, 1) == LE_OK);
-      CHECK(e->steps_dropped == 1 && le_mem_free(e) >= 0);
+      /* The spare lap of the overdub goes before the one step there is. */
+      CHECK(e->steps_dropped == (uint64_t)(steps == 2) && le_mem_free(e) >= 0);
     }
     snd_close(e);
   }
@@ -599,6 +599,142 @@ static void test_sounds_callback_allocates_nothing(void) {
 #endif
 }
 
+/* The spare laps of overdubs that are over go for a sound before any Undo step
+ * does (SEG-343). */
+static void test_spare_laps_go_before_steps(void) {
+  printf("test_spare_laps_go_before_steps\n");
+  enum { LOOPS = 6, LEN = MEM_LOOP };
+  le_test_mem_sounds = 0;
+  le_engine* e = mem_rig(MEM_PLENTY, 4 * LEN, 0);
+  le_test_mem_available_hook = snd_avail;
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  for (int c = 0; c < LOOPS; ++c) {
+    CHECK(le_engine_record(e, c) == LE_OK);
+    mem_rig_run(e, .1f, LEN, NULL);
+    CHECK(le_engine_record(e, c) == LE_OK);
+    mem_rig_run(e, 0.0f, 4096, NULL);
+    snd_overdub(e, c, 0, LEN);
+  }
+  for (int c = 0; c < LOOPS; ++c) {
+    CHECK(e->tracks[c].outstanding_count == 0);
+    CHECK(e->tracks[c].dub_slot < 0 && e->tracks[c].dub_spare < 0);
+  }
+  mem_fill(e);
+  g_mem_budget -= le_mem_free(e); /* nothing is free */
+  const int64_t spares = LOOPS * (int64_t)LEN * 4;
+  CHECK(le_mem_ask(e, -1, spares, 0, 0, LE_MEM_LAP) == LE_OK);
+  CHECK(e->steps_dropped == 0 && le_mem_free(e) >= spares);
+  g_mem_budget -= le_mem_free(e);
+  CHECK(!le_mem_make_room(e, -1, 1024 * MEM_MB, LE_MEM_LAP));
+  CHECK(e->steps_dropped == 0); /* all that no step uses is gone */
+  g_mem_budget -= le_mem_free(e);
+  CHECK(le_mem_ask(e, -1, 4, 0, 0, LE_MEM_LAP) == LE_OK);
+  CHECK(e->steps_dropped == 1);
+  snd_close(e);
+}
+
+/* [blocks] of the callback alone, which must allocate nothing. */
+static void snd_callback(le_engine* e, float level, int blocks) {
+  float in[256], out[512];
+  for (int i = 0; i < 256; ++i) in[i] = level;
+  for (; blocks > 0; --blocks) {
+#if defined(LE_TEST_HAS_ALLOC_INTERPOSER)
+    atomic_store(&g_test_alloc_count, 0);
+    tl_count_allocations = 1;
+#endif
+    le_engine_process(e, out, in, 256);
+#if defined(LE_TEST_HAS_ALLOC_INTERPOSER)
+    tl_count_allocations = 0;
+    CHECK(atomic_load(&g_test_alloc_count) == 0);
+#endif
+  }
+}
+
+/* A Record while the spare lap is on its way back has a lap of its own, and
+ * Undo takes that lap away again (SEG-343). */
+static void test_record_while_a_lap_comes_back(void) {
+  printf("test_record_while_a_lap_comes_back\n");
+  static float before[ASK_LEN], after[ASK_LEN];
+  enum { ASKED, GIVEN, ANSWERED, EMPTIED, CASES };
+  for (int when = 0; when < CASES; ++when) {
+    le_engine* e = ask_rig(0);
+    le_track* t = &e->tracks[0];
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, .01f, ASK_LEN + 4096, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    while (load_i32(&t->a_state) == LE_TRACK_OVERDUBBING ||
+           load_i32(&t->a_layer_in_flight)) {
+      snd_callback(e, 0.0f, 1);
+    }
+    while (t->back_request == 0) { /* the spare lap is asked for */
+      le_engine_drain_events(e);
+      if (t->back_request == 0) snd_callback(e, 0.0f, 1);
+    }
+    CHECK(t->outstanding_count > 0);
+    if (when != ASKED) snd_callback(e, 0.0f, 1);
+    CHECK((t->dub_slot < 0 && t->dub_spare < 0) == (when != ASKED));
+    if (when == GIVEN) {
+      /* The Record comes before control has heard of it. */
+      CHECK(le_dub_keep(e, 0));
+      snd_callback(e, 0.0f, 1);
+      CHECK(t->dub_slot >= 0 || t->dub_spare >= 0);
+    }
+    if (when == ANSWERED) {
+      le_engine_drain_events(e);
+      CHECK(t->outstanding_count == 0);
+    }
+    if (when == EMPTIED) {
+      /* The late answer takes nothing from the next take. */
+      CHECK(le_engine_clear(e, 0) == LE_OK);
+      CHECK(t->back_request == 0);
+      mem_rig_run(e, 0.0f, 4096, NULL);
+      CHECK(t->outstanding_count == 0);
+      mem_rig_close(e);
+      continue;
+    }
+    const int steps = t->undo_count;
+    CHECK(le_engine_export_track(e, 0, before, ASK_LEN) == ASK_LEN);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    CHECK(t->back_request == 0);
+    snd_callback(e, .02f, 2);
+    CHECK(t->dub_slot >= 0 && t->outstanding_count > 0);
+    CHECK(t->dub_slot != t->dub_spare);
+    mem_rig_run(e, .02f, 4096, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, 2 * ASK_LEN, NULL);
+    CHECK(t->undo_count == steps + 1);
+    CHECK(le_engine_export_track(e, 0, after, ASK_LEN) == ASK_LEN);
+    CHECK(memcmp(before, after, sizeof(after)) != 0);
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, 1024, NULL);
+    CHECK(le_engine_export_track(e, 0, after, ASK_LEN) == ASK_LEN);
+    CHECK(memcmp(before, after, sizeof(after)) == 0);
+    mem_rig_close(e);
+  }
+}
+
+/* With the memory full of loops alone, each lap of an overdub is an Undo step:
+ * the laps lie in the room for the sounds (SEG-343). */
+static void test_laps_in_the_room_for_sounds(void) {
+  printf("test_laps_in_the_room_for_sounds\n");
+  enum { LAPS = 3 };
+  le_engine* e = ask_rig(0);
+  le_test_mem_available_hook = snd_avail;
+  le_test_mem_sounds = (LAPS + 1) * (int64_t)ASK_LEN * 4;
+  snd_full_of_loops(e);
+  while (load_i32(&e->tracks[0].a_play_pos) > 1024) {
+    mem_rig_run(e, 0.0f, 256, NULL);
+  }
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, .01f, LAPS * ASK_LEN - 4096, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 2 * ASK_LEN, NULL);
+  CHECK(e->tracks[0].undo_count == LAPS);
+  /* A sound takes the room back. */
+  CHECK(le_mem_ask_sound(e, le_test_mem_sounds, 0));
+  snd_close(e);
+}
+
 static void run_memory_sound_tests(void) {
   test_sounds_ask_for_what_they_take();
   test_sounds_give_up_the_oldest_steps();
@@ -614,4 +750,7 @@ static void run_memory_sound_tests(void) {
   test_sounds_and_commands_on_their_way();
   test_sounds_replaced_effects_go();
   test_sounds_callback_allocates_nothing();
+  test_spare_laps_go_before_steps();
+  test_record_while_a_lap_comes_back();
+  test_laps_in_the_room_for_sounds();
 }

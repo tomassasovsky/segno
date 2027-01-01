@@ -825,6 +825,8 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     atomic_store_explicit(&tr->a_layer_in_flight, 0, memory_order_relaxed);
     atomic_store_explicit(&tr->a_cache_source_readable, 0, memory_order_relaxed);
     tr->outstanding_count = 0;
+    tr->back_request = 0;
+    tr->back_given = 0;
     tr->queued_undo = 0;
     tr->dub_punch_out_posted = 0;
     tr->perf_source_slot = -1;
