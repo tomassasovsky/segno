@@ -160,7 +160,7 @@ short:
 The agent merges, with `gh pr merge --squash`, once the PR is
 `ready-to-merge` (CI green on its head commit and nothing left that blocks)
 and its final diff undoes nothing (`finish-task` skill, "Merge"). It then says so
-in one line. The owner does not merge.
+in one line.
 
 One kind of PR waits first, whatever its issue's gate label: one with a new or
 changed screen that the owner has not approved. Show it to them, and merge on

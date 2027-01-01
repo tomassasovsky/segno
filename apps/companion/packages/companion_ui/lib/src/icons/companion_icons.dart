@@ -145,6 +145,27 @@ enum CompanionIcons {
     ),
   ]),
 
+  /// What is chosen, or plays there.
+  check([_Line('M5 12l5 5 9-10')]),
+
+  /// An output.
+  speaker([
+    _Box(6, 3, 12, 18, 2.5),
+    _Round(12, 14.5, 3),
+    _Round(12, 7, .6, filled: true),
+  ]),
+
+  /// Where everything plays.
+  outputs([
+    _Round(5, 6, 2),
+    _Round(5, 18, 2),
+    _Round(19, 12, 2),
+    _Line('M7 6c6 0 5 6 10 6M7 18c6 0 5-6 10-6'),
+  ]),
+
+  /// The click.
+  click([_Line('M8 4h8l3.500 16h-15zM12 15l4-8M6 15h12')]),
+
   /// Switches off.
   power([_Line('M12 3v9M6.500 7a8 8 0 1 0 11 0')]),
 

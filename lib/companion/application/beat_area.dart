@@ -349,16 +349,8 @@ class BeatArea extends BridgeArea {
         : CommandAnswer.refused(refused);
   }
 
-  /// Why [owner] would take no value now. It says so on the console too,
-  /// where nobody has done anything.
   CommandReason? _refusal(SettingsOwner<Object, Object?> owner) =>
       fxPersistence.sessionTransitionActive
       ? CommandReason.sessionBusy
-      : owner.captureLocked
-      ? CommandReason.locked
-      : owner.ready
-      ? null
-      : owner.initialized
-      ? CommandReason.notSaved
-      : CommandReason.notReady;
+      : refusalOfSetting(owner);
 }

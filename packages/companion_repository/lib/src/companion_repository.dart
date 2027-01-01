@@ -350,11 +350,25 @@ class CompanionRepository {
       null when _startFailed || !_isRead => CompanionStatus.failed,
       null => CompanionStatus.starting,
     };
+    final code = _codes.code;
+    final addresses = status == CompanionStatus.on
+        ? _server!.addresses
+        : const <String>[];
     final next = CompanionState(
       status: status,
-      addresses: status == CompanionStatus.on ? _server!.addresses : const [],
-      code: _codes.code,
+      addresses: addresses,
+      code: code,
       codeEndsAt: _codes.endsAt,
+      pairingLink: code == null || addresses.isEmpty
+          ? null
+          : PairingLink(
+              consoleId: consoleIdOf(_settings.certificate!.der),
+              code: code,
+              addresses: [
+                for (final host in addresses)
+                  (host: host, port: kCompanionPort),
+              ],
+            ).text,
       devices: _settings.devices,
       connected: {
         for (final MapEntry(key: id, value: link) in _links.entries)

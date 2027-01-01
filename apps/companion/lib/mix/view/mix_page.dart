@@ -1,6 +1,7 @@
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/mix/cubit/mix_cubit.dart';
 import 'package:companion/mix/view/track_strip.dart';
+import 'package:companion/outputs/outputs.dart';
 import 'package:companion/playing/playing.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:console_repository/console_repository.dart';
@@ -11,8 +12,17 @@ import 'package:material_ui/material_ui.dart';
 class const MixPage({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PlayingScaffold(
-    child: BlocProvider(
-      create: (context) => MixCubit(console: context.read<ConsoleRepository>()),
+    child: MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (context) =>
+              MixCubit(console: context.read<ConsoleRepository>()),
+        ),
+        BlocProvider(
+          create: (context) =>
+              OutputsCubit(console: context.read<ConsoleRepository>()),
+        ),
+      ],
       child: const MixView(),
     ),
   );
@@ -42,6 +52,7 @@ class const MixView({super.key}) extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const _Top(),
           if (hasNoLoops)
             Padding(
               padding: EdgeInsets.only(bottom: context.scale(12)),
@@ -55,6 +66,24 @@ class const MixView({super.key}) extends StatelessWidget {
             child: wide ? _Columns(count: count) : _Rows(count: count),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The way to the outputs, over the tracks.
+class const _Top() extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final hasOutputs = context.select<OutputsCubit, bool>(
+      (cubit) => cubit.state.hasOutputs,
+    );
+    if (!hasOutputs) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.only(bottom: context.isWide ? context.scale(10) : 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [OutputsButton(hasIcon: context.isWide)],
       ),
     );
   }
