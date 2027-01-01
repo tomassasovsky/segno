@@ -7454,7 +7454,6 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
          * its length included (SEG-267); control finishes it. */
         le_fold_hold(e, t);
         t->held_fold.shadow = -1;
-        t->dub_slot = -1; /* control reclaims it with the Redo or next take */
         t->dub_held = 0;
         t->dub_ended = 0;
         len = load_i32(&t->lanes[0].a_len);

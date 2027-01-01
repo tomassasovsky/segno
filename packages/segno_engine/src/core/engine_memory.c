@@ -670,13 +670,14 @@ int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
 static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
   if (le_mem_opening(e)) return 1;
   int64_t left = le_mem_free(e);
+  int64_t steps = 0;
   for (int32_t c = 0; c < e->track_count; ++c) {
     for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
       const int64_t gain = le_mem_left_over(e, c, s);
       if (gain > 0) left += gain;
     }
-    /* So do the spare laps of an overdub that is ending (SEG-343): all but the
-     * lap on its way out, which becomes a step. */
+    /* So do the spare laps of an overdub that is ending (SEG-343). The lap on
+     * its way out becomes a step: it can only go for the next overdub. */
     le_track* t = &e->tracks[c];
     const int32_t st = load_i32(&t->a_state);
     if ((st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) ||
@@ -684,12 +685,18 @@ static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
         t->bounce_inflight != NULL) {
       continue;
     }
-    int32_t laps = t->outstanding_count - (load_i32(&t->a_layer_in_flight) != 0);
-    for (int32_t k = 0; k < t->outstanding_count && laps > 0; ++k) {
+    int32_t leaving = load_i32(&t->a_layer_in_flight) != 0;
+    for (int32_t k = 0; k < t->outstanding_count; ++k) {
       const int32_t slot = t->outstanding_slots[k];
       if (slot + 1 == t->ahead_slot) continue;
-      left += le_mem_slot_bytes(e, c, slot, load_i32(&t->lanes[0].a_len));
-      --laps;
+      const int64_t lap =
+          le_mem_slot_bytes(e, c, slot, load_i32(&t->lanes[0].a_len));
+      if (leaving) {
+        steps += lap;
+      } else {
+        left += lap;
+      }
+      leaving = 0;
     }
   }
   le_mem_plan p;
@@ -697,7 +704,7 @@ static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
   p.later = 1;
   p.busy = 0;
   return le_mem_plan_fit(e, &p, -1, left, bytes, LE_MEM_LAP) &&
-         le_mem_plan_fit(e, &p, -1, left, bytes + keep, LE_MEM_OVERDUB);
+         le_mem_plan_fit(e, &p, -1, left + steps, bytes + keep, LE_MEM_OVERDUB);
 }
 
 int le_mem_ask_sound(le_engine* e, int64_t bytes, int64_t keep) {

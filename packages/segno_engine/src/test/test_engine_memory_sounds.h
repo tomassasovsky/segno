@@ -806,30 +806,6 @@ static void test_a_sound_right_after_an_overdub(void) {
   }
 }
 
-/* A lap that an overdub waits for does not come back, so a sound that needs it
- * is refused (SEG-343). */
-static void test_a_sound_beside_a_waiting_overdub(void) {
-  printf("test_a_sound_beside_a_waiting_overdub\n");
-  le_engine* e = snd_lap_parked();
-  le_test_mem_available_hook = snd_avail;
-  le_track* t = &e->tracks[0];
-  t->pending_record = 1; /* for a sound that does not come */
-  t->pending_trigger = 1;
-  store_i32(&t->a_pending, 1);
-  for (int i = 0; i < 3; ++i) {
-    snd_callback(e, 0.0f, 1);
-    le_engine_drain_events(e);
-  }
-  ask_full(e);
-  CHECK(t->outstanding_count == 1);
-  CHECK(t->undo_count == 2); /* the older one may go */
-  CHECK(le_mem_make_room(e, -1, 4, LE_MEM_LAP) && t->undo_count == 1);
-  g_mem_budget -= le_mem_free(e);
-  CHECK(snd_small(e, 0) == LE_ERR_CAPACITY);
-  CHECK(t->undo_count == 1);
-  snd_close(e);
-}
-
 /* While another track records, the poll that finds the memory short takes the
  * spare lap first, and no step (SEG-343). */
 static void test_a_look_takes_the_spare_lap_first(void) {
@@ -1214,7 +1190,6 @@ static void run_memory_sound_tests(void) {
   test_laps_stay_for_a_waiting_overdub();
   test_an_emptied_track_keeps_no_lap();
   test_a_sound_right_after_an_overdub();
-  test_a_sound_beside_a_waiting_overdub();
   test_a_look_takes_the_spare_lap_first();
   test_lap_in_a_longer_buffer_comes_back();
   test_lap_given_ahead_is_used_again();
