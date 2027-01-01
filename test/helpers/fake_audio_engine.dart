@@ -2023,6 +2023,10 @@ class FakeAudioEngine
       (result: EngineResult.unsupported, request: 0);
 
   @override
+  RequestAdmission importAudio(ImportRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
   RequestAdmission recoverBounce(BounceRecovery request) =>
       (result: EngineResult.invalid, request: 0);
 
