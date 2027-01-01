@@ -1,171 +1,122 @@
 #!/bin/sh
-# Commit the booted slot, once the app has proved it actually works.
+# TRIAL IMAGE ONLY (build/console-trial-wifi-queues, never merged).
 #
-# A RAUC tryboot is provisional: if nothing marks the slot good, the next
-# reboot rolls back. meta-rauc ships rauc-mark-good.service for this, but its
-# ConditionKernelCommandLine wants a `rauc.slot` argument that the Raspberry Pi
-# tryboot backend never sets — so it is skipped on every boot ("no trigger
-# condition checks were met") and every update silently reverts. Observed live:
-# updated, rebooted, set up Wi-Fi, rebooted again, and the console came back on
-# the previous version (#307).
+# This image changes the driver of the USB Wi-Fi adapter, which is the only way
+# into the console. So it NEVER commits its slot: every restart, power cut,
+# panic or watchdog reset comes back on the committed slot, whether Wi-Fi worked
+# before or not. This script takes the place of segno-mark-good and only adds
+# the restart itself, when nobody can get in any more:
+#   - Wi-Fi was not up within UP_SECS of the boot, or
+#   - it was up, and has been down for DOWN_SECS without a break.
+# "Up" is: a Wi-Fi interface has the default route, is associated, has an
+# address, and the router answers a ping through it.
 #
-# The gate is deliberately not "did we boot": that is exactly the state a
-# black-screen image also reaches. Nor is it process state alone: #976 saw a
-# build crash-loop under its wrapper while is-active read active and NRestarts
-# read 0, and this script committed it. The signals come from the app itself
-# (#976, docs/plan/2026-10-06-feat-device-pages-plan.md, Part 1):
-#
-#   - segno.service is Type=notify. The app sends READY=1 once the main
-#     screen has drawn its first frame, so is-active means "it drew".
-#   - Every 5 s the app's main isolate sends
-#       STATUS=alive <n> readout <m|none> audio <ok|stalled|absent|refused>
-#     <n> counts its own timer, so a hung UI isolate stops it. <m> counts the
-#     7" readout's answers to a ping over the screen link, or is "none" while
-#     the readout's connector reads disconnected. <audio> is "refused" when an
-#     interface is present and the engine is still not running on it, and
-#     "stalled" when the engine reads running but its callback processed no
-#     frames since the previous status (#1519).
-#
-# Across the window the slot is committed only when the unit stays active with
-# the same MainPID and NRestarts, the alive counter advances, the readout
-# counter advances whenever both samples counted it, and audio was not refused
-# or stalled in both samples.
-#
-# Refusing is a real decision, not an error path. On a trial boot it reboots
-# at once: the firmware's tryboot flag is one-shot, so a plain reboot comes
-# back on the committed slot (verified on the console under #1438), with
-# nobody needing to touch the console. On a committed boot it never reboots,
-# so a bad committed slot cannot loop. A rauc failure after a healthy window
-# (a read-only /boot, #1397) never reboots either: the app works, the musician
-# may be playing, and the next reboot rolls back anyway.
-#
-# See https://github.com/tomassasovsky/segno/issues/307 and /976
-set -eu
+# A trial is told from a committed slot by the partitions, not by the
+# firmware's tryboot flag: that flag still reads 1 after a commit. On a
+# committed slot this does nothing, so it can never restart the console in a
+# loop. When it cannot tell, it takes the boot for a trial.
+set -u
 
 SYSTEMCTL="${SEGNO_SYSTEMCTL:-systemctl}"
-RAUC="${SEGNO_RAUC:-rauc}"
-# The firmware's own record of a trial boot, the flag the RAUC backend's
-# get-state reads (bootloader-custom-backend). Read here rather than parsed
-# out of `rauc status`, which needs RAUC's status file and /boot/autoboot.txt.
 FDTGET="${SEGNO_FDTGET:-fdtget}"
+IP="${SEGNO_IP:-ip}"
+PING="${SEGNO_PING:-ping}"
+SLEEP="${SEGNO_SLEEP:-sleep}"
 FDT="${SEGNO_FDT:-/sys/firmware/fdt}"
-UNIT="${SEGNO_MARK_GOOD_UNIT:-segno.service}"
-# How long to wait for the app to become ready, and how long it then has to
-# stay healthy. The window is a trade: too short and a slow first boot commits
-# a broken image, too long and a user who reboots quickly loses the update
-# they just installed. 45 s holds nine heartbeats. The wait outlasts
-# segno.service's TimeoutStartSec=180 by a minute: this gate starts without
-# waiting for segno (segno-mark-good.service), so its clock also covers what
-# segno waits for first (/data, plymouth, the touch matrix), and a build that
-# systemd would still let draw must not be rolled back before it gets to.
-WAIT_SECS="${SEGNO_MARK_GOOD_WAIT_SECS:-240}"
-STABLE_SECS="${SEGNO_MARK_GOOD_STABLE_SECS:-45}"
+AUTOBOOT="${SEGNO_AUTOBOOT:-/boot/autoboot.txt}"
+UPTIME="${SEGNO_UPTIME:-/proc/uptime}"
+NET="${SEGNO_NET:-/sys/class/net}"
+SYSRQ="${SEGNO_SYSRQ:-/proc/sysrq-trigger}"
+RUN="${SEGNO_RUN:-/run}"
+UP_SECS="${SEGNO_TRIAL_UP_SECS:-240}"
+DOWN_SECS="${SEGNO_TRIAL_DOWN_SECS:-240}"
 
-log() { echo "segno-mark-good: $*" >&2; }
+log() { echo "segno-trial-guard: $*" >&2; }
 
-prop() {
-    "$SYSTEMCTL" show -p "$1" --value "$UNIT" 2>/dev/null || true
+# Seconds since the boot. The wall clock jumps when the time is set.
+now() {
+    read -r up _ < "$UPTIME" || up=0
+    echo "${up%%.*}"
 }
 
-# The word after $2 in the status text $1, or nothing.
-status_field() {
-    key=$2
-    value=
-    set -f
-    # shellcheck disable=SC2086 # split the status text into words on purpose
-    set -- $1
-    set +f
-    while [ $# -ge 2 ]; do
-        if [ "$1" = "$key" ]; then
-            value=$2
-            break
-        fi
-        shift
+committed() {
+    booted=$("$FDTGET" "$FDT" /chosen/bootloader partition 2>/dev/null) || return 1
+    primary=$(sed -n '/^\[all\]/,/^\[tryboot\]/s/^boot_partition=//p' "$AUTOBOOT" 2>/dev/null)
+    [ -n "$primary" ] && [ "$booted" = "$primary" ]
+}
+
+wifi_up() {
+    for dir in "$NET"/*; do
+        [ -e "$dir/phy80211" ] || continue
+        dev=${dir##*/}
+        [ "$(cat "$dir/carrier" 2>/dev/null)" = 1 ] || continue
+        [ -n "$("$IP" -4 -o addr show dev "$dev" 2>/dev/null)" ] || continue
+        router=$("$IP" -4 route show default dev "$dev" 2>/dev/null |
+            sed -n 's/^default via \([0-9.]*\).*/\1/p' | head -n 1)
+        [ -n "$router" ] || continue
+        "$PING" -c 1 -W 2 -I "$dev" "$router" >/dev/null 2>&1 && return 0
     done
-    printf '%s' "$value"
-}
-
-is_count() {
-    case "$1" in
-        '' | *[!0-9]*) return 1 ;;
-    esac
-    return 0
-}
-
-is_trial_boot() {
-    flag=$("$FDTGET" "$FDT" /chosen/bootloader tryboot 2>/dev/null) || return 1
-    [ "$(printf '%s' "$flag" | tr -d '[:space:]')" = 1 ]
-}
-
-refuse() {
-    log "$*; leaving the slot uncommitted"
-    if is_trial_boot; then
-        log "trial boot: rebooting into the committed slot"
-        "$SYSTEMCTL" reboot
-    fi
-    exit 1
-}
-
-waited=0
-while ! "$SYSTEMCTL" is-active --quiet "$UNIT"; do
-    if [ "$waited" -ge "$WAIT_SECS" ]; then
-        refuse "$UNIT never became ready within ${WAIT_SECS}s"
-    fi
-    sleep 2
-    waited=$((waited + 2))
-done
-
-pid_before=$(prop MainPID)
-restarts_before=$(prop NRestarts)
-status_before=$(prop StatusText)
-sleep "$STABLE_SECS"
-
-if ! "$SYSTEMCTL" is-active --quiet "$UNIT"; then
-    refuse "$UNIT stopped during the health window"
-fi
-
-pid_after=$(prop MainPID)
-restarts_after=$(prop NRestarts)
-status_after=$(prop StatusText)
-
-if [ "$pid_before" != "$pid_after" ]; then
-    refuse "$UNIT restarted during the health window (MainPID $pid_before -> $pid_after)"
-fi
-if [ "$restarts_before" != "$restarts_after" ]; then
-    refuse "$UNIT restarted during the health window (NRestarts $restarts_before -> $restarts_after)"
-fi
-
-alive_before=$(status_field "$status_before" alive)
-alive_after=$(status_field "$status_after" alive)
-if ! is_count "$alive_before" || ! is_count "$alive_after" ||
-    [ "$alive_after" -le "$alive_before" ]; then
-    refuse "the app's heartbeat did not advance ('$status_before' -> '$status_after')"
-fi
-
-# A readout plugged in or pulled out during the window counts in only one
-# sample, and proves nothing either way.
-readout_before=$(status_field "$status_before" readout)
-readout_after=$(status_field "$status_after" readout)
-if is_count "$readout_before" && is_count "$readout_after" &&
-    [ "$readout_after" -le "$readout_before" ]; then
-    refuse "the readout stopped answering ('$status_before' -> '$status_after')"
-fi
-
-# Both samples: an Apply (stop, then reopen) or a reconnect passes through
-# "refused" for a moment, and a moment must not throw a good build away. A
-# stalled callback is audio that does not run either.
-audio_down() {
-    case "$(status_field "$1" audio)" in
-        refused | stalled) return 0 ;;
-    esac
     return 1
 }
-if audio_down "$status_before" && audio_down "$status_after"; then
-    refuse "the audio engine is not running, or its callback is stalled ('$status_before' -> '$status_after')"
-fi
 
-if ! "$RAUC" status mark-good booted; then
-    log "rauc refused to mark the booted slot good; not rebooting"
+# A driver that locks up the kernel's network code hangs whoever asks about an
+# interface, and nothing can end that process. So the question is asked by a
+# process of its own, which gets 15 s; while one hangs, the answer is no.
+asking=
+ask() {
+    if [ -z "$asking" ] || ! kill -0 "$asking" 2>/dev/null; then
+        rm -f "$RUN/segno-trial-wifi"
+        (wifi_up && : > "$RUN/segno-trial-wifi") &
+        asking=$!
+    fi
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        kill -0 "$asking" 2>/dev/null || break
+        "$SLEEP" 1
+    done
+    kill -0 "$asking" 2>/dev/null && return 1
+    [ -e "$RUN/segno-trial-wifi" ]
+}
+
+back() {
+    log "$*: restarting into the committed slot"
+    "$SYSTEMCTL" reboot
+    # A driver that hangs can hold the orderly restart up.
+    "$SLEEP" 120
+    # Without stopping services. Not --force twice: that leaves out systemd's
+    # watchdog, which covers a hang in this phase.
+    log "still here: restarting without stopping services"
+    "$SYSTEMCTL" reboot --force
+    "$SLEEP" 120
+    # The kernel resets the board at once and asks no driver.
+    log "still here: resetting the board"
+    echo b > "$SYSRQ"
     exit 1
+}
+
+if committed; then
+    log "this slot is committed: nothing to guard"
+    exit 0
 fi
-log "booted slot committed after ${STABLE_SECS}s of a healthy $UNIT ($status_after)"
+log "trial boot, which is never committed: any restart goes back"
+
+# A guard that systemd had to start again does not know whether Wi-Fi was up,
+# so it counts as never up, from now on.
+start=$(now)
+last=$start
+seen=0
+while :; do
+    t=$(now)
+    if ask; then
+        [ "$seen" = 1 ] || log "Wi-Fi is up, ${t}s after the boot"
+        [ "$((t - last))" -gt 30 ] && [ "$seen" = 1 ] && log "Wi-Fi is back after $((t - last))s"
+        seen=1
+        last=$t
+    elif [ "$seen" = 0 ]; then
+        # From the boot; for a guard started late, from its own start.
+        [ "$start" -lt 120 ] && from=0 || from=$start
+        [ "$((t - from))" -ge "$UP_SECS" ] && back "no Wi-Fi ${t}s after the boot"
+    elif [ "$((t - last))" -ge "$DOWN_SECS" ]; then
+        back "Wi-Fi has been gone for $((t - last))s"
+    fi
+    "$SLEEP" 5
+done

@@ -1,20 +1,19 @@
+# TRIAL IMAGE ONLY: see /usr/bin/segno-mark-good, which never commits here.
 [Unit]
-Description=Segno: commit the booted slot once the app proves healthy
-Wants=segno.service
-# Not After=segno.service: segno.service is Type=notify, so that ordering would
-# hold this gate until the app's start job ended, and a build that never draws
-# would roll back after TimeoutStartSec plus the gate's own wait (about six
-# minutes) instead of after the gate's wait. The script waits for is-active
-# itself.
-ConditionPathExists=/usr/bin/rauc
+Description=Segno: trial image, goes back to the committed slot without Wi-Fi
+# Started early and without waiting for Segno, NetworkManager or the adapter:
+# what must not hang is what it waits for. /boot is where it reads which slot
+# is committed.
+After=boot.mount
+StartLimitIntervalSec=0
 
 [Service]
-# Type=exec, not oneshot: the script deliberately sits through a health window,
-# and a oneshot would hold multi-user.target unreached for its whole duration.
-# Here the unit counts as started the moment it execs, and a refusal to mark
-# still surfaces as a failed unit in the journal.
 Type=exec
 ExecStart=/usr/bin/segno-mark-good
+# Exits with 0 only on a committed slot.
+Restart=on-failure
+RestartSec=5
+OOMScoreAdjust=-1000
 
 [Install]
 WantedBy=multi-user.target
