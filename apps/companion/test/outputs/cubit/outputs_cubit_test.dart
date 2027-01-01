@@ -1,0 +1,162 @@
+import 'package:bloc_test/bloc_test.dart';
+import 'package:companion/outputs/outputs.dart';
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../sounds/sounds_console.dart';
+import '../routing.dart';
+
+void main() {
+  group(OutputsCubit, () {
+    late SoundsConsole console;
+
+    setUp(() => console = SoundsConsole());
+
+    OutputsCubit build() => OutputsCubit(console: console);
+
+    test('has nothing while the console says nothing of its outputs', () {
+      final cubit = build();
+      addTearDown(cubit.close);
+
+      expect(cubit.state, const OutputsState());
+    });
+
+    test('has every source with its name and the track of its colour', () {
+      console.route(
+        plays: const {
+          'input:0': [0, 1],
+          'click': [],
+        },
+      );
+      final cubit = build();
+      addTearDown(cubit.close);
+
+      final OutputsState(:outputs, :sources) = cubit.state;
+      expect(outputs, twoOutputs);
+      expect(sources, hasLength(12));
+      expect(
+        sources.first,
+        // It records to the third track.
+        const OutputSource(
+          source: PlaySource.input(0),
+          plays: [0, 1],
+          name: 'Vocal mic',
+          plugged: InputSource.mic,
+          track: 2,
+        ),
+      );
+      expect(
+        sources[1],
+        const OutputSource(
+          source: PlaySource.input(1),
+          plays: [0],
+          name: 'Guitar',
+          plugged: InputSource.guitar,
+        ),
+      );
+      expect(
+        cubit.state.find(const PlaySource.track(3)),
+        const OutputSource(
+          source: PlaySource.track(3),
+          plays: [0],
+          name: 'Track 4',
+          track: 3,
+        ),
+      );
+      expect(
+        sources.last,
+        const OutputSource(source: PlaySource.click(), plays: []),
+      );
+    });
+
+    blocTest<OutputsCubit, OutputsState>(
+      'follows a route, a name and a track that an input records to',
+      setUp: () => console.route(),
+      build: build,
+      act: (cubit) async {
+        await pumpEventQueue();
+        console
+          ..route(
+            plays: const {
+              'input:1': [1],
+            },
+          )
+          ..input(1, name: 'Bass')
+          ..rigTrack(5, inputs: [1]);
+      },
+      verify: (cubit) => expect(
+        cubit.state.find(const PlaySource.input(1)),
+        const OutputSource(
+          source: PlaySource.input(1),
+          plays: [1],
+          name: 'Bass',
+          plugged: InputSource.mic,
+          track: 5,
+        ),
+      ),
+    );
+
+    blocTest<OutputsCubit, OutputsState>(
+      'forgets what the console no longer has',
+      setUp: () => console.route(),
+      build: build,
+      act: (cubit) async {
+        await pumpEventQueue();
+        console.say(
+          StateKeys.routing,
+          const RoutingInfo(outputs: [], plays: {'track:0': []}),
+        );
+      },
+      verify: (cubit) {
+        expect(cubit.state.outputs, isEmpty);
+        expect(cubit.state.sources.single.source, const PlaySource.track(0));
+      },
+    );
+
+    blocTest<OutputsCubit, OutputsState>(
+      'leaves out a source that it does not know or that has no name yet',
+      setUp: () => console.say(
+        StateKeys.routing,
+        const RoutingInfo(
+          outputs: twoOutputs,
+          plays: {
+            'input:9': [0],
+            'hologram': [0],
+            'click': [0],
+          },
+        ),
+      ),
+      build: build,
+      verify: (cubit) =>
+          expect(cubit.state.sources.single.source, const PlaySource.click()),
+    );
+
+    blocTest<OutputsCubit, OutputsState>(
+      'lets a source play in an output or no longer, with a way back',
+      setUp: () => console.route(),
+      build: build,
+      act: (cubit) => cubit
+        ..switchPlays(const PlaySource.track(2), twoOutputs.last)
+        ..switchPlays(const PlaySource.backing(), twoOutputs.first),
+      verify: (_) => expect(console.edits, const [
+        (
+          to: SetPlaysIn(source: 'track:2', output: 1, on: true),
+          back: SetPlaysIn(source: 'track:2', output: 1, on: false),
+        ),
+        (
+          to: SetPlaysIn(source: 'backing', output: 0, on: false),
+          back: SetPlaysIn(source: 'backing', output: 0, on: true),
+        ),
+      ]),
+    );
+
+    blocTest<OutputsCubit, OutputsState>(
+      'sends nothing for a source that is gone',
+      setUp: () => console.route(),
+      build: build,
+      act: (cubit) =>
+          cubit.switchPlays(const PlaySource.input(7), twoOutputs.first),
+      verify: (_) => expect(console.edits, isEmpty),
+    );
+  });
+}

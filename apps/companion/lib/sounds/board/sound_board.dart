@@ -1,4 +1,6 @@
+import 'package:companion/common/input_picture.dart';
 import 'package:companion/l10n/l10n.dart';
+import 'package:companion/outputs/outputs.dart';
 import 'package:companion/pedals/board/board_glow.dart';
 import 'package:companion/pedals/board/board_speaker.dart';
 import 'package:companion/pedals/board/main_knob.dart';
@@ -74,15 +76,23 @@ class const _Board({
   required final ValueChanged<PedalInfo>? onAllKnobs,
   super.key,
 }) extends StatelessWidget {
+  /// Over the outputs, under the pan.
+  static const double _overOutputs = 4;
+
   @override
   Widget build(BuildContext context) {
     final color = state.colorOf(state.spot, context.colors);
+    final hasOutputs = context.select<OutputsCubit, bool>(
+      (cubit) => cubit.state.outputs.isNotEmpty,
+    );
     final sizes = SpeakerSizes.of(
       context,
       boardHeight: size.height,
-      below: state.input == null
-          ? 0
-          : RecordsTo.heightOf(context, tracks: state.tracks.length),
+      below:
+          (hasOutputs ? PlaysInButton.heightOf(context) + _overOutputs : 0) +
+          (state.input == null
+              ? 0
+              : RecordsTo.heightOf(context, tracks: state.tracks.length)),
     );
     final shown = state.inputs[state.shownInput];
     return PedalBoard(
@@ -90,7 +100,12 @@ class const _Board({
       pedals: state.cable.pedals,
       sourceIcon: shown?.source.icon ?? CompanionIcons.loop,
       sourceName: shown?.name ?? context.l10n.soundsLoop,
-      speaker: _Speaker(sizes: sizes, color: color),
+      speaker: _Speaker(
+        sizes: sizes,
+        color: color,
+        spot: state.spot!,
+        hasOutputs: hasOutputs,
+      ),
       speakerSizes: sizes,
       color: color,
       isRunning: state.isPlaying,
@@ -105,21 +120,34 @@ class const _Board({
   }
 }
 
-/// The speaker of the chosen one, with the tracks that an input records to.
+/// The speaker of the chosen one, with the outputs it plays in and the tracks
+/// that an input records to.
 class const _Speaker({
   required final SpeakerSizes sizes,
   required final Color color,
+  required final BoardPlace spot,
+  required final bool hasOutputs,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final isInput = context.select<SoundsCubit, bool>(
-      (cubit) => cubit.state.spot?.stage == BoardStage.input,
-    );
+    final isInput = spot.stage == BoardStage.input;
     return BoardSpeaker(
       sizes: sizes,
       level: _Level(sizes: sizes, color: color, isInput: isInput),
       pan: _Pan(color: color),
-      below: isInput ? RecordsTo(color: color) : null,
+      below: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (hasOutputs) ...[
+            const SizedBox(height: _Board._overOutputs),
+            SizedBox(
+              height: PlaysInButton.heightOf(context),
+              child: PlaysInButton(source: spot.source),
+            ),
+          ],
+          if (isInput) Expanded(child: RecordsTo(color: color)),
+        ],
+      ),
     );
   }
 }
