@@ -176,15 +176,37 @@ void main() {
       expect(rig.notices, isEmpty);
     });
 
-    test('refuse a tap that the session was replaced under', () async {
-      final rig = await CompanionRig.boot(outputs: 4);
-      final first = rig.route('track:0', 1, on: true);
-      final second = rig.route('track:1', 1, on: true);
-      rig.runtime.fxPersistence.reserveSessionLoad();
-      await first;
+    test('take every tap made while a controller writes', () async {
+      final rig = await CompanionRig.boot(outputs: 6);
+      final work = Completer<void>();
+      unawaited(rig.runtime.mix.runExclusive(() => work.future));
 
-      expect(await second, _refused(CommandReason.sessionBusy));
-      rig.runtime.fxPersistence.cancelSessionLoad();
+      final taps = [
+        rig.route('track:0', 1, on: true),
+        rig.route('track:0', 2, on: true),
+      ];
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      work.complete();
+
+      expect(await Future.wait(taps), everyElement(_done));
+      expect(rig.playsOf('track:0'), [0, 1, 2]);
+    });
+
+    test('refuse a tap once a session starts to load', () async {
+      final rig = await CompanionRig.boot(outputs: 4);
+      final taps = [
+        rig.route('input:0', 1, on: true),
+        rig.route('track:1', 1, on: true),
+      ];
+      addTearDown(rig.runtime.fxPersistence.cancelSessionLoad);
+      rig.runtime.fxPersistence.reserveSessionLoad();
+
+      expect(
+        await Future.wait(taps),
+        everyElement(_refused(CommandReason.sessionBusy)),
+      );
+      expect(rig.looper.monitorMode(0), MonitorMode.off);
+      expect(rig.looper.monitorOutput(0), 3);
       expect(rig.playsOf('track:1'), [0]);
     });
 
@@ -223,6 +245,24 @@ void main() {
       expect(rig.playsOf('input:0'), isEmpty);
       expect(rig.input(0).heard, InputHeard.auto);
     });
+
+    for (final (before, since) in [
+      (MonitorMode.off, MonitorMode.auto),
+      (MonitorMode.on, MonitorMode.off),
+    ]) {
+      test('keep $since that somebody else set after $before', () async {
+        final rig = await CompanionRig.boot(outputs: 4);
+        rig.looper.setMonitorInputMode(input: 0, mode: before);
+        final answer = await rig.route('input:0', 1, on: true);
+        rig.looper.setMonitorInputMode(input: 0, mode: since);
+
+        expect(
+          await rig.run(UndoEdit(answer.undo!)),
+          _refused(CommandReason.notFound),
+        );
+        expect(rig.looper.monitorMode(0), since);
+      });
+    }
 
     test('hear both inputs of a pair', () async {
       final rig = await CompanionRig.boot(outputs: 4);

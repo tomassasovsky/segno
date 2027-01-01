@@ -255,20 +255,16 @@ class RoutingArea extends BridgeArea {
     required String deviceId,
   }) async {
     final members = _looper.lastState.inputSetup.membersOf(source.index!);
-    final after = monitorRoutes(
-      {for (final member in members) member: _looper.monitorMode(member)},
-      mask,
-      hear: hear,
-    );
+    final heard = {
+      for (final member in members) member: _looper.monitorMode(member),
+    };
+    final after = monitorRoutes(heard, mask, hear: hear);
     final before = (
       masks: {
         for (final member in after.masks.keys)
           member: _looper.monitorOutput(member),
       },
-      modes: {
-        for (final member in after.modes.keys)
-          member: _looper.monitorMode(member),
-      },
+      modes: {for (final member in after.modes.keys) member: heard[member]!},
     );
     final revision = _looper.sessionRevision;
     final saved = await _applyInputs(after);
@@ -282,7 +278,7 @@ class RoutingArea extends BridgeArea {
             after.masks.entries.every(
               (each) => _looper.monitorOutput(each.key) == each.value,
             ) &&
-            after.modes.entries.every(
+            {...heard, ...after.modes}.entries.every(
               (each) => _looper.monitorMode(each.key) == each.value,
             ),
         back: () => _applyInputs(before),
