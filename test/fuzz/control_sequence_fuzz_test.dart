@@ -575,36 +575,41 @@ void main() {
       });
     });
 
-    test('Undo of a Clear leaves a track that was stopped then stopped '
-        '(nightly seed 113196435)', () {
-      _inHarness((h, fa) {
-        h
-          ..run(const [_Tap(PedalButton.recPlay)], fa) // record t0
-          ..pumpLoop(fa)
-          ..run(const [_Tap(PedalButton.recPlay)], fa)
-          ..settle(fa)
-          ..run(const [_Bloc('record', 1)], fa)
-          ..pumpLoop(fa)
-          ..run(const [_Bloc('record', 1)], fa)
-          ..settle(fa)
-          ..run(const [_Bloc('stop', 0)], fa)
-          ..settle(fa)
-          ..run(const [_Bloc('clear', 1)], fa)
-          ..settle(fa);
-        final pre = h.looper;
-        expect(pre.isPlaying, isFalse);
+    for (final (name, presses) in [
+      ('before it', const [_Bloc('stop', 0), _Bloc('clear', 1)]),
+      ('after it', const [_Bloc('clear', 1), _Bloc('stop', 0)]),
+    ]) {
+      test('Undo of a Clear leaves a track stopped that was stopped $name '
+          '(nightly seed 113196435)', () {
+        _inHarness((h, fa) {
+          h
+            ..run(const [_Tap(PedalButton.recPlay)], fa) // record t0
+            ..pumpLoop(fa)
+            ..run(const [_Tap(PedalButton.recPlay)], fa)
+            ..settle(fa)
+            ..run(const [_Bloc('record', 1)], fa)
+            ..pumpLoop(fa)
+            ..run(const [_Bloc('record', 1)], fa)
+            ..settle(fa)
+            ..run([presses.first], fa)
+            ..settle(fa)
+            ..run([presses.last], fa)
+            ..settle(fa);
+          final pre = h.looper;
+          expect(pre.isPlaying, isFalse);
 
-        h
-          ..run(const [_Bloc('undo', 1)], fa)
-          ..settle(fa);
-        expect(h.looper.tracks[0].state, TrackState.stopped);
-        expect(h.looper.tracks[1].state, TrackState.playing);
-        final moved = LooperTransition(pre: pre, post: h.looper);
-        for (final rule in controlTransitionRules) {
-          expect(rule.check(moved), isNull, reason: rule.name);
-        }
+          h
+            ..run(const [_Bloc('undo', 1)], fa)
+            ..settle(fa);
+          expect(h.looper.tracks[0].state, TrackState.stopped);
+          expect(h.looper.tracks[1].state, TrackState.playing);
+          final moved = LooperTransition(pre: pre, post: h.looper);
+          for (final rule in controlTransitionRules) {
+            expect(rule.check(moved), isNull, reason: rule.name);
+          }
+        });
       });
-    });
+    }
 
     test('playing anything while parked unparks the loop with mutes '
         'preserved', () {

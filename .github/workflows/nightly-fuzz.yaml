@@ -29,8 +29,13 @@ on:
         required: false
         type: string
 
+# A new push replaces a pull request's run. Every other run has a group of its
+# own, so none is dropped.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: >-
+    ${{ github.workflow }}-${{
+    github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

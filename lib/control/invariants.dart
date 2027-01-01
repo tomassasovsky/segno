@@ -541,8 +541,9 @@ final List<ControlTransitionRule> controlTransitionRules = [
   // record punch-ins, plain plays, and redo-from-empty resurrection. Song is
   // the exception: it plays one section at a time (#1077). Band resumes its
   // rhythm tracks but not its sections (#1323), so a Band section is not held
-  // to the rule. Undo of a Clear starts nothing either: it puts the track back
-  // as the Clear found it, beside tracks that were stopped then (SEG-338).
+  // to the rule. Undo of a Clear starts nothing either: it puts that one track
+  // back as the Clear found it, and leaves the tracks alone that are stopped,
+  // before the Clear or since (SEG-338).
   ControlTransitionRule('unpark-on-start', (t) {
     if (t.post.transport.looperMode == LooperMode.song) return null;
     if (!_transportHeld(t.pre)) return null;
