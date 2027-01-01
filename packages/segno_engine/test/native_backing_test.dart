@@ -117,6 +117,45 @@ void main() {
       audio.dispose();
     });
 
+    test('adapts to an exact length off the calling isolate', () async {
+      var runs = 0;
+      final decoder = NativeAudioDecoder(
+        runner: <R>(R Function() work) {
+          runs++;
+          return Isolate.run(work);
+        },
+      );
+      final source = await decoder.decode(
+        writeWav('adapt.wav', 48000),
+        sampleRate: 48000,
+      );
+
+      final adapted = await decoder.adapt(source, frames: 40001);
+
+      expect(runs, 2);
+      expect(adapted.frames, 40001);
+      expect(adapted.sampleRate, 48000);
+      expect(adapted.copySamples(), hasLength(80002));
+      expect(source.isOwned, isTrue);
+      expect(source.copySamples()[0], left(0));
+      adapted.dispose();
+      await expectLater(
+        decoder.adapt(source, frames: 0),
+        throwsA(
+          isA<EngineException>().having(
+            (e) => e.result,
+            'result',
+            EngineResult.invalid,
+          ),
+        ),
+      );
+      source.dispose();
+      await expectLater(
+        decoder.adapt(source, frames: 100),
+        throwsA(isA<EngineException>()),
+      );
+    });
+
     test('probes without keeping samples', () async {
       final probe = await NativeAudioDecoder().probe(
         writeWav('d.wav', 1000),

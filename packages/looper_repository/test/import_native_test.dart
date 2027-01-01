@@ -189,6 +189,55 @@ void main() {
       }
     });
 
+    test('adapted, is its bars long at the tempo that was set', () async {
+      for (final mode in le.LooperMode.values) {
+        use(mode);
+        engine
+          ..setTempo(96)
+          ..pump(frames: 0);
+
+        expect(
+          await load(bar, timing: const AdaptTiming(bars: 1)),
+          equals(const TrackImportLanded()),
+          reason: '$mode',
+        );
+
+        // Four beats at 96 BPM, and the tempo stays the player's.
+        expect(engine.exportTrackLane(1, 0), hasLength(120000));
+        expect(engine.snapshot().tempoBpm, equals(96));
+        expect(engine.snapshot().tempoSource, equals(le.TempoSource.manual));
+        await repository.applySession(const SessionRig());
+      }
+    });
+
+    test('adapted, falls on the beats of the loop it joins', () async {
+      const loop = 2 * 84210; // two bars near 114 BPM
+      for (final (mode, length) in [
+        (le.LooperMode.multi, loop),
+        (le.LooperMode.sync, loop ~/ 2),
+      ]) {
+        use(mode);
+        engine
+          ..setTempo(114)
+          ..importTrack(0, Float32List(loop)..fillRange(0, loop, 0.25))
+          ..commitSession(loop, loopBeats: 8)
+          ..pump(frames: 0);
+
+        expect(
+          await load(bar, timing: const AdaptTiming(bars: 1)),
+          equals(const TrackImportLanded()),
+          reason: '$mode',
+        );
+
+        final take = engine.exportTrackLane(1, 0);
+        expect(take, hasLength(length));
+        // The file ends with its bar: what follows in Multi is silence.
+        expect(take[loop ~/ 2 - 2000].abs(), greaterThan(0.1));
+        expect(take.skip(loop ~/ 2).where((s) => s != 0), isEmpty);
+        await repository.applySession(const SessionRig());
+      }
+    });
+
     test('in Sync is counted from the take that is left', () async {
       use(le.LooperMode.sync);
       engine

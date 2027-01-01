@@ -8,6 +8,10 @@ extension _Import on LooperRepository {
   /// The tempos the engine's grid runs at.
   static const ({double max, double min}) _tempoRange = (min: 30, max: 300);
 
+  /// How far a file may be stretched, as its new length over its own. Further
+  /// out a drum groove smears.
+  static const ({double max, double min}) _stretchRange = (min: 0.5, max: 2);
+
   TrackImportCheck _checkImport(
     EngineSnapshot s,
     TrackImportFile file,
@@ -23,8 +27,19 @@ extension _Import on LooperRepository {
     if (s.clockSync.state != engine.ClockState.internal) {
       return refused(TrackImportRefusal.externalClock);
     }
-    final frames = file.framesAt(s.sampleRate);
+    var frames = file.framesAt(s.sampleRate);
     final alone = _definesLoop(s, track);
+    if (timing case AdaptTiming(:final bars)) {
+      if (s.tempoSource.toRepo == TempoSource.none) {
+        return refused(TrackImportRefusal.noTempo);
+      }
+      final adapted = _barFrames(s, bars, alone: alone);
+      final stretch = adapted / frames;
+      if (!(stretch >= _stretchRange.min && stretch <= _stretchRange.max)) {
+        return refused(TrackImportRefusal.tooFar);
+      }
+      frames = adapted;
+    }
     if (timing case FileTempoTiming(:final bars)) {
       final bpm = file.bpmFor(bars, beatsPerBar: s.tsNum);
       if (bpm < _tempoRange.min || bpm > _tempoRange.max) {
@@ -61,6 +76,32 @@ extension _Import on LooperRepository {
     if (span > limit) return refused(TrackImportRefusal.overMaximum);
     return TrackImportCheck.fits(frames: span, seconds: span / s.sampleRate);
   }
+
+  /// How long [bars] bars are: counted in the loop's own beats where there is
+  /// one, so that whole loops come out exact, and at the tempo otherwise.
+  int _barFrames(EngineSnapshot s, int bars, {required bool alone}) {
+    final mode = s.looperMode.toRepo;
+    final beats = bars * s.tsNum;
+    final shared = mode != LooperMode.free && mode != LooperMode.song;
+    return !alone && shared && s.loopBeats > 0
+        ? (beats * s.masterLengthFrames / s.loopBeats).round()
+        : (beats * 60 * s.sampleRate / s.tempoBpm).round();
+  }
+
+  /// The length [timing] stretches a file to, for a take of [span] frames on
+  /// [track]; null when it leaves the file as it is.
+  int? _adaptedFrames(
+    EngineSnapshot s,
+    TrackImportTiming timing, {
+    required int track,
+    required int span,
+  }) => switch (timing) {
+    AdaptTiming(:final bars) => math.min(
+      _barFrames(s, bars, alone: _definesLoop(s, track)),
+      span,
+    ),
+    _ => null,
+  };
 
   /// Whether a take of [span] frames stands beside the one the others are
   /// counted from in Sync and Band: 1/2, 1, 2 or 4 of it. That is the primary
@@ -113,15 +154,27 @@ extension _Import on LooperRepository {
     final rig = _engine.snapshot();
     final first = _checkImport(rig, file, timing, track: track);
     if (first.refusal case final refusal?) return TrackImportRefused(refusal);
-    final DecodedAudio audio;
+    int? adapted(EngineSnapshot s, TrackImportCheck check) =>
+        _adaptedFrames(s, timing, track: track, span: check.frames);
+    final stretched = adapted(rig, first);
+    DecodedAudio audio;
     try {
       audio = await decoder.decode(
         file.path,
         sampleRate: rig.sampleRate,
-        maxFrames: file.framesAt(rig.sampleRate) > first.frames
+        maxFrames:
+            stretched == null && file.framesAt(rig.sampleRate) > first.frames
             ? first.frames
             : 0,
       );
+      if (stretched != null) {
+        final source = audio;
+        try {
+          audio = await decoder.adapt(source, frames: stretched);
+        } finally {
+          source.dispose();
+        }
+      }
     } on EngineException catch (error) {
       return TrackImportFailed(error.result.toRepo);
     }
@@ -135,8 +188,11 @@ extension _Import on LooperRepository {
         _bounceTracks = const {};
         return TrackImportRefused(refusal);
       }
-      // Another session's tracks are not the ones the player chose from.
-      if (session != _sessionRevision || now.sampleRate != audio.sampleRate) {
+      // Another session's tracks are not the ones the player chose from, and
+      // a file stretched to another tempo does not fit this one.
+      if (session != _sessionRevision ||
+          now.sampleRate != audio.sampleRate ||
+          adapted(now, check) != stretched) {
         _bounceTracks = const {};
         return const TrackImportFailed(EngineResult.tracksChanged);
       }
