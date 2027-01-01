@@ -15027,9 +15027,9 @@
     "@companionAllowHelp": {
         "description": "Under the switch that lets phones and tablets connect."
     },
-    "companionExplain": "A paired phone or tablet can change the mix, the effects and the session, and copy your recordings. The code keeps other people’s phones out. It does not hide what is sent, so use a network you trust.",
+    "companionExplain": "A paired phone or tablet can change the mix, the effects and the session, and copy your recordings. The code keeps other people’s phones out, and everything sent is encrypted.",
     "@companionExplain": {
-        "description": "What letting phones and tablets connect does, and what the code does not protect."
+        "description": "What letting phones and tablets connect does, and how it is protected."
     },
     "companionStarting": "Starting…",
     "@companionStarting": {

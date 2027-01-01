@@ -8375,7 +8375,8 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
           index >= LE_FX_MAX) {
         break;
       }
-      le_plog_push(e, frame, *cmd);
+      le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_FX,
+          .fx = {input, LE_PLOG_LANE_INPUT, index, cmd->fx.type}});
       le_monitor_input* m = &e->monitors[input];
       store_i32(&m->a_fx_type[index], cmd->fx.type);
       le_fx_slot_forget(m->fx_meta, index);
@@ -8387,9 +8388,10 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       const int32_t input = cmd->fxcount.channel;
       int32_t count = cmd->fxcount.count;
       if (input < 0 || input >= LE_MAX_MONITORED_INPUTS) break;
-      le_plog_push(e, frame, *cmd);
       if (count < 0) count = 0;
       if (count > LE_FX_MAX) count = LE_FX_MAX;
+      le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_FX_COUNT,
+          .fxcount = {input, LE_PLOG_LANE_INPUT, count, count}});
       store_i32(&e->monitors[input].a_fx_count, count);
       /* A chain set up entry by entry has no split: a take records all of
        * it (#1741); a recipe carries one. */
@@ -8629,6 +8631,10 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       }
       memset(e->perf.lane_fx_logged, 0, sizeof(e->perf.lane_fx_logged));
       e->perf.track_fx_logged = 0;
+      e->perf.input_fx_logged = 0;
+      memset(e->perf.input_gain, 0, sizeof(e->perf.input_gain));
+      e->perf.input_open = e->perf.input_runs = 0;
+      e->perf.gate_step = le_gate_step_size(e->sample_rate);
       e->perf.armed = 1;
       atomic_store_explicit(&e->a_perf_armed, 1, memory_order_release);
       le_heard_perf_armed(e); /* #1713: every lane's source is logged again */
@@ -8664,6 +8670,18 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         (void)le_fx_tempo_tick(e, e->fx_clock_base, frame,
                          mode == LE_LOOPER_MODE_FREE ||
                              mode == LE_LOOPER_MODE_SONG);
+      }
+      /* The level and the place of each captured input at capture frame 0
+       * (version 31); every change logs again. */
+      for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
+        if (!(e->perf.input_mask & (UINT64_C(1) << c))) continue;
+        const le_monitor_input* m = &e->monitors[c];
+        le_plog_push(e, frame, (le_command){
+            .code = LE_CMD_SET_MONITOR_INPUT_VOLUME,
+            .arg_i = c, .arg_f = load_f32(&m->a_vol_bits)});
+        le_plog_push(e, frame, (le_command){
+            .code = LE_CMD_SET_MONITOR_INPUT_PAN,
+            .lanef = {c, 0, load_f32(&m->a_pan_bits)}});
       }
       for (int t = 0; t < e->track_count; ++t) {
         le_fade_log(e, t, frame);
@@ -9191,6 +9209,73 @@ static inline void perf_tap_monitor_frame(le_engine* e, int input, float l,
   const float s[2] = {l, r};
   if (!le_audio_ring_push_frame(&e->perf.monitor_ring[input], s, 2)) {
     perf_note_drop(e);
+  }
+}
+
+/* Logs how input [c] is heard from [frame] on (LE_PLOG_INPUT_HEARD). Returns 0
+ * when the ring is full: what the log says stays as it was, so the next frame
+ * tries again. */
+static int perf_log_input(le_engine* e, uint64_t frame, int c, int flags,
+                          float gain) {
+  const uint32_t drops =
+      atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed);
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_INPUT_HEARD,
+      .input_log = {(uint8_t)c, (uint8_t)flags, 0, gain}});
+  return atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed) ==
+         drops;
+}
+
+/* The gain of input [c] on the next frame, as the log has it. */
+static inline float perf_next_input_gain(const le_engine* e, int c) {
+  return le_gate_step(e->perf.input_gain[c],
+                      (e->perf.input_open >> c) & 1u ? 1.0f : 0.0f,
+                      e->perf.gate_step);
+}
+
+/* Notes the [gain] a captured input is heard at on this frame, and logs it
+ * where it leaves what the log says. */
+static inline void perf_log_input_gain(le_engine* e, int c, float gain) {
+  const uint64_t bit = UINT64_C(1) << c;
+  const float was = e->perf.input_gain[c];
+  if (gain != perf_next_input_gain(e, c)) {
+    const int open = gain > was || (gain == was && gain > 0.0f);
+    const int runs = (e->perf.input_runs & bit) != 0u;
+    if (!perf_log_input(e, e->perf.tap_frame, c,
+                        (runs ? LE_PLOG_INPUT_RUNS : 0) |
+                            (open ? LE_PLOG_INPUT_OPEN : 0),
+                        gain)) {
+      return;
+    }
+    e->perf.input_open = open ? e->perf.input_open | bit
+                              : e->perf.input_open & ~bit;
+  }
+  e->perf.input_gain[c] = gain;
+}
+
+/* Logs the captured inputs whose chain starts or stops running this block: a
+ * monitored one, or one that a take records (le_heard_add_jobs). An input
+ * without effects counts as well, for a render that gives it some. Once the
+ * block's jobs are known, before one runs. */
+static void perf_log_input_runs(le_engine* e, const int* mon_on,
+                                const int* mon_mut, uint64_t frame) {
+  for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
+    const uint64_t bit = UINT64_C(1) << c;
+    if (!(e->perf.input_mask & bit)) continue;
+    const int monitored = mon_on[c] && !mon_mut[c];
+    const int runs = monitored || (e->heard_inputs & bit) != 0u;
+    if (runs == ((e->perf.input_runs & bit) != 0u)) continue;
+    int flags = (e->perf.input_open & bit) ? LE_PLOG_INPUT_OPEN : 0;
+    if (runs) {
+      flags |= LE_PLOG_INPUT_RUNS;
+      /* These two put a chain that starts at bypass: le_heard_add_jobs, and
+       * le_live_inputs for an input that the engine opens. */
+      if (!monitored || (e->live.governed & e->live.open & bit)) {
+        flags |= LE_PLOG_INPUT_RESTARTED;
+      }
+    }
+    if (perf_log_input(e, frame, c, flags, perf_next_input_gain(e, c))) {
+      e->perf.input_runs ^= bit;
+    }
   }
 }
 
@@ -10257,7 +10342,8 @@ static inline LE_AUDIO_HOT_AT(12) void snapshot_monitor_fx(
     int32_t mon_fx_type[][LE_FX_MAX],
     float mon_fx_params[][LE_FX_MAX][LE_FX_PARAMS],
     int32_t mon_fx_enabled[][LE_FX_MAX], int* mon_has_fx, float* mon_gl,
-    float* mon_gr) {
+    float* mon_gr, uint64_t log_frame) {
+  const int log = e->perf.armed;
   /* The tuner's temporary mute ORs into the player's persistent one, so the
    * whole monitor path below treats it as a mute without either flag
    * changing the other (#1229). */
@@ -10283,12 +10369,23 @@ static inline LE_AUDIO_HOT_AT(12) void snapshot_monitor_fx(
     const int32_t chain_on = load_i32(&m->a_fx_chain_enabled);
     for (int s = 0; s < n; ++s) {
       const int32_t ty = load_i32(&m->a_fx_type[s]);
+      const int same_type = mon_fx_type[c][s] == ty;
       mon_fx_type[c][s] = ty;
       if (ty != LE_FX_NONE) mon_has_fx[c] = 1;
       mon_fx_enabled[c][s] = chain_on && load_i32(&m->a_fx_enabled[s]);
       const int32_t w = le_fx_param_width(ty); /* see snapshot_lane_fx */
+      float base[LE_FX_PARAMS];
+      if (log && !same_type) le_fx_defaults(ty, base);
       for (int p = 0; p < w; ++p) {
-        mon_fx_params[c][s][p] = load_f32(&m->a_fx_param[s][p]);
+        const float v = load_f32(&m->a_fx_param[s][p]);
+        if (log && (same_type ? mon_fx_params[c][s][p] : base[p]) != v) {
+          le_plog_push(e, log_frame,
+                       (le_command){.code = LE_PLOG_SET_LANE_FX_PARAM,
+                                    .fx = {c, LE_PLOG_LANE_INPUT,
+                                           LE_PLOG_FX_PARAM_PACK(s, p),
+                                           (int32_t)f32_to_bits(v)}});
+        }
+        mon_fx_params[c][s][p] = v;
       }
     }
     /* A rack runs even when every entry is LE_FX_NONE (snapshot_lane_fx). */
@@ -11194,7 +11291,10 @@ static inline void mix_monitors_frame(
     const int captured =
         e->perf.armed && (e->perf.input_mask & (UINT64_C(1) << c)) != 0;
     if (!mon_on[c] || mon_mut[c]) {
-      if (captured) perf_tap_monitor_frame(e, c, 0.0f, 0.0f);
+      if (captured) {
+        perf_log_input_gain(e, c, 0.0f);
+        perf_tap_monitor_frame(e, c, 0.0f, 0.0f);
+      }
       continue;
     }
     float ml, mr;
@@ -11217,7 +11317,10 @@ static inline void mix_monitors_frame(
       ml *= e->live.gate[c][i];
       mr *= e->live.gate[c][i];
     }
-    if (captured) perf_tap_monitor_frame(e, c, ml, mr);
+    if (captured) {
+      perf_log_input_gain(e, c, shared ? e->live.gate[c][i] : 1.0f);
+      perf_tap_monitor_frame(e, c, ml, mr);
+    }
     const uint32_t routed = mon_out[c] & out_enabled;
     if (routed) {
       const float ma = fabsf(ml) > fabsf(mr) ? fabsf(ml) : fabsf(mr);
@@ -14797,7 +14900,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   int* const mon_has_fx = snap->mon_has;
   snapshot_monitor_fx(e, ch_in, excluded, mon_on, mon_out, mon_vol, mon_mut,
                       mon_fx_count, mon_fx_type, mon_fx_params, mon_fx_enabled,
-                      mon_has_fx, mon_gl, mon_gr);
+                      mon_has_fx, mon_gl, mon_gr, perf_frame_base);
 
   /* Structural output gate, read once per block (a mid-block toggle applies from
    * the next block — RT-safe, no mid-buffer artifact). Intersected into every
@@ -14895,6 +14998,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   const int heard_block = le_heard_block_begin(
       e, tc, lane_n, par, in, ch_in, excluded, mon_has_fx, mon_fx_count,
       perf_frame_base, frames);
+  if (e->perf.armed) perf_log_input_runs(e, mon_on, mon_mut, perf_frame_base);
   par->in = in;
   par->ch_in = ch_in;
   par->sr = sr;

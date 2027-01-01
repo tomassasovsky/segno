@@ -1,4 +1,8 @@
+import 'dart:async';
+
+import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/takes/cubit/send_cubit.dart';
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:edit_repository/edit_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,7 +45,8 @@ void main() {
 
     Future<void> send(SendCubit cubit, [MixdownKind? kind]) async {
       if (kind != null) cubit.choose(kind);
-      await cubit.send();
+      // It goes on until everything it needs is here.
+      unawaited(cubit.send());
       await pumpEventQueue();
     }
 
@@ -123,6 +128,165 @@ void main() {
           expect(cubit.state.isBusy, isFalse);
         });
       }
+    });
+
+    group('an edit with changed pedals', () {
+      const chains = {
+        'track:1': [EditPedal('delay', on: false)],
+      };
+      final edit = asPlayed(drawnFiles()).setPedals(1, chains);
+
+      TakeBoard boardWith(RemadeNames? sound) => TakeBoard(
+        board: const BoardInfo(sound: BoardSound(changed: false), runs: []),
+        knobs: const KnobsInfo({}),
+        sound: sound,
+      );
+
+      setUp(() {
+        takes
+          ..keep([localTake('a', files: TakeFiles.everyTrack)])
+          ..board = boardWith(const RemadeNames(played: 'new', unmuted: 'un'));
+      });
+
+      SendCubit build({TakeEdit? of}) => SendCubit(
+        takeId: 'a',
+        name: 'Paper Lanterns',
+        at: null,
+        console: console,
+        takes: takes,
+        edits: edits,
+        screen: ScreenRepository(screen: screen),
+        edit: of ?? edit,
+      );
+
+      const writing = SendState(step: SendStep.writing, isThere: true);
+      SendState failed(SendTrouble trouble) =>
+          SendState(trouble: trouble, isThere: true);
+
+      blocTest<SendCubit, SendState>(
+        'gets the sound that is not here first, and says how far all of it is',
+        build: build,
+        act: (cubit) async {
+          await send(cubit);
+          expect(edits.written, isEmpty);
+          takes.fetches.single
+            ..at(RemadeStep.recording, total: 2)
+            ..at(RemadeStep.coming, here: 1, total: 2)
+            ..at(RemadeStep.whole, here: 2, total: 2);
+          await pumpEventQueue();
+          edits.writing!.add(const Mixdown(progress: .5));
+          await pumpEventQueue();
+        },
+        expect: () => const [
+          writing,
+          SendState(step: SendStep.writing, isThere: true, isWaiting: true),
+          SendState(step: SendStep.writing, isThere: true, progress: .25),
+          SendState(step: SendStep.writing, isThere: true, progress: .5),
+          SendState(step: SendStep.writing, isThere: true, progress: .75),
+        ],
+        verify: (_) {
+          expect(takes.calls, contains('changePedals track:1'));
+          final fetch = takes.fetches.single;
+          expect((fetch.track, fetch.name), ('track:1', 'new'));
+          final written = edits.written.single.edit;
+          expect(written.tracks[1].pedals?.sound?.played, 'new');
+        },
+      );
+
+      blocTest<SendCubit, SendState>(
+        'needs nothing for a track that nobody hears',
+        build: () => build(of: edit.mixTrack(1, muted: true)),
+        act: send,
+        expect: () => const [writing],
+        verify: (_) {
+          expect(takes.fetches, isEmpty);
+          expect(edits.written, hasLength(1));
+        },
+      );
+
+      blocTest<SendCubit, SendState>(
+        'needs nothing when it sounds as it was played',
+        setUp: () => takes.board = boardWith(null),
+        build: build,
+        act: send,
+        expect: () => const [writing],
+        verify: (_) {
+          expect(takes.fetches, isEmpty);
+          expect(edits.written.single.edit.tracks[1].pedals, isNull);
+        },
+      );
+
+      for (final (step, trouble) in [
+        (RemadeStep.notConnected, SendTrouble.pedalsNeedConsole),
+        (RemadeStep.failed, SendTrouble.pedalsFailed),
+        (RemadeStep.unknown, SendTrouble.pedalsFailed),
+        (RemadeStep.noRoomOnConsole, SendTrouble.pedalsConsoleSpace),
+        (RemadeStep.noRoomHere, SendTrouble.noRoom),
+      ]) {
+        blocTest<SendCubit, SendState>(
+          'is not sent when its sound ends as ${step.name}',
+          build: build,
+          act: (cubit) async {
+            await send(cubit);
+            takes.fetches.single.at(step);
+            await pumpEventQueue();
+          },
+          expect: () => [writing, failed(trouble)],
+          verify: (_) => expect(edits.written, isEmpty),
+        );
+      }
+
+      for (final (why, change, trouble) in [
+        (
+          'there is no console',
+          () => console.access = null,
+          SendTrouble.pedalsNeedConsole,
+        ),
+        (
+          'the console does not answer',
+          () => takes.board = null,
+          SendTrouble.pedalsNeedConsole,
+        ),
+        (
+          'the console refuses the pedals',
+          () => takes.isRefused = true,
+          SendTrouble.pedalsFailed,
+        ),
+      ]) {
+        blocTest<SendCubit, SendState>(
+          'is not sent when $why',
+          setUp: change,
+          build: build,
+          act: send,
+          expect: () => [writing, failed(trouble)],
+          verify: (_) => expect(edits.written, isEmpty),
+        );
+      }
+
+      blocTest<SendCubit, SendState>(
+        'is not sent when a sound went away before it was written',
+        setUp: () => takes.board = boardWith(null),
+        build: build,
+        act: (cubit) async {
+          await send(cubit);
+          edits.writing!.addError(const MissingSoundException([]));
+          await pumpEventQueue();
+        },
+        expect: () => [writing, failed(SendTrouble.pedalsFailed)],
+      );
+
+      test('stops the sound when the player changes their mind', () async {
+        final cubit = build();
+        await pumpEventQueue();
+        var isOver = false;
+        unawaited(cubit.send().then((_) => isOver = true));
+        await pumpEventQueue();
+        await cubit.close();
+        await pumpEventQueue();
+        expect(takes.fetches.single.isStopped, isTrue);
+        expect(isOver, isTrue);
+        expect(edits.written, isEmpty);
+      });
     });
 
     test(

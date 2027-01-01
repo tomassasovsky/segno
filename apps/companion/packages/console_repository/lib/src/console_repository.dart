@@ -201,7 +201,8 @@ class ConsoleRepository {
   /// nothing here. A console whose id is in [ConsoleState.known] needs no code.
   ///
   /// Throws: a [LinkException] when no console answers there.
-  Future<HelloReply> hello(ConsoleAddress address) => _client.hello(address);
+  Future<FromConsole<HelloReply>> hello(ConsoleAddress address) =>
+      _client.hello(address);
 
   /// Reads the consoles this device knows, and links with the one it used last.
   /// The app calls it once, at its start.
@@ -230,8 +231,8 @@ class ConsoleRepository {
   }
 
   /// Pairs with the console at [address], which shows [code], and links with
-  /// it. The console lists this device as [deviceName], of which it takes
-  /// [kMaxDeviceNameLength] characters.
+  /// it, unless another one was chosen meanwhile. The console lists this device
+  /// as [deviceName], of which it takes [kMaxDeviceNameLength] characters.
   ///
   /// Throws: a [LinkException] when the console refuses or is not there, a
   /// [TokenStoreException] when this device can keep no id for itself. One that
@@ -242,7 +243,11 @@ class ConsoleRepository {
     required String code,
     required String deviceName,
   }) async {
-    final PairAccepted(:consoleId, :consoleName, :token) = await _client.pair(
+    final before = _target;
+    final (
+      :consoleId,
+      reply: PairAccepted(:consoleName, :token),
+    ) = await _client.pair(
       address,
       code: code,
       deviceName: _shortened(deviceName),
@@ -256,6 +261,11 @@ class ConsoleRepository {
       name: consoleName,
       address: address,
     );
+    final chosen = _target;
+    if (chosen != null && chosen != before && chosen.address != address) {
+      _known.add(console);
+      return _stay();
+    }
     _known.use(console);
     _choose(_Target(address, id: consoleId), console: console);
   }
@@ -398,17 +408,22 @@ class ConsoleRepository {
     _retry?.cancel();
     final current = ++_try;
     try {
-      final hello = await _meet(target, isOver: () => current != _try);
-      if (hello == null || current != _try) return;
-      if (hello.protocol != kCompanionProtocolVersion) {
-        return _stopOtherVersion(hello.protocol);
+      final met = await _meet(target, isOver: () => current != _try);
+      if (met == null || current != _try) return;
+      final (:consoleId, :reply) = met;
+      if (reply.protocol != kCompanionProtocolVersion) {
+        return _stopOtherVersion(reply.protocol);
       }
       // Asked for anew each time: it is not kept anywhere else.
-      final token = target.isPretend ? '' : await _known.token(hello.consoleId);
+      final token = target.isPretend ? '' : await _known.token(consoleId);
       if (current != _try) return;
       _unread = 0;
       if (token == null) return _stopForgotten();
-      final access = ConsoleAccess(address: target.address, token: token);
+      final access = ConsoleAccess(
+        address: target.address,
+        consoleId: consoleId,
+        token: token,
+      );
       _access = access;
       final link = await _client.open(
         access,
@@ -453,20 +468,20 @@ class ConsoleRepository {
   /// another one's. Null when [isOver] while it asked.
   ///
   /// Throws: a [NoConsole] when it is nowhere.
-  Future<HelloReply?> _meet(
+  Future<FromConsole<HelloReply>?> _meet(
     _Target target, {
     required bool Function() isOver,
   }) async {
     for (final address in {..._sightings.difference(_others), target.address}) {
-      final HelloReply hello;
+      final FromConsole<HelloReply> met;
       try {
-        hello = await _client.hello(address);
+        met = await _client.hello(address);
       } on LinkException {
         if (isOver()) return null;
         continue;
       }
       if (isOver()) return null;
-      final id = hello.consoleId;
+      final (consoleId: id, :reply) = met;
       final isMeant =
           target.id == null ||
           target.id == id ||
@@ -483,9 +498,9 @@ class ConsoleRepository {
         _forgetValues();
       }
       _stay(
-        about: KnownConsole(id: id, name: hello.consoleName, address: address),
+        about: KnownConsole(id: id, name: reply.consoleName, address: address),
       );
-      return hello;
+      return met;
     }
     throw const NoConsole();
   }
@@ -671,7 +686,7 @@ class ConsoleRepository {
     _commands.linked();
     final target = _target!;
     final console = KnownConsole(
-      id: welcome.consoleId,
+      id: target.id!,
       name: welcome.consoleName,
       address: target.address,
     );
@@ -700,7 +715,7 @@ class _Target {
   /// Where it answered last.
   ConsoleAddress address;
 
-  /// Its id, or null until it said it.
+  /// Its id, or null until it answered.
   String? id;
 
   /// Whether another console that this device knows is as good, when that one

@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:edit_repository/edit_repository.dart';
+import 'package:take_player_client/take_player_client.dart';
+import 'package:take_player_client/testing.dart';
 
 import 'grid.dart';
 import 'takes.dart';
@@ -92,4 +96,127 @@ extension RemadeChange on TakeEdit {
 
     return (wet: write(lane.files.single), dry: write(lane.dry!));
   }
+}
+
+/// A player of the files that are there. It remembers every voice, also those
+/// of files that were closed since.
+class DiskPlayer extends FakeTakePlayer {
+  final List<({PlayerSource source, VoicePlan plan})> planned = [];
+  final List<Duration> changes = [];
+
+  /// The files whose voices were not over when they were closed.
+  final List<String> closedEarly = [];
+
+  /// The files that open when they are completed.
+  final Map<String, Completer<void>> waits = {};
+
+  // As with the real one, a file takes a moment to close, and does not open in
+  // that.
+  final Set<String> _closing = {};
+  Duration _now = Duration.zero;
+
+  /// Lets the clock run from [from] to [to] as a screen draws, with time for
+  /// files to open.
+  Future<void> run(int from, int to) async {
+    for (var frame = from; frame <= to; frame += gridRate ~/ 60) {
+      moveTo(timeOf(frame));
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  @override
+  void moveTo(Duration position) {
+    _now = position;
+    super.moveTo(position);
+  }
+
+  @override
+  Future<PlayerSource> load(String path) async {
+    await waits[path]?.future;
+    if (_closing.contains(path) ||
+        !File(path).existsSync() ||
+        File(path).lengthSync() < 44) {
+      throw TakePlayerException(path);
+    }
+    open.add(path);
+    return PlayerSource(path: path, length: timeOf(Wav.recorded(path).frames));
+  }
+
+  @override
+  void schedule(PlayerSource source, VoicePlan plan) {
+    super.schedule(source, plan);
+    // One of a closed file is not heard.
+    if (open.contains(source.path)) planned.add((source: source, plan: plan));
+  }
+
+  @override
+  void endAt(Duration at) {
+    super.endAt(at);
+    changes.add(at);
+    planned.removeWhere((voice) => voice.plan.at >= at);
+  }
+
+  @override
+  Future<void> close(PlayerSource source) async {
+    for (final voice in planned.where((voice) => voice.source == source)) {
+      final VoicePlan(:at, :length) = voice.plan;
+      final change = changes.where((change) => change > at).firstOrNull;
+      final end = at + length;
+      final over = change == null ? end : change + timeOf(gridRate ~/ 50);
+      if (_now < end && _now < over) closedEarly.add(source.path);
+    }
+    _closing.add(source.path);
+    await super.close(source);
+    await Future<void>.delayed(Duration.zero);
+    _closing.remove(source.path);
+  }
+
+  /// The first [length] frames of what was heard, left and right in turn.
+  List<double> heard(int length) =>
+      heardOf(planned, length: length, changes: changes);
+}
+
+Duration timeOf(int frame) =>
+    Duration(microseconds: frame * Duration.microsecondsPerSecond ~/ gridRate);
+
+int frameOf(Duration time) =>
+    (time.inMicroseconds * gridRate / Duration.microsecondsPerSecond).round();
+
+/// The first [length] frames of what [voices] sound together, left and right in
+/// turn. At each of [changes] those before it fade in 20 ms.
+List<double> heardOf(
+  Iterable<({PlayerSource source, VoicePlan plan})> voices, {
+  required int length,
+  List<Duration> changes = const [],
+}) {
+  const fade = gridRate ~/ 50;
+  final files = <String, Wav>{};
+  final heard = List<double>.filled(length * 2, 0);
+  for (final (:source, :plan) in voices) {
+    final Wav(:channels, :samples) = files[source.path] ??= Wav.recorded(
+      source.path,
+    );
+    final far = math.cos(plan.pan.abs() * math.pi / 2);
+    final run = EditRun(
+      at: frameOf(plan.at),
+      from: frameOf(plan.from),
+      length: frameOf(plan.length),
+      levels: [
+        for (final level in plan.levels)
+          (at: frameOf(level.at), gain: level.gain),
+      ],
+    );
+    final change = changes.where((at) => at > plan.at).firstOrNull;
+    final end = change == null ? length + fade : frameOf(change);
+    for (var frame = 0; frame < run.length; frame++) {
+      final at = run.at + frame;
+      if (at >= length || at >= end + fade) break;
+      final gain = run.gainAt(frame) * (at < end ? 1 : 1 - (at - end) / fade);
+      final sample = (run.from + frame) * channels;
+      heard[at * 2] += samples[sample] * gain * (plan.pan > 0 ? far : 1);
+      heard[at * 2 + 1] +=
+          samples[sample + channels - 1] * gain * (plan.pan < 0 ? far : 1);
+    }
+  }
+  return heard;
 }

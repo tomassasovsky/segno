@@ -165,6 +165,12 @@ class EditRepository {
   Future<void> change(TakeEdit edit, {EditLoop? loop, bool click = false}) =>
       _playback.change(edit, loop: loop, click: click);
 
+  /// Goes on with the pieces of remade sounds that are here now, without a gap:
+  /// after one came. It does nothing while nothing plays.
+  ///
+  /// Throws: an [EditSourceException] as [change] does.
+  Future<void> piecesChanged() => _playback.piecesChanged();
+
   /// Stops playing.
   Future<void> stop() => _playback.stop();
 

@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:companion/edit/cubit/edit_cubit.dart';
+import 'package:companion/edit/pedals/edit_pedals.dart';
+import 'package:companion/edit/pedals/track_boards.dart';
+import 'package:companion/edit/pedals/view/coming_ring.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:edit_repository/edit_repository.dart';
@@ -31,7 +34,7 @@ class const TrackRows({
   /// How high a row gets when there are few.
   final double tallest = 110,
   super.key,
-}) extends StatelessWidget {
+}) extends StatefulWidget {
   /// Between two rows.
   static const double gap = 5;
 
@@ -47,11 +50,50 @@ class const TrackRows({
       context.scale(context.isWide ? 142 : 80);
 
   @override
+  State<TrackRows> createState() => _TrackRowsState();
+}
+
+class _TrackRowsState extends State<TrackRows> {
+  final ScrollController _scroll = ScrollController();
+
+  /// Where a row is, and how much of them all shows.
+  double _rowHeight = 0;
+  double _head = 0;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Keeps the picked track in sight once its dock has its height.
+  void _keepInSight(int track) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients) return;
+        final position = _scroll.position;
+        final top = _head + track * (_rowHeight + TrackRows.gap);
+        final bottom = top + TrackRows.gap + _rowHeight;
+        final offset = position.pixels;
+        if (bottom > offset + position.viewportDimension) {
+          _scroll.jumpTo(
+            (bottom - position.viewportDimension).clamp(
+              0,
+              position.maxScrollExtent,
+            ),
+          );
+        } else if (top < offset) {
+          _scroll.jumpTo(top);
+        }
+      });
+
+  @override
   Widget build(BuildContext context) {
+    const gap = TrackRows.gap;
+    final TrackRows(:corner, :builder, :tallest) = widget;
     final edit = context.select<EditCubit, TakeEdit>(
       (cubit) => (cubit.state as EditReady).edit,
     );
-    final head = headHeight(context);
+    final head = _head = TrackRows.headHeight(context);
     final count = edit.tracks.length;
     final least = context.isWide
         ? math.max<double>(
@@ -59,48 +101,65 @@ class const TrackRows({
             MediaQuery.textScalerOf(context).scale(context.scale(36)),
           )
         : 44.0;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final rowHeight = ((constraints.maxHeight - head) / count - gap).clamp(
-          least,
-          math.max<double>(tallest, least),
-        );
-        return SingleChildScrollView(
-          child: SizedBox(
-            height: head + count * (rowHeight + gap),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: labelWidth(context),
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      right: context.scale(context.isWide ? 10 : 4),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(height: head, child: corner),
-                        for (var track = 0; track < count; track++)
-                          Padding(
-                            padding: const EdgeInsets.only(top: gap),
-                            child: SizedBox(
-                              height: rowHeight,
-                              child: _TrackLabel(track: track),
+    return BlocListener<EditCubit, EditState>(
+      listenWhen: (before, now) => _pickOf(before) != _pickOf(now),
+      listener: (context, state) {
+        if (_pickOf(state)?.$1 case final track?) _keepInSight(track);
+      },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final rowHeight = _rowHeight =
+              ((constraints.maxHeight - head) / count - gap).clamp(
+                least,
+                math.max<double>(tallest, least),
+              );
+          return SingleChildScrollView(
+            controller: _scroll,
+            child: SizedBox(
+              height: head + count * (rowHeight + gap),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: TrackRows.labelWidth(context),
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        right: context.scale(context.isWide ? 10 : 4),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(height: head, child: corner),
+                          for (var track = 0; track < count; track++)
+                            Padding(
+                              padding: const EdgeInsets.only(top: gap),
+                              child: SizedBox(
+                                height: rowHeight,
+                                child: _TrackLabel(track: track),
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                Expanded(child: builder(context, rowHeight)),
-              ],
+                  Expanded(child: builder(context, rowHeight)),
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
+
+  /// The picked track, and whether its pedals show.
+  static (int, bool)? _pickOf(EditState state) => switch (state) {
+    EditReady(pick: TrackPick(:final track), :final isPedalsOpen) => (
+      track,
+      isPedalsOpen,
+    ),
+    _ => null,
+  };
 }
 
 class const _TrackLabel({required final int track}) extends StatelessWidget {
@@ -109,26 +168,42 @@ class const _TrackLabel({required final int track}) extends StatelessWidget {
     final l10n = context.l10n;
     final scale = context.scale;
     final colors = context.colors;
-    final (edit, isPicked) = context.select<EditCubit, (TakeEdit, bool)>((
-      cubit,
-    ) {
-      final EditReady(:edit, :pick) = cubit.state as EditReady;
-      return (edit, pick is TrackPick && pick.track == track);
-    });
+    final (edit, isPicked, isChanged, coming) = context
+        .select<EditCubit, (TakeEdit, bool, bool, ComingSound?)>((cubit) {
+          final EditReady(:edit, :pick, :pedals) = cubit.state as EditReady;
+          return (
+            edit,
+            pick is TrackPick && pick.track == track,
+            pedals.known.isChanged(edit.tracks[track]),
+            pedals.coming[track],
+          );
+        });
     final EditTrack(:name, :muted, :alone, :isLive) = edit.tracks[track];
     final color = isHeard(edit, track)
         ? trackColor(context, edit, track)
         : colors.noTrack;
-    final caption = muted
+    final ink = isPicked ? colors.onInk : color;
+    final mixed = muted
         ? l10n.trackMuted
         : alone
         ? l10n.editAlone
-        : isLive
-        ? l10n.editTrackLive
-        : l10n.editTrackLoop;
+        : null;
+    final sounds = coming != null
+        ? coming.isWaiting
+              ? l10n.editPedalsWaiting
+              : l10n.editPedalsSoon
+        : isChanged
+        ? l10n.editPedalsChanged
+        : null;
+    final caption =
+        mixed ?? sounds ?? (isLive ? l10n.editTrackLive : l10n.editTrackLoop);
     return CompanionTap(
       onTap: () => context.read<EditCubit>().tapTrack(track),
-      label: '$name, $caption',
+      // There is room to show one of them only.
+      label: [
+        name,
+        if (mixed != null) ...[mixed, ?sounds] else caption,
+      ].join(', '),
       selected: isPicked,
       radius: scale(10),
       ground: isPicked ? color : Colors.transparent,
@@ -141,15 +216,33 @@ class const _TrackLabel({required final int track}) extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.type.button.copyWith(
-                height: 1.15,
-                fontSize: context.isWide ? null : scale(14),
-                color: isPicked ? colors.onInk : color,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.type.button.copyWith(
+                      height: 1.15,
+                      fontSize: context.isWide ? null : scale(14),
+                      color: ink,
+                    ),
+                  ),
+                ),
+                if (coming != null)
+                  ComingRing(
+                    progress: coming.isWaiting ? null : coming.progress,
+                    color: ink,
+                  )
+                else if (isChanged)
+                  CompanionIcon(
+                    CompanionIcons.sounds,
+                    size: scale(17),
+                    color: ink,
+                    stroke: 2.2,
+                  ),
+              ],
             ),
             if (context.isWide)
               Text(

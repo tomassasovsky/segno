@@ -144,8 +144,14 @@ void main() {
       tempDir.deleteSync(recursive: true);
     });
 
-    Future<void> settle() =>
-        Future<void>.delayed(const Duration(milliseconds: 20));
+    /// Lets the repository finish its work with files. It goes to the disk
+    /// itself, so that a busy machine makes both wait.
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+        await tempDir.list().drain<void>();
+      }
+    }
 
     /// Writes a finished take of 6000 frames, recorded at [minute] past eight.
     Future<CaptureSummary> take(int minute) async {

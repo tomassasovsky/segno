@@ -14,6 +14,7 @@ import '../helpers/take_console.dart';
 
 const _access = ConsoleAccess(
   address: ConsoleAddress('segno.local', 7346),
+  consoleId: 'console-1',
   token: 'secret-token',
 );
 

@@ -13,7 +13,11 @@ dependencies:
     path: ../companion_protocol
   crypto: ^3.0.8
   equatable: ^3.0.0
+  raw_socket_adapter:
+    path: ../raw_socket_adapter
 
 dev_dependencies:
+  pairing_crypto:
+    path: ../pairing_crypto
   test: ^1.25.0
   very_good_analysis: ^11.0.0

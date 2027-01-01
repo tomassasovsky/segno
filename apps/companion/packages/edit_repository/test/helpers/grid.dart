@@ -21,11 +21,13 @@ EditCell cellAt(
 /// An edit of a take that begins with its first loop.
 ///
 /// Each of [rows] is a looper track, with a letter for each column it sounds in
-/// and a dot for each of the others. Each of [live] is an input. The parts are
+/// and a dot for each of the others. Each of [live] is an input, which the
+/// console can make again when [areRemade]. The parts are
 /// the letters in [parts], neighbours of one letter together.
 TakeEdit gridEdit(
   List<String> rows, {
   List<String> live = const [],
+  bool areRemade = false,
   String? parts,
 }) {
   final all = [...rows, ...live];
@@ -54,6 +56,7 @@ TakeEdit gridEdit(
         EditTrack(
           name: 'Track ${index + 1}',
           channel: index < rows.length ? index : null,
+          input: areRemade && index >= rows.length ? index - rows.length : null,
           lanes: [
             EditLane(
               files: ['stems/wet/track$index-lane0.wav'],

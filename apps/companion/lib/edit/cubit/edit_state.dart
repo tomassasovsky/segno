@@ -44,6 +44,12 @@ final class const EditReady({
   /// The pictures of the tracks, as they are drawn one after the other.
   final Map<EditPictureKey, TrackPicture> pictures = const {},
 
+  /// The pedals of the tracks.
+  final EditPedals pedals = const EditPedals(),
+
+  /// Whether the dock of a track shows its pedals.
+  final bool isPedalsOpen = false,
+
   /// The sound that is on its way from the console.
   final DryFetch? fetch,
 
@@ -88,6 +94,19 @@ final class const EditReady({
     return pictureOf(square)?.isSilentIn(from, from + column.length) ?? false;
   }
 
+  /// Whether [square] still sounds through the pedals from before.
+  bool isComing(EditSquare square) {
+    final coming = pedals.coming[square.track];
+    if (coming == null) return false;
+    final EditColumn(:cells, :length) = edit.columns[square.column];
+    final EditCell(:from, :dry) = cells[square.track];
+    final pieces = dry ? coming.unmuted : coming.played;
+    final last = (from + length - 1) ~/ edit.pieceFrames;
+    return pieces.any(
+      (piece) => piece >= from ~/ edit.pieceFrames && piece <= last,
+    );
+  }
+
   /// This state with other values. A [held], [pick], [clicked] or [fetch] that
   /// gives null takes it away.
   EditReady copyWith({
@@ -100,6 +119,8 @@ final class const EditReady({
     bool? isLooping,
     int? Function()? clicked,
     Map<EditPictureKey, TrackPicture>? pictures,
+    EditPedals? pedals,
+    bool? isPedalsOpen,
     DryFetch? Function()? fetch,
     EditNotice? notice,
   }) => EditReady(
@@ -113,6 +134,8 @@ final class const EditReady({
     isLooping: isLooping ?? this.isLooping,
     clicked: clicked == null ? this.clicked : clicked(),
     pictures: pictures ?? this.pictures,
+    pedals: pedals ?? this.pedals,
+    isPedalsOpen: isPedalsOpen ?? this.isPedalsOpen,
     fetch: fetch == null ? this.fetch : fetch(),
     notice: notice ?? this.notice,
   );
@@ -129,6 +152,8 @@ final class const EditReady({
     isLooping,
     clicked,
     pictures,
+    pedals,
+    isPedalsOpen,
     fetch,
     notice,
   ];
@@ -217,4 +242,10 @@ enum EditNoticeKind {
 
   /// This device has no room for its sound.
   drySpace,
+
+  /// The console could not make the sound of its new pedals.
+  pedalsFailed,
+
+  /// The console has no room to make it.
+  pedalsConsoleSpace,
 }

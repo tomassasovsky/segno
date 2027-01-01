@@ -75,15 +75,49 @@ made. Keep these when you change it:
 - One push of the wheel, a swipe or a key moves one whole part. Each part fits
   the screen, from 375 x 667 up. Below 620 pixels of height the parts may be
   taller, and the page scrolls freely.
+- A phone's browser bars shrink while the visitor scrolls. A part is as tall as
+  the screen without them (`100lvh`), or the next part shows below it. What sits
+  at the bottom edge adds `--b`, so the bars never cover it. Desktop browsers
+  cannot show this: check it in Safari on an iPhone, bars open and shrunk.
 - Nothing is invisible while it loads. `home.js` waits for every picture (four
-  seconds at most) before it asks for the film and Dash's hop. The film's
-  first picture is the part's background, and Dash stands still if the hop is
-  not there yet.
+  seconds at most) before it asks for the film and Dash. The film's
+  first picture is the part's background, and Dash stands still until his
+  pictures are there.
+- Dash hops in once (`dash.webp`) and then dances in a loop (`dash-dance.webp`,
+  four seconds, eight beats). The hop ends where the dance starts, and
+  `dash-still.webp` is the dance's first picture. The dance loads after the
+  film. `HOP` in `home.js` is the length of the hop. With reduced motion he
+  stands still.
+- The words of a part come in when the visitor arrives, not when it loads. Its
+  pictures are there before that.
+- A touch surface keeps sending movement for a second after the fingers leave. The
+  wheel handler in `home.js` must tell that glide from the next swipe: test
+  three swipes in a row, not one at a time. One uneven swipe must move one part
+  only, and a brush of the fingers none.
 - `nginx.conf` allows no inline script and no `style` attribute.
 - Without JavaScript, or with reduced motion, every part still reads.
 
 The captions over the film are timed in `home.js` (`LINES`, in seconds). The
 film has no sound: 35 seconds, wide (1920 x 1080) and tall (864 x 1536).
+
+A laptop or desktop screen of more than 2200 real pixels across gets both films
+in 4K (`*-4k.mp4`), and Dash and the song's first picture at about twice the size
+(`*-2x.*`), when the pictures before them came at 2 MB a second or more. Every
+other screen gets the small files. A changed film needs both sizes, with the
+same length.
+
+Sound starts only when the visitor presses something, and stops when they move
+on to another part:
+
+- `media/hear.mp4` is the console playing a whole song, one picture per frame
+  of the music. `SAID`, `START` and `DONE` in `home.js` hold its times, in
+  seconds. An upright screen shows the same film, fitted to the console.
+- `media/fx-*.mp3` are one loop, plain and through one Segno effect each. They
+  run together and only one is heard, so a press changes the sound at once.
+  Each holds the loop three times and the page repeats the middle one, so the
+  silence that a compressed file adds at its ends is never heard.
+- The music is made from library recordings that may not be handed out on
+  their own. Serve only whole mixes here, never one instrument.
 
 ## Asset versions
 

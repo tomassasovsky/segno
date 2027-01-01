@@ -6,7 +6,11 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/console_link_client.dart';
 import 'package:test/test.dart';
 
-const _access = ConsoleAccess(address: ConsoleAddress.pretend, token: 'token');
+const _access = ConsoleAccess(
+  address: ConsoleAddress.pretend,
+  consoleId: 'pretend',
+  token: 'token',
+);
 
 /// The keys of this take go through a tremolo and a reverb, and the tremolo is
 /// switched twice.

@@ -1,0 +1,27 @@
+name: pairing_crypto
+description: >-
+  What the console and the companion app need to trust each other: the
+  console's self-signed certificate, and the exchange in which both show that
+  they know the same six digits without sending them. BoringSSL does the
+  cryptography, through package:boring. Pure Dart.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  # Exact: the package is experimental and changes without notice.
+  boring: 0.6.0
+  equatable: ^3.0.0
+  ffi: ^2.1.3
+
+dev_dependencies:
+  test: ^1.25.0
+  very_good_analysis: ^11.0.0
+
+flutter:
+  # An app shows it in its open source notices. The library has BoringSSL in
+  # it, and boring's own LICENSE does not name that.
+  licenses:
+    - third_party/boringssl/LICENSE

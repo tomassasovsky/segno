@@ -25,8 +25,12 @@ extension CompanionLook on BuildContext {
   /// Makes a size of the design larger on a large screen.
   CompanionScale get scale => Theme.of(this).extension<CompanionScale>()!;
 
-  /// Whether pages show two things side by side ([kWideWidth]).
-  bool get isWide => MediaQuery.widthOf(this) >= kWideWidth;
+  /// Whether pages show two things side by side ([kWideWidth],
+  /// [kWideHeight]).
+  bool get isWide {
+    final size = MediaQuery.sizeOf(this);
+    return size.width >= kWideWidth && size.height >= kWideHeight;
+  }
 
   /// Whether this device asks for less motion.
   bool get isStill =>

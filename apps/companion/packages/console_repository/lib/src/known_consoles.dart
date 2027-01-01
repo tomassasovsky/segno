@@ -67,6 +67,16 @@ class KnownConsoles {
     _write();
   }
 
+  /// Puts [console] last.
+  void add(KnownConsole console) {
+    list = [
+      for (final other in list)
+        if (other.id != console.id) other,
+      console,
+    ];
+    _write();
+  }
+
   /// Forgets the console with [id], and its token.
   Future<void> remove(String id) async {
     list = [

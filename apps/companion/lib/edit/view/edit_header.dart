@@ -26,6 +26,9 @@ class const EditHeader({
   /// Room for all of it in one row.
   static const double _oneRow = 600;
 
+  /// Room in that row for the word on the play button too.
+  static const double _playWord = 740;
+
   /// Room for words beside the pictures.
   static const double _words = 1100;
 
@@ -90,7 +93,7 @@ class const EditHeader({
           const _UndoRedo(),
           if (context.isWide) SendButton(hasWords: hasWords),
           const _Loop(),
-          const _PlayOrStop(),
+          _PlayOrStop(hasWord: MediaQuery.widthOf(context) >= _playWord),
         ],
       ),
     );
@@ -280,7 +283,7 @@ class const _Loop() extends StatelessWidget {
   }
 }
 
-class const _PlayOrStop() extends StatelessWidget {
+class const _PlayOrStop({final bool hasWord = true}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -291,6 +294,7 @@ class const _PlayOrStop() extends StatelessWidget {
     return CompanionPlayButton(
       playing: isPlaying,
       label: isPlaying ? l10n.stop : l10n.play,
+      hasWord: hasWord,
       onPressed: () => unawaited(
         isPlaying
             ? cubit.stop()

@@ -50,8 +50,9 @@ class const MovingBoard({
   /// pedal is held.
   required final IndexedWidgetBuilder knobBuilder,
 
-  /// The pedal at `from` was put where `to` of the others stand before it.
-  required final void Function(int from, int to) onMove,
+  /// The pedal at `from` was put where `to` of the others stand before it. Null
+  /// when no finger can move one.
+  required final void Function(int from, int to)? onMove,
 
   /// The button at the end of the pedals, or null for none.
   final Widget? add,
@@ -213,7 +214,7 @@ class _MovingBoardState extends State<MovingBoard>
 
   Drag? _lift(String id, Offset at) {
     // One at a time.
-    if (_held != null) return null;
+    if (_held != null || widget.onMove == null) return null;
     _finger = at;
     _heldLeft.value = _leftOf(id);
     _grab = _board.globalToLocal(at).dx - _heldLeft.value;
@@ -275,7 +276,7 @@ class _MovingBoardState extends State<MovingBoard>
           if (id != held) id: _placeOf(id),
       }, landing: left - _rectOf(held).left);
     });
-    if (moves && to != from) widget.onMove(from, to);
+    if (moves && to != from) widget.onMove?.call(from, to);
   }
 
   void _forgetHeld() {
@@ -295,20 +296,22 @@ class _MovingBoardState extends State<MovingBoard>
   /// The same moves that the framework's own reorderable lists offer, in its
   /// words.
   Map<CustomSemanticsAction, VoidCallback> _movesOf(int index) {
+    final onMove = widget.onMove;
+    if (onMove == null) return const {};
     final words = WidgetsLocalizations.of(context);
     final last = widget.pedals.length - 1;
     return {
       if (index > 0) ...{
         CustomSemanticsAction(label: words.reorderItemToStart): () =>
-            widget.onMove(index, 0),
+            onMove(index, 0),
         CustomSemanticsAction(label: words.reorderItemLeft): () =>
-            widget.onMove(index, index - 1),
+            onMove(index, index - 1),
       },
       if (index < last) ...{
         CustomSemanticsAction(label: words.reorderItemRight): () =>
-            widget.onMove(index, index + 1),
+            onMove(index, index + 1),
         CustomSemanticsAction(label: words.reorderItemToEnd): () =>
-            widget.onMove(index, last),
+            onMove(index, last),
       },
     };
   }

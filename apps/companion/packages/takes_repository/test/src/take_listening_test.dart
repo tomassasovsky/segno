@@ -14,6 +14,7 @@ import '../helpers/take_console.dart';
 
 const _access = ConsoleAccess(
   address: ConsoleAddress('segno.local', 7346),
+  consoleId: 'console-1',
   token: 'secret-token',
 );
 
@@ -506,6 +507,7 @@ void main() {
       );
       const access = ConsoleAccess(
         address: ConsoleAddress.pretend,
+        consoleId: 'pretend',
         token: 'pretend',
       );
       await own.get(

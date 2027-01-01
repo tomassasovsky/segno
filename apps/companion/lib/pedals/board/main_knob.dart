@@ -21,7 +21,9 @@ class const MainKnob({
 
   /// What is heard through it, or null.
   required final LoopSound? sound,
-  required final ValueChanged<double> onChanged,
+
+  /// Null when nobody can turn it.
+  required final ValueChanged<double>? onChanged,
   required final VoidCallback onEnd,
   super.key,
 }) extends StatelessWidget {

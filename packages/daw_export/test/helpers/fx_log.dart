@@ -122,6 +122,16 @@ abstract final class FxLog {
     return _entry(frame, 313, b);
   }
 
+  /// `LE_PLOG_INPUT_HEARD`: whether input [input] is heard from [frame] on.
+  static RawLogEntry inputHeard(int frame, int input, {required bool open}) =>
+      _entry(
+        frame,
+        338,
+        ByteData(16)
+          ..setUint8(0, input)
+          ..setUint8(1, open ? 1 | 4 : 0),
+      );
+
   /// An entry of a code no chain reads (`LE_CMD_SET_VOLUME`).
   static RawLogEntry other(int frame) => _entry(frame, 7, _fx(0, 0, 0, 0));
 

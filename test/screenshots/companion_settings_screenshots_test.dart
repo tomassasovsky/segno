@@ -40,6 +40,7 @@ void main() {
     SetupOpensAs opensAs = SetupOpensAs.fullScreen,
     bool enabled = true,
     bool largeText = false,
+    bool explained = false,
     List<CompanionDevice> devices = const [],
     List<String> connected = const [],
   }) async {
@@ -57,6 +58,12 @@ void main() {
     );
     unawaited(page());
     await tester.pumpAndSettle();
+    if (explained) {
+      await tester.tap(
+        find.byKey(const Key('explain_Let phones and tablets connect')),
+      );
+      await tester.pumpAndSettle();
+    }
     connected.forEach(server.connect);
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
@@ -75,6 +82,15 @@ void main() {
 
   testWidgets('on', (tester) async {
     await shoot(tester, 'on', server: FakeCompanionServer());
+  }, skip: !rendersScreenshots);
+
+  testWidgets('explained', (tester) async {
+    await shoot(
+      tester,
+      'explained',
+      server: FakeCompanionServer(),
+      explained: true,
+    );
   }, skip: !rendersScreenshots);
 
   testWidgets('devices', (tester) async {

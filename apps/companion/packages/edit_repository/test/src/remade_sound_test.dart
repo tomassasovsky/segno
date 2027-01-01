@@ -33,8 +33,17 @@ void main() {
       expect(again.tracks[0].level, 0.5);
     });
 
-    test('setPedals does nothing for the same pedals, or to what was played '
-        'live', () {
+    test('setPedals changes what was played live when the console can make it '
+        'again', () {
+      final live = gridEdit(['XX'], live: ['XX'], areRemade: true);
+
+      final track = live.setPedals(1, chainsWith(0.1)).tracks[1];
+      expect(track.pedals, TrackPedals(chains: chainsWith(0.1)));
+      expect((track.isLive, track.place), (true, 'input:0'));
+    });
+
+    test('setPedals does nothing for the same pedals, or to a track without a '
+        'place', () {
       final named = edit.remadeAs(['first']);
 
       expect(named.setPedals(0, chainsWith(0)), named);

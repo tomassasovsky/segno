@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/edit/edit.dart';
+import 'package:companion/edit/pedals/track_boards.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:edit_repository/edit_repository.dart';
@@ -12,6 +13,7 @@ import 'package:takes_repository/takes_repository.dart';
 import '../../playing/scripted_console.dart';
 import '../../takes/drawn_files.dart' show drawnFiles;
 import '../drawn_edit.dart';
+import '../drawn_pedals.dart';
 import '../scripted_edits.dart';
 
 class _MockConsoleRepository extends Mock implements ConsoleRepository;
@@ -26,8 +28,16 @@ void main() {
       edits = ScriptedEdits(edit: drawnEdit(), pictureOf: drawnPicture);
       takes = ScriptedTakes([drawnTake()]);
       console = _MockConsoleRepository();
+      when(() => console.state).thenReturn(const ConsoleState());
+      when(() => console.states).thenAnswer((_) => const Stream.empty());
+      when(() => console.watchValue<ShelfInfo>(StateKeys.shelf))
+          .thenAnswer((_) => const Stream.empty());
       when(() => console.access).thenReturn(
-        const ConsoleAccess(address: ConsoleAddress.pretend, token: 'token'),
+        const ConsoleAccess(
+          address: ConsoleAddress.pretend,
+          consoleId: 'pretend',
+          token: 'token',
+        ),
       );
     });
 
@@ -36,6 +46,7 @@ void main() {
       takes: takes,
       edits: edits,
       console: console,
+      language: 'en',
     );
 
     EditReady ready(EditCubit cubit) => cubit.state as EditReady;
@@ -947,6 +958,222 @@ void main() {
         verify: (cubit) =>
             expect(ready(cubit).notice?.kind, EditNoticeKind.noFile),
       );
+    });
+
+    group('pedals', () {
+      final chorus = slotOf(guitar, 'Chorus');
+      final delay = slotOf(guitar, 'Delay');
+
+      setUp(() {
+        takes.boards = drawnBoards;
+        when(() => console.state)
+            .thenReturn(const ConsoleState(link: ConsoleLinkStatus.online));
+      });
+
+      TakeBoard boardOf(EditCubit cubit, [int track = guitar]) =>
+          ready(cubit).pedals.known.boardOf(ready(cubit).edit.tracks[track])!;
+
+      List<String> slots(EditCubit cubit) => [
+        for (final run in boardOf(cubit).board.runs)
+          for (final pedal in run.pedals) pedal.slot,
+      ];
+
+      PedalInfo pedalIn(EditCubit cubit, String slot) =>
+          boardOf(cubit).board.runs.single.pedals
+              .firstWhere((pedal) => pedal.slot == slot);
+
+      blocTest<EditCubit, EditState>(
+        'show for the picked track only, and stay open from track to track',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit
+            ..tapTrack(guitar)
+            ..togglePedals();
+          expect(ready(cubit).isPedalsOpen, isTrue);
+          cubit.tapTrack(bass);
+          expect(ready(cubit).isPedalsOpen, isTrue);
+          cubit.tapSquare((column: 1, track: drums));
+          expect(ready(cubit).isPedalsOpen, isFalse);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'switch for the whole track, from what the foot made of them there',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          // It is on since the first chorus.
+          cubit.switchPedal(guitar, delay, column: 4);
+          expect(boardOf(cubit).isOnAt(12 * round, delay), isFalse);
+          cubit
+            ..undo()
+            ..switchPedal(guitar, delay, column: 1);
+          expect(boardOf(cubit).isOnAt(0, delay), isTrue);
+          await pumpEventQueue();
+        },
+        verify: (cubit) {
+          expect(ready(cubit).history.canUndo, isTrue);
+          expect(edits.saved.last.tracks[guitar].pedals?.sound, isNotNull);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'turn as one step, however long the finger goes on',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          for (final setting in [.6, .7, .8]) {
+            cubit.turnKnob(guitar, chorus, 2, setting);
+          }
+          expect(edits.saved, isEmpty);
+          cubit.release();
+          await pumpEventQueue();
+          expect(
+            boardOf(cubit).knobs.pedals[chorus]!.values[2],
+            const KnobValue(.8, '80%'),
+          );
+          cubit.undo();
+        },
+        verify: (cubit) {
+          expect(ready(cubit).edit.tracks[guitar].pedals, isNull);
+          expect(ready(cubit).history.canUndo, isFalse);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'come, move and go, and are as they were played again',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.addPedal(guitar, 'Reverb');
+          expect(slots(cubit), [chorus, delay, 'added-1']);
+          cubit.movePedal(guitar, pedalIn(cubit, 'added-1'), 0);
+          expect(slots(cubit), ['added-1', chorus, delay]);
+          cubit.removePedal(guitar, chorus);
+          expect(slots(cubit), ['added-1', delay]);
+          cubit.playAsPlayed(guitar);
+          expect(slots(cubit), [chorus, delay]);
+          expect(ready(cubit).edit.tracks[guitar].pedals, isNull);
+          cubit.undo();
+          expect(slots(cubit), ['added-1', delay]);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'change nothing before the console said what they are',
+        setUp: () => takes.boards = null,
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit
+            ..switchPedal(guitar, delay, column: 0)
+            ..addPedal(guitar, 'Reverb')
+            ..removePedal(guitar, chorus)
+            ..turnKnob(guitar, chorus, 2, .9)
+            ..release();
+        },
+        verify: (cubit) {
+          expect(ready(cubit).edit, drawnEdit());
+          expect(ready(cubit).history.canUndo, isFalse);
+        },
+      );
+
+      for (final isEdited in [true, false]) {
+        blocTest<EditCubit, EditState>(
+          'of an older take get their sound, and that is '
+          '${isEdited ? 'kept in its edit' : 'no edit'}',
+          setUp: () {
+            final own = drawnBoards['track:$guitar']!;
+            takes.boards = {
+              ...drawnBoards,
+              'track:$guitar': TakeBoard(
+                board: own.board,
+                knobs: own.knobs,
+                presses: own.presses,
+                sound: const RemadeNames(played: 'old', unmuted: 'old-un'),
+              ),
+            };
+            if (isEdited) return;
+            edits = ScriptedEdits(take: drawnFiles());
+          },
+          build: build,
+          act: open,
+          verify: (cubit) {
+            final track = ready(cubit).edit.tracks
+                .firstWhere((track) => track.place == 'track:$guitar');
+            expect(track.pedals?.sound?.played, 'old');
+            expect(edits.saved, hasLength(isEdited ? 1 : 0));
+          },
+        );
+      }
+
+      blocTest<EditCubit, EditState>(
+        'sound new from where the player will play',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit
+            ..hearNext(4)
+            ..removePedal(guitar, delay);
+          await Future<void>.delayed(const Duration(milliseconds: 550));
+        },
+        verify: (_) => expect(takes.fetches.single.frame, 4 * round),
+      );
+
+      blocTest<EditCubit, EditState>(
+        'sound new piece by piece, and draw the track again when all is here',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.removePedal(guitar, delay);
+          await pumpEventQueue();
+          expect(ready(cubit).isComing((column: 0, track: guitar)), isTrue);
+          expect(ready(cubit).isComing((column: 0, track: bass)), isFalse);
+          await Future<void>.delayed(const Duration(milliseconds: 550));
+
+          var drawn = 0;
+          edits.onPicture = () async => drawn++;
+          final fetch = takes.fetches.single;
+          edits.here[fetch.name] = {0};
+          fetch.at(RemadeStep.coming, here: 1);
+          await pumpEventQueue();
+          expect(edits.pieceChanges, 1);
+          expect(ready(cubit).isComing((column: 0, track: guitar)), isFalse);
+          expect(ready(cubit).isComing((column: 12, track: guitar)), isTrue);
+          expect(drawn, 0);
+
+          edits.here[fetch.name] = {
+            for (var piece = 0; piece < 7; piece++) piece,
+          };
+          fetch.at(RemadeStep.whole, here: 7);
+          await pumpEventQueue();
+          expect(ready(cubit).pedals.coming, isEmpty);
+          expect(drawn, greaterThan(0));
+        },
+      );
+
+      for (final (step, kind) in [
+        (RemadeStep.failed, EditNoticeKind.pedalsFailed),
+        (RemadeStep.noRoomOnConsole, EditNoticeKind.pedalsConsoleSpace),
+        (RemadeStep.noRoomHere, EditNoticeKind.drySpace),
+      ]) {
+        blocTest<EditCubit, EditState>(
+          'say that a new sound does not come: ${step.name}',
+          build: build,
+          act: (cubit) async {
+            await open(cubit);
+            cubit.removePedal(guitar, delay);
+            await Future<void>.delayed(const Duration(milliseconds: 550));
+            takes.fetches.single.at(step);
+            await pumpEventQueue();
+          },
+          verify: (cubit) {
+            expect(ready(cubit).notice?.kind, kind);
+            expect(ready(cubit).notice?.track, 'Guitar');
+          },
+        );
+      }
     });
 
     blocTest<EditCubit, EditState>(

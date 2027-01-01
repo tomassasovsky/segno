@@ -2232,9 +2232,9 @@
             }
         }
     },
-    "editDryRecording": "Waits while Segno records",
-    "@editDryRecording": {
-        "description": "In place of editDryGetting"
+    "editWaitsForRecording": "Waits while Segno records",
+    "@editWaitsForRecording": {
+        "description": "A sound does not come yet, because Segno records. In place of editDryGetting, over the pedals of a track, and while an edit is sent."
     },
     "editDryNeedsConsole": "{track} was muted here. Connect to Segno to bring it in",
     "@editDryNeedsConsole": {
@@ -2263,13 +2263,67 @@
             }
         }
     },
-    "editDrySpace": "There is no room on this device for the sound of {track}",
-    "@editDrySpace": {
-        "description": "Toast",
+    "editSoundNoRoom": "There is no room on this device for the sound of {track}",
+    "@editSoundNoRoom": {
+        "description": "Toast. The sound of a muted square, or that of new pedals, does not fit on this device.",
         "placeholders": {
             "track": {
                 "type": "String"
             }
         }
+    },
+    "editPedals": "Pedals",
+    "@editPedals": {
+        "description": "The button that shows the pedals of a track in Edit."
+    },
+    "editAsPlayed": "As played",
+    "@editAsPlayed": {
+        "description": "Gives a track the pedals back that it was recorded with."
+    },
+    "editPedalsChanged": "Pedals changed",
+    "@editPedalsChanged": {
+        "description": "Under the name of a track with other pedals than it was recorded with."
+    },
+    "editPedalsWaiting": "Waiting",
+    "@editPedalsWaiting": {
+        "description": "Under the name of a track whose new sound cannot come now: Segno records, or is not connected."
+    },
+    "editPedalsSoon": "New sound soon",
+    "@editPedalsSoon": {
+        "description": "Under the name of a track while its new sound comes."
+    },
+    "editPedalsConnect": "Connect to Segno to change the pedals",
+    "@editPedalsConnect": {
+        "description": "Over the pedals of a track while there is no console."
+    },
+    "editPedalsFailed": "The new sound of {track} could not be made",
+    "@editPedalsFailed": {
+        "description": "The console could not make the sound of a track with its new pedals.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "editPedalsConsoleSpace": "There is no room on Segno for the new sound of {track}",
+    "@editPedalsConsoleSpace": {
+        "description": "The console has no room to make the sound of a track with its new pedals.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "takesSendNeedsPedals": "The new pedals need Segno. Switch it on to send this.",
+    "@takesSendNeedsPedals": {
+        "description": "An edit has changed pedals whose sound is not here, and there is no console."
+    },
+    "takesSendPedalsFailed": "Segno could not make the sound of the new pedals",
+    "@takesSendPedalsFailed": {
+        "description": "An edit has changed pedals whose sound the console could not make."
+    },
+    "takesSendPedalsSpace": "There is no room on Segno for the sound of the new pedals",
+    "@takesSendPedalsSpace": {
+        "description": "An edit has changed pedals whose sound the console has no room for."
     }
 }
