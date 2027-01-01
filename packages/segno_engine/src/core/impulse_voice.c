@@ -188,7 +188,7 @@ static int uses_old(const le_impulse* d) {
 static void steal(le_impulse* d, le_imp_voice* v);
 
 /* Takes a committed set; the voices of the one it replaces fade. */
-static void take_samples(le_impulse* d) {
+void le_impulse_take_samples(le_impulse* d) {
   if (!le_pad_samples_take(&d->samples, uses_old(d))) return;
   for (int32_t i = 0; i < LE_IMP_VOICES; ++i) {
     le_imp_voice* v = &d->voices[i];
@@ -813,7 +813,7 @@ static int32_t struck_pad(const le_impulse* d, int32_t note) {
 int32_t le_impulse_note_on(le_impulse* d, uint32_t origin, int32_t note, float velocity,
                            int chord) {
   if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
-  take_samples(d);
+  le_impulse_take_samples(d);
   /* a key already held is not struck again, whichever origin holds it */
   if (key_held(d, note)) return 0;
   if (!chord) {
@@ -1043,7 +1043,7 @@ static void render_voice(le_impulse* d, le_imp_voice* v, double* accl, double* a
 
 void le_impulse_render(le_impulse* d, float* left, float* right, int32_t frames) {
   if (d == NULL || left == NULL || right == NULL || frames <= 0) return;
-  take_samples(d);
+  le_impulse_take_samples(d);
   double accl[256], accr[256];
   int32_t done = 0;
   while (done < frames) {

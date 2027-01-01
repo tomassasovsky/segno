@@ -3542,60 +3542,97 @@ class NativeAudioEngine implements AudioEngine {
     return _setEffects(slot, null, effects);
   }
 
+  @override
+  bool instrumentSoundFits(int bytes) {
+    _checkAlive();
+    return le_engine_instrument_sound_fits(_engine, bytes) != 0;
+  }
+
+  @override
+  int instrumentEffectsBytes(List<InstrumentEffectValues> effects) {
+    _checkAlive();
+    if (effects.any((e) => !e.isComplete)) return 0;
+    return _withEffects(
+      effects,
+      (ids, values, sounds) => le_engine_instrument_effects_bytes(
+        _engine,
+        ids,
+        effects.length,
+        values,
+        sounds,
+      ),
+    );
+  }
+
+  @override
+  int instrumentRackBytes(List<InstrumentRackChain> chains) {
+    _checkAlive();
+    return chains.fold(
+      0,
+      (sum, chain) =>
+          sum +
+          le_engine_instrument_device_bytes(
+            chain.device?.id ?? LE_INST_DEVICE_NONE,
+          ) +
+          instrumentEffectsBytes(chain.effects) +
+          chain.sampleBytes,
+    );
+  }
+
   /// Hands [effects] to [slot], or to chain [chain] of the rack begun on it.
   EngineResult _setEffects(
     int slot,
     int? chain,
     List<InstrumentEffectValues> effects,
-  ) {
+  ) => EngineResult.fromCode(
+    _withEffects(
+      effects,
+      (ids, values, sounds) => chain == null
+          ? le_engine_set_instrument_effects(
+              _engine,
+              slot,
+              ids,
+              effects.length,
+              values,
+              sounds,
+            )
+          : le_engine_set_rack_chain_effects(
+              _engine,
+              slot,
+              chain,
+              ids,
+              effects.length,
+              values,
+              sounds,
+            ),
+    ),
+  );
+
+  /// What [call] returns for [effects], in native memory until it does.
+  static int _withEffects(
+    List<InstrumentEffectValues> effects,
+    int Function(Pointer<Int32>, Pointer<Float>, Pointer<le_inst_fx_sound>)
+    call,
+  ) => using((arena) {
     final values = [for (final e in effects) ...e.values];
-    final idsPtr = calloc<Int32>(effects.length + 1);
-    final valuesPtr = calloc<Float>(values.length + 1);
-    final soundsPtr = calloc<le_inst_fx_sound>(effects.length + 1);
-    try {
-      for (final (i, e) in effects.indexed) {
-        idsPtr[i] = e.effect.id;
-        if (e.sound case final sound?) {
-          final samples = calloc<Float>(sound.samples.length + 1);
-          samples.asTypedList(sound.samples.length).setAll(0, sound.samples);
-          soundsPtr[i]
-            ..samples = samples
-            ..frames = sound.frames
-            ..channels = sound.channels
-            ..sample_rate = sound.sampleRate;
-        }
+    final idsPtr = arena<Int32>(effects.length + 1);
+    final valuesPtr = arena<Float>(values.length + 1);
+    final soundsPtr = arena<le_inst_fx_sound>(effects.length + 1);
+    for (final (i, e) in effects.indexed) {
+      idsPtr[i] = e.effect.id;
+      if (e.sound case final sound?) {
+        final samples = arena<Float>(sound.samples.length + 1);
+        samples.asTypedList(sound.samples.length).setAll(0, sound.samples);
+        soundsPtr[i]
+          ..samples = samples
+          ..frames = sound.frames
+          ..channels = sound.channels
+          ..sample_rate = sound.sampleRate;
       }
-      valuesPtr.asTypedList(values.length).setAll(0, values);
-      return EngineResult.fromCode(
-        chain == null
-            ? le_engine_set_instrument_effects(
-                _engine,
-                slot,
-                idsPtr,
-                effects.length,
-                valuesPtr,
-                soundsPtr,
-              )
-            : le_engine_set_rack_chain_effects(
-                _engine,
-                slot,
-                chain,
-                idsPtr,
-                effects.length,
-                valuesPtr,
-                soundsPtr,
-              ),
-      );
-    } finally {
-      for (var i = 0; i < effects.length; i++) {
-        calloc.free(soundsPtr[i].samples);
-      }
-      calloc
-        ..free(idsPtr)
-        ..free(valuesPtr)
-        ..free(soundsPtr);
     }
-  }
+    valuesPtr.asTypedList(values.length).setAll(0, values);
+    return call(idsPtr, valuesPtr, soundsPtr);
+  });
 
   @override
   EngineResult setInstrumentEffectParams({
@@ -3686,10 +3723,18 @@ class NativeAudioEngine implements AudioEngine {
     );
     if (begun != EngineResult.ok) return begun;
     final settings = calloc<Float>(kSamplerZoneSettings);
+    // The zone each sample was copied for: the others that play it share it.
+    final copied = <_SampleKey, int>{};
     try {
-      for (final zone in zones) {
+      for (final (at, zone) in zones.indexed) {
         settings.asTypedList(kSamplerZoneSettings).setAll(0, zone.settings);
-        final added = _addSampleZone(slot, chain, zone, settings);
+        final of = copied.putIfAbsent(
+          _keyOf(zone.int16, zone.float32, zone.channels, zone.sampleRate),
+          () => at,
+        );
+        final added = of == at
+            ? _addSampleZone(slot, chain, zone, settings)
+            : _shareSampleZone(slot, chain, zone, settings, of);
         if (added != EngineResult.ok) return added;
       }
     } finally {
@@ -3748,6 +3793,42 @@ class NativeAudioEngine implements AudioEngine {
     }
   }
 
+  /// Adds [zone], which plays the sample of the zone added as number [of].
+  EngineResult _shareSampleZone(
+    int slot,
+    int chain,
+    InstrumentSampleZone zone,
+    Pointer<Float> settings,
+    int of,
+  ) => using(
+    (arena) => EngineResult.fromCode(
+      le_engine_share_instrument_sample(
+        _engine,
+        slot,
+        chain,
+        settings,
+        of,
+        _markersOf(zone.markers, arena),
+        zone.markers.length,
+        zone.warp == null ? nullptr : _warpOf(zone.warp!, arena),
+      ),
+    ),
+  );
+
+  static _SampleKey _keyOf(
+    Int16List? int16,
+    Float32List? float32,
+    int channels,
+    double rate,
+  ) => (sample: int16 ?? float32! as List<num>, channels: channels, rate: rate);
+
+  static Pointer<Int32> _markersOf(List<int> markers, Arena arena) {
+    if (markers.isEmpty) return nullptr;
+    final native = arena<Int32>(markers.length);
+    native.asTypedList(markers.length).setAll(0, markers);
+    return native;
+  }
+
   /// [warp] for the engine, which copies it, in [arena]'s memory.
   static Pointer<le_sampler_warp> _warpOf(
     InstrumentSampleWarp warp,
@@ -3797,14 +3878,61 @@ class NativeAudioEngine implements AudioEngine {
       le_engine_begin_pad_samples(_engine, device.id, slot, chain),
     );
     if (begun != EngineResult.ok) return begun;
+    // The pad each sample was copied for: the others that play it share it.
+    final copied = <_SampleKey, int>{};
     for (final sample in samples) {
-      final added = _addPadSample(device, slot, chain, sample);
+      final key = _keyOf(
+        sample.int16,
+        sample.float32,
+        sample.channels,
+        sample.sampleRate.toDouble(),
+      );
+      final of = copied[key];
+      // A pad given two samples plays the last, so it lends the first no more.
+      copied
+        ..removeWhere((_, pad) => pad == sample.pad)
+        ..putIfAbsent(key, () => sample.pad);
+      final added = of == null
+          ? _addPadSample(device, slot, chain, sample)
+          : _sharePadSample(device, slot, chain, sample, of);
       if (added != EngineResult.ok) return added;
     }
     return EngineResult.fromCode(
       le_engine_commit_pad_samples(_engine, device.id, slot, chain),
     );
   }
+
+  /// Gives [sample]'s pad the sample pad [of] was given.
+  EngineResult _sharePadSample(
+    InstrumentDevice device,
+    int slot,
+    int chain,
+    PadSample sample,
+    int of,
+  ) => using((arena) {
+    final settings = le_pad_sample_setting.LE_PAD_SAMPLE_SETTINGS.value;
+    final zone = arena<Double>(settings);
+    zone.asTypedList(settings).setAll(0, _padSettings(sample));
+    return EngineResult.fromCode(
+      le_engine_share_pad_sample(
+        _engine,
+        device.id,
+        slot,
+        chain,
+        zone,
+        of,
+        _markersOf(sample.markers, arena),
+        sample.markers.length,
+      ),
+    );
+  });
+
+  /// [sample]'s settings, in the native `le_pad_sample_setting` order.
+  static List<double> _padSettings(PadSample sample) => [
+    sample.pad.toDouble(),
+    sample.start,
+    sample.end,
+  ];
 
   EngineResult _addPadSample(
     InstrumentDevice device,
@@ -3821,11 +3949,7 @@ class NativeAudioEngine implements AudioEngine {
     Pointer<Int16> intData = nullptr;
     Pointer<Float> floatData = nullptr;
     try {
-      zone.asTypedList(settings).setAll(0, [
-        sample.pad.toDouble(),
-        sample.start,
-        sample.end,
-      ]);
+      zone.asTypedList(settings).setAll(0, _padSettings(sample));
       if (markerCount > 0) {
         markers.asTypedList(markerCount).setAll(0, sample.markers);
       }
@@ -4558,3 +4682,7 @@ void writeInstrumentRoutes(le_inst_routes table, List<InstrumentRoute> routes) {
     }
   }
 }
+
+/// What makes two zones play one sample: the same list of it (a list equals
+/// itself alone), read the same way.
+typedef _SampleKey = ({List<num> sample, int channels, double rate});

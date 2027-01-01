@@ -76,6 +76,10 @@ int64_t le_mem_free(le_engine* e);
  * need it. Control thread, when le_mem_make_room may be called. */
 int64_t le_mem_free_unused(le_engine* e, int64_t bytes);
 
+/* Whether nothing is on its way to [ch] or from it, and no take or overdub waits
+ * to start on it. Control thread. */
+int le_mem_settled(le_engine* e, int32_t ch);
+
 /* Who asks for room, which decides whether the newest step of all tracks may
  * go for it. */
 typedef enum {
@@ -110,6 +114,9 @@ int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
  * stays: whatever asks or records next gives that back. Returns whether the
  * bytes fit. */
 int le_mem_ask_sound(le_engine* e, int64_t bytes, int64_t keep);
+
+/* What le_mem_ask_sound would answer now. No step goes for it. */
+int le_mem_sound_fits(le_engine* e, int64_t bytes, int64_t keep);
 
 /* The same for a copy that is made in the middle of an edit of [ch] and is soon
  * gone again (what a performance recording keeps): nothing on [ch] goes, nor

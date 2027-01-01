@@ -528,6 +528,10 @@ bool _running(Track t) =>
     t.state == TrackState.overdubbing ||
     t.state == TrackState.recording;
 
+/// Whether a step brought back what a Clear took from the track.
+bool _clearUndone(Track pre, Track post) =>
+    pre.clearRestore && !post.clearRestore && post.redoDepth > 0;
+
 /// The transition rules the fuzzer checks around every step.
 final List<ControlTransitionRule> controlTransitionRules = [
   // The unpark rule: starting to record or play ANYTHING while the transport
@@ -537,7 +541,9 @@ final List<ControlTransitionRule> controlTransitionRules = [
   // record punch-ins, plain plays, and redo-from-empty resurrection. Song is
   // the exception: it plays one section at a time (#1077). Band resumes its
   // rhythm tracks but not its sections (#1323), so a Band section is not held
-  // to the rule.
+  // to the rule. Undo of a Clear starts nothing either: it puts that one track
+  // back as the Clear found it, and leaves the tracks alone that are stopped,
+  // before the Clear or since (SEG-338).
   ControlTransitionRule('unpark-on-start', (t) {
     if (t.post.transport.looperMode == LooperMode.song) return null;
     if (!_transportHeld(t.pre)) return null;
@@ -546,7 +552,8 @@ final List<ControlTransitionRule> controlTransitionRules = [
       final pre = tr.channel < t.pre.tracks.length
           ? t.pre.tracks[tr.channel]
           : null;
-      return _running(tr) && (pre == null || !_running(pre));
+      return _running(tr) &&
+          (pre == null || !(_running(pre) || _clearUndone(pre, tr)));
     });
     if (!started) return null;
     for (final tr in t.post.tracks) {

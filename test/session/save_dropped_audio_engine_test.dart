@@ -306,6 +306,42 @@ void main() {
       expect(await audioOf(id), isEmpty);
     });
 
+    test(
+      'an Undo during a Save as leaves the new session as it was saved',
+      () async {
+        final id = await savedWithAudio();
+        await clearAll();
+        await session.save();
+        expect(session.state.droppedAudio, DroppedAudio.undoable);
+
+        // The Undo comes while a Save as writes its files, and the engine
+        // stands still, so the takes are not back before that has ended.
+        Future<void>? undone;
+        SessionRepository.debugOnSaveWrite = (_) {
+          SessionRepository.debugOnSaveWrite = null;
+          pump.cancel();
+          undone = session.undoDroppedAudio();
+        };
+        await session.saveAs('Other');
+        expect(undone, isNotNull);
+        expect(session.state.errorMessage, isNull);
+        final other = session.state.currentSessionId!;
+        expect(other, isNot(id));
+        expect(await audioOf(other), isEmpty);
+        pump = Timer.periodic(
+          const Duration(milliseconds: 1),
+          (_) => engine.pump(frames: 64),
+        );
+        await undone;
+
+        expect(looper.state.tracks.any((t) => t.hasContent), isTrue);
+        expect(session.state.outcome, SessionOutcome.savedAs);
+        expect(session.state.currentSessionId, other);
+        expect(await audioOf(other), isEmpty);
+        expect(await audioOf(id), isEmpty);
+      },
+    );
+
     test('a Save of an empty rig over a session with no audio drops '
         'nothing', () async {
       await clearAll();

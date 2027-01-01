@@ -3,6 +3,7 @@ library;
 
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -81,7 +82,8 @@ void main() {
       throwsA(
         isA<FileSystemException>()
             .having((e) => e.path, 'path', '/dev/null')
-            .having((e) => e.message, 'message', 'tcgetattr failed'),
+            .having((e) => e.message, 'message', 'tcgetattr failed')
+            .having((e) => e.osError?.errorCode, 'errno', 25),
       ),
     );
   });
@@ -97,13 +99,37 @@ void main() {
     );
   });
 
+  test('names the reason while garbage collections interrupt it', () async {
+    final busy = [
+      for (var i = 0; i < 3; i++) await Isolate.spawn(_fillMemory, null),
+    ];
+    addTearDown(() {
+      for (final isolate in busy) {
+        isolate.kill(priority: Isolate.immediate);
+      }
+    });
+    final reasons = await Isolate.run(() {
+      final reasons = <int?>{};
+      for (var i = 0; i < 100000; i++) {
+        try {
+          configureRawUart('/dev/segno-no-such-uart', 115200);
+        } on FileSystemException catch (e) {
+          reasons.add(e.osError?.errorCode);
+        }
+      }
+      return reasons;
+    });
+    expect(reasons, {2});
+  });
+
   test('names the device when it is not a terminal', () {
     expect(
       () => configureRawUart('/dev/null', 115200),
       throwsA(
         isA<FileSystemException>()
             .having((e) => e.path, 'path', '/dev/null')
-            .having((e) => e.message, 'message', 'tcgetattr failed'),
+            .having((e) => e.message, 'message', 'tcgetattr failed')
+            .having((e) => e.osError?.errorCode, 'errno', 25),
       ),
     );
   });
@@ -164,3 +190,11 @@ final int Function(int, Pointer<Uint8>) _tcgetattr = _libc
       Int32 Function(Int32, Pointer<Uint8>),
       int Function(int, Pointer<Uint8>)
     >('tcgetattr');
+
+/// Keeps the garbage collector running until the isolate is killed.
+Future<void> _fillMemory(Object? _) async {
+  for (;;) {
+    final kept = [for (var i = 0; i < 3000; i++) List.filled(2000, i)];
+    await Future<void>.delayed(Duration(microseconds: kept.length ~/ 3000));
+  }
+}

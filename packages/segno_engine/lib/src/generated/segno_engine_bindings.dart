@@ -459,7 +459,8 @@ external int le_engine_begin_instrument_rack(
 /// all off the audio thread and from one thread at a time:
 /// le_engine_begin_instrument_samples starts a new set (dropping a set begun
 /// and not committed), le_engine_add_instrument_sample copies one zone into
-/// it, and le_engine_commit_instrument_samples hands it to the audio thread,
+/// it, le_engine_share_instrument_sample adds one that plays the sample of an
+/// earlier zone of the set (`of`, counted from 0) and copies nothing, and le_engine_commit_instrument_samples hands it to the audio thread,
 /// which takes it at the slot's next block (the voices of the set it played
 /// fade). A committed set with no zones plays silence, as does a slot that
 /// was never given one. The slot keeps its set until another is committed,
@@ -489,6 +490,8 @@ external int le_engine_begin_instrument_samples(
 /// slot `slot` or a chain of its rack, handed over as the sample player's are
 /// (le_engine_begin_instrument_samples): begin, one add for each pad that has
 /// a sample, commit. A pad given no sample is silent.
+/// le_engine_share_pad_sample gives a pad the sample pad `of` was given, and
+/// copies nothing.
 /// `zone` holds the LE_PAD_SAMPLE_SETTINGS settings in le_pad_sample_setting
 /// order; a pad given two samples plays the last. The Drum Sampler plays pad
 /// 0 alone.
@@ -1664,6 +1667,31 @@ external int le_engine_instrument_chord_on(
   int velocity,
 );
 
+/// The bytes that one instance of `device` takes in a rack as it is handed over,
+/// without its samples and effects; 0 for none and for a code that is no device.
+/// Meld's Noise Loop buffers are not in it: they take memory on their first use.
+@ffi.Native<ffi.Int64 Function(ffi.Int32)>()
+external int le_engine_instrument_device_bytes(int device);
+
+/// The bytes that a slot playing these effects takes (the arguments of
+/// le_engine_set_instrument_effects); 0 for none, and for arguments it refuses.
+@ffi.Native<
+  ffi.Int64 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Pointer<le_inst_fx_sound>,
+  )
+>()
+external int le_engine_instrument_effects_bytes(
+  ffi.Pointer<le_engine> engine,
+  ffi.Pointer<ffi.Int32> effects,
+  int count,
+  ffi.Pointer<ffi.Float> values,
+  ffi.Pointer<le_inst_fx_sound> sounds,
+);
+
 /// Releases every voice started for `origin`, on every instrument. Rides the
 /// reserved release lane. Returns LE_OK, LE_ERR_CAPACITY (the release lane is
 /// full: the caller must retry, never drop it) or LE_ERR_NOT_RUNNING.
@@ -1694,6 +1722,14 @@ external int le_engine_instrument_note_on(
   int origin,
   int note,
   int velocity,
+);
+
+/// Whether memory has room for `bytes` more of the instruments' sounds, with the
+/// old Undo steps that a sound takes the place of. None goes for the question. 0 for no engine and before configure.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int64)>()
+external int le_engine_instrument_sound_fits(
+  ffi.Pointer<le_engine> engine,
+  int bytes,
 );
 
 /// Adds (`on` 1) or removes (0) sustain contributor `origin` on `slot`: a
@@ -3964,6 +4000,52 @@ external int le_engine_set_tuner_input(
 external int le_engine_set_tuner_mute(
   ffi.Pointer<le_engine> engine,
   int input_mask,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
+    ffi.Pointer<le_sampler_warp>,
+  )
+>()
+external int le_engine_share_instrument_sample(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  int chain,
+  ffi.Pointer<ffi.Float> zone,
+  int of,
+  ffi.Pointer<ffi.Int32> markers,
+  int marker_count,
+  ffi.Pointer<le_sampler_warp> warp,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Double>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_share_pad_sample(
+  ffi.Pointer<le_engine> engine,
+  int device,
+  int slot,
+  int chain,
+  ffi.Pointer<ffi.Double> zone,
+  int of,
+  ffi.Pointer<ffi.Int32> markers,
+  int marker_count,
 );
 
 /// The Rec-mode Stop's mute (#1773): the next mute of each of track
@@ -7236,6 +7318,11 @@ enum le_command_code {
   /// evt arm: channel, slot (the live slot at the
   /// end), generation (le_heard_pass.gen).
   LE_EVT_HEARD_TAIL(102),
+
+  /// as LE_EVT_LAYER_RETIRED, for a pass that holds
+  /// a punch-out's fade and nothing else: no undo
+  /// step of its own (SEG-344).
+  LE_EVT_FADE_RETIRED(103),
   LE_CMD_SET_FX_RECIPE(77),
 
   /// one complete timing vector and receipt
@@ -7446,6 +7533,7 @@ enum le_command_code {
     100 => LE_EVT_LAYER_RETIRED,
     101 => LE_EVT_TAKE_CANCELLED,
     102 => LE_EVT_HEARD_TAIL,
+    103 => LE_EVT_FADE_RETIRED,
     77 => LE_CMD_SET_FX_RECIPE,
     78 => LE_CMD_SET_RECORD_TIMING,
     79 => LE_CMD_STOP_RECORD_CONTROL,

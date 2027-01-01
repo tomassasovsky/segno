@@ -549,6 +549,9 @@ typedef enum le_command_code {
                             * ended (#1713 part 3): its tail is rendered.
                             * evt arm: channel, slot (the live slot at the
                             * end), generation (le_heard_pass.gen). */
+  LE_EVT_FADE_RETIRED = 103, /* as LE_EVT_LAYER_RETIRED, for a pass that holds
+                              * a punch-out's fade and nothing else: no undo
+                              * step of its own (SEG-344). */
   LE_CMD_SET_FX_RECIPE = 77,
   LE_CMD_SET_RECORD_TIMING = 78, /* one complete timing vector and receipt */
   LE_CMD_STOP_RECORD_CONTROL = 79, /* cohort cancel or non-acquiring capture
@@ -7363,7 +7366,8 @@ LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t 
  * all off the audio thread and from one thread at a time:
  * le_engine_begin_instrument_samples starts a new set (dropping a set begun
  * and not committed), le_engine_add_instrument_sample copies one zone into
- * it, and le_engine_commit_instrument_samples hands it to the audio thread,
+ * it, le_engine_share_instrument_sample adds one that plays the sample of an
+ * earlier zone of the set (`of`, counted from 0) and copies nothing, and le_engine_commit_instrument_samples hands it to the audio thread,
  * which takes it at the slot's next block (the voices of the set it played
  * fade). A committed set with no zones plays silence, as does a slot that
  * was never given one. The slot keeps its set until another is committed,
@@ -7390,12 +7394,19 @@ LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slo
                                                   const int32_t* markers,
                                                   int32_t marker_count,
                                                   const le_sampler_warp* warp);
+LE_EXPORT int32_t le_engine_share_instrument_sample(le_engine* engine, int32_t slot,
+                                                    int32_t chain, const float* zone, int32_t of,
+                                                    const int32_t* markers,
+                                                    int32_t marker_count,
+                                                    const le_sampler_warp* warp);
 LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot, int32_t chain);
 
 /* The samples `device` (LE_INST_DEVICE_IMPULSE or _DRUM_SAMPLER) plays on
  * slot `slot` or a chain of its rack, handed over as the sample player's are
  * (le_engine_begin_instrument_samples): begin, one add for each pad that has
  * a sample, commit. A pad given no sample is silent.
+ * le_engine_share_pad_sample gives a pad the sample pad `of` was given, and
+ * copies nothing.
  * `zone` holds the LE_PAD_SAMPLE_SETTINGS settings in le_pad_sample_setting
  * order; a pad given two samples plays the last. The Drum Sampler plays pad
  * 0 alone.
@@ -7414,6 +7425,9 @@ LE_EXPORT int32_t le_engine_add_pad_sample(le_engine* engine, int32_t device, in
                                            int32_t frames, int32_t channels,
                                            int32_t sample_rate, const int32_t* markers,
                                            int32_t marker_count);
+LE_EXPORT int32_t le_engine_share_pad_sample(le_engine* engine, int32_t device, int32_t slot,
+                                             int32_t chain, const double* zone, int32_t of,
+                                             const int32_t* markers, int32_t marker_count);
 LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device, int32_t slot,
                                                int32_t chain);
 
@@ -8679,6 +8693,21 @@ LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t sl
                                                    const int32_t* effects, int32_t count,
                                                    const float* values,
                                                    const le_inst_fx_sound* sounds);
+
+/* Whether memory has room for `bytes` more of the instruments' sounds, with the
+ * old Undo steps that a sound takes the place of. None goes for the question. 0 for no engine and before configure. */
+LE_EXPORT int32_t le_engine_instrument_sound_fits(le_engine* engine, int64_t bytes);
+
+/* The bytes that a slot playing these effects takes (the arguments of
+ * le_engine_set_instrument_effects); 0 for none, and for arguments it refuses. */
+LE_EXPORT int64_t le_engine_instrument_effects_bytes(le_engine* engine, const int32_t* effects,
+                                                     int32_t count, const float* values,
+                                                     const le_inst_fx_sound* sounds);
+
+/* The bytes that one instance of `device` takes in a rack as it is handed over,
+ * without its samples and effects; 0 for none and for a code that is no device.
+ * Meld's Noise Loop buffers are not in it: they take memory on their first use. */
+LE_EXPORT int64_t le_engine_instrument_device_bytes(int32_t device);
 
 /* Sets every parameter of effect `index` of the slot's strip, which is an
  * `effect` (its parameter count of them), from the next block. Returns LE_OK,
