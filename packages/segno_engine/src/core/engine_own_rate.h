@@ -320,7 +320,8 @@ void le_own_convert(const struct le_own_image* img, int32_t from, int32_t n,
                     float* out);
 
 /* Piece [piece] of everything [img] holds, as the play head reads it
- * (engine_own_ahead.h): each part has its place in [out]. */
+ * (engine_own_ahead.h): each part of each lane has its place in [out], the clean
+ * take's where the lane has no heard image, and silence where it is silent. */
 void le_own_convert_piece(const struct le_own_image* img, int32_t piece,
                           float* out);
 
@@ -465,8 +466,7 @@ static inline le_own_view le_own_look(const struct le_own_slot* own,
   const le_own_view v = {
       img, plane < 0 ? img->pcm[l] : le_own_plane(img, plane, l), made,
       made != NULL ? own->map : NULL,
-      plane < 0 || img->plane[plane][l] == NULL ? l
-                                                : LE_MAX_LANES * (1 + plane) + l};
+      LE_MAX_LANES * (1 + plane) + l};
   return v;
 }
 

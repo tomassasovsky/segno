@@ -294,6 +294,20 @@ static inline int32_t le_own_phase(const le_engine* e, int t, int l,
  * indexes. */
 static float le_own_loop(const le_engine* e, int t, int l, int plane,
                          const le_own_frame* at) {
+  /* As most loops play: at their own timing, from what was converted ahead,
+   * with nothing written over. */
+  if (at->head_i < 0.0 && at->turn_i < 0.0 && l < at->img->lanes &&
+      (uint32_t)at->plain < (uint32_t)at->img->len &&
+      atomic_load_explicit(&((struct le_own_slot*)at->own)->a_made,
+                           memory_order_relaxed) == 0) {
+    struct le_own_row* const r = &e->own_rows[t * LE_OWN_ROWS];
+    const float* const x =
+        r->ahead != NULL ? le_own_ahead_at(r, at->img, at->plain) : NULL;
+    if (x != NULL) {
+      return x[((l + LE_MAX_LANES * (1 + plane)) << LE_AHEAD_SHIFT) +
+               (at->plain & (LE_AHEAD_FRAMES - 1))];
+    }
+  }
   const le_own_view v =
       le_own_view_of(e, t, l, at->slot, at->own, at->img, plane);
   struct le_own_row* rows = &e->own_rows[t * LE_OWN_ROWS];
@@ -822,13 +836,17 @@ void le_own_convert_piece(const struct le_own_image* img, int32_t piece,
   row.image = 0;
   row.p = 0;
   for (int32_t j = 0; j < LE_AHEAD_FRAMES && from + j < img->len; ++j) {
-    for (int k = 0; k < LE_AHEAD_PARTS; ++k) {
-      const int32_t l = k % LE_MAX_LANES;
-      const float* pcm = k < LE_MAX_LANES
-                             ? img->pcm[l]
-                             : img->plane[k / LE_MAX_LANES - 1][l];
-      if (pcm == NULL) continue;
-      out[(k << LE_AHEAD_SHIFT) + j] = le_own_at_row(&row, img, pcm, from + j);
+    for (int32_t l = 0; l < img->lanes; ++l) {
+      float* const at = out + (l << LE_AHEAD_SHIFT) + j;
+      const float x = img->pcm[l] != NULL
+                          ? le_own_at_row(&row, img, img->pcm[l], from + j)
+                          : 0.0f;
+      *at = x;
+      for (int p = 0; p < LE_HEARD_PLANES; ++p) {
+        const float* const pcm = img->plane[p][l];
+        at[(size_t)(LE_MAX_LANES * (1 + p)) << LE_AHEAD_SHIFT] =
+            pcm != NULL ? le_own_at_row(&row, img, pcm, from + j) : x;
+      }
     }
   }
 }

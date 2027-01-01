@@ -73,7 +73,8 @@ static void test_own_ahead_is_there_in_time(void) {
       for (int k = 0; k < 2; ++k) {
         le_test_own_ahead = k;
         le_engine_process(e[k], out[k], in, BLOCK);
-        le_engine_get_snapshot(e[k], &snap);
+        /* Not in every block: what is converted then has to be enough. */
+        if (f / BLOCK % 16 == 0) le_engine_get_snapshot(e[k], &snap);
       }
       wrong += memcmp(out[0], out[1], sizeof(out[0])) != 0;
       loud += fabsf(out[1][0]) > 1e-3f;
@@ -87,8 +88,49 @@ static void test_own_ahead_is_there_in_time(void) {
   le_test_own_ahead = 0;
 }
 
+/* A read that comes back to a piece after others took its place finds that it is
+ * gone: a play head that was away at another speed keeps no old block. */
+static void test_own_ahead_comes_back(void) {
+  printf("test_own_ahead_comes_back\n");
+  enum { LEN = 200000, AT = 1300, BLOCK = 64 };
+  static float pcm[LEN];
+  float in[BLOCK] = {0}, out[2 * BLOCK];
+  le_snapshot snap;
+  for (int32_t i = 0; i < LEN; ++i) pcm[i] = own_audio(0, 0, -1, i, LEN);
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 2, LEN) == LE_OK);
+  const le_own_source src = own_source(pcm, LEN * 2 / 3, 32000, LEN);
+  CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+  CHECK(finalize_layer_history(e, 0, 0, 0, LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  drain(e);
+  const struct le_own_slot* own =
+      le_own_at(e, 0, load_i32(&e->tracks[0].lanes[0].a_live));
+  const struct le_own_image* img = le_own_image_of(own);
+  const le_own_view v = le_own_look(own, img, 0, LE_SLOT_CLEAN, NULL);
+  struct le_own_row row = {0}, filter = {0};
+  const float x = le_own_sample(&filter, &v, AT);
+  le_test_own_ahead = 1;
+  int there = 0;
+  for (int32_t f = 0; f < LEN / 2; f += BLOCK) {
+    if (f / BLOCK % 4 == 0) le_engine_get_snapshot(e, &snap);
+    le_engine_process(e, out, in, BLOCK);
+    if (f != AT / BLOCK * BLOCK) continue;
+    row.ahead = e->own_rows[0].ahead;
+    CHECK(le_own_sample(&row, &v, AT) == x);
+    there = row.ahead_pcm != NULL;
+  }
+  CHECK(there);
+  CHECK(le_own_sample(&row, &v, AT) == x);
+  CHECK(row.ahead_pcm == NULL);
+  le_engine_destroy(e);
+  le_test_own_ahead = 0;
+}
+
 static void run_own_ahead_tests(void) {
   test_own_ahead_places();
+  test_own_ahead_comes_back();
   test_own_ahead_is_there_in_time();
 }
 
