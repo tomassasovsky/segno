@@ -34,7 +34,10 @@ class PretendConsole {
 
   final List<PretendRig> _rigs = [for (final song in kPretendSongs) .of(song)];
   final List<_Kit> _kits = [_Kit(slot: 0, sound: _kitSounds.first.id)];
-  final Map<String, _Change> _changes = {};
+
+  /// The steps back. Each puts one change back, unless somebody changed the
+  /// same thing since.
+  final Map<String, bool Function()> _changes = {};
   int _lastChange = 0;
   int _lastPedal = 0;
 
@@ -51,6 +54,9 @@ class PretendConsole {
   bool _playing = true;
   double _position = 0;
   int _movedAt;
+
+  List<int> _backingOutputs = [0];
+  List<int> _clickOutputs = [1];
 
   /// `LR.sessionRevision` of the real one: another one after each session.
   int get revision => _revision;
@@ -120,6 +126,7 @@ class PretendConsole {
           if (on) track.inputs.add(input);
         },
       ),
+      SetPlaysIn() => _playIn(command),
       SetTempo(:final bpm) => _change(() {
         // The loops go on from where they are, at another speed.
         _moveTo(positionAt(now), now);
@@ -207,6 +214,64 @@ class PretendConsole {
     ),
     valid: gain == null || (gain >= 0 && gain <= 2),
   );
+
+  // Outputs.
+
+  CommandAnswer _playIn(SetPlaysIn command) {
+    final SetPlaysIn(:source, :output, :on) = command;
+    final place = PlaySource.tryParse(source);
+    final before = _plays[source];
+    if (place == null || before == null || output < 0 || output > 1) {
+      return _notFound;
+    }
+    if (before.contains(output) == on) return _ok;
+    final after = [
+      for (var each = 0; each <= 1; each++)
+        if (each == output ? on : before.contains(each)) each,
+    ];
+    _setOutputs(place, after);
+    return _keep(() {
+      if (!identical(_plays[source], after)) return false;
+      _setOutputs(place, before);
+      return true;
+    });
+  }
+
+  /// Where each source plays, by its `PlaySource.text`.
+  Map<String, List<int>> get _plays => {
+    for (final MapEntry(key: id, value: input) in _rig.inputs.entries)
+      PlaySource.input(id).text: input.outputs,
+    for (final kit in _kits)
+      PlaySource.input(kit.input).text: kit.values.outputs,
+    for (final (channel, track) in _rig.tracks.indexed)
+      PlaySource.track(channel).text: track.outputs,
+    const PlaySource.backing().text: _backingOutputs,
+    const PlaySource.click().text: _clickOutputs,
+  };
+
+  void _setOutputs(PlaySource source, List<int> outputs) => switch (source) {
+    PlaySource(kind: .input, :final index!) =>
+      _inputOf(index)!.outputs = outputs,
+    PlaySource(kind: .track, :final index!) =>
+      _rig.tracks[index].outputs = outputs,
+    PlaySource(kind: .backing) => _backingOutputs = outputs,
+    PlaySource() => _clickOutputs = outputs,
+  };
+
+  static RoutingInfo _routing(Map<String, List<int>> plays, String language) =>
+      RoutingInfo(
+        outputs: [
+          for (final (id, name) in const ['Main', 'Monitor'].indexed)
+            OutputInfo(
+              id: id,
+              name: name,
+              jacks:
+                  '${pretendText('Outputs', language)} '
+                  '${2 * id + 1}–${2 * id + 2}',
+            ),
+        ],
+        plays: plays,
+      );
 
   // Playing.
 
@@ -331,16 +396,29 @@ class PretendConsole {
     ({PretendSound? sound})? loaded,
   }) {
     if (pedals.isEmpty) return _notFound;
-    final key = 'change-${++_lastChange}';
-    _changes[key] = _Change(
-      before: {for (final chain in pedals.keys) chain: _rig.pedalsOf(chain)},
-      after: pedals,
-      spot: spot,
-      sound: _rig.sounds[spot],
-    );
-    if (_changes.length > _maxChanges) _changes.remove(_changes.keys.first);
+    final before = {
+      for (final chain in pedals.keys) chain: _rig.pedalsOf(chain),
+    };
+    final sound = _rig.sounds[spot];
     _rig.chains.addAll(pedals);
     if (loaded != null) _rig.sounds[spot] = loaded.sound;
+    return _keep(() {
+      if (pedals.entries.any(
+        (entry) => !_same(_rig.pedalsOf(entry.key), entry.value),
+      )) {
+        return false;
+      }
+      _rig.chains.addAll(before);
+      _rig.sounds[spot] = sound;
+      return true;
+    });
+  }
+
+  /// Keeps the step [back], and answers with its key.
+  CommandAnswer _keep(bool Function() back) {
+    final key = 'change-${++_lastChange}';
+    _changes[key] = back;
+    if (_changes.length > _maxChanges) _changes.remove(_changes.keys.first);
     return .ok(undo: key);
   }
 
@@ -361,19 +439,8 @@ class PretendConsole {
     return (pedals, pedals.indexWhere((pedal) => pedal.slot == slot));
   }
 
-  CommandAnswer _undo(String key) {
-    final change = _changes.remove(key);
-    if (change == null ||
-        // Somebody changed the pedals since.
-        change.after.entries.any(
-          (entry) => !_same(_rig.pedalsOf(entry.key), entry.value),
-        )) {
-      return _notFound;
-    }
-    _rig.chains.addAll(change.before);
-    _rig.sounds[change.spot] = change.sound;
-    return _ok;
-  }
+  CommandAnswer _undo(String key) =>
+      _changes.remove(key)?.call() ?? false ? _ok : _notFound;
 
   static bool _same(List<PretendPedal> a, List<PretendPedal> b) =>
       a.length == b.length && a.indexed.every((at) => at.$2 == b[at.$1]);
@@ -478,6 +545,7 @@ class PretendConsole {
         signatureLocked: hasLoops,
       ),
       StateKeys.click: _click,
+      StateKeys.routing: _routing(_plays, language),
       for (final (channel, track) in _rig.tracks.indexed)
         StateKeys.track(channel): TrackInfo(
           name: track.name,
@@ -721,19 +789,4 @@ class _Kit {
     final at? when now >= at => hitLevel * math.exp(-(now - at) / 60000),
     _ => 0,
   };
-}
-
-/// What one step of `UndoEdit` puts back.
-class _Change {
-  const new({
-    required this.before,
-    required this.after,
-    required this.spot,
-    required this.sound,
-  });
-
-  final Map<String, List<PretendPedal>> before;
-  final Map<String, List<PretendPedal>> after;
-  final String spot;
-  final PretendSound? sound;
 }
