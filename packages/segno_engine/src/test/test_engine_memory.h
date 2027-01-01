@@ -1562,20 +1562,6 @@ static void mem_end_way_back(mem_pair* p) {
   }
 }
 
-/* Whether the take that will set the loop length still records, on a track
- * other than [ch]. */
-static int mem_first_loop_records(mem_pair* p, int32_t ch) {
-  if (p->a->clock.length > 0) return 0;
-  for (int32_t c = 0; c < p->a->track_count; ++c) {
-    le_track* t = &p->a->tracks[c];
-    if (c != ch && (le_effective_state(t) == LE_TRACK_RECORDING ||
-                    load_i32(&t->a_state) == LE_TRACK_RECORDING)) {
-      return 1;
-    }
-  }
-  return 0;
-}
-
 /* A press that needs no step b gave up, or a step or three given up. */
 static void mem_random_op(mem_pair* p, int heard) {
   const int32_t ch = (int32_t)(mem_rand(p) % 3u);
@@ -1593,10 +1579,6 @@ static void mem_random_op(mem_pair* p, int heard) {
     case 0: case 1: case 2: case 3: case 4: case 5: case 6: {
       le_track* t = &p->a->tracks[ch];
       const int starts = le_effective_state(t) == LE_TRACK_EMPTY;
-      /* A press that also ends the first loop is left out: what its take does
-       * not fill plays on from the take erased before it (SEG-307), and b may
-       * have given that one's buffer back. */
-      if (starts && mem_first_loop_records(p, ch)) break;
       /* While a press that can have emptied the track is still on its way, a
        * new take is taken or not by which buffer happens to be free: the app
        * asks again when it is not. */

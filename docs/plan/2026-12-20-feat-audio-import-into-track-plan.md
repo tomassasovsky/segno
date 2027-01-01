@@ -304,7 +304,7 @@ lib/app/track_import_notices.dart         TrackImportNotices, the outcome on the
         │ reads
         ├── LooperRepository      probeImport, checkImport, importIntoTrack, imports, rig facts
         ├── BackingRepository     store.import and the Imported list (Part 5 only)
-        └── StorageRepository     withReadHold, listAudioFiles (Part 5 only)
+        └── StorageRepository     withWriteLease, listAudioFiles (Part 5 only)
                 │
 segno_engine (data client)        le_engine_bounce with a buffer source, AudioDecoder.probe/decode/adapt
 ```
@@ -344,7 +344,8 @@ segno_engine (data client)        le_engine_bounce with a buffer source, AudioDe
   TrackImportOutcome`, which re-checks, decodes, adapts when asked and
   installs.
 - **The cubit composes the USB copy:**
-  `storage.withReadHold(drive, purpose, () => backing.store.import(path))`,
+  `storage.withWriteLease(drive, WritePurpose.audioImport, (_) =>
+  backing.store.import(path))`,
   and passes it to `importIntoTrack` as the step that gives the path. The
   copy is then part of the import: it reports on `imports`, and its failure
   reaches the track's column if the player has left the Library. No
@@ -381,13 +382,13 @@ in place of a render job, with these fields at its end:
 
 ```c
 LE_EXPORT int32_t le_backing_buffer_adapt(const le_backing_buffer* in,
-                                          double ratio, int32_t out_frames,
+                                          int32_t frames,
                                           le_backing_buffer** out);
 ```
 
 A non-cyclic `le_stretch_render_offline` at unchanged pitch to exactly
-`out_frames`, with the same free-memory check the decoder makes. Dart
-reaches it as `AudioDecoder.adapt(DecodedAudio, ratio, outFrames)`, so it
+`frames`, with the same free-memory check the decoder makes. Dart
+reaches it as `AudioDecoder.adapt(DecodedAudio, frames:)`, so it
 runs in `NativeAudioDecoder`'s `Isolate.run`, never on the UI isolate, with
 the existing `DecodedAudioOwnership` rules for both buffers.
 
@@ -401,9 +402,9 @@ changes the UI matches its boards and carries screenshots of the app. New
 animations go to the owner for approval.
 
 ```
-Part 1 native ── Part 2 repository ── Part 3 sheet ── Part 4 Adapt
-                                          ├─ Part 5 USB
-                                          └─ Part 6 clock
+Part 1 native ── Part 2 repository ── Part 4 Adapt ── Part 3 sheet
+                                                          ├─ Part 5 USB
+                                                          └─ Part 6 clock
 ```
 
 ### Part 1. Native: the Bounce install takes a decoded buffer (#2433)
@@ -438,7 +439,7 @@ size for every choice and every language. **Use in loop** in
 state with Cancel, and its done state with Done, from the same parts the copy
 uses. `LooperRepository.imports` and `TrackImportNotices`.
 
-Adapt shows disabled with its reason until Part 4. Any tempo source other
+Any tempo source other
 than the rig's own (`TempoSource.external`) refuses the import with "Wait for
 a stable MIDI clock before importing.", beside the timing choices, tested
 with a fake, so the console fails safe before Part 6.
@@ -458,8 +459,10 @@ and 3a ships Leave unchanged only.
 ### Part 4. Adapt to loop tempo (about 400 lines)
 
 `le_backing_buffer_adapt`, `AudioDecoder.adapt` and its fake,
-`importIntoTrack`'s adapt path, the ½×-2× check, and the choice enabled in
-the sheet. Native test: a 2-bar file at 84 BPM adapted to 120 BPM has exactly
+`importIntoTrack`'s adapt path and the ½×-2× check. It is built before
+Part 3, which waits for the owner, so Part 3 brings the choice in the sheet.
+Where the loop has beats, the bars are counted in them, so whole loops come out
+exact; otherwise at the tempo. The tempo stays the player's. Native test: a 2-bar file at 84 BPM adapted to 120 BPM has exactly
 the frames of 2 bars at 120, pitch unchanged by a spectral check (the SEG-56
 Part 5 criterion).
 
@@ -467,13 +470,15 @@ Part 5 criterion).
 
 It no longer waits for SEG-171: #2166 already removed the USB segment.
 
-- **Holding the drive.** `StorageRepository.withReadHold`, as the SEG-60
-  plan's D8 names it, is a thin wrapper over `acquire` with a new read-only
-  purpose beside `update`: eject is refused naming the copy, and a pulled
-  drive ends the copy and leaves nothing. SEG-60 Part 9 then reuses it.
-- **Listing the drive.** `StorageRepository.listAudioFiles`, modelled on
-  `listUpdatePackages`, under a `beginYieldingRead` with a new
-  `ReadPurpose`, so looking at the list never stops an eject.
+- **Holding the drive.** `withWriteLease` already holds a drive for reading
+  when its purpose only reads, so the `withReadHold` of the SEG-60 plan's D8
+  is not needed: a new purpose, `WritePurpose.audioImport`, is. Eject is
+  refused naming the copy, and a pulled drive ends the copy. SEG-60 Part 9
+  then reuses it.
+- **Listing the drive.** `StorageRepository.listAudioFiles` walks every folder
+  of the drive, since players keep their loops in folders, under a
+  `beginYieldingRead` with a new `ReadPurpose`, so looking at the list never
+  stops an eject.
 - **The Audio section.** Two more chips after Session exports: **Imported**
   (the store's copies, `BackingAssetStore.list`) and the drive's name, shown
   while a drive can be read. The drive's WAV and MP3 files are listed, and

@@ -3033,6 +3033,48 @@ void main() {
       expect(states, contains(const PerformanceRecorderIdle(recovering: true)));
     });
 
+    test('a take on a drive that comes back while another take is still being '
+        'saved is recovered once that has ended', () async {
+      final notes = Directory('${tempDir.path}/exports/.takes');
+      final cubit = buildUsb();
+      addTearDown(cubit.close);
+      await cubit.load();
+      await cubit.toggleArm();
+      await pumpEventQueue();
+      final takeId = notes.listSync().single.path.split('/').last;
+      final dir = performance.armedDirectory!;
+      final away = '${tempDir.path}/away';
+      Directory(mount).renameSync(away);
+      client.detach(1);
+      await _until(() => cubit.state == driveLost);
+      writeManifest(
+        dir.replaceFirst(mount, away),
+        finalized: false,
+        takeId: takeId,
+      );
+
+      final saving = performance.holdArm();
+      Directory(away).renameSync(mount);
+      client.attach(usb(2));
+      await pumpEventQueue();
+      expect(performance.readManifest(dir)?.finalized, isFalse);
+      expect(storage.leases, isEmpty);
+
+      // Nothing tells the recorder that the save ended: it asks again itself,
+      // after five seconds.
+      saving.release();
+      await pumpEventQueue();
+      expect(performance.readManifest(dir)?.finalized, isFalse);
+      await cubit.stream
+          .firstWhere(
+            (s) => s == const PerformanceRecorderIdle(recovering: true),
+          )
+          .timeout(const Duration(seconds: 15));
+      await _until(() => notes.listSync().isEmpty);
+      expect(performance.readManifest(dir)?.finalized, isTrue);
+      await _until(() => cubit.state == const PerformanceRecorderIdle());
+    });
+
     test('a chosen drive that is gone at the press refuses the arm and says '
         'why', () async {
       final cubit = buildUsb();
