@@ -864,11 +864,7 @@ void main() {
       expect(engine.writeLayer(0, 0, 0, pcm, heard: isHeard), EngineResult.ok);
     }
     expect(
-      engine.finalizeHistory(
-        0,
-        TrackHistory.none,
-        imageLengths: [at.length],
-      ),
+      engine.finalizeHistory(0, TrackHistory.none, imageLengths: [at.length]),
       EngineResult.ok,
     );
     expect(engine.commitSession(at.length, loopBeats: 0), EngineResult.ok);
