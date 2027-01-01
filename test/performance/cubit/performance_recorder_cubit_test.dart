@@ -3060,8 +3060,11 @@ void main() {
       expect(performance.readManifest(dir)?.finalized, isFalse);
       expect(storage.leases, isEmpty);
 
-      // Nothing tells the recorder that the save ended: it asks again itself.
+      // Nothing tells the recorder that the save ended: it asks again itself,
+      // after five seconds.
       saving.release();
+      await pumpEventQueue();
+      expect(performance.readManifest(dir)?.finalized, isFalse);
       await cubit.stream
           .firstWhere(
             (s) => s == const PerformanceRecorderIdle(recovering: true),
