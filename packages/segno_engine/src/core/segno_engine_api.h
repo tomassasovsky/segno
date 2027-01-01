@@ -8645,6 +8645,17 @@ LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t sl
                                                    const float* values,
                                                    const le_inst_fx_sound* sounds);
 
+/* Whether memory has room for `bytes` more of the instruments' sounds. The
+ * oldest Undo steps are given up for it when that makes the room, and none when
+ * it does not. 0 for no engine and before configure. */
+LE_EXPORT int32_t le_engine_instrument_sound_fits(le_engine* engine, int64_t bytes);
+
+/* The bytes that a slot playing these effects takes (the arguments of
+ * le_engine_set_instrument_effects); 0 for none, and for arguments it refuses. */
+LE_EXPORT int64_t le_engine_instrument_effects_bytes(le_engine* engine, const int32_t* effects,
+                                                     int32_t count, const float* values,
+                                                     const le_inst_fx_sound* sounds);
+
 /* Sets every parameter of effect `index` of the slot's strip, which is an
  * `effect` (its parameter count of them), from the next block. Returns LE_OK,
  * LE_ERR_INVALID (a bad slot, another effect or none at `index`, NULL or a NaN

@@ -1589,6 +1589,25 @@ external int le_engine_instrument_chord_on(
   int velocity,
 );
 
+/// The bytes that a slot playing these effects takes (the arguments of
+/// le_engine_set_instrument_effects); 0 for none, and for arguments it refuses.
+@ffi.Native<
+  ffi.Int64 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Pointer<le_inst_fx_sound>,
+  )
+>()
+external int le_engine_instrument_effects_bytes(
+  ffi.Pointer<le_engine> engine,
+  ffi.Pointer<ffi.Int32> effects,
+  int count,
+  ffi.Pointer<ffi.Float> values,
+  ffi.Pointer<le_inst_fx_sound> sounds,
+);
+
 /// Releases every voice started for `origin`, on every instrument. Rides the
 /// reserved release lane. Returns LE_OK, LE_ERR_CAPACITY (the release lane is
 /// full: the caller must retry, never drop it) or LE_ERR_NOT_RUNNING.
@@ -1619,6 +1638,15 @@ external int le_engine_instrument_note_on(
   int origin,
   int note,
   int velocity,
+);
+
+/// Whether memory has room for `bytes` more of the instruments' sounds. The
+/// oldest Undo steps are given up for it when that makes the room, and none when
+/// it does not. 0 for no engine and before configure.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int64)>()
+external int le_engine_instrument_sound_fits(
+  ffi.Pointer<le_engine> engine,
+  int bytes,
 );
 
 /// Adds (`on` 1) or removes (0) sustain contributor `origin` on `slot`: a

@@ -14,26 +14,29 @@ import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
 import 'helpers/presets.dart';
 import 'helpers/warped_zone.dart';
 
-/// An engine that answers [refusal] to a rack that holds anything. While
-/// [refusesResponses], effects with an impulse response do not fit, and the
-/// slot plays without any.
+/// An engine that answers [refusal] to a rack that holds anything, and has
+/// [room] bytes left for samples and impulse responses.
 class _RefusingEngine extends MockAudioEngine {
   le.EngineResult? refusal;
-  bool refusesResponses = false;
+  int room = 1 << 40;
 
-  /// How many effects a slot played after each hand-over.
-  final playedEffects = <int>[];
+  /// How often it was asked whether a sound fits.
+  int asked = 0;
+
+  @override
+  bool instrumentSoundFits(int bytes) {
+    asked++;
+    return bytes <= room;
+  }
 
   @override
   le.EngineResult setInstrumentEffects({
     required int slot,
     required List<InstrumentEffectValues> effects,
   }) {
-    playedEffects.add(effects.length);
-    if (!refusesResponses || effects.every((effect) => effect.sound == null)) {
+    if (instrumentEffectsBytes(effects) <= room) {
       return super.setInstrumentEffects(slot: slot, effects: effects);
     }
-    playedEffects.last = 0;
     super.setInstrumentEffects(slot: slot, effects: const []);
     return le.EngineResult.capacity;
   }
@@ -552,6 +555,12 @@ void main() {
       }
     }
 
+    Future<void> seconds(StreamController<EngineSnapshot> ticks, int n) async {
+      for (var i = 0; i < 60 * n; i++) {
+        await settle(ticks);
+      }
+    }
+
     final zoneNames = [for (final r in simpler.zoneParameters) r.name];
 
     test('hands the engine each zone this console holds, read once, with '
@@ -813,23 +822,29 @@ void main() {
       });
 
       test('that does not fit leaves the slot without effects until it does, '
-          'also when it is read again each time', () async {
+          'and costs nothing meanwhile', () async {
         // Longer than the player keeps: each file pushes out the other.
         final long = LiveSample(
           channels: 2,
           sampleRate: 44100,
           float32: Float32List(9 << 20),
         );
-        final (player, ticks) = await start((_) async => long);
-        engine.refusesResponses = true;
+        var reads = 0;
+        final (player, ticks) = await start((_) async {
+          reads++;
+          return long;
+        });
+        engine.room = 0;
         player.apply(copyOf(reverb(['Samples/L.wav', 'Samples/R.wav'])));
         await settle(ticks);
-        engine.playedEffects.clear();
-        await settle(ticks);
-        await settle(ticks);
-        expect(engine.playedEffects, equals([0, 0]));
-        engine.refusesResponses = false;
-        await settle(ticks);
+        expect(engine.simulatedEffects(2), isEmpty);
+        engine.instrumentCalls.clear();
+        reads = 0;
+        await seconds(ticks, 2);
+        expect(engine.instrumentCalls, isNot(contains('setInstrumentEffects')));
+        expect(reads, 0);
+        engine.room = 1 << 40;
+        await seconds(ticks, 1);
         expect(handed()!.channels, equals(4));
       });
 
@@ -840,7 +855,7 @@ void main() {
           if (place == 'Samples/R.wav') await gate.future;
           return stereo;
         });
-        engine.refusesResponses = true;
+        engine.room = 0;
         player.apply(copyOf(reverb(['Samples/L.wav'])));
         await settle(ticks);
         expect(engine.simulatedEffects(2), isEmpty);
@@ -869,6 +884,52 @@ void main() {
         expect(engine.simulatedEffects(2).single.values.last, 0);
         expect(handed(), isNull);
       });
+    });
+
+    test('samples that do not fit leave the slot silent until they do, and '
+        'cost nothing meanwhile (SEG-345)', () async {
+      var reads = 0;
+      final (player, ticks) = await start((place) async {
+        reads++;
+        return LiveSample(
+          channels: 1,
+          sampleRate: 44100,
+          int16: Int16List(40 << 20),
+        );
+      });
+      AbletonSound of(List<String> names) =>
+          sound([for (final name in names) zone('Samples/$name.wav')]);
+      player.apply(copyOf(of(['A'])));
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), hasLength(1));
+
+      // Two files, which three zones play: their size counts once each.
+      engine.room = (160 << 20) - 1;
+      player.apply(copyOf(of(['B', 'C', 'B'])));
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), isEmpty);
+      engine.instrumentCalls.clear();
+      engine.asked = reads = 0;
+      await seconds(ticks, 2);
+      expect(engine.instrumentCalls, isNot(contains('setInstrumentSamples')));
+      expect(reads, 0);
+      expect(engine.asked, 2);
+
+      engine.room = 160 << 20;
+      await seconds(ticks, 1);
+      expect(engine.simulatedSampleZones(2), hasLength(3));
+
+      // One that was refused is not asked about once another is wanted.
+      engine.room = 0;
+      player.apply(copyOf(of(['B', 'C'])));
+      await settle(ticks);
+      engine.room = 1 << 40;
+      player.apply(copyOf(of(['A'])));
+      await settle(ticks);
+      engine.asked = 0;
+      await seconds(ticks, 1);
+      expect(engine.asked, 0);
+      expect(engine.simulatedSampleZones(2), hasLength(1));
     });
 
     test('zones that play one file share its samples, also in a sound that is '

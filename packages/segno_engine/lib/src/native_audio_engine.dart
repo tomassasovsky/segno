@@ -3505,60 +3505,82 @@ class NativeAudioEngine implements AudioEngine {
     return _setEffects(slot, null, effects);
   }
 
+  @override
+  bool instrumentSoundFits(int bytes) {
+    _checkAlive();
+    return le_engine_instrument_sound_fits(_engine, bytes) != 0;
+  }
+
+  @override
+  int instrumentEffectsBytes(List<InstrumentEffectValues> effects) {
+    _checkAlive();
+    if (effects.any((e) => !e.isComplete)) return 0;
+    return _withEffects(
+      effects,
+      (ids, values, sounds) => le_engine_instrument_effects_bytes(
+        _engine,
+        ids,
+        effects.length,
+        values,
+        sounds,
+      ),
+    );
+  }
+
   /// Hands [effects] to [slot], or to chain [chain] of the rack begun on it.
   EngineResult _setEffects(
     int slot,
     int? chain,
     List<InstrumentEffectValues> effects,
-  ) {
+  ) => EngineResult.fromCode(
+    _withEffects(
+      effects,
+      (ids, values, sounds) => chain == null
+          ? le_engine_set_instrument_effects(
+              _engine,
+              slot,
+              ids,
+              effects.length,
+              values,
+              sounds,
+            )
+          : le_engine_set_rack_chain_effects(
+              _engine,
+              slot,
+              chain,
+              ids,
+              effects.length,
+              values,
+              sounds,
+            ),
+    ),
+  );
+
+  /// What [call] returns for [effects], in native memory until it does.
+  static int _withEffects(
+    List<InstrumentEffectValues> effects,
+    int Function(Pointer<Int32>, Pointer<Float>, Pointer<le_inst_fx_sound>)
+    call,
+  ) => using((arena) {
     final values = [for (final e in effects) ...e.values];
-    final idsPtr = calloc<Int32>(effects.length + 1);
-    final valuesPtr = calloc<Float>(values.length + 1);
-    final soundsPtr = calloc<le_inst_fx_sound>(effects.length + 1);
-    try {
-      for (final (i, e) in effects.indexed) {
-        idsPtr[i] = e.effect.id;
-        if (e.sound case final sound?) {
-          final samples = calloc<Float>(sound.samples.length + 1);
-          samples.asTypedList(sound.samples.length).setAll(0, sound.samples);
-          soundsPtr[i]
-            ..samples = samples
-            ..frames = sound.frames
-            ..channels = sound.channels
-            ..sample_rate = sound.sampleRate;
-        }
+    final idsPtr = arena<Int32>(effects.length + 1);
+    final valuesPtr = arena<Float>(values.length + 1);
+    final soundsPtr = arena<le_inst_fx_sound>(effects.length + 1);
+    for (final (i, e) in effects.indexed) {
+      idsPtr[i] = e.effect.id;
+      if (e.sound case final sound?) {
+        final samples = arena<Float>(sound.samples.length + 1);
+        samples.asTypedList(sound.samples.length).setAll(0, sound.samples);
+        soundsPtr[i]
+          ..samples = samples
+          ..frames = sound.frames
+          ..channels = sound.channels
+          ..sample_rate = sound.sampleRate;
       }
-      valuesPtr.asTypedList(values.length).setAll(0, values);
-      return EngineResult.fromCode(
-        chain == null
-            ? le_engine_set_instrument_effects(
-                _engine,
-                slot,
-                idsPtr,
-                effects.length,
-                valuesPtr,
-                soundsPtr,
-              )
-            : le_engine_set_rack_chain_effects(
-                _engine,
-                slot,
-                chain,
-                idsPtr,
-                effects.length,
-                valuesPtr,
-                soundsPtr,
-              ),
-      );
-    } finally {
-      for (var i = 0; i < effects.length; i++) {
-        calloc.free(soundsPtr[i].samples);
-      }
-      calloc
-        ..free(idsPtr)
-        ..free(valuesPtr)
-        ..free(soundsPtr);
     }
-  }
+    valuesPtr.asTypedList(values.length).setAll(0, values);
+    return call(idsPtr, valuesPtr, soundsPtr);
+  });
 
   @override
   EngineResult setInstrumentEffectParams({

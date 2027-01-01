@@ -159,12 +159,17 @@ class InstrumentRepository {
     const [],
   );
 
-  /// The effects the engine last refused each slot for lack of memory, which
-  /// leaves it with none; null when the last hand-over did not end that way.
-  final _effectsRefused = List<List<AbletonEffect>?>.filled(
-    kMaxInstruments,
-    null,
-  );
+  /// What memory had no room for, which the slot is silent or plays without:
+  /// the zones of a device, or the effects (no device), and their bytes. They
+  /// are sent again once there is room ([_retryRefused]).
+  final _refused = <({int slot, InstrumentDevice? device}), int>{};
+
+  /// The snapshots since [_refused] was last asked about.
+  int _sinceRefused = 0;
+
+  /// How many snapshots go by between two questions: about a second's. What is
+  /// waited for is a track that is cleared, or another sound that goes.
+  static const _refusedSnapshots = 60;
 
   /// The devices whose pads play samples ([AudioEngine.setPadSamples]).
   static const Set<InstrumentDevice> _padDevices = {
@@ -653,7 +658,7 @@ class InstrumentRepository {
         tables.fillRange(0, tables.length, '');
       }
       _effectsSent.fillRange(0, kMaxInstruments, const []);
-      _effectsRefused.fillRange(0, kMaxInstruments, null);
+      _refused.clear();
       for (final sent in _zonesSent.values) {
         sent.fillRange(0, kMaxInstruments, null);
       }
@@ -690,7 +695,29 @@ class InstrumentRepository {
       _monitorPeaks.add(instruments.monitorPeaks);
     }
     notes.retry();
+    _retryRefused();
     _reconcile();
+  }
+
+  /// Forgets that it sent what memory has room for by now, so that
+  /// [_reconcile] sends it again.
+  void _retryRefused() {
+    if (_refused.isEmpty || ++_sinceRefused < _refusedSnapshots) return;
+    _sinceRefused = 0;
+    for (final MapEntry(key: what, value: bytes) in _refused.entries.toList()) {
+      if (!_engine.instrumentSoundFits(bytes)) continue;
+      _refused.remove(what);
+      if (what.device case final device?) {
+        _zonesSent[device]![what.slot] = null;
+      } else {
+        _effectsSent[what.slot] = null;
+      }
+    }
+  }
+
+  void _refuse(int slot, InstrumentDevice? device, int bytes) {
+    _refused[(slot: slot, device: device)] = bytes;
+    _sinceRefused = 0;
   }
 
   /// Sends every slot and the table that differ from what the engine was
@@ -920,15 +947,14 @@ class InstrumentRepository {
     final values = engineEffects(effects);
     if (values == null) return;
     _effectsSent[slot] = effects;
+    _refused.remove((slot: slot, device: null));
     if (effects.every((effect) => effect.samples.isEmpty)) {
       _handEffects(slot, effects, values, const {});
       return;
     }
     // Reading a file takes a while. What the slot plays now does not wait
-    // for it in the effects of the sound before. After a refusal it plays none:
-    // these would then come and go with every try.
-    if (!_listEquals(effects, _effectsRefused[slot]) &&
-        !effects.every((e) => e.samples.every(_sampleCache.containsKey))) {
+    // for it in the effects of the sound before.
+    if (!effects.every((e) => e.samples.every(_sampleCache.containsKey))) {
       _handEffects(slot, effects, values, const {});
     }
     unawaited(_sendEffectsPlaying(slot, effects, values));
@@ -979,8 +1005,11 @@ class InstrumentRepository {
     Set<String> missing,
   ) {
     final result = _engine.setInstrumentEffects(slot: slot, effects: values);
-    if (!result.isOk) _effectsSent[slot] = null;
-    _effectsRefused[slot] = result == le.EngineResult.capacity ? effects : null;
+    if (result == le.EngineResult.capacity) {
+      _refuse(slot, null, _engine.instrumentEffectsBytes(values));
+    } else if (!result.isOk) {
+      _effectsSent[slot] = null;
+    }
     _effectsMissing[slot]
       ..clear()
       ..addAll(missing);
@@ -1072,6 +1101,7 @@ class InstrumentRepository {
     final sent = sentTo[slot];
     if (sent == null ? zones.isEmpty : _listEquals(sent, zones)) return;
     sentTo[slot] = zones;
+    _refused.remove((slot: slot, device: device));
     unawaited(_sendZonesOf(slot, device, sound, zones));
   }
 
@@ -1088,14 +1118,25 @@ class InstrumentRepository {
         : await _readZones(sound, missing);
     // Other zones were asked for meanwhile, or the engine started over.
     if (_disposed || !identical(sentTo[slot], zones)) return;
-    final result = _padDevices.contains(device)
+    le.EngineResult hand(List<_ReadZone> read) => _padDevices.contains(device)
         ? _engine.setPadSamples(
             slot: slot,
             device: device,
             samples: _padSamplesOf(read),
           )
         : _engine.setInstrumentSamples(slot: slot, zones: _zoneSamplesOf(read));
-    if (!result.isOk) sentTo[slot] = null;
+    // Asked for as a whole, so that nothing is copied of what does not fit.
+    final bytes = _bytesOf(read);
+    final result = bytes == 0 || _engine.instrumentSoundFits(bytes)
+        ? hand(read)
+        : le.EngineResult.capacity;
+    if (result == le.EngineResult.capacity) {
+      // None frees what was copied, and the samples before do not play on.
+      hand(const []);
+      _refuse(slot, device, bytes);
+    } else if (!result.isOk) {
+      sentTo[slot] = null;
+    }
     _zonesMissing[device]![slot]
       ..clear()
       ..addAll(missing);
@@ -1130,6 +1171,16 @@ class InstrumentRepository {
     }
     return read;
   }
+
+  /// What the engine keeps of [read]: one copy of each sample.
+  static int _bytesOf(List<_ReadZone> read) {
+    final samples = Set<LiveSample>.identity()
+      ..addAll([for (final zone in read) zone.sample]);
+    return samples.fold(0, (sum, sample) => sum + _sizeOf(sample));
+  }
+
+  static int _sizeOf(LiveSample sample) =>
+      sample.int16?.lengthInBytes ?? sample.float32!.lengthInBytes;
 
   /// The pads [read] plays, without a sample the engine does not take: it
   /// refuses all of them for one.
@@ -1273,11 +1324,11 @@ class InstrumentRepository {
     _sampleCache[place] = sample;
     var bytes = 0;
     for (final kept in _sampleCache.values) {
-      bytes += kept.int16?.lengthInBytes ?? kept.float32!.lengthInBytes;
+      bytes += _sizeOf(kept);
     }
     while (bytes > _sampleCacheBytes && _sampleCache.length > 1) {
       final oldest = _sampleCache.remove(_sampleCache.keys.first)!;
-      bytes -= oldest.int16?.lengthInBytes ?? oldest.float32!.lengthInBytes;
+      bytes -= _sizeOf(oldest);
     }
     return sample;
   }
