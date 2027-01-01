@@ -292,6 +292,28 @@ void main() {
       expect(rig.looper.state.tracks[0].state, TrackState.recording);
     });
 
+    test('take every tap made while a Bounce holds the track', () async {
+      final rig = await CompanionRig.boot(outputs: 6);
+      await rig.record(0);
+      final bounce = rig.looper.bounce(
+        const SelectedRender(sources: {0}, tails: RenderTailRule.cut),
+        destination: 2,
+        keepSources: true,
+      );
+      expect((await bounce.run!.outcome).landed, isTrue);
+
+      final undone = rig.looper.undoBounce(channel: 2);
+      final answers = await Future.wait([
+        rig.route('track:2', 1, on: true),
+        rig.route('track:2', 2, on: true),
+        rig.route('track:2', 1, on: false),
+      ]);
+
+      expect(await undone, EngineResult.ok);
+      expect(answers, everyElement(_done));
+      expect(rig.playsOf('track:2'), [0, 2]);
+    });
+
     test('say when a route cannot be saved', () async {
       final disk = _Disk();
       final rig = await CompanionRig.boot(store: disk, outputs: 4);

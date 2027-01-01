@@ -125,7 +125,7 @@ class RoutingArea extends BridgeArea {
   }
 
   /// Why [source] cannot be routed now, or not to [output].
-  CommandReason? _refusal(PlaySource source, {int output = 0}) {
+  CommandReason? _refusal(PlaySource source, {required int output}) {
     final rig = SoundRig.of(_looper.lastState);
     if (output < 0 || output >= rig.buses) return CommandReason.notFound;
     return switch (source) {
@@ -154,21 +154,26 @@ class RoutingArea extends BridgeArea {
     required Future<CommandAnswer> Function() write,
   }) {
     final revision = _looper.sessionRevision;
-    final done = _last.then(
-      (_) async => revision == _looper.sessionRevision
+    final done = _last.then((_) async {
+      // The route of a track that a Bounce holds goes in once that ended, so
+      // the next edit would still find the outputs from before it.
+      await _looper.settleBounce();
+      return revision == _looper.sessionRevision
           ? await _edits.run(control, refusal: refusal, write: write)
-          : const CommandAnswer.refused(CommandReason.sessionBusy),
-    );
+          : const CommandAnswer.refused(CommandReason.sessionBusy);
+    });
     _last = done.then((_) {}, onError: (_) {});
     return done;
   }
 
-  /// Keeps the step [back] of a change to [source] in the session [revision],
-  /// and answers its key. It is refused once the change no longer [stands],
-  /// also when that happens while it waits for its turn.
+  /// Keeps the step [back] of a change to whether [source] plays in [output],
+  /// made in the session [revision], and answers its key. It is refused once
+  /// the change no longer [stands], also when that happens while it waits for
+  /// its turn.
   String _keep(
     PlaySource source,
     String deviceId, {
+    required int output,
     required int revision,
     required bool Function() stands,
     required Future<CommandAnswer> Function() back,
@@ -179,7 +184,9 @@ class RoutingArea extends BridgeArea {
       stands: stands,
       back: () => _edit(
         (source, 'back'),
-        refusal: () => stands() ? _refusal(source) : CommandReason.notFound,
+        refusal: () => stands()
+            ? _refusal(source, output: output)
+            : CommandReason.notFound,
         write: back,
       ),
     ),
@@ -203,13 +210,14 @@ class RoutingArea extends BridgeArea {
       channels: state.status.outputChannels,
     );
     return source.kind == PlaySourceKind.input
-        ? await _routeInput(source, after, hear: on, deviceId: deviceId)
+        ? await _routeInput(source, after, command, deviceId)
         : await _route(
             source,
             after,
             undo: () => _keep(
               source,
               deviceId,
+              output: output,
               revision: revision,
               stands: () => _maskOf(source, _looper.state) == after,
               back: () => _route(source, before),
@@ -250,15 +258,15 @@ class RoutingArea extends BridgeArea {
 
   Future<CommandAnswer> _routeInput(
     PlaySource source,
-    int mask, {
-    required bool hear,
-    required String deviceId,
-  }) async {
+    int mask,
+    SetPlaysIn command,
+    String deviceId,
+  ) async {
     final members = _looper.lastState.inputSetup.membersOf(source.index!);
     final heard = {
       for (final member in members) member: _looper.monitorMode(member),
     };
-    final after = monitorRoutes(heard, mask, hear: hear);
+    final after = monitorRoutes(heard, mask, hear: command.on);
     final before = (
       masks: {
         for (final member in after.masks.keys)
@@ -273,6 +281,7 @@ class RoutingArea extends BridgeArea {
       undo: _keep(
         source,
         deviceId,
+        output: command.output,
         revision: revision,
         stands: () =>
             after.masks.entries.every(
