@@ -16,15 +16,17 @@
 // return type), `Object` or `Object?` is judged by the types of the
 // expressions it returns.
 //
-// Not checked: a method that overrides a member declared outside this
-// repository (State.build, StatelessWidget.build, SliverChildDelegate.build
-// and the other framework hooks a class must implement), closures (builder
-// callbacks), constructors, generated code (*.g.dart, *.freezed.dart,
-// lib/l10n/gen/, generated/ directories such as ffigen's) and tests.
+// Not checked: a package that its app does not use yet, a method that
+// overrides a member declared outside this repository (State.build,
+// StatelessWidget.build, SliverChildDelegate.build and the other framework
+// hooks a class must implement), closures (builder callbacks), constructors,
+// generated code (*.g.dart, *.freezed.dart, lib/l10n/gen/, generated/
+// directories such as ffigen's) and tests.
 //
 // Usage: dart run tool/check_no_widget_methods.dart (after flutter pub get
 // here and in apps/companion)
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:analyzer/dart/analysis/analysis_context.dart';
@@ -75,16 +77,31 @@ class WidgetMethod {
 const apps = ['.', 'apps/companion'];
 
 /// The directories checked under an app's [root]: lib/ and every
-/// packages/*/lib. An app may have no packages/.
-List<String> checkedDirectories(String root) => [
-  p.join(root, 'lib'),
-  if (Directory(p.join(root, 'packages')) case final packages
-      when packages.existsSync())
-    for (final package
-        in packages.listSync()..sort((a, b) => a.path.compareTo(b.path)))
-      if (Directory(p.join(package.path, 'lib')).existsSync())
-        p.join(package.path, 'lib'),
-];
+/// packages/*/lib that the app uses, which its package config lists. One that
+/// it does not use yet shows nothing in the app, and does not resolve through
+/// it. An app may have no packages/.
+List<String> checkedDirectories(String root) {
+  final config = jsonDecode(
+    _packageConfig(root).readAsStringSync(),
+  ) as Map<String, dynamic>;
+  final used = {
+    for (final package in config['packages'] as List)
+      (package as Map<String, dynamic>)['name'],
+  };
+  return [
+    p.join(root, 'lib'),
+    if (Directory(p.join(root, 'packages')) case final packages
+        when packages.existsSync())
+      for (final package
+          in packages.listSync()..sort((a, b) => a.path.compareTo(b.path)))
+        if (used.contains(p.basename(package.path)) &&
+            Directory(p.join(package.path, 'lib')).existsSync())
+          p.join(package.path, 'lib'),
+  ];
+}
+
+File _packageConfig(String root) =>
+    File(p.join(root, '.dart_tool', 'package_config.json'));
 
 /// Whether [path], relative to the app's root, is generated code,
 /// which the check skips.
@@ -111,7 +128,7 @@ Future<List<WidgetMethod>> findWidgetMethods({
   final included = files ?? checkedDirectories(root);
   final collection = AnalysisContextCollectionImpl(
     includedPaths: included,
-    packageConfigFile: p.join(root, '.dart_tool', 'package_config.json'),
+    packageConfigFile: _packageConfig(root).path,
     resourceProvider: resourceProvider,
     sdkPath: sdkPath,
   );

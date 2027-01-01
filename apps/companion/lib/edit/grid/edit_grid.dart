@@ -322,6 +322,13 @@ class const _Square({
     final isBlank = isLive && ready.isBlank(square);
     final isOn = edit.columns[column].cells[track].on && !isBlank;
     final color = trackColor(context, edit, track);
+    final wave = isPicked
+        ? colors.onInk
+        : !isHeard(edit, track)
+        ? colors.muted
+        : isLinked
+        ? Colors.white
+        : color;
     return RepaintBoundary(
       child: CompanionTap(
         onTap: () => context.read<EditCubit>().tapSquare(square),
@@ -349,13 +356,8 @@ class const _Square({
             wave: picture == null || !isOn
                 ? null
                 : EditWave.of(edit, square, picture),
-            color: isPicked
-                ? colors.onInk
-                : !isHeard(edit, track)
-                ? colors.muted
-                : isLinked
-                ? Colors.white
-                : color,
+            // It still sounds as before.
+            color: ready.isComing(square) ? wave.withValues(alpha: .42) : wave,
           ),
         ),
       ),

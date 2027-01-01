@@ -294,14 +294,19 @@ void main() {
   });
 
   group('checkedDirectories', () {
-    test('lists lib and the lib of each package an app has', () {
+    test('lists lib and the lib of each package that an app uses', () {
       final app = Directory.systemTemp.createTempSync('widget_methods');
       addTearDown(() => app.deleteSync(recursive: true));
+      File(p.join(app.path, '.dart_tool', 'package_config.json'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"packages": [{"name": "a"}]}');
       final lib = p.join(app.path, 'lib');
       expect(checkedDirectories(app.path), [lib]);
 
       final package = p.join(app.path, 'packages', 'a', 'lib');
       Directory(package).createSync(recursive: true);
+      Directory(p.join(app.path, 'packages', 'not_used', 'lib'))
+          .createSync(recursive: true);
       expect(checkedDirectories(app.path), [lib, package]);
     });
   });

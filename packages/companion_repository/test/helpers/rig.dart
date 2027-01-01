@@ -6,6 +6,7 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_repository/companion_repository.dart';
 import 'package:companion_server_client/companion_server_client.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:pairing_crypto/pairing_crypto.dart';
 import 'package:test/test.dart';
 
 /// Runs [body] in fake time, and fails when the repository leaves a timer.
@@ -16,6 +17,9 @@ void inFakeTime(void Function(Rig rig) body) => fakeAsync((async) {
   async.elapse(const Duration(seconds: 3));
   expect(async.pendingTimers, isEmpty);
 });
+
+/// The app's side of a pairing that has begun.
+typedef PairingApp = ({String exchangeId, PairingProofs proofs});
 
 /// A repository with its server, its store and a console, all scripted.
 class Rig {
@@ -57,27 +61,69 @@ class Rig {
     expect(state.status, CompanionStatus.on);
   }
 
-  /// Asks to pair, with the code on the console unless there is another one.
-  PairReply pair({
+  /// Pairs with the code on the console unless there is another one. Gives a
+  /// [PairAccepted], or a [PairRefused].
+  WireValue pair({
     String installId = 'tablet',
     String? code,
     String address = '10.0.0.2',
+  }) => switch (begin(code: code, address: address)) {
+    final PairingApp app => finish(app, installId: installId),
+    final Object refusal => refusal as PairRefused,
+  };
+
+  /// Begins to pair. Gives the app's side as a [PairingApp], or a
+  /// [PairRefused].
+  Object begin({
+    String? code,
+    String address = '10.0.0.2',
+    List<int>? certificateDer,
   }) {
-    late PairReply reply;
+    final exchange = PairingExchange(
+      .app,
+      code: code ?? state.code ?? '',
+      certificateDer: certificateDer ?? store.saved.certificate!.der,
+    );
+    return switch (requests.startPairing(
+      PairStartAsk(exchange.message),
+      address: address,
+    )) {
+      PairStarted(:final exchangeId, :final message) => (
+        exchangeId: exchangeId,
+        proofs: exchange.finish(message),
+      ),
+      final PairRefused refused => refused,
+    };
+  }
+
+  /// Ends what [begin] began, with the [proof] of [app] unless there is another
+  /// one. The console has to show its own proof.
+  WireValue finish(
+    PairingApp app, {
+    String installId = 'tablet',
+    Uint8List? proof,
+  }) {
+    late PairFinishReply reply;
     unawaited(
       requests
-          .pair(
-            PairAsk(
-              code: code ?? state.code ?? '',
+          .finishPairing(
+            PairFinishAsk(
+              exchangeId: app.exchangeId,
+              proof: proof ?? app.proofs.mine,
               deviceName: "Ana's $installId",
               installId: installId,
             ),
-            address: address,
           )
           .then((value) => reply = value),
     );
     settle();
-    return reply;
+    switch (reply) {
+      case PairFinished(:final proof, :final accepted):
+        expect(app.proofs.isTheirs(proof), isTrue);
+        return accepted;
+      case final PairRefused refused:
+        return refused;
+    }
   }
 
   /// The device a [token] opens, as the server asks.
@@ -130,6 +176,10 @@ class FakeServerClient implements CompanionServerClient {
 
   int? port;
 
+  /// What the server shows to devices, and its key.
+  String? certificate;
+  String? privateKey;
+
   /// The devices whose download was ended.
   final List<String> endedDownloads = [];
 
@@ -139,9 +189,13 @@ class FakeServerClient implements CompanionServerClient {
   @override
   Future<CompanionServer> bind({
     required int port,
+    required String certificate,
+    required String privateKey,
     required CompanionRequests requests,
   }) async {
     this.port = port;
+    this.certificate = certificate;
+    this.privateKey = privateKey;
     await gate?.future;
     if (refusal case final refusal?) throw refusal;
     this.requests = requests;
@@ -255,6 +309,9 @@ class FakeDeviceStore implements CompanionDeviceStore {
   CompanionSettings saved = const CompanionSettings();
   Exception? failure;
 
+  /// Completes the next [save]s, when a test holds them.
+  Completer<void>? gate;
+
   @override
   Future<CompanionSettings> load() async {
     _check();
@@ -263,6 +320,7 @@ class FakeDeviceStore implements CompanionDeviceStore {
 
   @override
   Future<void> save(CompanionSettings settings) async {
+    await gate?.future;
     _check();
     saved = settings;
   }

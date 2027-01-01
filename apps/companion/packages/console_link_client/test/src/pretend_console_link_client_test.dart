@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 
 const _access = ConsoleAccess(
   address: ConsoleAddress.pretend,
+  consoleId: 'pretend',
   token: 'secret-token',
 );
 const _paperLanterns = 's-20261120-200000';
@@ -180,9 +181,9 @@ void main() {
           installId: 'install-1',
         );
 
-        expect(there.protocol, kCompanionProtocolVersion);
+        expect(there.reply.protocol, kCompanionProtocolVersion);
         expect(paired.consoleId, there.consoleId);
-        expect('$paired', isNot(contains(paired.token)));
+        expect('${paired.reply}', isNot(contains(paired.reply.token)));
       });
 
       test('speaks the language of the app', () {

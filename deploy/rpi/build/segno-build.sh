@@ -4,6 +4,7 @@
 #   build/appliance/bundle/data/flutter_assets/   the app's assets
 #   build/appliance/bundle/lib/libapp.so          the AOT snapshot
 #   build/appliance/bundle/lib/libsegno_engine.so the audio engine
+#   build/appliance/bundle/lib/libbssl_dart.so    BoringSSL, for package:boring
 #   build/appliance/bundle/flutter-version.json   the Flutter that built it
 #
 # There is no Flutter desktop runner. `flutter assemble` runs the same target
@@ -12,9 +13,10 @@
 # segno_engine's hook (packages/segno_engine/hook/build.dart) builds the audio
 # engine from its CMake project, and the target writes
 # flutter_assets/NativeAssetsManifest.json, which maps the engine's `@Native`
-# bindings to libsegno_engine.so. The engine resolves that name through the
-# loader's path: segno-kiosk-launch puts /opt/segno/lib on it. The embedder,
-# its engine library and icudtl.dat come from the image.
+# bindings to libsegno_engine.so. boring's hook does the same for BoringSSL,
+# which it downloads. The engine resolves those names through the loader's
+# path: segno-kiosk-launch puts /opt/segno/lib on it. The embedder, its engine
+# library and icudtl.dat come from the image.
 #
 #   --keep-dart-symbols   keep the AOT snapshot's symbol table (gen_snapshot
 #                         --no-strip), so segno-prof can name Dart frames on
@@ -69,15 +71,21 @@ flutter assemble --no-version-check --output="$work/app" \
   "${mode}_bundle_linux-arm64_assets"
 cp -R "$work/app/flutter_assets" "$out/data/"
 cp "$work/app/lib/libapp.so" "$out/lib/"
-# The code asset the hook built, installed by the target with the name the
-# manifest gives it.
-cp "$work/app/native_assets/linux/libsegno_engine.so" "$out/lib/"
-grep -Eq '"package:segno_engine/segno_engine"[[:space:]]*:[[:space:]]*\[[[:space:]]*"absolute"[[:space:]]*,[[:space:]]*"libsegno_engine.so"[[:space:]]*\]' \
-  "$out/data/flutter_assets/NativeAssetsManifest.json" || {
-  echo "segno-build: NativeAssetsManifest.json does not map segno_engine to libsegno_engine.so:" >&2
-  cat "$out/data/flutter_assets/NativeAssetsManifest.json" >&2
-  exit 1
-}
+# The code assets the hooks built, installed by the target with the names the
+# manifest gives them. A library the manifest names and the bundle lacks would
+# fail on the device, at the first call.
+manifest="$out/data/flutter_assets/NativeAssetsManifest.json"
+for asset in segno_engine/segno_engine:libsegno_engine.so \
+             boring/boring.dart:libbssl_dart.so; do
+  library=${asset#*:}
+  cp "$work/app/native_assets/linux/$library" "$out/lib/"
+  grep -Eq "\"package:${asset%:*}\"[[:space:]]*:[[:space:]]*\\[[[:space:]]*\"absolute\"[[:space:]]*,[[:space:]]*\"$library\"[[:space:]]*\\]" \
+    "$manifest" || {
+    echo "segno-build: NativeAssetsManifest.json does not map ${asset%:*} to $library:" >&2
+    cat "$manifest" >&2
+    exit 1
+  }
+done
 # The Flutter tool still writes its desktop-runner scaffolding (the plugin
 # registrant and the GTK engine) under linux/flutter for a linux target. The
 # repo has no Linux runner, and nothing here reads it.

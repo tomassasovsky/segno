@@ -254,7 +254,6 @@ final class ClientBye extends ClientMessage {
 final class Welcome extends ServerMessage {
   /// Creates a [Welcome].
   const new({
-    required this.consoleId,
     required this.consoleName,
     required this.boot,
     this.protocol = kCompanionProtocolVersion,
@@ -263,16 +262,12 @@ final class Welcome extends ServerMessage {
   /// Reads a [Welcome].
   factory fromJson(Map<String, Object?> json) => Welcome(
     protocol: json.read('protocol'),
-    consoleId: json.read('consoleId'),
     consoleName: json.read('consoleName'),
     boot: json.read('boot'),
   );
 
   /// The version the console speaks.
   final int protocol;
-
-  /// The console's id, which never changes.
-  final String consoleId;
 
   /// The console's name.
   final String consoleName;
@@ -284,13 +279,12 @@ final class Welcome extends ServerMessage {
   Map<String, Object?> toJson() => {
     't': 'welcome',
     'protocol': protocol,
-    'consoleId': consoleId,
     'consoleName': consoleName,
     'boot': boot,
   };
 
   @override
-  List<Object?> get props => [protocol, consoleId, consoleName, boot];
+  List<Object?> get props => [protocol, consoleName, boot];
 }
 
 /// The whole state, once, right after the [Welcome].
@@ -465,12 +459,7 @@ final class Wave extends ServerMessage {
 
   /// Reads a [Wave].
   factory fromJson(Map<String, Object?> json) {
-    final Uint8List peaks;
-    try {
-      peaks = base64Decode(json.read('peaks'));
-    } on FormatException {
-      throw const CompanionFormatException('peaks');
-    }
+    final peaks = json.readBytes('peaks');
     if (peaks.length > kPeakCount) {
       throw const CompanionFormatException('peaks');
     }

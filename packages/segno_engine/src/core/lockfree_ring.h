@@ -218,6 +218,11 @@ typedef struct le_command {
       float gain;
       uint32_t index_lo, index_hi;
     } gate_log;
+    struct { /* LE_PLOG_INPUT_HEARD */
+      uint8_t input, flags; /* LE_PLOG_INPUT_* */
+      uint16_t pad;
+      float gain;
+    } input_log;
     struct { /* LE_PLOG_LIVE_TRACK: the track, -1 for none, and a bit for each
               * input heard through it. */
       int32_t track;

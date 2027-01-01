@@ -22,6 +22,10 @@ class const KnobsDialog({
   required final VoidCallback onRemove,
   super.key,
 }) extends StatelessWidget {
+  /// From here on the picture is beside the controls, as on a phone held
+  /// sideways, where they would be out of sight under it.
+  static const double _besideFrom = 700;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -55,9 +59,11 @@ class const KnobsDialog({
           },
         ),
       ],
-      child: context.isWide
+      child: MediaQuery.widthOf(context) >= _besideFrom
           ? ConstrainedBox(
-              constraints: BoxConstraints(minHeight: scale(340)),
+              constraints: BoxConstraints(
+                minHeight: context.isWide ? scale(340) : 0,
+              ),
               child: Row(
                 spacing: scale(22),
                 children: [

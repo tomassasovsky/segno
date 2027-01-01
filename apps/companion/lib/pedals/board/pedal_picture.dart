@@ -11,7 +11,9 @@ class const PedalSwitch({
   /// Its drawing, or null for a plain box with its [name].
   required final FxStompFace? face,
   required final bool isOn,
-  required final VoidCallback onTap,
+
+  /// Null when nobody can switch it.
+  required final VoidCallback? onTap,
 
   /// Whether a finger carries it, and no longer presses it.
   final bool isLifted = false,
@@ -49,12 +51,16 @@ class _PedalSwitchState extends State<PedalSwitch> {
       onPointerUp: (_) => _press(down: false),
       onPointerCancel: (_) => _press(down: false),
       child: AnimatedScale(
-        scale: _isDown && !widget.isLifted && !isStill ? .95 : 1,
+        scale: _isDown && onTap != null && !widget.isLifted && !isStill
+            ? .95
+            : 1,
         duration: const Duration(milliseconds: 80),
         child: CompanionTap(
           onTap: onTap,
           label: name,
           toggled: isOn,
+          // Dark is a pedal that is off.
+          disabledOpacity: 1,
           radius: context.spacing.tileCorner,
           child: ColorFiltered(
             // The filter stays when there is nothing to darken, or the switch

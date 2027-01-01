@@ -232,10 +232,14 @@ class FreePort implements CompanionServerClient {
   @override
   Future<CompanionServer> bind({
     required int port,
+    required String certificate,
+    required String privateKey,
     required CompanionRequests requests,
   }) async {
     final server = await const HttpCompanionServerClient().bind(
       port: this.port ?? 0,
+      certificate: certificate,
+      privateKey: privateKey,
       requests: _Requests(requests, this),
     );
     this.port = server.port;
@@ -252,9 +256,8 @@ class _Requests implements CompanionRequests {
 
   @override
   HelloReply hello() {
-    final HelloReply(:consoleId, :consoleName, :pairing) = _console.hello();
+    final HelloReply(:consoleName, :pairing) = _console.hello();
     return HelloReply(
-      consoleId: consoleId,
       consoleName: consoleName,
       pairing: pairing,
       protocol: _server.protocol,
@@ -262,8 +265,12 @@ class _Requests implements CompanionRequests {
   }
 
   @override
-  Future<PairReply> pair(PairAsk ask, {required String address}) =>
-      _console.pair(ask, address: address);
+  PairStartReply startPairing(PairStartAsk ask, {required String address}) =>
+      _console.startPairing(ask, address: address);
+
+  @override
+  Future<PairFinishReply> finishPairing(PairFinishAsk ask) =>
+      _console.finishPairing(ask);
 
   @override
   Future<String?> deviceOf(String token) => _console.deviceOf(token);

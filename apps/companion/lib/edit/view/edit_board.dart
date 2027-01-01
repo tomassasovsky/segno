@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:companion/edit/cubit/edit_cubit.dart';
 import 'package:companion/edit/grid/edit_grid.dart';
 import 'package:companion/edit/grid/time_ruler.dart';
@@ -52,13 +54,31 @@ class _EditBoardState extends State<EditBoard> {
             const PartStrip(),
             SizedBox(height: scale(wide ? 12 : 8)),
             const Expanded(child: EditMix()),
-          ] else ...[
+          ] else
             Expanded(
-              child: hasLoops ? EditGrid(zoom: _zoom) : TimeRuler(zoom: _zoom),
+              child: LayoutBuilder(
+                builder: (context, constraints) => Column(
+                  children: [
+                    Expanded(
+                      child: hasLoops
+                          ? EditGrid(zoom: _zoom)
+                          : TimeRuler(zoom: _zoom),
+                    ),
+                    SizedBox(height: scale(12)),
+                    ConstrainedBox(
+                      // On a low screen it can have all there is.
+                      constraints: BoxConstraints(
+                        maxHeight: math.max(
+                          0,
+                          constraints.maxHeight - scale(12),
+                        ),
+                      ),
+                      child: const EditDocks(),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            SizedBox(height: scale(12)),
-            const EditDocks(),
-          ],
         ],
       ),
     );

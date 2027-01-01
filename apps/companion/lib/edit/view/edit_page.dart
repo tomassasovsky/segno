@@ -17,27 +17,31 @@ import 'package:takes_repository/takes_repository.dart';
 class const EditPage({required final String takeId, super.key})
     extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => MultiBlocProvider(
-    providers: [
-      BlocProvider(
-        create: (context) {
-          final cubit = EditCubit(
-            takeId: takeId,
-            takes: context.read<TakesRepository>(),
-            edits: context.read<EditRepository>(),
-            console: context.read<ConsoleRepository>(),
-          );
-          unawaited(cubit.open());
-          return cubit;
-        },
-      ),
-      BlocProvider(
-        create: (context) =>
-            PlayheadCubit(edits: context.read<EditRepository>()),
-      ),
-    ],
-    child: const EditView(),
-  );
+  Widget build(BuildContext context) {
+    final language = context.l10n.localeName;
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (context) {
+            final cubit = EditCubit(
+              takeId: takeId,
+              takes: context.read<TakesRepository>(),
+              edits: context.read<EditRepository>(),
+              console: context.read<ConsoleRepository>(),
+              language: language,
+            );
+            unawaited(cubit.open());
+            return cubit;
+          },
+        ),
+        BlocProvider(
+          create: (context) =>
+              PlayheadCubit(edits: context.read<EditRepository>()),
+        ),
+      ],
+      child: const EditView(),
+    );
+  }
 }
 
 class const EditView({super.key}) extends StatelessWidget {
@@ -131,7 +135,9 @@ String _wordsFor(AppLocalizations l10n, EditNotice notice) {
     EditNoticeKind.dryNeedsConsole => l10n.editDryNeedsConsole(track),
     EditNoticeKind.dryBusy => l10n.editDryBusy(track),
     EditNoticeKind.dryGone => l10n.editDryGone(track),
-    EditNoticeKind.drySpace => l10n.editDrySpace(track),
+    EditNoticeKind.drySpace => l10n.editSoundNoRoom(track),
+    EditNoticeKind.pedalsFailed => l10n.editPedalsFailed(track),
+    EditNoticeKind.pedalsConsoleSpace => l10n.editPedalsConsoleSpace(track),
   };
 }
 

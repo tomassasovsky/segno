@@ -197,7 +197,7 @@ class const _Progress({
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final SendState(:step, :progress, :trouble, :bytes) = context
+    final SendState(:step, :progress, :trouble, :isWaiting, :bytes) = context
         .watch<SendCubit>()
         .state;
     final download = context.select<DownloadCubit, TakeDownload?>(
@@ -214,7 +214,9 @@ class const _Progress({
           children: [
             ProgressBar(progress),
             Text(
-              l10n.takesSendMaking((progress * 100).floor()),
+              isWaiting
+                  ? l10n.editWaitsForRecording
+                  : l10n.takesSendMaking((progress * 100).floor()),
               style: context.type.small.copyWith(color: context.colors.sub),
             ),
           ],
@@ -230,6 +232,9 @@ class const _Progress({
       SendTrouble.silent => l10n.takesSendSilent,
       SendTrouble.noRoom => l10n.takesSendNoRoom,
       SendTrouble.noMenu => l10n.takesSendNoMenu,
+      SendTrouble.pedalsNeedConsole => l10n.takesSendNeedsPedals,
+      SendTrouble.pedalsFailed => l10n.takesSendPedalsFailed,
+      SendTrouble.pedalsConsoleSpace => l10n.takesSendPedalsSpace,
       null when !canSend => l10n.takesSendOff,
       null when !isHere && bytes != null => l10n.takesSendBrings(
         sizeText(l10n, bytes),

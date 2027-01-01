@@ -47,11 +47,13 @@ void main() {
 
     void answers({String id = 'a', int protocol = kCompanionProtocolVersion}) =>
         when(() => console.hello(any())).thenAnswer(
-          (_) async => HelloReply(
+          (_) async => (
             consoleId: id,
-            consoleName: 'Segno',
-            pairing: true,
-            protocol: protocol,
+            reply: HelloReply(
+              consoleName: 'Segno',
+              pairing: true,
+              protocol: protocol,
+            ),
           ),
         );
 

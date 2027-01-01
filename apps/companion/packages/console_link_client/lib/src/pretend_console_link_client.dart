@@ -80,26 +80,27 @@ class PretendConsoleLinkClient implements ConsoleLinkClient {
   }
 
   @override
-  Future<HelloReply> hello(ConsoleAddress address) => _answer(
-    () => const HelloReply(
+  Future<FromConsole<HelloReply>> hello(ConsoleAddress address) => _answer(
+    () => const (
       consoleId: kPretendConsoleId,
-      consoleName: kPretendConsoleName,
-      pairing: true,
+      reply: HelloReply(consoleName: kPretendConsoleName, pairing: true),
     ),
   );
 
   @override
-  Future<PairAccepted> pair(
+  Future<FromConsole<PairAccepted>> pair(
     ConsoleAddress address, {
     required String code,
     required String deviceName,
     required String installId,
   }) => _answer(
-    () => PairAccepted(
+    () => (
       consoleId: kPretendConsoleId,
-      consoleName: kPretendConsoleName,
-      deviceId: installId,
-      token: 'pretend',
+      reply: PairAccepted(
+        consoleName: kPretendConsoleName,
+        deviceId: installId,
+        token: 'pretend',
+      ),
     ),
   );
 

@@ -340,6 +340,33 @@ void main() {
       );
     });
 
+    test("reads an input's chain from the lane codes of a newer log", () {
+      final timeline = ChainTimeline.monitor(
+        [
+          FxLog.laneEnabled(24000, 2, -2, 0, on: false),
+          FxLog.laneParam(24000, 2, -2, 1, 0, 0.25),
+          FxLog.laneEntry(48000, 2, -2, 0, 1, renewed: false),
+          FxLog.laneEntry(48000, 2, -2, 1, 3),
+          FxLog.laneCount(48000, 2, -2, 2),
+          // The chains of track 3: its own, and its first lane's.
+          FxLog.laneEnabled(72000, 2, -1, 0, on: false),
+          FxLog.laneEnabled(72000, 2, 0, 0, on: false),
+        ],
+        2,
+        effects: const [_delay, _drive],
+        chainEnabled: true,
+        sampleRate: _rate,
+        tempoBpm: _bpm,
+      );
+      final [delay, drive] = timeline.slot(0);
+      expect(_points(delay.switching), _are([(1.0, 1.0), (1.0, 0.0)]));
+      expect(_points(drive.switching), _are([(2.0, 0.0), (2.0, 1.0)]));
+      final [first, second] = timeline.slot(1);
+      expect(_points(first.parameters[0]), _are([(1.0, 0.5), (1.0, 0.25)]));
+      expect(_points(first.switching), _are([(2.0, 1.0), (2.0, 0.0)]));
+      expect(_points(second.switching), _are([(2.0, 0.0), (2.0, 1.0)]));
+    });
+
     test('a chain at arm changes nothing', () {
       final timeline = ChainTimeline.atArm(
         effects: const [_delay, 'not an entry', _drive],

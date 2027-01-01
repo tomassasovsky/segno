@@ -13,7 +13,7 @@ import 'package:daw_export/daw_export.dart'
         EventLogReader,
         FxChainsWriter,
         TakePedalsReader,
-        TakeTrackPedals,
+        TakeSourcePedals,
         buildAls,
         liveProjectInfoFolder;
 import 'package:meta/meta.dart';
@@ -2570,13 +2570,14 @@ class PerformanceRepository {
     return out;
   }
 
-  /// Which pedals the tracks of [take] had and what was done to them, read off
+  /// Which pedals the tracks and the live inputs of [take] had and what was
+  /// done to them, read off
   /// the main isolate. None when the take does not read.
-  Future<List<TakeTrackPedals>> readPedals(CaptureSummary take) =>
+  Future<List<TakeSourcePedals>> readPedals(CaptureSummary take) =>
       _pedalsIn(take.path);
 
   // Static, so the isolate's closure captures nothing else.
-  static Future<List<TakeTrackPedals>> _pedalsIn(String dir) =>
+  static Future<List<TakeSourcePedals>> _pedalsIn(String dir) =>
       Isolate.run(() => TakePedalsReader.read(dir));
 
   /// How many columns [takePicture] has.

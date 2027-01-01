@@ -5,6 +5,7 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:takes_repository/takes_repository.dart';
 
+import '../edit/scripted_edits.dart' show ScriptedRemade;
 import '../playing/scripted_console.dart';
 
 /// A console that gives the files of its takes.
@@ -18,6 +19,7 @@ class TakesConsole extends ScriptedConsole {
   @override
   ConsoleAccess? access = const ConsoleAccess(
     address: ConsoleAddress('192.168.1.20', 7346),
+    consoleId: 'console-1',
     token: 'token',
   );
 
@@ -166,6 +168,41 @@ class ScriptedTakes extends Mock implements TakesRepository {
         else
           take,
     ]);
+  }
+
+  /// What the console says to other pedals. Null is that it does not answer.
+  TakeBoard? board;
+
+  /// Whether the console does not do what it is asked.
+  bool isRefused = false;
+
+  /// The new sounds that were asked for, in order.
+  final List<ScriptedRemade> fetches = [];
+
+  @override
+  Future<TakeBoard?> changePedals(
+    String takeId, {
+    required ConsoleAccess access,
+    required String track,
+    required Map<String, List<TakePedal>> chains,
+    required String language,
+  }) async {
+    calls.add('changePedals $track');
+    if (isRefused) throw const PedalsRefusedException();
+    return board;
+  }
+
+  @override
+  RemadeFetch fetchRemade(
+    String takeId, {
+    required ConsoleAccess? access,
+    required String track,
+    required String name,
+    required int frame,
+  }) {
+    final fetch = ScriptedRemade(track: track, name: name, frame: frame);
+    fetches.add(fetch);
+    return fetch;
   }
 
   @override
