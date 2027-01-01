@@ -62,12 +62,15 @@ class _BounceSide {
   /// The bounced side of this track: a stereo pair at unity, centred, with
   /// no chains and no mutes. Recording keeps its inputs: a track that had one
   /// lane records that same input on both, so an overdub plays centred.
-  _BounceSide bounced() {
+  ///
+  /// With [keepsTrack], for an import, the track keeps its level, its pan and
+  /// its own chain: unlike a Bounce's render, a file carries none of them.
+  _BounceSide bounced({bool keepsTrack = false}) {
     final count = lanes < 2 ? 2 : lanes;
     return _BounceSide(
       lanes: count,
-      level: 1,
-      pan: 0,
+      level: keepsTrack ? level : 1,
+      pan: keepsTrack ? pan : 0,
       levels: {for (var lane = 0; lane < count; lane++) lane: 1},
       images: {...images, 0: -1, 1: 1},
       balances: {for (var lane = 0; lane < count; lane++) lane: 1},
@@ -79,8 +82,8 @@ class _BounceSide {
       chainSwitches: const {},
       inheritedFrom: const {},
       printed: const {},
-      trackChain: const [],
-      trackChainOn: true,
+      trackChain: keepsTrack ? trackChain : const [],
+      trackChainOn: !keepsTrack || trackChainOn,
       clearRestore: null,
     );
   }
@@ -161,6 +164,9 @@ void _putLaneRows<V>(Map<(int, int), V> rows, int channel, Map<int, V> lanes) {
         (channel, lane): value,
     });
 }
+
+/// What a track held before one Bounce or import, or before its Undo.
+typedef _BounceStep = ({_BounceSide side, bool import});
 
 /// The chains a Bounce Undo or Redo puts back, ready for the engine.
 typedef _BounceChains = ({
@@ -337,7 +343,7 @@ extension _Bounce on LooperRepository {
         landed: () {
           final was = _bounceSide(destination);
           _adoptBounceSide(destination, was.bounced());
-          (_bounceUndo[destination] ??= []).add(was);
+          (_bounceUndo[destination] ??= []).add((side: was, import: false));
           _bounceRedo.remove(destination);
           _bouncesIn.add(record);
           _bouncesOut.removeWhere((old) => old.destination == destination);
@@ -550,8 +556,11 @@ extension _Bounce on LooperRepository {
     }
     final from = redo ? _bounceRedo : _bounceUndo;
     final to = redo ? _bounceUndo : _bounceRedo;
-    final side = (from[destination]?.lastOrNull ?? _bounceSide(destination))
-        .onLanes(laneCount(destination));
+    final last = from[destination]?.lastOrNull;
+    final import = last?.import ?? false;
+    final side = (last?.side ?? _bounceSide(destination)).onLanes(
+      laneCount(destination),
+    );
     final chains = _bounceChains(destination, side);
     return _reportBounceRecovery(
       await _admitBounce(
@@ -579,12 +588,15 @@ extension _Bounce on LooperRepository {
           if (from[destination]?.isNotEmpty ?? false) {
             from[destination]!.removeLast();
           }
-          (to[destination] ??= []).add(was);
+          (to[destination] ??= []).add((side: was, import: import));
           final here = redo ? _bouncesOut : _bouncesIn;
           final there = redo ? _bouncesIn : _bouncesOut;
-          final at = here.lastIndexWhere(
-            (bounce) => bounce.destination == destination,
-          );
+          // An import has no record: one here is an older Bounce's.
+          final at = import
+              ? -1
+              : here.lastIndexWhere(
+                  (bounce) => bounce.destination == destination,
+                );
           if (at >= 0) there.add(here.removeAt(at));
           _bounceTracks = const {};
           sources.forEach(redo ? _bounceClearedSource : _restoreClearedTake);
