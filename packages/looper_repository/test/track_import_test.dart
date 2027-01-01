@@ -53,6 +53,13 @@ EngineSnapshot _rig({
   ],
 );
 
+/// A steady external MIDI clock at 90 BPM.
+const _synced = ClockSyncSnapshot(state: le.ClockState.synced, bpm: 90);
+
+/// [rig] at the external clock's tempo.
+EngineSnapshot _external(EngineSnapshot rig) =>
+    rig.copyWith(tempoSource: le.TempoSource.external);
+
 /// A file of [frames] at 48 kHz.
 TrackImportFile _file(int frames, {int rate = 48000}) => TrackImportFile(
   path: 'loop.wav',
@@ -434,20 +441,46 @@ void main() {
         expectCheck(rig, _bar, unchanged, fits(_bar), track: null);
       });
 
-      test('refuses every import under an external clock', () {
+      test('only adapts a file under an external clock', () {
         for (final clock in [
           le.ClockState.waiting,
           le.ClockState.synced,
           le.ClockState.lost,
         ]) {
           engine.simulatedClock = ClockSyncSnapshot(state: clock);
-          expectCheck(
-            _rig(),
-            _bar,
-            unchanged,
-            const .refused(TrackImportRefusal.externalClock),
-          );
+          for (final timing in [unchanged, const FileTempoTiming(bars: 1)]) {
+            expectCheck(
+              _external(_rig(bpm: 120)),
+              _bar,
+              timing,
+              const .refused(TrackImportRefusal.externalClock),
+            );
+          }
         }
+        engine.simulatedClock = _synced;
+        expectCheck(_external(_rig(bpm: 90)), _bar, adaptOne, fits(128000));
+      });
+
+      test('waits for the external clock to be steady', () {
+        const wait = TrackImportCheck.refused(
+          TrackImportRefusal.clockNotSynced,
+        );
+        for (final clock in [le.ClockState.waiting, le.ClockState.lost]) {
+          engine.simulatedClock = ClockSyncSnapshot(state: clock);
+          expectCheck(_external(_rig(bpm: 90)), _bar, adaptOne, wait);
+        }
+        // Steady, and its tempo has not reached the empty rig yet.
+        engine.simulatedClock = _synced;
+        expectCheck(_rig(bpm: 90), _bar, adaptOne, wait);
+        // Back at another tempo, which has not reached it either.
+        expectCheck(_external(_rig(bpm: 120)), _bar, adaptOne, wait);
+        // A loop already at the clock's tempo is never given one.
+        expectCheck(
+          _rig(lengths: {0: _bar}, loop: _bar, beats: 4, bpm: 120),
+          _bar,
+          adaptOne,
+          fits(_bar),
+        );
       });
 
       test('refuses while the take that defines the loop records', () {
@@ -544,8 +577,14 @@ void main() {
           (le.TempoSource.tapped, 0),
           // Nothing but this file holds a derived one.
           (le.TempoSource.derived, 1),
+          // A clock's takes the file's exact length.
+          (le.TempoSource.external, 1),
         ]) {
-          engine.nextSnapshot = _rig(bpm: 90).copyWith(tempoSource: source);
+          engine
+            ..simulatedClock = source == le.TempoSource.external
+                ? _synced
+                : ClockSyncSnapshot.initial
+            ..nextSnapshot = _rig(bpm: 90).copyWith(tempoSource: source);
 
           await load(timing: adaptOne);
 
@@ -697,6 +736,66 @@ void main() {
           engine.nextSnapshot = _rig(bpm: 90);
           final outcome = slow.importIntoTrack(_file(_bar), adaptOne, track: 1);
           engine.nextSnapshot = _rig(bpm: 100);
+
+          await expectStopped(outcome);
+        });
+
+        test('a clock that moves a little does not stop one', () async {
+          engine
+            ..simulatedClock = _synced
+            ..nextSnapshot = _external(_rig(bpm: 90));
+          final outcome = slow.importIntoTrack(_file(_bar), adaptOne, track: 1);
+          engine.nextSnapshot = _external(_rig(bpm: 90.03));
+          decoding.complete();
+
+          expect(await outcome, equals(const TrackImportLanded()));
+          final sent = engine.imports.single;
+          expect(sent.audio.frames, equals(128000));
+          expect(sent.lengthFrames, equals(128000));
+          expect(sent.bars, equals(1));
+        });
+
+        for (final mode in [le.LooperMode.free, le.LooperMode.song]) {
+          test('nor one beside a $mode take', () async {
+            EngineSnapshot rig(double bpm) =>
+                _external(_rig(lengths: {0: _bar}, mode: mode, bpm: bpm));
+            engine
+              ..simulatedClock = _synced
+              ..nextSnapshot = rig(90);
+            final outcome = slow.importIntoTrack(
+              _file(_bar),
+              adaptOne,
+              track: 1,
+            );
+            engine.nextSnapshot = rig(90.03);
+            decoding.complete();
+
+            expect(await outcome, equals(const TrackImportLanded()));
+            final sent = engine.imports.single;
+            expect(sent.lengthFrames, equals(128000));
+            expect(sent.bars, isZero);
+          });
+        }
+
+        test('a clock that changes its tempo stops one', () async {
+          engine
+            ..simulatedClock = _synced
+            ..nextSnapshot = _external(_rig(bpm: 90));
+          final outcome = slow.importIntoTrack(_file(_bar), adaptOne, track: 1);
+          engine.nextSnapshot = _external(_rig(bpm: 90.2));
+
+          await expectStopped(outcome);
+        });
+
+        test('a loop the clock retimed stops one', () async {
+          EngineSnapshot loop(int frames, double bpm) => _external(
+            _rig(lengths: {0: frames}, loop: frames, beats: 4, bpm: bpm),
+          );
+          engine
+            ..simulatedClock = _synced
+            ..nextSnapshot = loop(128000, 90);
+          final outcome = slow.importIntoTrack(_file(_bar), adaptOne, track: 1);
+          engine.nextSnapshot = loop(127957, 90.03);
 
           await expectStopped(outcome);
         });
