@@ -1210,7 +1210,6 @@ static void test_bounce_beside_a_half_from_another_tempo(void) {
   CHECK(le_engine_record(e, 1) == LE_OK);
   tf_process(e, NULL, 1024, 0.0f);
   CHECK(tf_snap(e).tracks[1].length_frames == 4800);
-  drain(e);
   const le_mix_settings two = bb_lanes(0, 2);
   CHECK(bb_bounce(e, job, 0, &two) == LE_OK);
   bt_check_track(e, 0, TF_LEN90, 1, 1111);
