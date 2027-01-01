@@ -871,6 +871,34 @@ void main() {
       });
     });
 
+    test('zones that play one file share its samples, also in a sound that is '
+        'larger than the samples kept read (SEG-333)', () async {
+      final reads = <String>[];
+      final (player, ticks) = await start((place) async {
+        reads.add(place);
+        return LiveSample(
+          channels: 1,
+          sampleRate: 44100,
+          int16: Int16List(20 << 20),
+        );
+      });
+      player.apply(
+        copyOf(
+          sound([
+            for (var i = 0; i < 2; i++)
+              for (final name in ['A', 'B']) zone('Samples/$name.wav'),
+          ]),
+        ),
+      );
+      await settle(ticks);
+      expect(reads, ['Samples/A.wav', 'Samples/B.wav']);
+      final zones = engine.simulatedSampleZones(2);
+      expect(zones, hasLength(4));
+      expect(zones[2].int16, same(zones[0].int16));
+      expect(zones[3].int16, same(zones[1].int16));
+      expect(zones[1].int16, isNot(same(zones[0].int16)));
+    });
+
     test('with no samples given, a sample player plays silence', () async {
       expect(
         repository.apply(copyOf(sound([zone('Samples/A.wav')]))),

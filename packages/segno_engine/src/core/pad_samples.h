@@ -38,7 +38,9 @@ typedef struct le_pad_sample {
   const float* f32[2];
   const int32_t* markers;
   int32_t marker_count;
-  void* mem; /* the allocation the channels and markers live in */
+  void* samples; /* the allocation the channels live in; pads that play one
+                  * sample have the same */
+  void* mem;     /* the allocation the markers live in */
 } le_pad_sample;
 
 typedef struct le_pad_set {
@@ -61,6 +63,9 @@ int32_t le_pad_samples_begin(le_pad_samples* d);
 int32_t le_pad_samples_add(le_pad_samples* d, const double* zone, const int16_t* int16,
                            const float* float32, int32_t frames, int32_t channels,
                            int32_t sample_rate, const int32_t* markers, int32_t marker_count);
+/* Gives a pad the sample pad `of` has in the set being built. */
+int32_t le_pad_samples_share(le_pad_samples* d, const double* zone, int32_t of,
+                             const int32_t* markers, int32_t marker_count);
 int32_t le_pad_samples_commit(le_pad_samples* d);
 /* Frees every set, with no audio thread running (the engine's teardown). */
 void le_pad_samples_free(le_pad_samples* d);

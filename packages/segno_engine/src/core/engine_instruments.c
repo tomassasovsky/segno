@@ -543,6 +543,15 @@ LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slo
                                               sample_rate, markers, marker_count, warp));
 }
 
+LE_EXPORT int32_t le_engine_share_instrument_sample(le_engine* engine, int32_t slot,
+                                                    int32_t chain, const float* zone, int32_t of,
+                                                    const int32_t* markers,
+                                                    int32_t marker_count,
+                                                    const le_sampler_warp* warp) {
+  le_sampler* d = (le_sampler*)instance_at(engine, LE_INST_DEVICE_SAMPLER, slot, chain);
+  return sampler_result(le_sampler_share_sample(d, zone, of, markers, marker_count, warp));
+}
+
 LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot,
                                                       int32_t chain) {
   le_sampler* d = (le_sampler*)instance_at(engine, LE_INST_DEVICE_SAMPLER, slot, chain);
@@ -571,6 +580,13 @@ LE_EXPORT int32_t le_engine_add_pad_sample(le_engine* engine, int32_t device, in
   if (!sample_fits(engine, frames, channels, int16 != NULL)) return LE_ERR_CAPACITY;
   return sampler_result(le_pad_samples_add(d, zone, int16, float32, frames, channels,
                                            sample_rate, markers, marker_count));
+}
+
+LE_EXPORT int32_t le_engine_share_pad_sample(le_engine* engine, int32_t device, int32_t slot,
+                                             int32_t chain, const double* zone, int32_t of,
+                                             const int32_t* markers, int32_t marker_count) {
+  return sampler_result(le_pad_samples_share(pads_at(engine, device, slot, chain), zone, of,
+                                             markers, marker_count));
 }
 
 LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device, int32_t slot,
