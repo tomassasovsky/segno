@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_repository/companion_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/question_sheet.dart';
 import 'package:segno/companion/cubit/companion_cubit.dart';
+import 'package:segno/companion/view/qr_picture.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
@@ -51,15 +53,16 @@ class CompanionSettingsView extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(
-                    flex: 13,
+                    flex: 46,
                     child: _ConnectionBlock(companion: state.companion),
                   ),
                   if (code != null && status == CompanionStatus.on) ...[
                     const SizedBox(width: 12),
                     Expanded(
-                      flex: 10,
+                      flex: 51,
                       child: _CodeBlock(
                         code: code,
+                        link: state.companion.pairingLink,
                         timeLeft: state.codeTimeLeft ?? Duration.zero,
                         arrived: state.arrived?.name,
                       ),
@@ -154,74 +157,120 @@ class _ConnectionBlock extends StatelessWidget {
   }
 }
 
-/// The code to type on a device, how long it holds, and the device that came
-/// with one.
+/// The code to scan or to type on a device, how long it holds, and the device
+/// that came with one.
 class _CodeBlock extends StatelessWidget {
   const new({
     required this.code,
+    required this.link,
     required this.timeLeft,
     required this.arrived,
   });
 
   final String code;
+  final PairingLink? link;
   final Duration timeLeft;
   final String? arrived;
+
+  /// The side of the picture.
+  static const double _picture = 380;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final palette = context.setupPalette;
     final arrived = this.arrived;
     final seconds = '${timeLeft.inSeconds % 60}'.padLeft(2, '0');
-    return SetupBlock(
+    return SetupCard(
       key: const Key('companion_code_block'),
-      title: l10n.companionCode,
-      help: l10n.companionCodeHelp,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Text(
-              '${code.substring(0, 3)} ${code.substring(3)}',
-              key: const Key('companion_code'),
-              // One digit after another, not a number of six.
-              semanticsLabel: code.split('').join(' '),
-              style: TextStyle(
-                fontSize: 84,
-                fontWeight: FontWeight.w800,
-                fontFeatures: const [FontFeature.tabularFigures()],
-                color: context.setupPalette.ink,
-                height: 1.1,
-              ),
-            ),
-            const SizedBox(width: 24),
-            Expanded(
-              child: Text(
-                l10n.companionCodeChanges('${timeLeft.inMinutes}:$seconds'),
-                key: const Key('companion_code_time'),
-                textAlign: TextAlign.end,
-                style: SetupText.rowValue(
-                  context,
-                ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-              ),
-            ),
-          ],
-        ),
-        // Holds its line, so the page does not jump when a device comes.
-        Semantics(
-          liveRegion: true,
-          child: arrived == null
-              ? Text('', style: SetupText.rowLabel(context))
-              : Text(
-                  l10n.companionArrived(arrived),
-                  key: const Key('companion_arrived'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: SetupText.rowLabel(context)
-                      .copyWith(color: context.setupPalette.green),
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l10n.companionScan, style: SetupText.blockTitle(context)),
+                const SizedBox(height: 4),
+                Text(l10n.companionScanHelp, style: SetupText.help(context)),
+                const SizedBox(height: 14),
+                // Holds its line, so the page does not jump when a device
+                // comes.
+                Semantics(
+                  liveRegion: true,
+                  child: arrived == null
+                      ? Text('', style: SetupText.rowLabel(context))
+                      : Text(
+                          l10n.companionArrived(arrived),
+                          key: const Key('companion_arrived'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: SetupText.rowLabel(context)
+                              .copyWith(color: palette.green),
+                        ),
                 ),
-        ),
-      ],
+                const Spacer(),
+                const SizedBox(height: 14),
+                Text(
+                  l10n.companionTypeCode,
+                  style: SetupText.rowValue(context),
+                ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '${code.substring(0, 3)} ${code.substring(3)}',
+                    key: const Key('companion_code'),
+                    // One digit after another, not a number of six.
+                    semanticsLabel: code.split('').join(' '),
+                    style: TextStyle(
+                      fontSize: 84,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: palette.ink,
+                      height: 1.15,
+                    ),
+                  ),
+                ),
+                Text(
+                  l10n.companionCodeChanges('${timeLeft.inMinutes}:$seconds'),
+                  key: const Key('companion_code_time'),
+                  style: SetupText.help(context).copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 24),
+          Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox.square(
+              dimension: _picture,
+              child: switch (link) {
+                final link? => QrPicture(
+                  key: const Key('companion_qr'),
+                  text: link.text,
+                  label: l10n.companionQr,
+                ),
+                // There is nowhere for the app to go.
+                null => DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: palette.tag,
+                    borderRadius: BorderRadius.circular(QrPicture.corner),
+                  ),
+                  child: Center(
+                    child: Text(
+                      l10n.companionNoAddress,
+                      style: SetupText.rowValue(context),
+                    ),
+                  ),
+                ),
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

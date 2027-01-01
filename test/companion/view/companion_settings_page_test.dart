@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/companion/view/companion_settings_page.dart';
+import 'package:segno/companion/view/qr_picture.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 
 import '../../settings/view/destination_harness.dart';
@@ -88,11 +89,49 @@ void main() {
       await leave(tester);
     });
 
-    testWidgets('says when the console is on no network', (tester) async {
+    testWidgets('shows the link to scan, and a new one with each code', (
+      tester,
+    ) async {
+      await open(tester);
+      final picture = find.byType(QrPicture);
+      final link = repository.state.pairingLink!;
+      expect(link.code, repository.state.code);
+      expect(tester.widget<QrPicture>(picture).text, link.text);
+      expect(
+        find.bySemanticsLabel('QR code to scan with the Segno app'),
+        findsOneWidget,
+      );
+
+      repository
+        ..closePairing()
+        ..openPairing();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+
+      final next = repository.state.pairingLink!;
+      expect(next.code, isNot(link.code));
+      expect(tester.widget<QrPicture>(picture).text, next.text);
+      await leave(tester);
+    });
+
+    testWidgets('has nothing to scan on no network, and says why', (
+      tester,
+    ) async {
       server.addresses = [];
       await open(tester);
 
       expect(inside('companion_address', 'Not on a network'), findsOneWidget);
+      expect(
+        inside('companion_code_block', 'Not on a network'),
+        findsOneWidget,
+      );
+      expect(find.byType(QrPicture), findsNothing);
+      expect(code, findsOneWidget);
+
+      server.addresses = ['192.168.1.20'];
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.byType(QrPicture), findsOneWidget);
       await leave(tester);
     });
 
