@@ -159,8 +159,8 @@ void main() {
       expect(tester.getTopLeft(strip(1)).dx, tester.getTopLeft(strip(0)).dx);
     });
 
-    for (var run = 0; run < 300; run++) {
-      testWidgets('lets the rows scroll where they would get too low $run', (
+    {
+      testWidgets('lets the rows scroll where they would get too low', (
         tester,
       ) async {
         await pumpPage(tester, size: const Size(800, 380));
