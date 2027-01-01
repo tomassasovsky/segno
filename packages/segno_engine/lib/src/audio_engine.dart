@@ -1619,27 +1619,45 @@ abstract interface class SessionIo {
   /// one without exporting any audio.
   int trackAudioRev(int channel);
 
-  /// Stages [pcm] as track [channel]'s lane [lane] image at [ordinal] into an
-  /// EMPTY track (the ordinal is the pool slot). Call once per `(lane,
-  /// ordinal)` with ordinals contiguous from 0, then [finalizeHistory], then
-  /// [commitSession]. Returns [EngineResult.invalid] for a non-empty track or
-  /// an out-of-range ordinal.
-  EngineResult importLayer(int channel, int lane, int ordinal, Float32List pcm);
+  /// Begins track [channel]'s lane [lane] image at [ordinal], [frames] long, in
+  /// an EMPTY track (the ordinal is the pool slot), and takes its memory.
+  /// [writeLayer] then gives it its audio block by block. With [heard] it is
+  /// the heard image (#1713) of the lane's last image, which must be whole and
+  /// as long.
+  ///
+  /// Lane 0 comes first. One image of a lane at a time, ordinals contiguous
+  /// from 0, each whole before the next; then [finalizeHistory], then
+  /// [commitSession]. A clear ends an import that is given up. Returns
+  /// [EngineResult.invalid] for a track that is not empty, also until a clear
+  /// just posted has run, and for an out-of-range ordinal, and
+  /// [EngineResult.notReady] while a heard image of the track is in flight.
+  EngineResult beginLayer(
+    int channel,
+    int lane,
+    int ordinal, {
+    required int frames,
+    bool heard,
+  });
 
-  /// Gives the image [importLayer] just staged at ([channel], [lane],
-  /// [ordinal]) its heard image (#1713): INTERLEAVED STEREO [pcm] exactly the
-  /// clean image's length in frames. Call right after that image's
-  /// [importLayer], before the lane's next one, and before
-  /// [finalizeHistory]. Returns [EngineResult.invalid] when the lane's last
-  /// staged image is not this one at this length.
-  EngineResult importLayerHeard(
+  /// The next samples of the image [beginLayer] began: mono, or interleaved
+  /// stereo with [heard]. Returns [EngineResult.invalid] for more than it
+  /// still waits for, or once the track was cleared.
+  EngineResult writeLayer(
     int channel,
     int lane,
     int ordinal,
-    Float32List pcm,
-  );
+    Float32List pcm, {
+    bool heard,
+  });
 
-  /// Publishes a track reconstructed via [importLayer] with its [history]
+  /// Gives back the memory of every loop, before a session is opened in its
+  /// place. Returns [EngineResult.invalid] while a track holds a take or can
+  /// restore one, also until a clear just posted has run, and
+  /// [EngineResult.notReady] while the audio thread may still read one: ask
+  /// again in a moment.
+  EngineResult releaseLoops();
+
+  /// Publishes a track reconstructed via [beginLayer] with its [history]
   /// ([exportHistory] order): rebuilds the undo/redo stacks with their kinds
   /// and playhead maps and points playback at the live image (ordinal
   /// [TrackHistory.undoCount]) at its length, every active lane in lockstep.

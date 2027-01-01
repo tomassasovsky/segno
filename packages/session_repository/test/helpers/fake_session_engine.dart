@@ -453,14 +453,6 @@ class FakeSessionEngine
       exportLayerHeard(channel, lane, _tracks[channel].liveIndex);
 
   @override
-  EngineResult importLayerHeard(
-    int channel,
-    int lane,
-    int ordinal,
-    Float32List pcm,
-  ) => EngineResult.ok;
-
-  @override
   EngineResult importTrack(int channel, Float32List pcm) =>
       importTrackLane(channel, 0, pcm);
 
@@ -495,16 +487,25 @@ class FakeSessionEngine
   }
 
   @override
-  EngineResult importLayer(
+  EngineResult beginLayer(
+    int channel,
+    int lane,
+    int ordinal, {
+    required int frames,
+    bool heard = false,
+  }) => EngineResult.ok;
+
+  @override
+  EngineResult writeLayer(
     int channel,
     int lane,
     int ordinal,
-    Float32List pcm,
-  ) {
-    // Not exercised by the session repository (importing is the looper's job);
-    // an inert success keeps the interface satisfied.
-    return EngineResult.ok;
-  }
+    Float32List pcm, {
+    bool heard = false,
+  }) => EngineResult.ok;
+
+  @override
+  EngineResult releaseLoops() => EngineResult.ok;
 
   /// Each seeded image is its own content: the key is the PCM's identity.
   @override

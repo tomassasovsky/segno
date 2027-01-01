@@ -27,6 +27,7 @@ import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, PumpedNativeEngine;
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/testing.dart';
 
@@ -47,6 +48,35 @@ class _NamedEngine extends PumpedNativeEngine {
   String get deviceName => _started ? 'open test rig' : '';
 }
 
+/// Runs [whileReading] once, as a session has been read.
+class _Sessions extends SessionRepository {
+  new({
+    required super.guards,
+    required super.engine,
+    required super.sessionsRoot,
+    required super.syncDirectory,
+  });
+
+  Future<void> Function()? whileReading;
+
+  @override
+  Future<OpenedSession> open(
+    String directory, {
+    FutureOr<SessionSettings> Function()? liveSettings,
+    bool withoutTracks = false,
+  }) async {
+    final opened = await super.open(
+      directory,
+      liveSettings: liveSettings,
+      withoutTracks: withoutTracks,
+    );
+    final play = whileReading;
+    whileReading = null;
+    await play?.call();
+    return opened;
+  }
+}
+
 class _MockPedalRepository extends Mock implements PedalRepository;
 
 /// Open's preservation (plan D7, D8) through a real [SessionCubit] on the
@@ -63,7 +93,7 @@ void main() {
     late RecordTimingSettings timing;
     late FxChainPersistence projection;
     late SessionCubit session;
-    late SessionRepository sessions;
+    late _Sessions sessions;
     late PerformanceRepository performance;
     late MixSettingsCoordinator mix;
     late SettingsRepository settings;
@@ -144,7 +174,7 @@ void main() {
         persistence: SettingsMixPersistence(settings),
         device: () => looper.state.status.deviceName,
       );
-      sessions = SessionRepository(
+      sessions = _Sessions(
         guards: guards,
         engine: engine,
         sessionsRoot: () async => directory.path,
@@ -423,7 +453,7 @@ void main() {
         await sessions.bundlePathOf(await idOf('Second')),
       );
       expect(saved.session.tracks.map((t) => t.channel), [0, 1]);
-      expect(saved.laneStems[(1, 0)]!.last, second);
+      expect((await stemsOf(saved.laneStems))[(1, 0)]!.last, second);
     });
 
     test(
@@ -445,6 +475,20 @@ void main() {
         expect(writes, 0);
       },
     );
+
+    test('opening the open session again brings back what was recorded while '
+        'it was read (SEG-288)', () async {
+      await session.saveAs('Again');
+      final id = await idOf('Again');
+      sessions.whileReading = () async => take(1, .25);
+
+      await session.openSong(id, setlist: 'Gig', savedLoops: true);
+
+      expect(session.state.status, SessionStatus.success);
+      expect(session.state.currentSessionId, id);
+      expect(track(0), everyElement(closeTo(.5, 1e-6)));
+      expect(track(1), hasLength(256));
+    });
 
     test('looking for unsaved changes finds a new take and an undone one, '
         'not playback, and touches no file (SEG-176)', () async {
@@ -633,7 +677,7 @@ void main() {
       final saved = await sessions.read(
         await sessions.bundlePathOf(await idOf('Mine')),
       );
-      expect(saved.laneStems[(0, 0)]!.single, isNotEmpty);
+      expect((await stemsOf(saved.laneStems))[(0, 0)]!.single, isNotEmpty);
     });
 
     test('a take still recording is finished and saved, not lost', () async {
@@ -654,7 +698,7 @@ void main() {
         await sessions.bundlePathOf(await idOf('Recording')),
       );
       expect(saved.session.tracks.map((t) => t.channel), [0, 1]);
-      expect(saved.laneStems[(1, 0)]!.last, isNotEmpty);
+      expect((await stemsOf(saved.laneStems))[(1, 0)]!.last, isNotEmpty);
     });
 
     test('a track armed for the loop top is withdrawn before the outgoing '
@@ -712,7 +756,10 @@ void main() {
           await sessions.bundlePathOf(await idOf('Overdub')),
         );
         // The overdub is kept: layers over the first take.
-        expect(saved.laneStems[(0, 0)]!.length, greaterThan(1));
+        expect(
+          (await stemsOf(saved.laneStems))[(0, 0)]!.length,
+          greaterThan(1),
+        );
       },
     );
 
@@ -924,8 +971,9 @@ void main() {
 
       /// The layers of [id]'s saved [channel], oldest first.
       Future<List<Float32List>> layersOf(SessionId id, int channel) async =>
-          (await sessions.read(await sessions.bundlePathOf(id)))
-              .laneStems[(channel, 0)]!;
+          (await stemsOf(
+            (await sessions.read(await sessions.bundlePathOf(id))).laneStems,
+          ))[(channel, 0)]!;
 
       final automatic = <String, Future<void> Function()>{
         'opening another session': () async =>

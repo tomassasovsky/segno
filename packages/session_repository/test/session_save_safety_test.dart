@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 
 import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
@@ -104,7 +105,7 @@ void main() {
         final listed = (await repo().listSessions()).single;
         expect(listed.name, 'Old');
         final read = await repo().read(bundle());
-        expect(read.laneStems[(0, 0)]!.single, hasLength(4));
+        expect((await stemsOf(read.laneStems))[(0, 0)]!.single, hasLength(4));
       }
     },
   );
@@ -157,7 +158,7 @@ void main() {
     expect(rootEntries(), ['s-a']);
     final read = await repo().read(bundle());
     expect(read.session.name, 'New');
-    expect(read.laneStems[(0, 0)]!.single, hasLength(8));
+    expect((await stemsOf(read.laneStems))[(0, 0)]!.single, hasLength(8));
     // A file a save does not write itself is carried through.
     expect(File('${bundle()}/notes.txt').readAsStringSync(), 'kept');
   });
@@ -214,12 +215,12 @@ void main() {
       await repo().save(bundle(), settings: const SessionSettings());
 
       expect(writes.where((path) => path.contains('/audio/')), isEmpty);
-      expect((await repo().read(bundle())).laneStems[(0, 0)]!.single, [
-        1,
-        1,
-        1,
-        1,
-      ]);
+      expect(
+        (await stemsOf(
+          (await repo().read(bundle())).laneStems,
+        ))[(0, 0)]!.single,
+        [1, 1, 1, 1],
+      );
     });
 
     test('a bundle that names them by place moves to audio/', () async {
@@ -236,7 +237,10 @@ void main() {
       );
       file.renameSync('${bundle()}/$old');
       file.parent.deleteSync();
-      expect((await repo().read(bundle())).laneStems[(0, 0)], hasLength(1));
+      expect(
+        (await stemsOf((await repo().read(bundle())).laneStems))[(0, 0)],
+        hasLength(1),
+      );
       final writes = <String>[];
       SessionRepository.debugOnSaveWrite = writes.add;
 
@@ -246,7 +250,10 @@ void main() {
       expect(writes.where((path) => path.contains('/audio/')), isEmpty);
       expect(File('${bundle()}/$old').existsSync(), isFalse);
       expect(audioFiles(bundle()), hasLength(1));
-      expect((await repo().read(bundle())).laneStems[(0, 0)], hasLength(1));
+      expect(
+        (await stemsOf((await repo().read(bundle())).laneStems))[(0, 0)],
+        hasLength(1),
+      );
     });
 
     test('are written again from the rig when their file is damaged', () async {
@@ -276,7 +283,7 @@ void main() {
       expect(audioFiles(bundle()), hasLength(3));
       expect(layerPath(bundle()), layerPath(bundle(), track: 1));
       final read = await repo().read(bundle());
-      expect(read.heardStems[(2, 0)]!.single, hasLength(8));
+      expect((await stemsOf(read.heardStems))[(2, 0)]!.single, hasLength(8));
     });
   });
 
@@ -456,9 +463,12 @@ void main() {
 
       expect((await repo().listSessions()).single.name, 'New');
       expect(rootEntries(), ['s-a']);
-      expect((await repo().read(bundle())).laneStems[(0, 0)]!.single, [
-        ...List.filled(8, 2),
-      ]);
+      expect(
+        (await stemsOf(
+          (await repo().read(bundle())).laneStems,
+        ))[(0, 0)]!.single,
+        [...List.filled(8, 2)],
+      );
     });
 
     test('a finished save is put in place, mid-swap', () async {
@@ -485,7 +495,7 @@ void main() {
         final other = listed.firstWhere((s) => s.id != 's-a');
         expect(other.name, 'New');
         final read = await repo().read('${root.path}/${other.id}');
-        expect(read.laneStems[(0, 0)]!.single, hasLength(8));
+        expect((await stemsOf(read.laneStems))[(0, 0)]!.single, hasLength(8));
         expect(rootEntries(), hasLength(2));
       },
     );

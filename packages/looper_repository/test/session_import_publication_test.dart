@@ -13,6 +13,24 @@ import 'package:segno_engine/segno_engine.dart'
 import 'helpers/fake_audio_engine.dart';
 import 'helpers/output_peak.dart';
 
+/// A recording whose second half comes when [rest] completes.
+class _HeldRecording extends RecordedAudio {
+  new(this.samples) : super(frames: samples.length);
+
+  final Float32List samples;
+  final rest = Completer<void>();
+  bool waits = false;
+
+  @override
+  Stream<Float32List> blocks() async* {
+    final half = samples.length ~/ 2;
+    yield Float32List.sublistView(samples, 0, half);
+    waits = true;
+    await rest.future;
+    yield Float32List.sublistView(samples, half);
+  }
+}
+
 class _ImportEngine extends PumpedNativeEngine {
   bool deviceAvailable = true;
 
@@ -110,17 +128,43 @@ class _ImportEngine extends PumpedNativeEngine {
   }
 
   @override
-  le.EngineResult importLayer(
+  le.EngineResult beginLayer(
     int channel,
     int lane,
-    int ordinal,
-    Float32List pcm,
-  ) {
+    int ordinal, {
+    required int frames,
+    bool heard = false,
+  }) {
     if (channel == failedChannel) return le.EngineResult.invalid;
-    final result = super.importLayer(channel, lane, ordinal, pcm);
+    final result = super.beginLayer(
+      channel,
+      lane,
+      ordinal,
+      frames: frames,
+      heard: heard,
+    );
     if (result.isOk) staged = true;
     return result;
   }
+
+  /// What the last [releaseLoops] before an import answered.
+  le.EngineResult? released;
+
+  @override
+  le.EngineResult releaseLoops() => released = super.releaseLoops();
+
+  bool refuseBlocks = false;
+
+  @override
+  le.EngineResult writeLayer(
+    int channel,
+    int lane,
+    int ordinal,
+    Float32List pcm, {
+    bool heard = false,
+  }) => refuseBlocks
+      ? le.EngineResult.invalid
+      : super.writeLayer(channel, lane, ordinal, pcm, heard: heard);
 
   @override
   le.EngineResult commitSession(int baseFrames, {required int loopBeats}) {
@@ -147,6 +191,7 @@ SessionRig _rig({
   bool secondTrack = false,
   double amount = 1,
   double pcm = .25,
+  RecordedAudio? recording,
   Set<int> reversed = const {},
 }) => SessionRig(
   baseLengthFrames: 256,
@@ -159,7 +204,10 @@ SessionRig _rig({
         lanes: [
           SessionRigLane(
             lane: 0,
-            layers: [Float32List.fromList(List.filled(256, pcm))],
+            layers: [
+              recording ??
+                  RecordedSamples(Float32List.fromList(List.filled(256, pcm))),
+            ],
             volume: 1,
             muted: false,
             outputMask: 1,
@@ -666,6 +714,46 @@ void main() {
         expect(repository.state.tracks[0].lengthFrames, 256);
       },
     );
+
+    test('a load that another one replaces between two blocks adds nothing to '
+        'it (SEG-288)', () async {
+      final held = _HeldRecording(Float32List.fromList(List.filled(256, .9)));
+      final first = repository.applySession(_rig(recording: held));
+      final rejected = expectLater(first, throwsStateError);
+      await _until(() => held.waits);
+      // The other one is at the same place when the first goes on.
+      final other = _HeldRecording(Float32List.fromList(List.filled(256, .5)));
+      final second = repository.applySession(_rig(recording: other));
+      await _until(() => other.waits);
+      held.rest.complete();
+      await rejected;
+      other.rest.complete();
+      await second;
+      expect(repository.state.tracks[0].lengthFrames, 256);
+      expect(engine.exportLayer(0, 0, 0), everyElement(.5));
+      expect(engine.stops, 0);
+      states.forEach(_coherent);
+    });
+
+    test('the loops before it are given back before its own come in '
+        '(SEG-288)', () async {
+      await repository.applySession(_rig(secondTrack: true));
+      engine.released = null;
+      await repository.applySession(_rig());
+      expect(engine.released, le.EngineResult.ok);
+    });
+
+    test('a block the engine refuses fails the load and leaves no track '
+        '(SEG-288)', () async {
+      engine.refuseBlocks = true;
+      await expectLater(repository.applySession(_rig()), throwsStateError);
+      expect(engine.staged, isTrue);
+      expect(engine.snapshot().tracks[0].lengthFrames, 0);
+      states.forEach(_coherent);
+      engine.refuseBlocks = false;
+      await repository.applySession(_rig());
+      expect(repository.state.tracks[0].lengthFrames, 256);
+    });
 
     test('a superseded commit wait never clears the replacement rig', () async {
       engine.holdCommit = true;

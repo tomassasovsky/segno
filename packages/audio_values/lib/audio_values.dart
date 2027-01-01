@@ -13,6 +13,7 @@ export 'src/mix_value_scale.dart';
 export 'src/monitor_through.dart';
 export 'src/pitch_mode.dart';
 export 'src/record_timing.dart';
+export 'src/recorded_audio.dart';
 export 'src/speed_factor.dart';
 export 'src/tempo_source.dart';
 export 'src/track_history.dart';

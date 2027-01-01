@@ -149,7 +149,7 @@ void main() {
             lanes: [
               SessionRigLane(
                 lane: 0,
-                layers: layers,
+                layers: [for (final pcm in layers) RecordedSamples(pcm)],
                 volume: 1,
                 muted: false,
                 outputMask: 1,
@@ -218,7 +218,9 @@ void main() {
           lanes: [
             SessionRigLane(
               lane: 0,
-              layers: [Float32List.fromList(List.filled(128, .5))],
+              layers: [
+                RecordedSamples(Float32List.fromList(List.filled(128, .5))),
+              ],
               volume: 1,
               muted: false,
               outputMask: 1,

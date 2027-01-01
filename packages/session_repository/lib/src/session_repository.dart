@@ -39,6 +39,7 @@ import 'package:session_repository/src/models/session_mixdown.dart';
 import 'package:session_repository/src/models/session_preview.dart';
 import 'package:session_repository/src/models/session_summary.dart';
 import 'package:session_repository/src/models/setlist.dart';
+import 'package:session_repository/src/recorded_file.dart';
 import 'package:session_repository/src/session_audio_files.dart';
 import 'package:session_repository/src/session_controls.dart';
 import 'package:session_repository/src/session_exception.dart';
@@ -48,16 +49,17 @@ import 'package:session_repository/src/session_name.dart';
 import 'package:session_repository/src/session_without_audio.dart';
 import 'package:wav_codec/wav_codec.dart';
 
-/// The decoded contents of a `.segno` session bundle: the manifest plus each
-/// lane's ordinal-ordered layer PCM (undo… live … redo), keyed by
+/// The contents of a `.segno` session bundle: the decoded manifest plus each
+/// lane's ordinal-ordered layers (undo… live … redo), keyed by
 /// `(channel, lane)`, and `heardStems`: for a lane whose layers hold heard
 /// images (#1713), each layer's interleaved stereo heard image in the same
-/// order, empty for a layer without one. A lane with no heard image has no
+/// order, null for a layer without one. Each names its checked file; the audio
+/// is read from there when it is loaded. A lane with no heard image has no
 /// `heardStems` entry.
 typedef SessionBundle = ({
   Session session,
-  Map<(int, int), List<Float32List>> laneStems,
-  Map<(int, int), List<Float32List>> heardStems,
+  Map<(int, int), List<RecordedAudio>> laneStems,
+  Map<(int, int), List<RecordedAudio?>> heardStems,
 });
 
 /// A bundle opened for loading: its decoded [SessionBundle] and, when the
@@ -3368,7 +3370,7 @@ class SessionRepository {
   );
 
   /// Reads and validates the `.segno` bundle [directory]: decodes the manifest
-  /// and every lane's layer WAVs. Pure I/O — the engine is never driven and
+  /// and checks every lane's layer WAVs. Pure I/O — the engine is never driven and
   /// nothing is written; the caller (the bloc layer) hands the result to the
   /// looper repository's `applySession`, the one apply path. A manifest from
   /// an older schema is converted in memory with every formerly global
@@ -3392,9 +3394,9 @@ class SessionRepository {
     return decodeSessionManifest(source, live: live);
   }
 
-  /// Decodes the layer [file] of the bundle [directory]; one that is missing
-  /// or damaged throws [SessionCorruptLayers].
-  Future<WavData> _readLayer(
+  /// The recording in the layer [file] of the bundle [directory]; one that is
+  /// missing or damaged throws [SessionCorruptLayers].
+  Future<RecordedFile> _layerOf(
     String directory,
     String file, {
     required int channel,
@@ -3406,8 +3408,15 @@ class SessionRepository {
       reason: '$file: $reason',
     );
     try {
-      return WavCodec.decodeFloat32(
-        await File('$directory/$file').readAsBytes(),
+      final path = '$directory/$file';
+      final wav = await WavCodec.readFloat32Format(File(path));
+      return RecordedFile(
+        path,
+        track: channel,
+        lane: lane,
+        offset: wav.offset,
+        frames: wav.frames,
+        channels: wav.channels,
       );
     } on FileSystemException catch (error) {
       corrupt(error.message);
@@ -3471,50 +3480,58 @@ class SessionRepository {
     final damaged = await audioToRepair(_storageIo, directory, session);
     if (damaged.isNotEmpty) throw SessionAudioDamaged(damaged);
 
-    // Decode every lane's layers in ordinal order (undo… live … redo).
-    final laneStems = <(int, int), List<Float32List>>{};
-    final heardStems = <(int, int), List<Float32List>>{};
+    // Every lane's layers in ordinal order (undo… live … redo).
+    final laneStems = <(int, int), List<RecordedAudio>>{};
+    final heardStems = <(int, int), List<RecordedAudio?>>{};
     for (final track in session.tracks) {
       List<int>? trackLengths;
       for (final lane in track.lanes) {
-        final layers = <Float32List>[];
-        final heardLayers = <Float32List>[];
+        final layers = <RecordedAudio>[];
+        final heardLayers = <RecordedAudio?>[];
         for (final layer in lane.layers) {
-          final clean = (await _readLayer(
+          final clean = await _layerOf(
             directory,
             layer.file,
             channel: track.channel,
             lane: lane.lane,
-          )).samples;
+          );
+          // The engine takes one channel for a lane.
+          if (clean.channels != 1) {
+            throw SessionCorruptLayers(
+              channel: track.channel,
+              lane: lane.lane,
+              reason: '${layer.file} is ${clean.channels} channels, not one',
+            );
+          }
           layers.add(clean);
           final heard = layer.heard;
           if (heard == null) {
-            heardLayers.add(Float32List(0));
+            heardLayers.add(null);
             continue;
           }
           // The heard image stands frame for frame beside the clean take
           // (#1713); the engine refuses any other import.
-          final wav = await _readLayer(
+          final wav = await _layerOf(
             directory,
             heard,
             channel: track.channel,
             lane: lane.lane,
           );
-          if (wav.channels != 2 || wav.frames != clean.length) {
+          if (wav.channels != 2 || wav.frames != clean.frames) {
             throw SessionCorruptLayers(
               channel: track.channel,
               lane: lane.lane,
               reason:
                   'heard image $heard is ${wav.channels} channels of '
-                  '${wav.frames} frames, not stereo beside ${clean.length}',
+                  '${wav.frames} frames, not stereo beside ${clean.frames}',
             );
           }
-          heardLayers.add(wav.samples);
+          heardLayers.add(wav);
         }
         // Every image is as long as its lineage gives (#1168), and every
         // lane of the track carries the same lengths: refused here, before
         // the rig is cleared, as the engine's finalize would refuse it.
-        final lengths = [for (final pcm in layers) pcm.length];
+        final lengths = [for (final layer in layers) layer.frames];
         final reason =
             lane.history.lengthMalformation(lengths) ??
             (trackLengths == null || _sameLengths(lengths, trackLengths)
@@ -3565,7 +3582,7 @@ class SessionRepository {
         }
         trackLengths ??= lengths;
         laneStems[(track.channel, lane.lane)] = layers;
-        if (heardLayers.any((pcm) => pcm.isNotEmpty)) {
+        if (heardLayers.any((layer) => layer != null)) {
           heardStems[(track.channel, lane.lane)] = heardLayers;
         }
       }

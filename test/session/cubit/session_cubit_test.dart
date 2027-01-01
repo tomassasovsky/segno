@@ -779,9 +779,9 @@ void main() {
                   ),
                 ],
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: {
-                (0, 0): [Float32List(128)],
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{
+                (0, 0): [RecordedSamples(Float32List(128))],
               },
             ),
           ),
@@ -832,8 +832,8 @@ void main() {
             _opened(
               (_) async => (
                 session: _session,
-                heardStems: const <(int, int), List<Float32List>>{},
-                laneStems: <(int, int), List<Float32List>>{},
+                heardStems: const <(int, int), List<RecordedAudio>>{},
+                laneStems: <(int, int), List<RecordedAudio>>{},
               ),
             ),
           );
@@ -877,8 +877,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -905,8 +905,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -939,8 +939,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -979,8 +979,8 @@ void main() {
         (_) async => (
           bundle: (
             session: _session,
-            heardStems: const <(int, int), List<Float32List>>{},
-            laneStems: <(int, int), List<Float32List>>{},
+            heardStems: const <(int, int), List<RecordedAudio>>{},
+            laneStems: <(int, int), List<RecordedAudio>>{},
           ),
           conversion: null,
         ),
@@ -1029,8 +1029,8 @@ void main() {
         (_) async => (
           bundle: (
             session: _session,
-            heardStems: const <(int, int), List<Float32List>>{},
-            laneStems: <(int, int), List<Float32List>>{},
+            heardStems: const <(int, int), List<RecordedAudio>>{},
+            laneStems: <(int, int), List<RecordedAudio>>{},
           ),
           conversion: null,
         ),
@@ -1188,8 +1188,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -1238,8 +1238,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -1531,8 +1531,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -1579,8 +1579,8 @@ void main() {
         _opened(
           (_) async => (
             session: _session,
-            heardStems: const <(int, int), List<Float32List>>{},
-            laneStems: <(int, int), List<Float32List>>{},
+            heardStems: const <(int, int), List<RecordedAudio>>{},
+            laneStems: <(int, int), List<RecordedAudio>>{},
           ),
         ),
       );
@@ -1622,8 +1622,8 @@ void main() {
           (_) async => (
             bundle: (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
             conversion: _conversion,
           ),
@@ -1744,8 +1744,8 @@ void main() {
           _opened(
             (_) => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -2946,8 +2946,8 @@ void main() {
           _opened(
             (_) => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -2987,8 +2987,8 @@ void main() {
           _opened(
             (_) => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -3421,8 +3421,8 @@ void main() {
                     '{"chainEnabled":true,"entries":['
                     '{"type":1,"placement":"sideways"}]}',
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -3469,8 +3469,8 @@ void main() {
                   ),
                 ],
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -3508,8 +3508,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -3538,8 +3538,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -4274,8 +4274,8 @@ void main() {
               backing: saved,
               clickPan: -0.5,
             ),
-            heardStems: const <(int, int), List<Float32List>>{},
-            laneStems: <(int, int), List<Float32List>>{},
+            heardStems: const <(int, int), List<RecordedAudio>>{},
+            laneStems: <(int, int), List<RecordedAudio>>{},
           ),
         ),
       );
@@ -4336,8 +4336,8 @@ void main() {
                 baseLengthFrames: 0,
                 tracks: [],
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -4387,8 +4387,8 @@ void main() {
               baseLengthFrames: 0,
               tracks: [],
             ),
-            heardStems: const <(int, int), List<Float32List>>{},
-            laneStems: <(int, int), List<Float32List>>{},
+            heardStems: const <(int, int), List<RecordedAudio>>{},
+            laneStems: <(int, int), List<RecordedAudio>>{},
           ),
         ),
       );
@@ -4432,8 +4432,8 @@ void main() {
               baseLengthFrames: 0,
               tracks: [],
             ),
-            heardStems: const <(int, int), List<Float32List>>{},
-            laneStems: <(int, int), List<Float32List>>{},
+            heardStems: const <(int, int), List<RecordedAudio>>{},
+            laneStems: <(int, int), List<RecordedAudio>>{},
           ),
         ),
       );

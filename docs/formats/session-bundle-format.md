@@ -197,9 +197,10 @@ buffer:    undo snapshots       live (playing)   redo snapshots (newest last)
 - The ordering is the linear timeline oldest→newest, matching the engine's
   `le_engine_export_history` / `le_engine_export_layer` walk
   (`undo_stack[0..) → a_live → redo stack`, newest-adjacent first, markers
-  skipped). On load, `le_engine_import_layer` + `le_engine_finalize_history`
-  rebuild the pool and both stacks with their kinds, so Undo, Redo and Peel
-  behave exactly as they did before the save.
+  skipped). On load, `le_engine_import_begin` and `le_engine_import_write` take
+  each image from its file in blocks, and `le_engine_finalize_history` rebuilds
+  the pool and both stacks with their kinds, so Undo, Redo and Peel behave
+  exactly as they did before the save.
 - Decode is strict and mirrors `le_engine_finalize_history`
   (`TrackHistory.malformation`). The read fails with `SessionCorruptLayers`
   before any audio is decoded when:
@@ -459,8 +460,8 @@ clean through its lane's chain, as every take played before v19. A lane plays it
 recorded through: the lane envelope's `meta.printed` names that chain when
 the lane's chain was edited since, and is omitted while the two are the same.
 A recall
-imports each image's heard image right after the image
-(`le_engine_import_layer_heard`); a heard image that is not stereo or not the
+imports each image's heard image right after the image (the same two calls with
+`heard` set); a heard image that is not stereo or not the
 clean image's length refuses the session (`SessionCorruptLayers`). The stem
 export writes the live layer's heard image beside its clean stem as
 `track{c}_lane{l}_L0_heard.wav`.

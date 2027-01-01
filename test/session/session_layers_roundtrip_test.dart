@@ -18,7 +18,7 @@ import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/session/session_mapping.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show NativeAudioDecoder, PumpedNativeEngine;
+    show HeldImage, NativeAudioDecoder, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -60,7 +60,7 @@ void main() {
             sampleRate: 48000,
             inputChannels: 1,
             outputChannels: 1,
-            maxLoopFrames: 48000,
+            maxLoopFrames: 200000,
           ),
         );
     subscription = looper.looperState.listen((_) {});
@@ -232,6 +232,28 @@ void main() {
       expect(engine.snapshot().tracks.first.undoDepth, 1);
     },
   );
+
+  test('a take longer than one block of its file comes back whole '
+      '(SEG-288)', () async {
+    expect(looper.record(), EngineResult.ok);
+    // Another level in each part, so that a block out of place shows.
+    for (final level in [0.1, 0.2, 0.3, 0.4, 0.5]) {
+      engine.pump(frames: 30001, input: level);
+    }
+    expect(looper.record(), EngineResult.ok);
+    // A take this long ends on a beat, a moment after the press.
+    for (var k = 0; k < 200; k++) {
+      if (engine.snapshot().masterLengthFrames > 0) break;
+      engine.pump(frames: loopFrames, input: 0.6);
+    }
+    ticker.add(null);
+    final before = captureLayers();
+    expect(before.single, hasLength(greaterThan(2 * HeldImage.blockSamples)));
+
+    await saveThenLoad('${tempDir.path}/blocks');
+
+    expect(captureLayers(), before);
+  });
 
   test("a lane added partway through a track's history survives save and "
       'load, silent in the images before it (SEG-96)', () async {

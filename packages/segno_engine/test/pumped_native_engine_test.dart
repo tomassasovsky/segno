@@ -13,10 +13,35 @@ import 'package:segno_engine/src/generated/segno_engine_bindings.dart'
         LE_MAX_GAIN,
         LE_MAX_LANES;
 
+/// Gives lane 0 of track 0 its image at [ordinal] in two blocks.
+EngineResult importLayer(
+  AudioEngine engine,
+  int ordinal,
+  Float32List pcm, {
+  bool heard = false,
+}) {
+  final begun = engine.beginLayer(
+    0,
+    0,
+    ordinal,
+    frames: heard ? pcm.length ~/ 2 : pcm.length,
+    heard: heard,
+  );
+  if (!begun.isOk) return begun;
+  final half = pcm.length ~/ 4 * 2;
+  for (final block in [
+    Float32List.sublistView(pcm, 0, half),
+    Float32List.sublistView(pcm, half),
+  ]) {
+    final written = engine.writeLayer(0, 0, ordinal, block, heard: heard);
+    if (!written.isOk) return written;
+  }
+  return EngineResult.ok;
+}
+
 /// Drives the REAL native engine through the device-free pump: configure (no
 /// device), record a loop by pumping blocks, and read the snapshot back —
 /// the foundation the app-level sequence fuzzer builds on.
-///
 void main() {
   test(
     'atomic FX recipe crosses FFI with power channels and application identity',
@@ -695,11 +720,17 @@ void main() {
     expect(history.imageCount, 3);
 
     // Rebuild the track from the exported layers and commit.
+    expect(engine.releaseLoops(), EngineResult.invalid); // a take is there
     expect(engine.clear(), EngineResult.ok);
-    engine.pump(frames: 0);
-    expect(engine.importLayer(0, 0, 0, l0), EngineResult.ok);
-    expect(engine.importLayer(0, 0, 1, l1), EngineResult.ok);
-    expect(engine.importLayer(0, 0, 2, l2), EngineResult.ok);
+    var released = EngineResult.notReady;
+    for (var i = 0; i < 8 && !released.isOk; i++) {
+      engine.pump(frames: 0);
+      released = engine.releaseLoops();
+    }
+    expect(released, EngineResult.ok);
+    expect(importLayer(engine, 0, l0), EngineResult.ok);
+    expect(importLayer(engine, 1, l1), EngineResult.ok);
+    expect(importLayer(engine, 2, l2), EngineResult.ok);
     expect(
       engine.finalizeHistory(
         0,
@@ -784,13 +815,13 @@ void main() {
     final history = engine.exportHistory(0);
     expect(engine.clear(), EngineResult.ok);
     engine.pump(frames: 0);
-    expect(engine.importLayer(0, 0, 0, clean), EngineResult.ok);
+    expect(importLayer(engine, 0, clean), EngineResult.ok);
     // A heard image must be exactly the clean image's length.
     expect(
-      engine.importLayerHeard(0, 0, 0, Float32List(2 * clean.length - 2)),
+      engine.beginLayer(0, 0, 0, frames: clean.length - 1, heard: true),
       EngineResult.invalid,
     );
-    expect(engine.importLayerHeard(0, 0, 0, heard), EngineResult.ok);
+    expect(importLayer(engine, 0, heard, heard: true), EngineResult.ok);
     expect(
       engine.finalizeHistory(0, history, imageLengths: [clean.length]),
       EngineResult.ok,

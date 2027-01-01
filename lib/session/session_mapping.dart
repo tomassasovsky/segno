@@ -536,7 +536,7 @@ PerformanceChains performanceChainsFromLooper(LooperRepository looper) {
 
 /// Maps a decoded session [bundle] into the looper-domain [SessionRig] the
 /// looper repository applies, decoding the manifest's opaque chain strings back
-/// into effect models. A lane with no decoded audio is dropped; a track left
+/// into effect models. A lane with no recording is dropped; a track left
 /// with no lane is dropped whole.
 SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   baseLengthFrames: bundle.session.baseLengthFrames,
@@ -728,8 +728,8 @@ MonitorMode _monitorMode(SessionMonitor monitor) =>
     (throw FormatException('invalid monitor mode ${monitor.mode}'));
 
 /// Builds the rig's tracks from [bundle], zipping each manifest lane with its
-/// decoded PCM. A lane with no decoded audio is dropped; a track left with no
-/// lane is dropped whole.
+/// recordings. A lane with no recording is dropped; a track left with no lane
+/// is dropped whole.
 List<SessionRigTrack> _rigTracks(SessionBundle bundle) {
   final tracks = <SessionRigTrack>[];
   for (final track in bundle.session.tracks) {

@@ -9,6 +9,7 @@ import 'package:segno/session/session_mapping.dart';
 import 'package:segno_engine/segno_engine.dart'
     show MockAudioEngine, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 
 /// Real bundles written by every schema's own save path (#1196), opened and
 /// applied through the app's own mapping onto a real `LooperRepository`.
@@ -233,7 +234,7 @@ void main() {
       );
 
       // Track 0's undo images are ordinals 0 and 1, its live image 2.
-      final heard = opened.bundle.heardStems[(0, 0)]!;
+      final heard = (await stemsOf(opened.bundle.heardStems))[(0, 0)]!;
       expect(native.snapshot().tracks[0].lanes[0].heard, isTrue);
       expect(native.exportLayerHeard(0, 0, 0), heard[0]);
       expect(native.exportLayerHeard(0, 0, 1), isEmpty);
