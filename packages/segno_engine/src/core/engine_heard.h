@@ -20,6 +20,9 @@
 extern "C" {
 #endif
 
+/* Forgets what a session import staged on [ch]: it was cleared (control). */
+void le_import_end(le_engine* e, int32_t ch);
+
 /* ---- either thread (callers own the slot under the clean slot's rules) ---- */
 
 /* Lane (ch, l)'s heard image for pool slot [slot]: both planes, or NULL in
