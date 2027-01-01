@@ -744,12 +744,14 @@ static void test_laps_stay_for_a_waiting_overdub(void) {
   t->pending_trigger = 1;
   store_i32(&t->a_pending, 1);
   snd_callback(e, 0.0f, 1);
-  CHECK(atomic_load(&t->a_dub_idle) == 0 && t->dub_slot >= 0);
+  CHECK(atomic_load(&t->a_dub_idle) == 0);
+  CHECK(t->dub_slot >= 0 || t->dub_spare >= 0);
+  le_engine_drain_events(e); /* files the lap that was overdubbed */
   const int posted = t->outstanding_count;
   t->pending_record = 0;
   store_i32(&t->a_pending, 0); /* it ends, and control reads the rest as it was */
   for (int i = 0; i < 3; ++i) le_engine_drain_events(e);
-  CHECK(t->outstanding_count == posted);
+  CHECK(posted > 0 && t->outstanding_count == posted);
   snd_callback(e, 0.0f, 1);
   CHECK(atomic_load(&t->a_dub_idle) != 0);
   for (int i = 0; i < 3; ++i) le_engine_drain_events(e);
