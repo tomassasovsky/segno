@@ -88,22 +88,26 @@ Session sessionAtRate(
 
   // Half of a loop is rounded up, so what it is the half of can come out
   // longer than it was: the longest loop a device takes would be too long for
-  // this one. The clock gives way by a frame until every step fits.
+  // this one. The clock gives way by a frame until every step fits. A frame
+  // often changes nothing yet, since the half of it is rounded up too. Where a
+  // thousandth of it does not do, the step does not hang on the clock.
   for (final track in session.tracks) {
     final steps = track.lanes.first.layers;
-    int over() {
+    bool fits() {
       final at = lengthsAt(track);
-      return [
-        for (final (i, layer) in steps.indexed) at[i] - mostOf(lengthOf(layer)),
-      ].fold(0, math.max);
+      return steps.indexed.every(
+        (step) => at[step.$1] <= mostOf(lengthOf(step.$2)),
+      );
     }
 
     final clock = clockOf(track);
-    for (var left = over(); left > 0;) {
-      if (!clock.shorten()) break;
-      final now = over();
-      if (now >= left) break;
-      left = now;
+    final whole = clock.unitAt;
+    while (!fits()) {
+      if (clock.unitAt == 1 || (whole - clock.unitAt) * 1000 > whole) {
+        clock.unitAt = whole;
+        break;
+      }
+      clock.unitAt--;
     }
   }
 
@@ -202,7 +206,8 @@ class _Clock {
       ? frames ~/ 2
       : frames;
 
-  late int _unitAt = _at(
+  /// What [_unit] is at the new rate.
+  late int unitAt = _at(
     _unit,
     [
       for (final (:length, :recorded, fits: _) in images)
@@ -213,18 +218,11 @@ class _Clock {
     most: frames ~/ _unit,
   );
 
-  /// Makes the unit a frame shorter, unless it is a single one.
-  bool shorten() {
-    if (_unitAt == 1) return false;
-    _unitAt--;
-    return true;
-  }
-
   /// What [length] is at the new rate.
   int lengthAt(int length) {
     if (length == 0) return 0;
     if (_unitsIn(length) case (:final units, :final short)?) {
-      return units * _unitAt - short;
+      return units * unitAt - short;
     }
     return _at(length, [
       for (final image in images)
@@ -247,8 +245,8 @@ class _Clock {
   /// What [unit] is at the new rate. It is worked out from how a layer of
   /// [whole] was recorded, one at that rate if there is any: a length that was
   /// rounded at each rate it passed would be off by a few frames. Each of
-  /// [whole] is a number of units long, and the longest, or [most] units,
-  /// still fits in its minutes.
+  /// [whole] is a number of units long, and each, or [most] units, still
+  /// fits in its minutes.
   int _at(
     int unit,
     List<({int units, int short, RecordedLength recorded})> whole, {
@@ -265,10 +263,11 @@ class _Clock {
       exact = made;
       break;
     }
-    final longest = whole.fold(most, (n, image) => math.max(n, image.units));
-    return exact.round().clamp(
-      1,
-      math.max(1, mostOf(unit * longest) ~/ longest),
-    );
+    final cap = [
+      mostOf(unit * most) ~/ most,
+      for (final (:units, :short, recorded: _) in whole)
+        (mostOf(unit * units - short) + short) ~/ units,
+    ].reduce(math.min);
+    return exact.round().clamp(1, math.max(1, cap));
   }
 }
