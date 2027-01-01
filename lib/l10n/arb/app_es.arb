@@ -2036,6 +2036,8 @@
     "storagePurposeBackup": "hacer una copia de seguridad",
     "storagePurposeUpdate": "leer una actualización",
     "storagePurposeRestore": "restaurar una copia de seguridad",
+    "storagePurposeAudioImport": "copiar audio",
+    "storagePurposeAudioList": "buscando audio",
     "powerTransferTitle": "Espera a que termine la transferencia",
     "powerTransferBody": "Se está copiando audio o expulsando una unidad USB. Espera a que termine y vuelve a pulsar el botón de encendido si quieres apagar.",
     "powerUpdateTitle": "Espera a que termine la actualización",

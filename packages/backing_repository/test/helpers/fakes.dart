@@ -72,6 +72,10 @@ class ContentDecoder implements AudioDecoder {
   }
 
   @override
+  Future<DecodedAudio> adapt(DecodedAudio audio, {required int frames}) =>
+      mock.adapt(audio, frames: frames);
+
+  @override
   Future<AudioProbe> probe(String path, {int buckets = 512}) {
     probes++;
     if (File(path).existsSync()) _register(path);

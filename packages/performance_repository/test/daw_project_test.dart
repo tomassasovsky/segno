@@ -147,7 +147,7 @@ void main() {
     expect(File('${dir.path}/project.als').readAsBytesSync(), [1, 2, 3]);
     expect(
       const StemsNotRendered('/take').toString(),
-      'StemsNotRendered: /take has no stems/stems.json',
+      'StemsNotRendered: /take lacks stems',
     );
   });
 

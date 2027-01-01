@@ -89,14 +89,13 @@ static void sst_arm(le_engine* e, const char* dir) {
 
 typedef enum sst_result { SST_EXACT, SST_FAILED, SST_WRONG } sst_result;
 
-/* Finalizes and renders the capture that has ended: track 0's stem equals
- * the live output from `from` on, is reported failed, or neither. */
-static sst_result sst_render(le_engine* e, const char* dir, int from) {
+/* Writes the two snapshots into the manifest of a capture that has ended. */
+static void sst_finalize(const char* dir) {
   char path[700];
   snprintf(path, sizeof(path), "%s/performance.json", dir);
   char* json = malloc(4 * 1024 * 1024);
   CHECK(json != NULL);
-  if (json == NULL) return SST_WRONG;
+  if (json == NULL) return;
   const size_t n = read_file_for_test(path, json, 4 * 1024 * 1024 - 1);
   CHECK(n > 0);
   json[n] = '\0';
@@ -110,6 +109,12 @@ static sst_result sst_render(le_engine* e, const char* dir, int from) {
   }
   if (f != NULL) CHECK(fclose(f) == 0);
   free(json);
+}
+
+/* Finalizes and renders the capture that has ended: track 0's stem equals
+ * the live output from `from` on, is reported failed, or neither. */
+static sst_result sst_render(le_engine* e, const char* dir, int from) {
+  sst_finalize(dir);
   CHECK(le_perf_render_begin(e, dir) == LE_OK);
   test_wait_for_render(e, 20000);
   int32_t channel = -1, succeeded = -1;
@@ -390,6 +395,30 @@ static void test_stem_survives_a_dropped_take(void) {
   sst_run(e, 0, 0.0f, 1000, 1);
   sst_expect("a dropped take", sst_finish(e, dir, 0), SST_EXACT);
   le_engine_destroy(e);
+}
+
+/* Undo while a take records drops it too: a track that had no other take in the
+ * performance gets no stem. */
+static void test_no_stem_of_an_undone_take(void) {
+  printf("test_no_stem_of_an_undone_take\n");
+  for (int undo = 0; undo < 2; ++undo) {
+    le_engine* e = sst_engine();
+    const char* dir = render_test_dir("sst-undone-take");
+    sst_arm(e, dir);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    sst_run(e, 3, 0.3f, 2000, 1);
+    CHECK((undo ? le_engine_undo(e, 0) : le_engine_record(e, 0)) == LE_OK);
+    sst_run(e, 0, 0.0f, 1000, 1);
+    sst_snapshot(e, dir, "disarm.wav", sst_disarm_json, sizeof(sst_disarm_json));
+    CHECK(le_perf_disarm(e) == LE_OK);
+    sst_finalize(dir);
+    CHECK(le_perf_render_begin(e, dir) == LE_OK);
+    test_wait_for_render(e, 20000);
+    int32_t channel, succeeded;
+    CHECK((le_perf_render_track_status(e, 0, &channel, &succeeded) == LE_OK) ==
+          !undo);
+    le_engine_destroy(e);
+  }
 }
 
 /* A Record that waits for the loop top writes nothing yet: what plays is
@@ -769,6 +798,7 @@ static void run_stem_staging_tests(void) {
   test_stem_keeps_an_unpolled_retire();
   test_stem_of_more_passes_than_slots();
   test_stem_survives_a_dropped_take();
+  test_no_stem_of_an_undone_take();
   test_stem_keeps_a_pass_under_a_waiting_record();
   test_stem_ignores_a_retire_before_the_arm();
   test_stem_of_a_track_that_settles_before_the_arm();

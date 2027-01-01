@@ -603,7 +603,8 @@ static void test_lost_lanes_leave_no_heard_stem(void) {
   const size_t n = read_file_for_test(path, index, sizeof(index) - 1);
   index[n] = '\0';
   CHECK(strstr(index, "\"tracks\":[]") != NULL);
-  CHECK(strstr(index, "\"partial\":true") != NULL);
+  /* Its sound is gone from the take: no other render brings it. */
+  CHECK(strstr(index, "\"partial\":true,\"final\":true}") != NULL);
   char* spec = rmk_spec(&t, 0);
   snprintf(path, sizeof(path), "%s/remade.wav", t.dir);
   le_engine* e = le_engine_create();

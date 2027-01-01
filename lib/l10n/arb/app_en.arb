@@ -7445,6 +7445,14 @@
     "@storagePurposeRestore": {
         "description": "What holds a drive, after 'in use for' (storageUsbInUse): a backup is being copied off it into the Library."
     },
+    "storagePurposeAudioImport": "copying audio",
+    "@storagePurposeAudioImport": {
+        "description": "What holds a drive, after 'in use for' (storageUsbInUse): an audio file is being copied off it to load it into a track (SEG-225)."
+    },
+    "storagePurposeAudioList": "looking for audio",
+    "@storagePurposeAudioList": {
+        "description": "What reads a drive without holding it: the Library listing its audio files (SEG-225)."
+    },
     "powerTransferTitle": "Wait for the transfer",
     "@powerTransferTitle": {
         "description": "Power dialog title while a copy, export, backup or USB eject is in progress. The only action is Keep playing."
