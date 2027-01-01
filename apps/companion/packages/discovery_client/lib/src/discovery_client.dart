@@ -18,8 +18,9 @@ class FoundConsole extends Equatable {
   /// console comes from the console.
   final String name;
 
-  /// Its IP address, one of version 4 when it has one: the others it announces
-  /// may not work without the name of a network card.
+  /// Its name on the network on iOS, such as `segno.local`. Elsewhere its IP
+  /// address, one of version 4 when it has one: the others it announces may not
+  /// work without the name of a network card.
   final String host;
 
   /// The port it listens on.

@@ -325,7 +325,7 @@ implements `bind`. "The link packages" are `PROTO`, `SERVER`, `REPO`, `LINK`, `A
 
 ### Phase 3: the console's certificate, and the image
 
-- **Status:** Built, PR 2504
+- **Status:** Done, PR 2504
 - **Scope:** The console makes and saves its certificate, and its `consoleId` becomes the
   certificate's fingerprint. The id is still sent in the messages. The appliance build carries the
   new library and its licence.
@@ -352,7 +352,7 @@ implements `bind`. "The link packages" are `PROTO`, `SERVER`, `REPO`, `LINK`, `A
 
 ### Phase 5: TLS on both sides
 
-- **Status:** In review
+- **Status:** Done, PR 2515
 - **Scope:** The server speaks only TLS, with the handshake's time and rate limits. The app computes
   the id from the certificate and checks it on each call. `consoleId` leaves the messages; protocol
   2. Both sides change in one PR because neither works without the other.
@@ -369,7 +369,7 @@ implements `bind`. "The link packages" are `PROTO`, `SERVER`, `REPO`, `LINK`, `A
 
 ### Phase 6: the code exchange, and the words
 
-- **Status:** In review
+- **Status:** Done, PR 2516
 - **Scope:** `/pair/start` and `/pair/finish` replace `/pair`. The texts say that the link is
   encrypted.
 - **Files touched:** `PROTO/lib/src/route_bodies.dart` and fixtures,
@@ -385,7 +385,9 @@ implements `bind`. "The link packages" are `PROTO`, `SERVER`, `REPO`, `LINK`, `A
 
 ### Phase 7: the download rate, and the check on the console
 
-- **Status:** Not started
+- **Status:** Done on 31 December 2026, except the frame times of the console's screen and two
+  devices at once. Two copies of about 1 GB through the real app, four loops playing: no dropouts.
+  The rate stays at 16 MB/s; the tablet took 8 to 11. Nothing readable in the recorded traffic
 - **Scope:** Set `kDownloadBytesPerSecond` from phase 1, install the build on the console, measure
   through the real app, and record the traffic. The owner pairs the tablet once.
 - **Files touched:** `SERVER/lib/src/take_downloads.dart`, `docs/COMPANION.md`

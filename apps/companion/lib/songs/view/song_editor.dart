@@ -50,8 +50,8 @@ class const _SongHeader({
   required final Song song,
   required final SongsState state,
 }) extends StatelessWidget {
-  /// Narrower than this, it takes two rows.
-  static const double _oneRow = 620;
+  /// Narrower than this, it takes two rows: one would cut off the name.
+  static const double _oneRow = 700;
 
   @override
   Widget build(BuildContext context) {

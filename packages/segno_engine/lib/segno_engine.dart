@@ -50,7 +50,8 @@ export 'src/backing.dart'
         DecodedAudio,
         DecodedAudioOwnership,
         DecodedAudioPayload;
-export 'src/bounce.dart' show BounceGroup, BounceRecovery, BounceRequest;
+export 'src/bounce.dart'
+    show BounceGroup, BounceRecovery, BounceRequest, ImportRequest;
 export 'src/clock_sync.dart';
 export 'src/engine_config.dart' show EngineConfig, kMaxLoopSeconds;
 export 'src/engine_snapshot.dart'

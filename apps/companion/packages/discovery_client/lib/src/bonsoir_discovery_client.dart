@@ -11,11 +11,17 @@ const String _serviceType = '_segno._tcp';
 /// The [DiscoveryClient] of Android and iOS, over bonsoir.
 class BonsoirDiscoveryClient implements DiscoveryClient {
   /// Creates a [BonsoirDiscoveryClient] that makes a new [discovery] for each
-  /// search.
-  new({BonsoirDiscovery Function() discovery = _newDiscovery})
-    : _newSearch = discovery;
+  /// search. With [byName] it gives the name of a console, not its address.
+  new({BonsoirDiscovery Function() discovery = _newDiscovery, bool? byName})
+    : _newSearch = discovery,
+      _byName = byName ?? Platform.isIOS;
 
   final BonsoirDiscovery Function() _newSearch;
+
+  /// iOS knows the name of a console before any address, and tells the
+  /// addresses one by one, often first one of version 6, where a console does
+  /// not listen. The name leads to all of them and stays the same.
+  final bool _byName;
 
   // Without its log, which would have the addresses.
   static BonsoirDiscovery _newDiscovery() =>
@@ -26,7 +32,8 @@ class BonsoirDiscoveryClient implements DiscoveryClient {
     late final _Search search;
     late final StreamController<List<FoundConsole>> consoles;
     consoles = StreamController(
-      onListen: () => search = _Search(_newSearch(), consoles.add),
+      onListen: () =>
+          search = _Search(_newSearch(), consoles.add, byName: _byName),
       onCancel: () => search.stop(),
     );
     return consoles.stream;
@@ -35,12 +42,15 @@ class BonsoirDiscoveryClient implements DiscoveryClient {
 
 /// One search of the network, from the first listener to its end.
 class _Search {
-  new(this._discovery, this._tell) {
+  new(this._discovery, this._tell, {required this.byName}) {
     _started = _start();
   }
 
   final BonsoirDiscovery _discovery;
   final void Function(List<FoundConsole> consoles) _tell;
+
+  /// Whether a console is known by its name rather than its address.
+  final bool byName;
 
   final Map<String, FoundConsole> _consoles = {};
   StreamSubscription<BonsoirDiscoveryEvent>? _events;
@@ -78,7 +88,7 @@ class _Search {
         unawaited(_resolve(service));
       case BonsoirDiscoveryServiceResolvedEvent(:final service) ||
           BonsoirDiscoveryServiceUpdatedEvent(:final service):
-        final host = _hostOf(service.hostAddresses);
+        final host = _hostOf(service);
         if (host == null) return;
         final console = FoundConsole(
           name: service.name,
@@ -104,11 +114,15 @@ class _Search {
     }
   }
 
-  /// The address to reach a console at: one of version 4 before any other. One
-  /// of version 6 for a single wire says nothing without the network card.
-  static String? _hostOf(List<String> hosts) {
+  /// Where to reach a console: its name, or its address of version 4 before
+  /// any other. One of version 6 for a single wire says nothing without the
+  /// network card.
+  String? _hostOf(BonsoirService service) {
+    if (service.hostname case final name? when byName) {
+      return name.replaceFirst(RegExp(r'\.$'), '');
+    }
     final addresses = [
-      for (final host in hosts) ?InternetAddress.tryParse(host),
+      for (final host in service.hostAddresses) ?InternetAddress.tryParse(host),
     ];
     return (addresses.where((a) => a.type == .IPv4).firstOrNull ??
             addresses.where((a) => !a.isLinkLocal).firstOrNull)
