@@ -912,6 +912,57 @@ static void test_lap_in_a_longer_buffer_comes_back(void) {
   }
 }
 
+/* One overdub of [ch], and the time its laps need to go back. */
+static void snd_short_overdub(le_engine* e, int32_t ch) {
+  CHECK(le_engine_record(e, ch) == LE_OK);
+  mem_rig_run(e, .01f, 4096, NULL);
+  CHECK(le_engine_record(e, ch) == LE_OK);
+  mem_rig_run(e, 0.0f, 2 * ASK_LEN, NULL);
+}
+
+/* The lap that a take was given ahead is a spare like any other once an overdub
+ * has used it and its number is handed out again (SEG-343). */
+static void test_lap_given_ahead_is_used_again(void) {
+  printf("test_lap_given_ahead_is_used_again\n");
+  le_engine* e = ask_rig(0);
+  le_track* t = &e->tracks[2];
+  CHECK(le_engine_set_rec_dub(e, 1) == LE_OK);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  mem_rig_run(e, .1f, ASK_LEN, NULL);
+  CHECK(t->outstanding_count == 1);
+  const int32_t ahead = t->outstanding_slots[0];
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  mem_rig_run(e, .01f, 4096, NULL);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  mem_rig_run(e, 0.0f, 2 * ASK_LEN, NULL);
+  CHECK(t->undo_count == 1 && t->undo_stack[0].slot == ahead);
+  CHECK(t->outstanding_count == 0);
+  /* Without any step it is free, and so is the one number before it. */
+  CHECK(le_engine_undo(e, 2) == LE_OK);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  snd_short_overdub(e, 2);
+  snd_short_overdub(e, 2);
+  CHECK(le_engine_undo(e, 2) == LE_OK);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(t->redo_count == 1 && t->redo_stack[0].slot == ahead);
+  ask_full(e);
+  for (int i = 0; i < 2; ++i) {
+    g_mem_budget -= le_mem_free(e);
+    CHECK(le_mem_make_room(e, 2, 4, LE_MEM_OVERDUB));
+  }
+  CHECK(t->undo_count == 0 && t->redo_count == 0);
+  g_mem_budget = MEM_PLENTY;
+  /* So the next overdub has it as its spare. */
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  mem_rig_run(e, .01f, 4096, NULL);
+  CHECK(t->dub_slot >= 0 && t->dub_spare == ahead);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  mem_rig_run(e, 0.0f, 2 * ASK_LEN, NULL);
+  CHECK(t->undo_count == 1 && t->outstanding_count == 0);
+  CHECK(t->dub_slot < 0 && t->dub_spare < 0);
+  mem_rig_close(e);
+}
+
 /* With the memory full of loops alone, each lap of an overdub is an Undo step:
  * the laps lie in the room for the sounds (SEG-343). */
 static void test_laps_in_the_room_for_sounds(void) {
@@ -957,5 +1008,6 @@ static void run_memory_sound_tests(void) {
   test_laps_stay_without_room_to_answer();
   test_record_needs_room_to_keep_the_laps();
   test_lap_in_a_longer_buffer_comes_back();
+  test_lap_given_ahead_is_used_again();
   test_laps_in_the_room_for_sounds();
 }
