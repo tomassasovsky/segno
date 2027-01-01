@@ -968,6 +968,17 @@ void main() {
           await load(track: 2),
           equals(const TrackImportFailed(EngineResult.notReady)),
         );
+        var read = false;
+        expect(
+          await repo.importIntoTrack(
+            _file(_bar),
+            oneBar,
+            track: 2,
+            cancelled: () => read,
+            onProgress: (fraction) => read = fraction == 1,
+          ),
+          equals(const TrackImportCancelled()),
+        );
         engine.answerWithheld();
         expect(await first, equals(const TrackImportLanded()));
       });

@@ -237,11 +237,11 @@ extension _Import on LooperRepository {
     }
     try {
       final ready = await _reserveBounce({track});
-      if (!ready.isOk) return TrackImportFailed(ready);
       if (cancelled?.call() ?? false) {
-        _bounceTracks = const {};
+        if (ready.isOk) _bounceTracks = const {};
         return const TrackImportCancelled();
       }
+      if (!ready.isOk) return TrackImportFailed(ready);
       // The rig may have changed since.
       final now = _engine.snapshot();
       final check = _checkImport(now, file, timing, track: track);
