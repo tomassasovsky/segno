@@ -20,7 +20,7 @@ touched. Any other agent reads them before it edits such a file.
 ## The workflow
 
 The owner says what they want, approves screens, and tries finished work on
-the console. Agents do the rest. The owner does not read code.
+the console. The session plans, builds, tests, reviews and merges.
 
 1. **Start with a task card.** Run the `start-task` skill before planning or
    editing. It finds or opens the issue, writes the examples the owner
