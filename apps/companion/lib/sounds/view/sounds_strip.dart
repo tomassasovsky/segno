@@ -196,7 +196,7 @@ class const _Tile({required final BoardPlace spot}) extends StatelessWidget {
         null => null,
       },
       BoardStage.allTracks => (
-        name: l10n.soundsAllTracks,
+        name: l10n.soundsAllTracksTile,
         icon: CompanionIcons.allTracks,
         isMuted: false,
         isEmpty: false,

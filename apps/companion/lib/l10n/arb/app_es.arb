@@ -169,6 +169,7 @@
     "soundsJoinAtSpeaker": "{count, plural, one{{names} se une en el parlante} other{{names} se unen en el parlante}}",
     "soundsSaved": "Míos",
     "soundsAllTracks": "Todas las pistas",
+    "soundsAllTracksTile": "Todas",
     "soundsEverything": "Todo",
     "soundsOwnOutputs": "Cada pista conserva su salida",
     "soundsStereo": "Estéreo",

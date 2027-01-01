@@ -860,6 +860,10 @@
     "@soundsAllTracks": {
         "description": "The board that every track runs through, and where its cable starts"
     },
+    "soundsAllTracksTile": "All tracks",
+    "@soundsAllTracksTile": {
+        "description": "The same on its small tile below the boards, in one or two short words"
+    },
     "soundsEverything": "Everything",
     "@soundsEverything": {
         "description": "Where the cable of an output starts: everything that plays in it"

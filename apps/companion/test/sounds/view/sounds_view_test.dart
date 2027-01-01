@@ -244,7 +244,7 @@ void main() {
         console.sharedBoards();
         await open(tester);
         final l10n = l10nOf(tester);
-        await tapTile(tester, l10n.soundsAllTracks);
+        await tapTile(tester, l10n.soundsAllTracksTile);
 
         expect(find.text(l10n.soundsOwnOutputs), findsOneWidget);
         // The speaker is there, and does not turn.
