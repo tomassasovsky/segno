@@ -24,17 +24,17 @@ void main() {
 
     tearDown(() => notices.close());
 
-    /// Ends a load in [end], with the Library on top when [library].
-    Future<Notice?> say(
+    /// Ends a load in [end], with the route [over] on top of the stage.
+    Future<NavigatorState> finish(
       WidgetTester tester,
       LibraryLoopState end, {
-      bool library = false,
+      String? over,
     }) async {
       final states = StreamController<LibraryLoopState>();
       addTearDown(states.close);
       final loop = _MockLoopCubit();
       whenListen(loop, states.stream, initialState: loading);
-      final navigator = GlobalKey<NavigatorState>();
+      final key = GlobalKey<NavigatorState>();
       await tester.pumpWidget(
         MultiBlocProvider(
           providers: [
@@ -43,17 +43,18 @@ void main() {
           ],
           child: UseInLoopNotices(
             child: MaterialApp(
-              navigatorKey: navigator,
+              navigatorKey: key,
               navigatorObservers: [segnoRouteStack],
               home: const SizedBox(),
             ),
           ),
         ),
       );
-      if (library) {
-        navigator.currentState!.push(
+      final navigator = key.currentState!;
+      if (over != null) {
+        navigator.push(
           MaterialPageRoute<void>(
-            settings: const RouteSettings(name: segnoLibraryRouteName),
+            settings: RouteSettings(name: over),
             builder: (_) => const SizedBox(),
           ),
         );
@@ -61,13 +62,19 @@ void main() {
       }
       states.add(end);
       await tester.pump();
-      final shown = notices.state.trackMessage(1)?.notice;
-      notices.clear(shown?.id ?? '');
-      return shown;
+      return navigator;
+    }
+
+    /// What the track says, which then goes, so that no timer is left.
+    Notice? said() {
+      final notice = notices.state.trackMessage(1)?.notice;
+      if (notice != null) notices.clear(notice.id);
+      return notice;
     }
 
     testWidgets('says on the track that the audio is there', (tester) async {
-      final notice = await say(tester, const LibraryLoopLoaded('a', track: 1));
+      await finish(tester, const LibraryLoopLoaded('a', track: 1));
+      final notice = said();
 
       expect(notice?.overline?.call(l10n), l10n.useInLoop);
       expect(notice?.title(l10n), l10n.noticeAudioLoaded);
@@ -75,33 +82,53 @@ void main() {
     });
 
     testWidgets('says that the audio did not load', (tester) async {
-      final notice = await say(tester, const LibraryLoopFailed('a', track: 1));
+      await finish(tester, const LibraryLoopFailed('a', track: 1));
+      final notice = said();
 
       expect(notice?.title(l10n), l10n.noticeAudioNotLoaded);
       expect(notice?.body?.call(l10n), l10n.noticeAudioNotLoadedBody);
     });
 
     testWidgets('says that the track got other audio first', (tester) async {
-      final notice = await say(
+      await finish(
         tester,
         const LibraryLoopFailed('a', track: 1, trackTaken: true),
       );
+      final notice = said();
 
       expect(notice?.body?.call(l10n), l10n.noticeAudioNotLoadedTaken);
     });
 
     testWidgets('says nothing of a cancelled load', (tester) async {
-      expect(await say(tester, const LibraryLoopIdle()), isNull);
+      await finish(tester, const LibraryLoopIdle());
+
+      expect(said(), isNull);
     });
 
     testWidgets('leaves it to the Library while that is open', (tester) async {
-      final notice = await say(
+      final navigator = await finish(
         tester,
         const LibraryLoopLoaded('a', track: 1),
-        library: true,
+        over: segnoLibraryRouteName,
       );
+      expect(said(), isNull);
 
-      expect(notice, isNull);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(said(), isNull);
+    });
+
+    testWidgets('waits behind a page with no message bar', (tester) async {
+      final navigator = await finish(
+        tester,
+        const LibraryLoopLoaded('a', track: 1),
+        over: segnoSettingsRouteName,
+      );
+      expect(said(), isNull);
+
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(said(), UseInLoopNotices.loaded);
     });
   });
 }

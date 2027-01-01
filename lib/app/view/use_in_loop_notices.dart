@@ -7,8 +7,9 @@ import 'package:segno/notices/notices.dart';
 
 /// Says on a track's column how a file's load into it ended (SEG-225,
 /// `NoticeLoaded`, `NoticeLoadFailed`), when the Library that started it has
-/// closed. An open Library says it in the file's own foot.
-class UseInLoopNotices extends StatelessWidget {
+/// closed. An open Library says it in the file's own foot. Behind a page with
+/// no message bar it waits for the stage.
+class UseInLoopNotices extends StatefulWidget {
   /// Creates a [UseInLoopNotices] over [child].
   const new({required this.child, super.key});
 
@@ -37,20 +38,51 @@ class UseInLoopNotices extends StatelessWidget {
   );
 
   @override
+  State<UseInLoopNotices> createState() => _UseInLoopNoticesState();
+}
+
+class _UseInLoopNoticesState extends State<UseInLoopNotices> {
+  /// The message that waits for the stage, and its track.
+  ({int track, Notice notice})? _waiting;
+
+  @override
+  void initState() {
+    super.initState();
+    segnoRouteStack.addListener(_say);
+  }
+
+  @override
+  void dispose() {
+    segnoRouteStack.removeListener(_say);
+    super.dispose();
+  }
+
+  void _say() {
+    if (segnoRouteStack.hasLibrary) _waiting = null;
+    final waiting = _waiting;
+    if (waiting == null || segnoRouteStack.coversMessageBar) return;
+    _waiting = null;
+    context.read<NoticesCubit>().showOnTrack(waiting.track, waiting.notice);
+  }
+
+  @override
   Widget build(BuildContext context) =>
       BlocListener<LibraryLoopCubit, LibraryLoopState>(
         listenWhen: (previous, current) => previous is LibraryLoopLoading,
         listener: (context, state) {
-          if (segnoRouteStack.hasLibrary) return;
-          final notices = context.read<NoticesCubit>();
-          switch (state) {
-            case LibraryLoopLoaded(:final track):
-              notices.showOnTrack(track, loaded);
-            case LibraryLoopFailed(:final track, :final trackTaken):
-              notices.showOnTrack(track, failed(trackTaken: trackTaken));
-            case LibraryLoopIdle() || LibraryLoopLoading():
-          }
+          _waiting = switch (state) {
+            LibraryLoopLoaded(:final track) => (
+              track: track,
+              notice: UseInLoopNotices.loaded,
+            ),
+            LibraryLoopFailed(:final track, :final trackTaken) => (
+              track: track,
+              notice: UseInLoopNotices.failed(trackTaken: trackTaken),
+            ),
+            LibraryLoopIdle() || LibraryLoopLoading() => null,
+          };
+          _say();
         },
-        child: child,
+        child: widget.child,
       );
 }
