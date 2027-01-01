@@ -81,7 +81,8 @@ void main() {
       throwsA(
         isA<FileSystemException>()
             .having((e) => e.path, 'path', '/dev/null')
-            .having((e) => e.message, 'message', 'tcgetattr failed'),
+            .having((e) => e.message, 'message', 'tcgetattr failed')
+            .having((e) => e.osError?.errorCode, 'errno', 25),
       ),
     );
   });
@@ -103,7 +104,8 @@ void main() {
       throwsA(
         isA<FileSystemException>()
             .having((e) => e.path, 'path', '/dev/null')
-            .having((e) => e.message, 'message', 'tcgetattr failed'),
+            .having((e) => e.message, 'message', 'tcgetattr failed')
+            .having((e) => e.osError?.errorCode, 'errno', 25),
       ),
     );
   });
