@@ -1149,6 +1149,88 @@ void main() {
         expect(engine.simulatedSampleZones(0), hasLength(1));
       });
 
+      group('samples that a slot still holds go', () {
+        late Completer<void> gate;
+        late bool held;
+        late InstrumentRepository player;
+        late StreamController<EngineSnapshot> ticks;
+
+        setUp(() async {
+          gate = Completer<void>();
+          held = false;
+          (player, ticks) = await start((place) async {
+            if (place.contains('Next')) await gate.future;
+            return place.contains('Missing') && !held
+                ? null
+                : await read(place);
+          });
+          player.apply(slots({0: 'Before'}));
+          await settle(ticks);
+        });
+
+        Future<void> readNext() async {
+          player.apply(slots({0: 'Next'}));
+          await settle(ticks);
+          player.holdSounds();
+          gate.complete();
+          await settle(ticks);
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), hasLength(1));
+        }
+
+        test('also after the next ones were read meanwhile', () async {
+          await readNext();
+          player.letSoundsGo();
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), isEmpty);
+          expect(player.soundBytes, 0);
+
+          player.releaseSounds();
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), hasLength(1));
+        });
+
+        test('also when the session has nothing for the slot', () async {
+          await readNext();
+          player
+            ..apply(const InstrumentsWorkingCopy())
+            ..releaseSounds();
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), isEmpty);
+          expect(player.soundBytes, 0);
+        });
+
+        test('also after a missing one turned up meanwhile', () async {
+          player.apply(
+            InstrumentsWorkingCopy(
+              instruments: [
+                Instrument(
+                  id: 'i0',
+                  name: 'I0',
+                  slot: 0,
+                  sound: sound([
+                    zone('Samples/Before.wav'),
+                    zone('Samples/Missing.wav'),
+                  ]),
+                ),
+              ],
+            ),
+          );
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), hasLength(1));
+          player.holdSounds();
+          held = true;
+          await player.retryMissingSamples();
+          player.letSoundsGo();
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), isEmpty);
+
+          player.releaseSounds();
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), hasLength(2));
+        });
+      });
+
       test('a sound that waits for room waits for the loops too', () async {
         final (player, ticks) = await start(read);
         engine.room = 0;

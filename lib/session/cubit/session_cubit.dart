@@ -1499,6 +1499,15 @@ class SessionCubit({
         final previousInstruments = _captureSettings.instruments;
         var unavailable = const <String>[];
         if (instruments != null) {
+          // Before any sound goes: with little memory left, one that went
+          // might not come back.
+          if (!await _looperHasRoom(
+            rig,
+            freed: () => _captureSettings.soundBytes,
+          )) {
+            await rollBackMix();
+            throw const _SessionRefusal.ofTarget(SessionError.notEnoughMemory);
+          }
           _captureSettings.holdSounds();
           try {
             unavailable = await _captureSettings.installInstruments(
@@ -1652,22 +1661,24 @@ class SessionCubit({
   /// would not fit without them either. [soundsGo] says that some are going
   /// already.
   Future<bool> _loopsFit(SessionRig rig, {required bool soundsGo}) async {
-    if (await _loopsFitNow(rig, soundsGo: soundsGo)) return true;
+    if (soundsGo ? await _looperHasRoom(rig) : _looper.loopsFit(rig)) {
+      return true;
+    }
     final freed = _captureSettings.soundBytes;
     if (!_looper.loopsFit(rig, freed: freed)) return false;
     _captureSettings.letSoundsGo();
-    return await _loopsFitNow(rig, soundsGo: true);
+    return await _looperHasRoom(rig);
   }
 
-  /// Whether the loops of [rig] fit as it is. With [soundsGo] it is asked for a
-  /// while: the engine lets go of an instrument's samples a few blocks after
-  /// they are replaced.
-  Future<bool> _loopsFitNow(SessionRig rig, {required bool soundsGo}) async {
-    for (var left = soundsGo ? 50 : 0; !_looper.loopsFit(rig); left--) {
+  /// Whether the loops of [rig] fit, with [freed] bytes more free by then. It
+  /// is asked for a while: the engine lets go of an instrument's samples a few
+  /// blocks after they are replaced.
+  Future<bool> _looperHasRoom(SessionRig rig, {int Function()? freed}) async {
+    for (var left = 50; ; left--) {
+      if (_looper.loopsFit(rig, freed: freed?.call() ?? 0)) return true;
       if (left == 0) return false;
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
-    return true;
   }
 
   /// Loads the open interface's own input and output settings if they are not

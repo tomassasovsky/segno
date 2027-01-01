@@ -738,19 +738,54 @@ void main() {
       final same = await idOf('Same');
       await session.open(await idOf('Open'));
       await pumpEventQueue();
-      final asked = <int>{};
       looper
-        ..fits = () {
-          asked.add(samples());
-          return false;
-        }
+        ..fits = (() => false)
         ..fitsFreed = () => false;
+      synth.instrumentCalls.clear();
 
       await session.open(same);
       await pumpEventQueue();
 
       expect(session.state.error, SessionError.notEnoughMemory);
-      expect(asked, {1});
+      expect(synth.instrumentCalls, isNot(contains('setPadSamples')));
+      expect(samples(), 1);
+    });
+
+    test('is not taken from a sound that goes either, for loops that would '
+        'not fit without it', () async {
+      looper
+        ..fits = (() => false)
+        ..fitsFreed = () => false;
+      synth.instrumentCalls.clear();
+
+      await session.open(await idOf('Opened'));
+      await tick();
+      await pumpEventQueue();
+
+      expect(session.state.error, SessionError.notEnoughMemory);
+      expect(synth.instrumentCalls, isNot(contains('setPadSamples')));
+      expect(samples(), 1);
+      expect(instruments.confirmed.byId('id0')!.name, 'Open');
+    });
+
+    test('is not taken from a sound that stays when it runs out only after '
+        'the sounds were asked', () async {
+      await session.saveAs('Same');
+      final same = await idOf('Same');
+      await session.open(await idOf('Open'));
+      await pumpEventQueue();
+      var asked = 0;
+      looper
+        ..fits = (() => false)
+        ..fitsFreed = () => ++asked == 1;
+      synth.instrumentCalls.clear();
+
+      await session.open(same);
+      await pumpEventQueue();
+
+      expect(session.state.error, SessionError.notEnoughMemory);
+      expect(asked, 2);
+      expect(synth.instrumentCalls, isNot(contains('setPadSamples')));
       expect(samples(), 1);
     });
 

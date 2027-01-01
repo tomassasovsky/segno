@@ -178,8 +178,9 @@ class InstrumentRepository {
   };
 
   /// The zones each slot's sample player and [_padDevices] were handed, or
-  /// asked for and still being read; null when none were. The engine keeps
-  /// each device's apart.
+  /// asked for and still being read; null when none were, or when they are to
+  /// be sent again: the engine can still hold the ones before ([_taken]). It
+  /// keeps each device's apart.
   final Map<InstrumentDevice, List<List<SampleZone>?>> _zonesSent = {
     for (final device in [InstrumentDevice.sampler, ..._padDevices])
       device: List.filled(kMaxInstruments, null),
@@ -1177,9 +1178,14 @@ class InstrumentRepository {
     final sentTo = _zonesSent[device]!;
     final zones = sound?.zones ?? const <SampleZone>[];
     final sent = sentTo[slot];
-    if (sent == null ? zones.isEmpty : _listEquals(sent, zones)) return;
+    final what = (slot: slot, device: device);
+    if (sent == null
+        ? zones.isEmpty && !_taken.containsKey(what)
+        : _listEquals(sent, zones)) {
+      return;
+    }
     sentTo[slot] = zones;
-    _refused.remove((slot: slot, device: device));
+    _refused.remove(what);
     unawaited(_sendZonesOf(slot, device, sound, zones));
   }
 
@@ -1217,7 +1223,10 @@ class InstrumentRepository {
         : pads != null
         ? _engine.setPadSamples(slot: slot, device: device, samples: pads)
         : _engine.setInstrumentSamples(slot: slot, zones: played!);
-    _took(slot, device, result.isOk ? bytes : 0);
+    // Refused for anything else, the slot keeps the samples before.
+    if (result.isOk || result == le.EngineResult.capacity) {
+      _took(slot, device, result.isOk ? bytes : 0);
+    }
     if (result == le.EngineResult.capacity) {
       // Frees what was copied.
       if (fits) handNone();
