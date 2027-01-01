@@ -1149,8 +1149,8 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
    * (re)configure and is zero only from le_engine_create's zeroed allocation. */
 
   /* Loop-stage wet cache (part 2): fresh state + worker for the new session.
-   * The cap (a_fx_cache_cap) is a SETTING seeded in le_engine_create and
-   * deliberately not reset here, like the tempo/click settings above. */
+   * Its budget depends on the rate. */
+  le_cache_seed_cap(engine);
   /* Instruments (#1197): a fresh synth at the new rate, empty note rings,
    * no patches; the epoch tells the app that every voice and latch is gone. */
   le_instruments_reset(engine, sample_rate);
@@ -1498,8 +1498,8 @@ le_engine* le_engine_create(void) {
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       engine->heard[t][l].attach_slot = -1;
-      engine->heard[t][l].import_ordinal = -1;
     }
+    le_import_end(engine, t);
   }
   /* No take has dropped a frame (#1198): 0 would name frame 0. */
   atomic_store_explicit(&engine->a_perf_first_drop_frame, UINT64_MAX,
@@ -1574,11 +1574,7 @@ le_engine* le_engine_create(void) {
   store_f32(&engine->a_overdub_fb_bits, 1.0f); /* classic additive overdub */
   atomic_store_explicit(&engine->a_output_enabled_mask, 0xFFFFFFFFu,
                         memory_order_relaxed); /* all outputs on until set */
-  /* Loop-stage wet cache budget (part 2): a SETTING with the seeded-once
-   * persistence of the tempo/click settings above. The appliance-tuned
-   * default; 0 disables caching outright (le_engine_set_fx_cache_cap). */
-  atomic_store_explicit(&engine->a_fx_cache_cap, LE_CACHE_DEFAULT_CAP_BYTES,
-                        memory_order_relaxed);
+  le_cache_seed_cap(engine); /* again at every configure, for its rate */
   /* Octaver hop-stagger seeds (#915): every chain owner gets a distinct base
    * phase, so octavers in different chains stagger as well as octavers in
    * one chain (engine_fx.h). Seeded here, once, before anything can run: a
