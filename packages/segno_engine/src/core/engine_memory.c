@@ -675,14 +675,21 @@ static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
       const int64_t gain = le_mem_left_over(e, c, s);
       if (gain > 0) left += gain;
     }
-    /* So do the spare laps of an overdub that is ending (SEG-343). */
+    /* So do the spare laps of an overdub that is ending (SEG-343): all but the
+     * lap on its way out, which becomes a step. */
     le_track* t = &e->tracks[c];
     const int32_t st = load_i32(&t->a_state);
-    if (st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) continue;
-    for (int32_t k = 0; k < t->outstanding_count; ++k) {
+    if ((st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) ||
+        le_mem_start_waits(e, c) || t->length_pending ||
+        t->bounce_inflight != NULL) {
+      continue;
+    }
+    int32_t laps = t->outstanding_count - (load_i32(&t->a_layer_in_flight) != 0);
+    for (int32_t k = 0; k < t->outstanding_count && laps > 0; ++k) {
       const int32_t slot = t->outstanding_slots[k];
       if (slot + 1 == t->ahead_slot) continue;
       left += le_mem_slot_bytes(e, c, slot, load_i32(&t->lanes[0].a_len));
+      --laps;
     }
   }
   le_mem_plan p;

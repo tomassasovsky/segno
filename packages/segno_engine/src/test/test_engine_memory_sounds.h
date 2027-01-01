@@ -806,6 +806,58 @@ static void test_a_sound_right_after_an_overdub(void) {
   }
 }
 
+/* A lap that an overdub waits for does not come back, so a sound that needs it
+ * is refused (SEG-343). */
+static void test_a_sound_beside_a_waiting_overdub(void) {
+  printf("test_a_sound_beside_a_waiting_overdub\n");
+  le_engine* e = snd_lap_parked();
+  le_test_mem_available_hook = snd_avail;
+  le_track* t = &e->tracks[0];
+  t->pending_record = 1; /* for a sound that does not come */
+  t->pending_trigger = 1;
+  store_i32(&t->a_pending, 1);
+  for (int i = 0; i < 3; ++i) {
+    snd_callback(e, 0.0f, 1);
+    le_engine_drain_events(e);
+  }
+  ask_full(e);
+  CHECK(t->outstanding_count == 1);
+  CHECK(t->undo_count == 2); /* the older one may go */
+  CHECK(le_mem_make_room(e, -1, 4, LE_MEM_LAP) && t->undo_count == 1);
+  g_mem_budget -= le_mem_free(e);
+  CHECK(snd_small(e, 0) == LE_ERR_CAPACITY);
+  CHECK(t->undo_count == 1);
+  snd_close(e);
+}
+
+/* While another track records, the poll that finds the memory short takes the
+ * spare lap first, and no step (SEG-343). */
+static void test_a_look_takes_the_spare_lap_first(void) {
+  printf("test_a_look_takes_the_spare_lap_first\n");
+  le_engine* e = ask_rig(2);
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, .01f, 4096, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 256, NULL);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  mem_rig_run(e, .1f, 256, NULL);
+  ask_full(e); /* no other buffer is left over */
+  while (atomic_load(&t->a_dub_idle) == 0) {
+    CHECK(load_i32(&t->a_layer_in_flight));
+    snd_callback(e, .1f, 1);
+  }
+  CHECK(load_i32(&e->tracks[2].a_state) == LE_TRACK_RECORDING);
+  CHECK(t->outstanding_count > 0);
+  e->mem_looked_at = atomic_load(&e->a_frames) - (uint64_t)MEM_RATE;
+  g_mem_budget = 0;
+  g_mem_budget = -le_mem_free(e) - 64; /* a little short */
+  le_engine_drain_events(e);
+  CHECK(t->outstanding_count == 0);
+  CHECK(e->steps_dropped == 0 && le_mem_free(e) >= 0);
+  mem_rig_close(e);
+}
+
 /* The spare lap of a short loop's overdub comes back too where it lies in a
  * buffer that a longer loop before it left over (SEG-343). */
 static void test_lap_in_a_longer_buffer_comes_back(void) {
@@ -876,6 +928,8 @@ static void run_memory_sound_tests(void) {
   test_laps_stay_for_a_waiting_overdub();
   test_an_emptied_track_keeps_no_lap();
   test_a_sound_right_after_an_overdub();
+  test_a_sound_beside_a_waiting_overdub();
+  test_a_look_takes_the_spare_lap_first();
   test_lap_in_a_longer_buffer_comes_back();
   test_laps_in_the_room_for_sounds();
 }

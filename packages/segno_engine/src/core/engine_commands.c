@@ -1958,6 +1958,10 @@ void le_engine_drain_events(le_engine* engine) {
   le_bounce_groups_settle(engine);
   le_release_removed_lanes(engine);
   le_collect_retired(engine, 0);
+  /* Before anything asks for memory. */
+  for (int32_t ch = 0; ch < engine->track_count; ++ch) {
+    le_dub_collect(engine, ch);
+  }
   le_mem_look(engine); /* SEG-300 */
   le_take_follow(engine);
   le_mem_publish(engine);
@@ -2022,8 +2026,6 @@ void le_engine_drain_events(le_engine* engine) {
        * release — so a defining capture behind an internal grid-redefine
        * clear always reads 0, never the dead grid's stale length. */
       le_post_dub_shadows(engine, ch, 1);
-    } else if (!in_flight) {
-      le_dub_collect(engine, ch);
     }
     if (t->queued_undo <= 0) continue;
     if (in_flight) continue; /* still capturing/draining: keep waiting */
