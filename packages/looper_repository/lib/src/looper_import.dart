@@ -13,9 +13,9 @@ extension _Import on LooperRepository {
   static const ({double max, double min}) _stretchRange = (min: 0.5, max: 2);
 
   /// How far an external clock's tempo may read from the one a file was
-  /// stretched to, in BPM: it moves a little on every beat. The engine takes
-  /// twice this, since the clock goes on moving.
-  static const _clockSlack = 0.1;
+  /// stretched to, in BPM: it moves a little on every beat. Further off, the
+  /// engine refuses the file, since the clock would retime it.
+  static const _clockSlack = 0.05;
 
   TrackImportCheck _checkImport(
     EngineSnapshot s,
@@ -36,8 +36,11 @@ extension _Import on LooperRepository {
         return refused(TrackImportRefusal.externalClock);
       }
       // An empty rig gets the clock's tempo a beat after the clock is steady.
+      // Until then it has none, or the one from before the clock was lost.
       if (clock != engine.ClockState.synced ||
-          (alone && s.tempoSource.toRepo != TempoSource.external)) {
+          (alone &&
+              (s.tempoSource.toRepo != TempoSource.external ||
+                  (s.clockSync.bpm - s.tempoBpm).abs() > 1))) {
         return refused(TrackImportRefusal.clockNotSynced);
       }
     }

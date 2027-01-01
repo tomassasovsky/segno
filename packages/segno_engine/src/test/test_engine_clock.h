@@ -534,8 +534,9 @@ static void test_clock_lock_slips_drift(void) {
 static void cl_retempo(cl_master* m, double quarter_bpm);
 
 /* An audio file that sets the loop under the master's clock (SEG-225): cut at
- * the tempo in force, or a tenth of a BPM beside it, it keeps its place on the
- * master's beats for 80 s. At another tempo, or with no clock, it is refused. */
+ * the tempo in force, or 0.04 BPM beside it, it keeps its place on the
+ * master's beats for 80 s, its own length and Overdub. At another tempo, or
+ * with no clock or a lost one, it is refused. Free has no loop to follow it. */
 static void test_clock_import_sets_the_loop(void) {
   printf("test_clock_import_sets_the_loop\n");
   for (int k = 0; k < 2; ++k) {
@@ -553,7 +554,8 @@ static void test_clock_import_sets_the_loop(void) {
     const double bpm = load_f32(&e->a_tempo_bpm_bits);
     CHECK(fabs(bpm - 97.3) < 0.05);
     const int32_t len =
-        (int32_t)llround(16 * 60.0 * 48000.0 / (bpm + 0.1 * k));
+        (int32_t)llround(16 * 60.0 * 48000.0 / (bpm + 0.04 * k));
+    CHECK(it_import(e, 0, len - 400, 0, 4) == LE_ERR_EXTERNAL_CLOCK);
     CHECK(it_import(e, 0, len, 0, 5) == LE_ERR_EXTERNAL_CLOCK);
     CHECK(it_import(e, 0, len, 0, 4) == LE_OK);
     le_snapshot rig = it_rig(e);
@@ -572,7 +574,22 @@ static void test_clock_import_sets_the_loop(void) {
       const double off = fabs(remainder(at - ref, 384.0));
       if (off > worst) worst = off;
     }
-    CHECK(worst < 0.1); /* of a pulse: 2.5 ms */
+    CHECK(worst < 0.2); /* of a pulse: 5 ms, a lap's drift at 0.04 BPM */
+    CHECK(e->clock.length == len);
+    CHECK(mi_snapshot(e).clock_detaches == 0u);
+    CHECK(le_overdub_refused(e, 0) == LE_OK);
+    CHECK(le_engine_clear(e, 0) == LE_OK);
+    drain(e);
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+    drain(e);
+    const float set = load_f32(&e->a_tempo_bpm_bits);
+    const int32_t own = (int32_t)llround(16 * 60.0 * 48000.0 / set);
+    CHECK(it_import(e, 1, own, 0, 4) == LE_OK);
+    CHECK(load_f32(&e->a_tempo_bpm_bits) == set);
+    CHECK(it_rig(e).tempo_source == LE_TEMPO_SOURCE_EXTERNAL);
+    ec_silence(e, 3000);
+    CHECK(e->clock_follow.state == LE_CLOCK_FOLLOW_LOST);
+    CHECK(it_import(e, 2, own, 0, 4) == LE_ERR_EXTERNAL_CLOCK);
     le_engine_destroy(e);
   }
 }

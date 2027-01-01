@@ -53,8 +53,8 @@ EngineSnapshot _rig({
   ],
 );
 
-/// A steady external MIDI clock.
-const _synced = ClockSyncSnapshot(state: le.ClockState.synced);
+/// A steady external MIDI clock at 90 BPM.
+const _synced = ClockSyncSnapshot(state: le.ClockState.synced, bpm: 90);
 
 /// [rig] at the external clock's tempo.
 EngineSnapshot _external(EngineSnapshot rig) =>
@@ -472,6 +472,8 @@ void main() {
         // Steady, and its tempo has not reached the empty rig yet.
         engine.simulatedClock = _synced;
         expectCheck(_rig(bpm: 90), _bar, adaptOne, wait);
+        // Back at another tempo, which has not reached it either.
+        expectCheck(_external(_rig(bpm: 120)), _bar, adaptOne, wait);
         // A loop already at the clock's tempo is never given one.
         expectCheck(
           _rig(lengths: {0: _bar}, loop: _bar, beats: 4, bpm: 120),
@@ -743,7 +745,7 @@ void main() {
             ..simulatedClock = _synced
             ..nextSnapshot = _external(_rig(bpm: 90));
           final outcome = slow.importIntoTrack(_file(_bar), adaptOne, track: 1);
-          engine.nextSnapshot = _external(_rig(bpm: 90.06));
+          engine.nextSnapshot = _external(_rig(bpm: 90.03));
           decoding.complete();
 
           expect(await outcome, equals(const TrackImportLanded()));
@@ -752,6 +754,28 @@ void main() {
           expect(sent.lengthFrames, equals(128000));
           expect(sent.bars, equals(1));
         });
+
+        for (final mode in [le.LooperMode.free, le.LooperMode.song]) {
+          test('nor one beside a $mode take', () async {
+            EngineSnapshot rig(double bpm) =>
+                _external(_rig(lengths: {0: _bar}, mode: mode, bpm: bpm));
+            engine
+              ..simulatedClock = _synced
+              ..nextSnapshot = rig(90);
+            final outcome = slow.importIntoTrack(
+              _file(_bar),
+              adaptOne,
+              track: 1,
+            );
+            engine.nextSnapshot = rig(90.03);
+            decoding.complete();
+
+            expect(await outcome, equals(const TrackImportLanded()));
+            final sent = engine.imports.single;
+            expect(sent.lengthFrames, equals(128000));
+            expect(sent.bars, isZero);
+          });
+        }
 
         test('a clock that changes its tempo stops one', () async {
           engine
@@ -771,7 +795,7 @@ void main() {
             ..simulatedClock = _synced
             ..nextSnapshot = loop(128000, 90);
           final outcome = slow.importIntoTrack(_file(_bar), adaptOne, track: 1);
-          engine.nextSnapshot = loop(127915, 90.06);
+          engine.nextSnapshot = loop(127957, 90.03);
 
           await expectStopped(outcome);
         });

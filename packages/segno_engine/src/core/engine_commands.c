@@ -8235,12 +8235,13 @@ static int32_t le_import_admit(le_engine* engine, int32_t ch, int32_t len,
     int32_t num = load_i32(&engine->a_ts_num);
     if (num <= 0) num = 4;
     const double bpm = 60.0 * engine->sample_rate * bars * num / len;
-    /* An external clock takes a file already at its own tempo, as near as the
-     * clock is read: the loop then follows it. */
+    /* An external clock takes a file already at its own tempo: within what its
+     * lock counts as the same one, so that it never retimes the file. */
     if (le_clock_external_requested(engine) &&
         (load_i32(&engine->a_clock_state) != LE_CLOCK_STATE_SYNCED ||
          load_i32(&engine->a_tempo_source) != LE_TEMPO_SOURCE_EXTERNAL ||
-         fabs(bpm - load_f32(&engine->a_tempo_bpm_bits)) > 0.2)) {
+         fabs(bpm - load_f32(&engine->a_tempo_bpm_bits)) >
+             (double)LE_TEMPO_SNAP_BPM)) {
       return LE_ERR_EXTERNAL_CLOCK;
     }
     if (!alone) return LE_ERR_TRACKS_CHANGED;
