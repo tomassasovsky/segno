@@ -272,6 +272,31 @@ void main() {
     }
   });
 
+  test(
+    'beside a half track, a step of another length than any number of halves '
+    'can be as long as the longest loop',
+    () {
+      const pressed = 310 * 44100 + 7;
+      final session = _session(44100, [
+        _track(
+          0,
+          [_layer(pressed), _layer(310 * 44100)],
+          history: const [HistoryEntry(HistoryKind.length, start: pressed - 1)],
+        ),
+        _track(1, [_layer(155 * 44100)]),
+      ], base: 310 * 44100);
+      final there = _opened(session, 48000);
+      expect(_lengths(there), [
+        [(pressed * 48000 / 44100).round(), 310 * 48000],
+        [155 * 48000],
+      ]);
+      expect(
+        there.tracks.first.lanes.single.history.entries.single.start,
+        ((pressed - 1) * 48000 / 44100).round(),
+      );
+    },
+  );
+
   test('a loop keeps at least one frame', () {
     final session = _session(96000, [
       _track(0, [_layer(1)]),

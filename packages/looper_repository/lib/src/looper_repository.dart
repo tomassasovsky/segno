@@ -6099,19 +6099,26 @@ class LooperRepository {
   bool loopsFit(SessionRig rig) {
     if (rig.tracks.isEmpty) return true;
     final room = _engine.sessionRoom();
-    return room == null || loopBytes(rig.tracks, _importBytes) <= room;
+    return room == null ||
+        loopBytes(rig.tracks, _importBytesAt(_engine.snapshot().sampleRate)) <=
+            room;
   }
 
-  int _importBytes(RecordedAudio audio, {bool heard = false}) => _engine
-      .importBytes(audio.frames, recordedAt: _recordedAt(audio), heard: heard);
+  /// What an image takes on a device that runs at [deviceRate]. It is asked of
+  /// every image, often more than once, so the rate is read before.
+  ImageBytes _importBytesAt(int deviceRate) =>
+      (audio, {heard = false}) => _engine.importBytes(
+        audio.frames,
+        recordedAt: _recordedAt(audio, deviceRate),
+        heard: heard,
+      );
 
-  /// How [audio] stands in its loop when the device would have recorded it
-  /// otherwise (SEG-288); null for what it could have recorded as it is.
-  RecordedRate? _recordedAt(RecordedAudio audio) {
+  /// How [audio] stands in its loop when a device at [deviceRate] would have
+  /// recorded it otherwise (SEG-288); null for what it could have recorded as
+  /// it is.
+  static RecordedRate? _recordedAt(RecordedAudio audio, int deviceRate) {
     final rate = audio.sampleRate;
-    if (rate == null ||
-        (rate == _engine.snapshot().sampleRate &&
-            audio.length == audio.frames)) {
+    if (rate == null || (rate == deviceRate && audio.length == audio.frames)) {
       return null;
     }
     return RecordedRate(rate, length: audio.length);
@@ -6911,10 +6918,11 @@ class LooperRepository {
 
     requireCurrent();
     _importTracks = state.tracks;
+    final deviceRate = _engine.snapshot().sampleRate;
     final room = _engine.sessionRoom();
     final tracks = room == null
         ? rig.tracks
-        : fitSteps(rig.tracks, room: room, bytesOf: _importBytes);
+        : fitSteps(rig.tracks, room: room, bytesOf: _importBytesAt(deviceRate));
     try {
       for (final track in tracks) {
         requireCurrent();
@@ -6929,6 +6937,7 @@ class LooperRepository {
             ]) {
               await _importRecording(
                 audio,
+                recordedAt: _recordedAt(audio, deviceRate),
                 heard: heard,
                 channel: track.channel,
                 lane: lane.lane,
@@ -7122,6 +7131,7 @@ class LooperRepository {
   /// again, a few times only: an image it does not take at all fails the load.
   Future<void> _importRecording(
     RecordedAudio audio, {
+    required RecordedRate? recordedAt,
     required bool heard,
     required int channel,
     required int lane,
@@ -7137,7 +7147,6 @@ class LooperRepository {
       );
     }
 
-    final recordedAt = _recordedAt(audio);
     engine.EngineResult begin() => _engine.beginLayer(
       channel,
       lane,

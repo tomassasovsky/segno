@@ -121,6 +121,8 @@ class _Clock {
   late final int _unitAt = _at(
     _unit,
     images.where((image) => image.length % _unit == 0),
+    // The clock itself is two of its halves, also with no image that long.
+    most: frames ~/ _unit,
   );
 
   /// What [length] is at the new rate.
@@ -132,13 +134,18 @@ class _Clock {
 
   /// What [unit] is at the new rate, as the first of [whole] that was recorded
   /// at that rate has it, or else by the ratio of the rates. Each of [whole]
-  /// is a number of units long, and the longest still fits in the engine.
-  int _at(int unit, Iterable<({int length, RecordedLength recorded})> whole) {
+  /// is a number of units long, and the longest, or [most] units, still fits in
+  /// the engine.
+  int _at(
+    int unit,
+    Iterable<({int length, RecordedLength recorded})> whole, {
+    int most = 1,
+  }) {
     final exact = unit * ratio;
     var at = exact.round();
-    var most = frames == _unit ? 1 : 2;
+    var longest = most;
     for (final image in whole) {
-      most = math.max(most, image.length ~/ unit);
+      longest = math.max(longest, image.length ~/ unit);
     }
     for (final (:length, :recorded) in whole) {
       final units = length ~/ unit;
@@ -150,6 +157,6 @@ class _Clock {
         break;
       }
     }
-    return at.clamp(1, rate * kMaxLoopSeconds ~/ most);
+    return at.clamp(1, rate * kMaxLoopSeconds ~/ longest);
   }
 }

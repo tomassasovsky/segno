@@ -257,6 +257,14 @@ final _laneSnapshot = EngineSnapshot(
   ]),
 );
 
+/// Four frames made at a rate of their own.
+class _RatedRecording extends RecordedAudio {
+  const new() : super(frames: 4, sampleRate: 44100);
+
+  @override
+  Stream<Float32List> blocks() => Stream.value(Float32List(4));
+}
+
 /// Four frames long, of which only two can be read.
 class _BrokenRecording extends RecordedAudio {
   const new() : super(frames: 4);
@@ -7694,6 +7702,50 @@ void main() {
       expect(repo.loopsFit(rig), isFalse);
       engine.room = -1; // the reserve is in use
       expect(repo.loopsFit(const SessionRig()), isTrue);
+    });
+
+    test('asks the engine for its state as often for a long history of '
+        'recordings as for a short one (SEG-288)', () async {
+      Future<int> reads(int steps) async {
+        final repo = buildRepo()..startEngine(const EngineConfig());
+        addTearDown(repo.dispose);
+        // Room for the loop and one of its steps.
+        engine
+          ..nextSnapshot = clearedSnapshot()
+          ..room = 32
+          ..snapshotCalls = 0;
+        final rig = SessionRig(
+          baseLengthFrames: 4,
+          tracks: [
+            SessionRigTrack(
+              fadeAmount: 1,
+              reversed: false,
+              channel: 0,
+              lanes: [
+                SessionRigLane(
+                  lane: 0,
+                  layers: [
+                    for (var i = 0; i <= steps; i++) const _RatedRecording(),
+                  ],
+                  volume: 1,
+                  muted: false,
+                  outputMask: 0x3,
+                  inputChannel: 0,
+                  history: TrackHistory([
+                    for (var i = 0; i < steps; i++)
+                      const HistoryEntry(HistoryKind.layer),
+                  ], undoCount: steps),
+                ),
+              ],
+            ),
+          ],
+        );
+        expect(repo.loopsFit(rig), isTrue);
+        await repo.applySession(rig, clearPollInterval: Duration.zero);
+        return engine.snapshotCalls;
+      }
+
+      expect(await reads(100), await reads(2));
     });
 
     test('a recording that ends early fails the load and leaves no track '
