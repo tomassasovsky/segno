@@ -327,14 +327,8 @@ void main() {
         (const SetInputLevel(input: 9, gain: 1), .notFound),
         (const SetInputLevel(input: 0, gain: 1.1), .invalid),
         (const SetInputRecords(input: 9, channel: 1, on: true), .notFound),
-        (
-          const SetPlaysIn(source: 'track:8', output: 0, on: true),
-          .notFound,
-        ),
-        (
-          const SetPlaysIn(source: 'track:0', output: 2, on: true),
-          .notFound,
-        ),
+        (const SetPlaysIn(source: 'track:8', output: 0, on: true), .notFound),
+        (const SetPlaysIn(source: 'track:0', output: 2, on: true), .notFound),
         (const SetPlaysIn(source: 'x', output: 0, on: true), .notFound),
         (const SetTempo(29), .invalid),
         (const SetSignature(numerator: 3, denominator: 4), .locked),

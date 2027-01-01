@@ -130,12 +130,7 @@ class PretendTrackValues {
 /// An input of a [PretendRig].
 class PretendInputValues {
   /// Creates a [PretendInputValues].
-  new(
-    this.name,
-    this.source, {
-    required this.gain,
-    this.outputs = const [0],
-  });
+  new(this.name, this.source, {required this.gain, this.outputs = const [0]});
 
   /// Its name.
   final String name;
