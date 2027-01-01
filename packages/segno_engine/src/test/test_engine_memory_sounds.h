@@ -851,6 +851,33 @@ static void test_record_needs_room_to_keep_the_laps(void) {
   }
 }
 
+/* The spare lap of a short loop's overdub comes back too where it lies in a
+ * buffer that a longer loop before it left over (SEG-343). */
+static void test_lap_in_a_longer_buffer_comes_back(void) {
+  printf("test_lap_in_a_longer_buffer_comes_back\n");
+  for (int longer = 0; longer < 2; ++longer) {
+    le_engine* e = ask_rig(0);
+    le_track* t = &e->tracks[2];
+    for (int laps = longer ? 3 : 1; laps > 0; laps -= 2) {
+      CHECK(le_engine_record(e, 2) == LE_OK);
+      mem_rig_run(e, .1f, laps * ASK_LEN, NULL);
+      CHECK(le_engine_record(e, 2) == LE_OK);
+      mem_rig_run(e, 0.0f, 4096, NULL);
+      CHECK(le_engine_record(e, 2) == LE_OK);
+      mem_rig_run(e, .01f, 4096, NULL);
+      CHECK(le_engine_record(e, 2) == LE_OK);
+      mem_rig_run(e, 0.0f, 2 * laps * ASK_LEN, NULL);
+      CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING && t->undo_count == 1);
+      if (laps == 1) break;
+      CHECK(le_engine_clear(e, 2) == LE_OK);
+      mem_rig_run(e, 0.0f, 4096, NULL);
+    }
+    CHECK(t->outstanding_count == 0);
+    CHECK(t->dub_slot < 0 && t->dub_spare < 0);
+    mem_rig_close(e);
+  }
+}
+
 /* With the memory full of loops alone, each lap of an overdub is an Undo step:
  * the laps lie in the room for the sounds (SEG-343). */
 static void test_laps_in_the_room_for_sounds(void) {
@@ -894,5 +921,6 @@ static void run_memory_sound_tests(void) {
   test_clear_forgets_the_laps_asked_for();
   test_laps_stay_without_room_to_answer();
   test_record_needs_room_to_keep_the_laps();
+  test_lap_in_a_longer_buffer_comes_back();
   test_laps_in_the_room_for_sounds();
 }
