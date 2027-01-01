@@ -103,6 +103,13 @@ android {
         }
     }
 
+    // The lint of a release build reads the plugins as well, and crashes on
+    // Java 17 over the camera plugin: it calls List.removeLast(), which came
+    // with Java 21.
+    lint {
+        checkReleaseBuilds = false
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName(
