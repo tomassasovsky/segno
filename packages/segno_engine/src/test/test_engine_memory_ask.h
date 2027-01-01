@@ -289,7 +289,233 @@ static void test_ask_of_a_snapped_take(void) {
   le_engine_destroy(e);
 }
 
+/* What the cache holds past the part the reserve covers. A Transpose takes old
+ * steps for it, and is refused without any. A print takes none, and is made once
+ * there is room. */
+static void test_ask_of_the_cache(void) {
+  printf("test_ask_of_the_cache\n");
+  for (int k = 0; k < 3; ++k) {
+    const int steps = k ? ASK_STEPS : 0, print = k == 2;
+    uint64_t id;
+    le_lane_cache_info i;
+    le_engine* e = ask_rig(steps);
+    le_test_cache_cap = 0; /* the reserve covers none of it */
+    CHECK(le_engine_set_fx_cache_cap(e, MEM_PLENTY) == LE_OK);
+    ask_full(e);
+    if (print) {
+      CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 1) == LE_OK);
+      CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE) == LE_OK);
+    } else {
+      CHECK(le_engine_install_transpose(e, 0, 5, &id) == LE_OK);
+    }
+    for (int n = 0; n < 200; ++n) {
+      mem_rig_run(e, 0.0f, 256, NULL);
+      test_sleep_ms(1);
+    }
+    if (print) {
+      le_engine_get_lane_cache(e, 0, 0, &i);
+      CHECK(i.state == LE_CACHE_LIVE && e->steps_dropped == 0);
+      g_mem_budget += MEM_PLENTY;
+      for (int n = 0; n < 4000 && i.state != LE_CACHE_CACHED; ++n) {
+        mem_rig_run(e, 0.0f, 256, NULL);
+        test_sleep_ms(1);
+        le_engine_get_lane_cache(e, 0, 0, &i);
+      }
+      CHECK(i.state == LE_CACHE_CACHED && e->steps_dropped == 0);
+    } else {
+      for (int n = 0; k && n < 4000 && tp_effective(e, 0) != 5; ++n) {
+        mem_rig_run(e, 0.0f, 256, NULL);
+        test_sleep_ms(1);
+      }
+      le_engine_get_transpose_cache(e, 0, &i);
+      CHECK(tp_effective(e, 0) == (k ? 5 : 0));
+      CHECK(k || (i.state == LE_CACHE_GAVE_UP &&
+                  i.reason == LE_CACHE_REASON_BUDGET));
+      CHECK((e->steps_dropped > 0) == (k != 0));
+      CHECK(e->tracks[1].undo_count >= (k ? 1 : 0));
+    }
+    le_test_cache_cap = LE_CACHE_DEFAULT_CAP_BYTES;
+    mem_rig_close(e);
+  }
+}
+
+/* [n] blocks of silence, and time for the cache's worker. */
+static void ask_wait(le_engine* e, int n) {
+  for (; n > 0; --n) {
+    mem_rig_run(e, 0.0f, 256, NULL);
+    test_sleep_ms(1);
+  }
+}
+
+static void ask_until_pitch(le_engine* e, int32_t ch, int32_t semitones) {
+  for (int n = 0; n < 4000 && tp_effective(e, ch) != semitones; ++n) {
+    ask_wait(e, 1);
+  }
+  CHECK(tp_effective(e, ch) == semitones);
+}
+
+/* A rig with no memory free and no step to give up, whose cache may hold four
+ * renders of a loop, [covered] bytes of them from the reserve. */
+static le_engine* ask_cache_rig(int64_t covered) {
+  le_engine* e = ask_rig(0);
+  le_test_cache_cap = covered;
+  CHECK(le_engine_set_fx_cache_cap(e, 4 * 8ll * ASK_LEN) == LE_OK);
+  ask_full(e);
+  return e;
+}
+
+static void ask_cache_close(le_engine* e) {
+  le_test_cache_cap = LE_CACHE_DEFAULT_CAP_BYTES;
+  mem_rig_close(e);
+}
+
+/* A Transpose that found no memory gets its render once there is some, whether
+ * it was refused or a session was being opened then. */
+static void test_ask_of_the_cache_comes_back(void) {
+  printf("test_ask_of_the_cache_comes_back\n");
+  for (int opening = 0; opening < 2; ++opening) {
+    uint64_t id;
+    le_engine* e = ask_cache_rig(0);
+    if (opening) store_i32(&e->tracks[2].lanes[0].a_len, ASK_LEN);
+    CHECK(le_engine_install_transpose(e, 0, 5, &id) == LE_OK);
+    ask_wait(e, 200);
+    CHECK(tp_effective(e, 0) == 0);
+    le_lane_cache_info i;
+    le_engine_get_transpose_cache(e, 0, &i);
+    CHECK(i.state == (opening ? LE_CACHE_LIVE : LE_CACHE_GAVE_UP));
+    store_i32(&e->tracks[2].lanes[0].a_len, 0);
+    g_mem_budget += MEM_PLENTY;
+    ask_until_pitch(e, 0, 5);
+    ask_cache_close(e);
+  }
+}
+
+/* Two renders asked for together are not promised the same free memory. */
+static void test_ask_of_the_cache_twice(void) {
+  printf("test_ask_of_the_cache_twice\n");
+  const int64_t most = 8ll * ASK_LEN * 3 / 2;
+  uint64_t id;
+  le_engine* e = ask_cache_rig(0);
+  g_mem_budget += most;
+  CHECK(le_engine_install_transpose(e, 0, 5, &id) == LE_OK);
+  CHECK(le_engine_install_transpose(e, 1, 5, &id) == LE_OK);
+  int64_t peak = 0;
+  for (int n = 0; n < 500; ++n) {
+    ask_wait(e, 1);
+    const int64_t used = le_engine_fx_cache_used_bytes(e);
+    if (used > peak) peak = used;
+  }
+  CHECK(tp_effective(e, 0) == 5);
+  CHECK(peak > 0 && peak <= most);
+  ask_cache_close(e);
+}
+
+/* Without memory of its own the cache keeps to what the reserve covers: the
+ * print of an effect makes room there for a render, a render that is heard does
+ * not. */
+static void test_ask_of_the_cache_stays_covered(void) {
+  printf("test_ask_of_the_cache_stays_covered\n");
+  const int64_t covered = 8ll * ASK_LEN * 5 / 4 + 4096;
+  uint64_t id;
+  le_engine* e = ask_cache_rig(covered);
+  g_mem_budget += MEM_PLENTY; /* the print is made while there is memory */
+  CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 1) == LE_OK);
+  CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE) == LE_OK);
+  le_lane_cache_info i = {0};
+  for (int n = 0; n < 4000 && i.state != LE_CACHE_CACHED; ++n) {
+    ask_wait(e, 1);
+    le_engine_get_lane_cache(e, 0, 0, &i);
+  }
+  CHECK(i.state == LE_CACHE_CACHED);
+  ask_full(e);
+  CHECK(le_engine_install_transpose(e, 1, 5, &id) == LE_OK);
+  ask_until_pitch(e, 1, 5);
+  CHECK(le_engine_install_transpose(e, 0, 5, &id) == LE_OK);
+  ask_wait(e, 500);
+  CHECK(tp_effective(e, 0) == 0);
+  CHECK(tp_effective(e, 1) == 5);
+  CHECK(le_engine_fx_cache_used_bytes(e) <= covered);
+  ask_cache_close(e);
+}
+
+/* A Transpose first takes what no loop and no step uses, then the print of an
+ * effect, and no Undo step while that is enough. */
+static void test_ask_of_the_cache_keeps_steps(void) {
+  printf("test_ask_of_the_cache_keeps_steps\n");
+  for (int unused = 0; unused < 2; ++unused) {
+    uint64_t id;
+    le_engine* e = ask_rig(ASK_STEPS);
+    le_test_cache_cap = 8ll * ASK_LEN * 5 / 4 + 4096;
+    CHECK(le_engine_set_fx_cache_cap(e, 4 * 8ll * ASK_LEN) == LE_OK);
+    CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 1) == LE_OK);
+    CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE) == LE_OK);
+    le_lane_cache_info i = {0};
+    for (int n = 0; n < 4000 && i.state != LE_CACHE_CACHED; ++n) {
+      ask_wait(e, 1);
+      le_engine_get_lane_cache(e, 0, 0, &i);
+    }
+    CHECK(i.state == LE_CACHE_CACHED);
+    ask_full(e);
+    if (unused) {
+      /* An overdub after five Undos leaves the buffers of their steps over. */
+      g_mem_budget += MEM_PLENTY;
+      for (int n = 0; n < ASK_STEPS - 1; ++n) {
+        CHECK(le_engine_undo(e, 1) == LE_OK);
+        mem_rig_run(e, 0.0f, 1024, NULL);
+      }
+      CHECK(le_engine_record(e, 1) == LE_OK);
+      mem_rig_run(e, .01f, ASK_DUB, NULL);
+      CHECK(le_engine_record(e, 1) == LE_OK);
+      mem_rig_run(e, 0.0f, ASK_LEN, NULL);
+      mem_fill(e);
+      g_mem_budget = 0;
+      g_mem_budget = -le_mem_free(e);
+    }
+    const int32_t steps = e->tracks[1].undo_count;
+    CHECK(steps == (unused ? 2 : ASK_STEPS));
+    CHECK(le_engine_install_transpose(e, 1, 5, &id) == LE_OK);
+    ask_until_pitch(e, 1, 5);
+    CHECK(e->steps_dropped == 0 && e->tracks[1].undo_count == steps);
+    le_engine_get_lane_cache(e, 0, 0, &i);
+    CHECK((i.state == LE_CACHE_CACHED) == unused);
+    ask_cache_close(e);
+  }
+}
+
+/* Looking for the notes of a take gives up no Undo step. */
+static void test_ask_of_the_notes(void) {
+  printf("test_ask_of_the_notes\n");
+  le_engine* e = ask_rig(ASK_STEPS);
+  le_test_cache_cap = 0;
+  CHECK(le_engine_set_fx_cache_cap(e, MEM_PLENTY) == LE_OK);
+  ask_full(e);
+  for (int n = 0; n < 300; ++n) {
+    le_engine_read_loop_notes(e, 0, NULL, 0);
+    ask_wait(e, 1);
+  }
+  CHECK(e->steps_dropped == 0);
+  ask_cache_close(e);
+}
+
+/* The cache's budget follows the rate of a device that is opened again. */
+static void test_cache_budget_follows_the_rate(void) {
+  printf("test_cache_budget_follows_the_rate\n");
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 44100, 1, 2, 44100) == LE_OK);
+  CHECK(atomic_load(&e->a_fx_cache_cap) == LE_CACHE_DEFAULT_CAP_BYTES);
+  CHECK(le_engine_configure(e, 88200, 1, 2, 44100) == LE_OK);
+  CHECK(atomic_load(&e->a_fx_cache_cap) == 2 * LE_CACHE_DEFAULT_CAP_BYTES);
+  le_engine_destroy(e);
+}
+
 static void run_memory_ask_tests(void) {
+  test_ask_of_the_cache_comes_back();
+  test_ask_of_the_cache_twice();
+  test_ask_of_the_cache_stays_covered();
+  test_ask_of_the_cache_keeps_steps();
+  test_ask_of_the_notes();
+  test_cache_budget_follows_the_rate();
+  test_ask_of_the_cache();
   test_ask_of_an_overdub();
   test_ask_of_a_snapped_take();
   test_ask_gives_up_the_oldest_steps();
