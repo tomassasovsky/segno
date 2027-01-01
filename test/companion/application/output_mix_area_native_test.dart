@@ -49,7 +49,7 @@ void main() {
         SetOutputMute(output: 1, muted: true),
         SetOutputMono(output: 1, mono: true),
         SetBackingLevel(1.5),
-        SetBackingPan(.5),
+        SetBackingPan(-.5),
         SetClickPan(-1),
       ]) {
         expect(await rig.run(command), _done, reason: command.kind);
@@ -61,7 +61,7 @@ void main() {
           const OutputMixInfo(gain: .25, pan: -.5, muted: true, mono: true),
         );
         expect(rig.output(0).gain, 1);
-        expect(rig.backing, const BackingInfo(gain: 1.5, pan: .5));
+        expect(rig.backing, const BackingInfo(gain: 1.5, pan: -.5));
         expect(rig.clickPan, -1);
       }
 
@@ -114,6 +114,22 @@ void main() {
         );
       }
       expect((rig.output(0), rig.backing, rig.clickPan), before);
+    });
+
+    test('is not changed for an interface without a name, under which it '
+        'could not be kept', () async {
+      final rig = await CompanionRig.boot();
+      rig.engine.name = '';
+      await rig.until(
+        () => rig.looper.lastState.status.deviceName.isEmpty,
+        what: 'nameless interface',
+      );
+
+      expect(
+        await rig.run(const SetOutputLevel(output: 0, gain: .5)),
+        _refused(CommandReason.notReady),
+      );
+      expect(rig.notices, isEmpty);
     });
 
     test('leaves a backing mix alone that the console cannot read', () async {
