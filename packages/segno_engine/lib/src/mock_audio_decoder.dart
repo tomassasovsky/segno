@@ -48,7 +48,7 @@ class MockAudioDecoder implements AudioDecoder {
   /// The known files, by path.
   final Map<String, MockAudioFile> files;
 
-  /// Decodes handed out so far.
+  /// Decodes handed out so far, stretched ones included.
   int decoded = 0;
 
   /// Of those, how many have been freed (by [DecodedAudio.dispose] or by the
@@ -97,6 +97,20 @@ class MockAudioDecoder implements AudioDecoder {
         sourceFrames: truncated ? frames * file.sourceRate ~/ sampleRate : read,
         truncated: truncated,
       ),
+      payload: _MockPayload(this, frames),
+    );
+  }
+
+  @override
+  Future<DecodedAudio> adapt(DecodedAudio audio, {required int frames}) async {
+    if (!audio.isOwned || frames <= 0) {
+      throw const EngineException(EngineResult.invalid, 'adapt');
+    }
+    decoded++;
+    return DecodedAudio(
+      frames: frames,
+      sampleRate: audio.sampleRate,
+      info: audio.info,
       payload: _MockPayload(this, frames),
     );
   }

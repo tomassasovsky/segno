@@ -382,13 +382,13 @@ in place of a render job, with these fields at its end:
 
 ```c
 LE_EXPORT int32_t le_backing_buffer_adapt(const le_backing_buffer* in,
-                                          double ratio, int32_t out_frames,
+                                          int32_t frames,
                                           le_backing_buffer** out);
 ```
 
 A non-cyclic `le_stretch_render_offline` at unchanged pitch to exactly
-`out_frames`, with the same free-memory check the decoder makes. Dart
-reaches it as `AudioDecoder.adapt(DecodedAudio, ratio, outFrames)`, so it
+`frames`, with the same free-memory check the decoder makes. Dart
+reaches it as `AudioDecoder.adapt(DecodedAudio, frames:)`, so it
 runs in `NativeAudioDecoder`'s `Isolate.run`, never on the UI isolate, with
 the existing `DecodedAudioOwnership` rules for both buffers.
 
@@ -402,9 +402,9 @@ changes the UI matches its boards and carries screenshots of the app. New
 animations go to the owner for approval.
 
 ```
-Part 1 native ── Part 2 repository ── Part 3 sheet ── Part 4 Adapt
-                                          ├─ Part 5 USB
-                                          └─ Part 6 clock
+Part 1 native ── Part 2 repository ── Part 4 Adapt ── Part 3 sheet
+                                                          ├─ Part 5 USB
+                                                          └─ Part 6 clock
 ```
 
 ### Part 1. Native: the Bounce install takes a decoded buffer (#2433)
@@ -439,7 +439,7 @@ size for every choice and every language. **Use in loop** in
 state with Cancel, and its done state with Done, from the same parts the copy
 uses. `LooperRepository.imports` and `TrackImportNotices`.
 
-Adapt shows disabled with its reason until Part 4. Any tempo source other
+Any tempo source other
 than the rig's own (`TempoSource.external`) refuses the import with "Wait for
 a stable MIDI clock before importing.", beside the timing choices, tested
 with a fake, so the console fails safe before Part 6.
@@ -459,8 +459,10 @@ and 3a ships Leave unchanged only.
 ### Part 4. Adapt to loop tempo (about 400 lines)
 
 `le_backing_buffer_adapt`, `AudioDecoder.adapt` and its fake,
-`importIntoTrack`'s adapt path, the ½×-2× check, and the choice enabled in
-the sheet. Native test: a 2-bar file at 84 BPM adapted to 120 BPM has exactly
+`importIntoTrack`'s adapt path and the ½×-2× check. It is built before
+Part 3, which waits for the owner, so Part 3 brings the choice in the sheet.
+Where the loop has beats, the bars are counted in them, so whole loops come out
+exact; otherwise at the tempo. The tempo stays the player's. Native test: a 2-bar file at 84 BPM adapted to 120 BPM has exactly
 the frames of 2 bars at 120, pitch unchanged by a spectral check (the SEG-56
 Part 5 criterion).
 
