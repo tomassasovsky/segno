@@ -438,6 +438,29 @@ static void test_ask_of_the_cache_stays_covered(void) {
   ask_cache_close(e);
 }
 
+/* The print of an effect goes before an Undo step does: a Transpose that fits in
+ * what the reserve covers without that print takes no step. */
+static void test_ask_of_the_cache_keeps_steps(void) {
+  printf("test_ask_of_the_cache_keeps_steps\n");
+  uint64_t id;
+  le_engine* e = ask_rig(ASK_STEPS);
+  le_test_cache_cap = 8ll * ASK_LEN * 5 / 4 + 4096;
+  CHECK(le_engine_set_fx_cache_cap(e, 4 * 8ll * ASK_LEN) == LE_OK);
+  CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 1) == LE_OK);
+  CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE) == LE_OK);
+  le_lane_cache_info i = {0};
+  for (int n = 0; n < 4000 && i.state != LE_CACHE_CACHED; ++n) {
+    ask_wait(e, 1);
+    le_engine_get_lane_cache(e, 0, 0, &i);
+  }
+  CHECK(i.state == LE_CACHE_CACHED);
+  ask_full(e);
+  CHECK(le_engine_install_transpose(e, 1, 5, &id) == LE_OK);
+  ask_until_pitch(e, 1, 5);
+  CHECK(e->steps_dropped == 0 && e->tracks[1].undo_count == ASK_STEPS);
+  ask_cache_close(e);
+}
+
 /* Looking for the notes of a take gives up no Undo step. */
 static void test_ask_of_the_notes(void) {
   printf("test_ask_of_the_notes\n");
@@ -468,6 +491,7 @@ static void run_memory_ask_tests(void) {
   test_ask_of_the_cache_comes_back();
   test_ask_of_the_cache_twice();
   test_ask_of_the_cache_stays_covered();
+  test_ask_of_the_cache_keeps_steps();
   test_ask_of_the_notes();
   test_cache_budget_follows_the_rate();
   test_ask_of_the_cache();

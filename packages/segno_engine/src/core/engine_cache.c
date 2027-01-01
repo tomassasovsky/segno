@@ -692,7 +692,7 @@ enum {
  * of prints and renders. What goes past that asks for its memory: a render may
  * take old Undo steps for it, anything else only what is free. Nothing is
  * evicted before the answer: without the memory it has to fit in what is
- * covered. */
+ * covered. A render that fits there takes no step: a print can be made again. */
 static int32_t le_cache_room(le_engine* e, struct le_fx_cache* c, int64_t cap,
                              int64_t needed, int who) {
   const int64_t covered = LE_CACHE_CAP_BYTES;
@@ -709,12 +709,15 @@ static int32_t le_cache_room(le_engine* e, struct le_fx_cache* c, int64_t cap,
         bytes += le_ca_job_bytes(&c->jobs[j]);
       }
     }
-    const int32_t rc =
-        who == LE_ROOM_RENDER
-            ? le_mem_ask(e, -1, bytes, 0, 0, LE_MEM_LAP)
-            : (le_mem_free(e) >= bytes ? LE_OK : LE_ERR_CAPACITY);
-    if (rc == LE_ERR_NOT_READY) return rc;
-    if (rc != LE_OK) cap = covered;
+    if (le_mem_free(e) < bytes) {
+      int32_t rc = LE_ERR_CAPACITY;
+      if (who == LE_ROOM_RENDER &&
+          !le_cache_can_fit(e, c, covered, needed, keep_used)) {
+        rc = le_mem_ask(e, -1, bytes, 0, 0, LE_MEM_LAP);
+      }
+      if (rc == LE_ERR_NOT_READY) return rc;
+      if (rc != LE_OK) cap = covered;
+    }
   }
   return le_cache_ensure_budget(e, c, cap, needed, keep_used) ? LE_OK
                                                               : LE_ERR_CAPACITY;
