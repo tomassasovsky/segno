@@ -234,7 +234,7 @@ void main() {
         // All of the file is in its bar: the middle of one is the middle of
         // the other, as closely as a stretch keeps a level this slow. What
         // follows in Multi is silence.
-        expect(take[loop ~/ 4], closeTo(left(bar ~/ 2), 0.02));
+        expect(take[loop ~/ 4], closeTo(left(bar ~/ 2), 0.0175));
         expect(take.skip(loop ~/ 2).where((s) => s != 0), isEmpty);
         await repository.applySession(const SessionRig());
       }
