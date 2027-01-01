@@ -413,6 +413,68 @@ static int omem_reads_recorded(le_engine* e, int32_t id, int32_t o) {
 /* A save gets a recording back as the session brought it, whatever the player
  * does over it meanwhile; what a pass was made over is no recording of that
  * session any more. */
+/* An overdub begins right after a save found the recording in the loop, and
+ * writes into it. */
+static void omem_pass_begins(le_engine* e) {
+  le_test_hold_found_hook = NULL;
+  CHECK(omem_press(e, OMEM_HEARD) == LE_OK);
+  mem_rig_run(e, .1f, 2048, NULL);
+}
+
+static void test_own_memory_held_recording_pass_begins(void) {
+  printf("test_own_memory_held_recording_pass_begins\n");
+  static float buf[2 * HOLD_BLOCK];
+  for (int read = 0; read < 2; ++read) {
+    le_engine* e = omem_rig(LE_LOOPER_MODE_FREE, 0, 1);
+    atomic_store(&e->a_running, 1);
+    const int32_t id = le_engine_hold_image(e, 0, 0);
+    CHECK(id > 0);
+    int32_t rate = 0;
+    uint32_t stamp = 0;
+    le_test_hold_found_hook = omem_pass_begins;
+    /* Never that it is no recording: the save would take it as it plays. */
+    CHECK((read ? le_engine_hold_read_recorded(e, id, 0, 0, 0, 1, buf, &stamp)
+                : le_engine_hold_recorded(e, id, &rate)) == LE_ERR_NOT_READY);
+    CHECK(le_test_hold_found_hook == NULL);
+    CHECK(omem_press(e, OMEM_HEARD) == LE_OK);
+    mem_rig_run(e, 0.0f, 2 * OMEM_LEN, NULL);
+    CHECK(omem_reads_recorded(e, id, 0));
+    CHECK(le_engine_hold_release(e, id) == LE_OK);
+    mem_rig_close(e);
+  }
+}
+
+/* A take recorded without a heard image is given one: as long in the recording
+ * as the take, which it is on both sides. */
+static void test_own_memory_held_recording_attached(void) {
+  printf("test_own_memory_held_recording_attached\n");
+  static float clean[OMEM_FRAMES], heard[2 * OMEM_FRAMES];
+  le_engine* e = omem_rig(LE_LOOPER_MODE_FREE, 0, 0);
+  atomic_store(&e->a_running, 1);
+  CHECK(le_engine_heard_attach(e, 0, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 4096, NULL);
+  le_engine_drain_events(e);
+  const int32_t id = le_engine_hold_image(e, 0, 0);
+  CHECK(id > 0);
+  int32_t rate = 0;
+  uint32_t stamp = 0;
+  CHECK(le_engine_hold_recorded(e, id, &rate) == OMEM_FRAMES);
+  CHECK(le_engine_hold_read(e, id, 0, 1, 0, 0, NULL, &stamp) == OMEM_LEN);
+  CHECK(le_engine_hold_read_recorded(e, id, 0, 1, 0, 0, NULL, &stamp) ==
+        OMEM_FRAMES);
+  CHECK(le_engine_hold_read_recorded(e, id, 0, 0, 0, OMEM_FRAMES, clean,
+                                     &stamp) == OMEM_FRAMES);
+  CHECK(le_engine_hold_read_recorded(e, id, 0, 1, 0, OMEM_FRAMES, heard,
+                                     &stamp) == OMEM_FRAMES);
+  int wrong = 0;
+  for (int32_t f = 0; f < OMEM_FRAMES; ++f) {
+    wrong += heard[2 * f] != clean[f] || heard[2 * f + 1] != clean[f];
+  }
+  CHECK(wrong == 0);
+  CHECK(le_engine_hold_release(e, id) == LE_OK);
+  mem_rig_close(e);
+}
+
 static void test_own_memory_held_recordings(void) {
   printf("test_own_memory_held_recordings\n");
   static float buf[2 * HOLD_BLOCK];
@@ -663,6 +725,8 @@ static void run_own_memory_tests(void) {
   test_own_memory_counts_an_image_once();
   test_own_memory_of_a_performance_copy();
   test_own_memory_held_recordings();
+  test_own_memory_held_recording_pass_begins();
+  test_own_memory_held_recording_attached();
   test_own_memory_held_images();
   test_own_memory_held_until_read();
 }

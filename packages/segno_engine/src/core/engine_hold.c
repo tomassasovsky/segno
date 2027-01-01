@@ -11,6 +11,7 @@
 
 #ifdef LE_NATIVE_TESTS
 void (*le_test_hold_copied_hook)(le_engine* e) = NULL;
+void (*le_test_hold_found_hook)(le_engine* e) = NULL;
 #endif
 
 /* The key of what [slot] holds now, or 0 when it is not known. */
@@ -324,6 +325,9 @@ static int32_t le_hold_original(le_engine* e, struct le_hold* h,
     }
     *marks = le_own_at(e, h->ch, h->slot);
   }
+#ifdef LE_NATIVE_TESTS
+  if (le_test_hold_found_hook != NULL) le_test_hold_found_hook(e);
+#endif
   if (le_own_untouched(*marks)) {
     *img = le_own_image_of(*marks);
     return LE_OK;
@@ -365,7 +369,11 @@ int32_t le_engine_hold_read_recorded(le_engine* engine, int32_t hold,
   if (rc != LE_OK) return rc;
   if (img == NULL) return LE_ERR_NOT_FOUND;
   *stamp = h->stamp;
-  if (offset >= img->frames || (heard && !le_own_heard(marks, lane))) return 0;
+  /* The planes of a take recorded without any that got them since are in the
+   * buffers alone (le_engine_heard_attach): the clean take on both sides. */
+  const int has = !heard || le_own_heard(marks, lane) ||
+                  (marks->map != NULL && h->buf[lane][1] != NULL);
+  if (offset >= img->frames || !has) return 0;
   if (frames == 0) return img->frames;
   const int32_t n =
       frames < img->frames - offset ? frames : img->frames - offset;
