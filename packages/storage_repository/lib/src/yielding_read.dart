@@ -7,6 +7,9 @@ enum ReadPurpose {
 
   /// Looking for a copy of a session's recording, or copying it (SEG-58).
   audioCopy,
+
+  /// Listing the audio files on the volume (SEG-225).
+  audioList,
 }
 
 /// A read of a removable volume that gives way to its eject, from

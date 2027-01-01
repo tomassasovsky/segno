@@ -1878,8 +1878,37 @@ static void test_sampler_zones_share_a_sample(void) {
   le_sampler_free_samples(&g_smp);
 }
 
+/* A zone that shares a sample is held to that sample's length, and has the warp
+ * it was given, not the one of the zone it shares with. */
+static void test_sampler_shared_zone_is_its_own(void) {
+  printf("test_sampler_shared_zone_is_its_own\n");
+  const double frames[] = {0.0, (double)SMP_FRAMES};
+  const double beats[] = {0.0, 1.0};
+  const int32_t past[] = {SMP_FRAMES + 1};
+  const le_sampler_warp warp = {.grid = 1.0, .envelope = 1.0f, .point_count = 2,
+                                .frames = frames, .beats = beats};
+  le_sampler_warp late = warp;
+  late.onset_count = 1;
+  late.onsets = past;
+  smp_fixture();
+  le_sampler* d = &g_smp;
+  le_sampler_free_samples(d);
+  CHECK(le_sampler_init(d, OPR_SR) == 0);
+  CHECK(le_sampler_begin_samples(d) == 0);
+  float z[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(z, SMP_FRAMES, 60);
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 2, 44100.0, NULL, 0, &warp) == 0);
+  CHECK(le_sampler_share_sample(d, z, 0, past, 1, NULL) == -1);
+  CHECK(le_sampler_share_sample(d, z, 0, NULL, 0, &late) == -1);
+  CHECK(d->building->count == 1);
+  CHECK(le_sampler_share_sample(d, z, 0, NULL, 0, NULL) == 0);
+  CHECK(d->building->zones[0].warp.mode == 0 && d->building->zones[1].warp.mode == -1);
+  le_sampler_free_samples(d);
+}
+
 static void run_sampler_tests(void) {
   test_sampler_zones_share_a_sample();
+  test_sampler_shared_zone_is_its_own();
   test_sampler_handover();
   test_sampler_back_and_forth();
   test_sampler_zone_region();

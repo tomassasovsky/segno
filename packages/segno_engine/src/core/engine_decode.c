@@ -44,6 +44,7 @@
 #include "engine_private.h"
 #include "miniaudio.h"
 #include "halfband.h"
+#include "../stretch/le_stretch.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -903,5 +904,71 @@ done:
   free(plane[0]);
   free(plane[1]);
   le_decode_close(&s);
+  return rc;
+}
+
+/* ---- a file at another tempo (SEG-225) ---- */
+
+/* Any fixed seed: the same file at the same length is the same take. */
+#define LE_ADAPT_SEED 225u
+
+int32_t le_backing_buffer_adapt(const le_backing_buffer* in, int32_t frames,
+                                le_backing_buffer** out) {
+  if (out != NULL) *out = NULL;
+  if (in == NULL || out == NULL || in->frames <= 0 || frames <= 0) {
+    return LE_ERR_INVALID;
+  }
+  const double ratio = (double)frames / (double)in->frames;
+  if (ratio > LE_STRETCH_MAX_RATIO || ratio < 1.0 / LE_STRETCH_MAX_RATIO) {
+    return LE_ERR_INVALID;
+  }
+  /* Both sides of the source beside both of the result, then the result
+   * beside its interleaved copy. */
+  const int64_t longest = in->frames > frames ? in->frames : frames;
+  if (!le_mem_wait((longest + frames) * 2 * (int64_t)sizeof(float),
+                   LE_MEM_FOR_SOUNDS)) {
+    return LE_ERR_CAPACITY;
+  }
+  int32_t rc = LE_ERR_CAPACITY;
+  le_backing_buffer* b = NULL;
+  float* from = (float*)malloc((size_t)in->frames * 2u * sizeof(float));
+  float* to = (float*)malloc((size_t)frames * 2u * sizeof(float));
+  if (from == NULL || to == NULL) goto done;
+  for (int32_t f = 0; f < in->frames; ++f) {
+    from[f] = in->pcm[2 * (size_t)f];
+    from[(size_t)in->frames + (size_t)f] = in->pcm[2 * (size_t)f + 1];
+  }
+  {
+    /* Both sides in one render, so the stereo image keeps its phase. A file
+     * is one shot: silence before and after it, not its own other end. */
+    const float* ins[2] = {from, from + in->frames};
+    float* outs[2] = {to, to + frames};
+    const int32_t stretched = le_stretch_render_offline(
+        ins, in->frames, 2, in->sample_rate, ratio, 0.0f, 0.0f, 0,
+        LE_ADAPT_SEED, 0, outs, frames);
+    if (stretched != LE_STRETCH_OK) {
+      if (stretched == LE_STRETCH_ERR_INVALID) rc = LE_ERR_INVALID;
+      goto done;
+    }
+  }
+  free(from);
+  from = NULL;
+  b = (le_backing_buffer*)calloc(1, sizeof(*b));
+  if (b == NULL) goto done;
+  b->pcm = (float*)malloc((size_t)frames * 2u * sizeof(float));
+  if (b->pcm == NULL) goto done;
+  for (int32_t f = 0; f < frames; ++f) {
+    b->pcm[2 * (size_t)f] = to[f];
+    b->pcm[2 * (size_t)f + 1] = to[(size_t)frames + (size_t)f];
+  }
+  b->frames = frames;
+  b->sample_rate = in->sample_rate;
+  *out = b;
+  b = NULL;
+  rc = LE_OK;
+done:
+  le_backing_buffer_free(b);
+  free(from);
+  free(to);
   return rc;
 }
