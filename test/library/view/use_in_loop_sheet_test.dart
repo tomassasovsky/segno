@@ -1,0 +1,278 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:segno/l10n/gen/app_localizations.dart';
+import 'package:segno/library/view/use_in_loop_sheet.dart';
+import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/theme/theme.dart';
+import 'package:storage_repository/testing.dart';
+
+import '../../helpers/helpers.dart';
+import '../../helpers/save_audio_rig.dart';
+import '../../helpers/use_in_loop_rig.dart';
+
+void main() {
+  group(UseInLoopSheet, () {
+    late AppLocalizations l10n;
+    late Directory temp;
+    late FakeDrive drive;
+
+    setUpAll(() async {
+      await loadScreenshotFonts();
+      l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    });
+
+    setUp(() {
+      temp = Directory.systemTemp.createTempSync('segno_use_in_loop');
+      drive = FakeDrive(temp.path, storageIo: FakeStorageIo());
+    });
+
+    tearDown(() async {
+      await drive.close();
+      temp.deleteSync(recursive: true);
+    });
+
+    /// Opens the sheet on [rig]'s performance.
+    Future<void> open(WidgetTester tester, UseInLoopRig rig) async {
+      await rig.pump(tester, storage: drive);
+      await pressKey(tester, 'library_audio_use_in_loop');
+    }
+
+    UseInLoopRig loop() => UseInLoopRig(taken: {0, 3}, bars: 4, bpm: 84);
+
+    /// Starts a load of the file, unchanged, into the second track.
+    Future<void> load(WidgetTester tester, UseInLoopRig rig) async {
+      await open(tester, rig);
+      await pressKey(tester, 'use_in_loop_track_1');
+      await pressKey(tester, 'use_in_loop_load');
+    }
+
+    bool canLoad(WidgetTester tester) =>
+        tester
+            .widget<SetupMorphButton>(find.byKey(const Key('use_in_loop_load')))
+            .onTap !=
+        null;
+
+    String textOf(WidgetTester tester, String key) =>
+        tester.widget<AppText>(find.byKey(Key(key))).data!;
+
+    VerificationResult verifyImport(UseInLoopRig rig) => verify(
+      () => rig.looper.importIntoTrack(
+        captureAny(),
+        captureAny(),
+        track: captureAny(named: 'track'),
+        cancelled: any(named: 'cancelled'),
+        onProgress: any(named: 'onProgress'),
+      ),
+    );
+
+    testWidgets('loads the file adapted once its bars are confirmed', (
+      tester,
+    ) async {
+      final rig = loop();
+      await open(tester, rig);
+      await pressKey(tester, 'use_in_loop_track_1');
+      await pressKey(tester, 'use_in_loop_adapt');
+
+      expect(canLoad(tester), isFalse);
+      expect(textOf(tester, 'use_in_loop_line'), l10n.useInLoopConfirmToLoad);
+
+      await pressKey(tester, 'use_in_loop_more');
+      await pressKey(tester, 'use_in_loop_confirm');
+      await pressKey(tester, 'use_in_loop_load');
+
+      expect(find.byType(UseInLoopSheet), findsNothing);
+      expect(verifyImport(rig).captured, [
+        const TrackImportFile(
+          path: '/takes/groove/master-001.wav',
+          sampleRate: 48000,
+          frames: 398400,
+        ),
+        const AdaptTiming(bars: 5),
+        1,
+      ]);
+    });
+
+    testWidgets('Cancel closes it and loads nothing', (tester) async {
+      final rig = loop();
+      await open(tester, rig);
+      await pressKey(tester, 'use_in_loop_track_1');
+      await pressKey(tester, 'use_in_loop_cancel');
+
+      expect(find.byType(UseInLoopSheet), findsNothing);
+      verifyNever(
+        () => rig.looper.importIntoTrack(
+          any(),
+          any(),
+          track: any(named: 'track'),
+          cancelled: any(named: 'cancelled'),
+          onProgress: any(named: 'onProgress'),
+        ),
+      );
+    });
+
+    testWidgets('a track with audio cannot be chosen', (tester) async {
+      await open(tester, loop());
+      await pressKey(tester, 'use_in_loop_track_0');
+
+      expect(canLoad(tester), isFalse);
+      expect(textOf(tester, 'use_in_loop_line'), l10n.useInLoopChooseTrack);
+    });
+
+    testWidgets('with no empty track it says to clear one', (tester) async {
+      await open(
+        tester,
+        UseInLoopRig(
+          taken: {for (var track = 0; track < 8; track++) track},
+          bars: 4,
+          bpm: 84,
+        ),
+      );
+
+      expect(find.text(l10n.useInLoopTracksFull), findsOneWidget);
+      expect(canLoad(tester), isFalse);
+    });
+
+    testWidgets('the bars wait while the file is left unchanged', (
+      tester,
+    ) async {
+      await open(tester, loop());
+      await tester.tap(
+        find.byKey(const Key('use_in_loop_more')),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+
+      expect(textOf(tester, 'use_in_loop_bars'), '4');
+    });
+
+    testWidgets('the file tempo is shown once the bars are confirmed', (
+      tester,
+    ) async {
+      await open(tester, UseInLoopRig());
+      expect(textOf(tester, 'use_in_loop_file_bpm'), l10n.useInLoopBpmUnknown);
+
+      await pressKey(tester, 'use_in_loop_confirm');
+
+      expect(
+        textOf(tester, 'use_in_loop_file_bpm'),
+        l10n.useInLoopBpmValue('115.7'),
+      );
+      expect(
+        textOf(tester, 'use_in_loop_line'),
+        l10n.useInLoopBecomesLoop(4, '115.7'),
+      );
+    });
+
+    testWidgets('a timing the rig refuses says why', (tester) async {
+      final rig = loop();
+      await open(tester, rig);
+
+      for (final (refusal, text) in [
+        (TrackImportRefusal.notRunning, l10n.useInLoopNoDevice),
+        (TrackImportRefusal.externalClock, l10n.useInLoopNotUnderClock),
+        (TrackImportRefusal.clockNotSynced, l10n.useInLoopClockWaiting),
+        (TrackImportRefusal.loopRecording, l10n.useInLoopLoopRecording),
+        (TrackImportRefusal.otherTiming, l10n.useInLoopFileTempoOthers),
+        (TrackImportRefusal.noTempo, l10n.useInLoopAdaptNoTempo),
+        (TrackImportRefusal.longerThanLoop, l10n.useInLoopTooLongFor(4)),
+      ]) {
+        rig.refuse = (timing) => timing is UnchangedTiming ? refusal : null;
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump();
+
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('use_in_loop_unchanged')),
+            matching: find.text(text),
+          ),
+          findsOneWidget,
+          reason: '$refusal',
+        );
+      }
+    });
+
+    testWidgets('a rig with a tempo and no bars says its tempo', (
+      tester,
+    ) async {
+      await open(tester, UseInLoopRig(bpm: 84));
+      expect(find.text(l10n.useInLoopRigTempo('84', '4/4')), findsOneWidget);
+    });
+
+    testWidgets('a rig with audio and no tempo says so', (tester) async {
+      await open(tester, UseInLoopRig(taken: {0}));
+      expect(find.text(l10n.useInLoopRigTracksNone), findsOneWidget);
+    });
+
+    group('the foot', () {
+      testWidgets('shows the load, then where the file is, then the actions', (
+        tester,
+      ) async {
+        final rig = loop();
+        await load(tester, rig);
+        rig.onProgress(0.6);
+        await tester.pumpAndSettle();
+
+        expect(find.text(l10n.useInLoopLoading('BOOM')), findsOneWidget);
+        expect(find.text('60%'), findsOneWidget);
+
+        rig.import.complete(const TrackImportLanded());
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.useInLoopLoaded('BOOM')), findsOneWidget);
+
+        await pressKey(tester, 'library_audio_main');
+        expect(
+          find.byKey(const Key('library_audio_use_in_loop')),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('Cancel stops the load and brings the actions back', (
+        tester,
+      ) async {
+        final rig = loop();
+        await load(tester, rig);
+        await pressKey(tester, 'library_audio_main');
+        expect(rig.cancelled(), isTrue);
+
+        rig.import.complete(const TrackImportCancelled());
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('library_loop_line')), findsNothing);
+        expect(
+          find.byKey(const Key('library_audio_use_in_loop')),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('says that the audio did not load', (tester) async {
+        final rig = loop();
+        await load(tester, rig);
+        rig.import.complete(const TrackImportFailed(EngineResult.invalid));
+        await tester.pumpAndSettle();
+
+        expect(
+          textOf(tester, 'library_loop_line'),
+          l10n.useInLoopFailed('BOOM'),
+        );
+      });
+
+      testWidgets('says that the track got other audio first', (tester) async {
+        final rig = loop();
+        await load(tester, rig);
+        rig.import.complete(
+          const TrackImportRefused(TrackImportRefusal.trackNotEmpty),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          textOf(tester, 'library_loop_line'),
+          l10n.useInLoopTaken('BOOM'),
+        );
+      });
+    });
+  });
+}
