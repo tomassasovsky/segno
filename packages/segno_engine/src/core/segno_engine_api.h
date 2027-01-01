@@ -4311,8 +4311,8 @@ LE_EXPORT int32_t le_perf_set_follow_output(le_engine* engine, int32_t follow);
  * log/test-only in v3 (the lane-card debug glyph is a later part [R27]). */
 
 /* Default wet-cache memory budget in bytes (appliance-tuned: ~5 stereo 30 s
- * entries at 48 kHz). Seeded once in le_engine_create; persists across
- * configure like the tempo/click settings. */
+ * entries at 48 kHz), for a device at 44.1 kHz. At a higher rate the budget holds
+ * as many seconds (SEG-288). */
 #define LE_CACHE_DEFAULT_CAP_BYTES (192ll * 1024 * 1024) /* the prints'
      * 64 MiB plus Transpose's source renders (#1179): eight single-lane 30 s
      * tracks at 96 kHz (11.5 MiB each) and one job in flight; sized against

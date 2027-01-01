@@ -187,11 +187,15 @@ device's rate (`le_cache_render_source`), and kept within 192 MB
 (`LE_CACHE_DEFAULT_CAP_BYTES`). At a higher rate the prints are larger. One that
 no longer fitted would leave its track at the recorded pitch, with a message.
 
-So for these prints the limit is a length of audio, what 192 MB hold at
-44.1 kHz, and not a number of bytes (`le_ca_source_cap`). They take up to 209 MB
-at 48 kHz and 418 MB at 96 kHz, and only when that much is transposed or away
-from its tempo. The prints of effects only save processor time and stay within
-192 MB. The same holds for loops recorded at the device's rate.
+So the limit is a length of audio, what 192 MB hold at 44.1 kHz, and not a
+number of bytes (`le_cache_seed_cap`). It is 209 MB at 48 kHz and 418 MB at
+96 kHz, taken only as far as that much is transposed, away from its tempo or
+printed. The prints of effects share it, so a session keeps those at a higher
+rate too. The same holds for loops recorded at the device's rate.
+
+The 1 GB that SEG-300 keeps free was sized with 192 MB of prints. What goes past
+that asks for its memory: a Transpose or tempo print takes the oldest Undo steps
+for it, and a print of effects only what is free.
 
 The first plan was to keep these prints at the loop's own rate and read them
 through the filter. That takes no more memory than before, but such a track

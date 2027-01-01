@@ -209,7 +209,8 @@ early only if the app hung for as long as the limit is ahead.
 | A save, the start and end of a performance recording, the repair of a damaged session | hold whole recordings in the app | go through them in blocks |
 
 The prints of effects keep their own limit of 192 MB. They are usually made long
-before the memory is full.
+before the memory is full. Above 44.1 kHz the limit is higher, and what goes past
+192 MB asks as well (SEG-288).
 
 ### Saving
 

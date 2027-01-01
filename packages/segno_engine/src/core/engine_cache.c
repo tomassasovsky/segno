@@ -60,6 +60,7 @@
 #include "engine_core.h"    /* le_lanes_active, le_engine_drain_events */
 #include "engine_fx.h"      /* fx_apply_chain, le_fx_prepare, seed/bypass */
 #include "engine_heard.h"   /* the heard image (#1713) */
+#include "engine_memory.h" /* le_mem_ask (SEG-300) */
 #include "engine_internal.h" /* le_engine_cache_worker_busy_for_test */
 #include "engine_own_rate.h" /* le_slot_read */
 #include "engine_platform.h" /* le_platform_name_thread */
@@ -129,10 +130,6 @@ static void le_ca_sleep_ms(int ms) {
 #define LE_CACHE_ENTRIES_PER_LANE 2
 _Static_assert(LE_CACHE_ENTRIES_PER_LANE == LE_SRC_CANDIDATES,
                "every retained source render is published to the callback");
-
-/* The rate a_fx_cache_cap is meant at (le_ca_source_cap): the lowest a session
- * is recorded at. */
-#define LE_CACHE_CAP_RATE 44100
 
 /* Worker abort-check cadence [B5]: revision/shutdown checked once per this
  * many rendered frames — cheap per block, never per sample. */
@@ -659,17 +656,52 @@ static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
   return 1;
 }
 
-/* The budget of what a track sounds wrong without: its Transpose, tempo and
- * Quantize renders, and the notes found for the last. [cap] holds so many
- * seconds of them at 44.1 kHz, and this holds as many at any higher rate. So a
- * session whose renders fit where it was recorded has them on a device that
- * runs faster too (SEG-288). The prints, which only save processor time, stay
- * within [cap]. */
-static int64_t le_ca_source_cap(const le_engine* e, int64_t cap) {
-  const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
-  return sr > LE_CACHE_CAP_RATE
-             ? (int64_t)((double)cap * sr / LE_CACHE_CAP_RATE)
-             : cap;
+#ifdef LE_NATIVE_TESTS
+int64_t le_test_cache_cap = LE_CACHE_DEFAULT_CAP_BYTES;
+#endif
+
+/* Seeds the budget for [e]'s rate: a length of audio, what LE_CACHE_CAP_BYTES
+ * hold at 44.1 kHz, the lowest rate a session is recorded at. So whatever fits
+ * where a session was recorded fits on a device that runs faster too (SEG-288).
+ */
+void le_cache_seed_cap(le_engine* e) {
+  if (e->fx_cache_cap_set) return;
+  const int64_t cap = LE_CACHE_CAP_BYTES;
+  atomic_store_explicit(
+      &e->a_fx_cache_cap,
+      e->sample_rate > 44100 ? (int64_t)((double)cap * e->sample_rate / 44100)
+                             : cap,
+      memory_order_relaxed);
+}
+
+/* Room for a job of [needed] bytes: LE_OK, LE_ERR_CAPACITY, or LE_ERR_NOT_READY
+ * when it may fit in a moment. The reserve of SEG-300 covers LE_CACHE_CAP_BYTES
+ * of prints and renders. What goes past that asks for its memory: a render may
+ * take old Undo steps for it, and a print ([keep_used]), which only saves
+ * processor time, takes only what is free. */
+static int32_t le_cache_room(le_engine* e, struct le_fx_cache* c, int64_t cap,
+                             int64_t needed, int keep_used) {
+  const int64_t covered = LE_CACHE_CAP_BYTES;
+  if (!le_cache_ensure_budget(e, c, cap, needed, keep_used)) {
+    return LE_ERR_CAPACITY;
+  }
+  if (c->used_bytes + needed <= covered) return LE_OK;
+  /* The jobs under way count whole: part of what they take is not written. */
+  int64_t bytes = needed;
+  for (int j = 0; j < LE_CACHE_JOB_SLOTS; ++j) {
+    if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) !=
+        LE_CACHE_JOB_EMPTY) {
+      bytes += le_ca_job_bytes(&c->jobs[j]);
+    }
+  }
+  const int32_t rc =
+      keep_used ? (le_mem_free(e) >= bytes ? LE_OK : LE_ERR_CAPACITY)
+                : le_mem_ask(e, -1, bytes, 0, 0, LE_MEM_LAP);
+  if (rc != LE_ERR_CAPACITY) return rc;
+  return le_cache_ensure_budget(e, c, covered < cap ? covered : cap, needed,
+                                keep_used)
+             ? LE_OK
+             : LE_ERR_CAPACITY;
 }
 
 /* A free job slot, or NULL. Looked for before room is made: a render that
@@ -1278,7 +1310,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
   const int64_t job_bytes = le_ca_job_bytes(
       &(le_cache_job){.kind = LE_CACHE_KIND_LANE, .len = len});
   le_cache_job* job = le_cache_free_job(c);
-  if (job == NULL || !le_cache_ensure_budget(e, c, cap, job_bytes, 1)) {
+  if (job == NULL || le_cache_room(e, c, cap, job_bytes, 1) != LE_OK) {
     lc->state = LE_CACHE_LIVE; /* queue full or no room; retry next tick */
     return;
   }
@@ -1512,7 +1544,7 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
   const int64_t job_bytes = le_ca_job_bytes(
       &(le_cache_job){.kind = LE_CACHE_KIND_TRACK, .len = len});
   le_cache_job* job = le_cache_free_job(c);
-  if (job == NULL || !le_cache_ensure_budget(e, c, cap, job_bytes, 1)) {
+  if (job == NULL || le_cache_room(e, c, cap, job_bytes, 1) != LE_OK) {
     lc->state = LE_CACHE_LIVE;
     return;
   }
@@ -1657,7 +1689,12 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
     lc->state = LE_CACHE_LIVE; /* queue full: retry next tick */
     return;
   }
-  if (!le_cache_ensure_budget(e, c, le_ca_source_cap(e, cap), job_bytes, 0)) {
+  const int32_t room = le_cache_room(e, c, cap, job_bytes, 0);
+  if (room == LE_ERR_NOT_READY) {
+    lc->state = LE_CACHE_LIVE;
+    return;
+  }
+  if (room != LE_OK) {
     lc->state = LE_CACHE_GAVE_UP; /* re-armed by any key change */
     lc->reason = LE_CACHE_REASON_BUDGET;
     return;
@@ -1714,10 +1751,7 @@ static void le_cache_schedule_notes(le_engine* e, struct le_fx_cache* c,
       .kind = LE_CACHE_KIND_NOTES, .len = len, .nbuf = lanes};
   const int64_t job_bytes = le_ca_job_bytes(&planned);
   le_cache_job* job = le_cache_free_job(c);
-  if (job == NULL || !le_cache_ensure_budget(e, c, le_ca_source_cap(e, cap),
-                                             job_bytes, 0)) {
-    return;
-  }
+  if (job == NULL || le_cache_room(e, c, cap, job_bytes, 0) != LE_OK) return;
   float* dry = (float*)malloc((size_t)job_bytes);
   if (dry == NULL) return;
   memset(job->src, 0, sizeof(job->src));
@@ -2734,6 +2768,7 @@ int32_t le_engine_get_all_lane_caches(le_engine* engine,
 int32_t le_engine_set_fx_cache_cap(le_engine* engine, int64_t bytes) {
   if (engine == NULL) return LE_ERR_INVALID;
   if (bytes < 0) bytes = 0;
+  engine->fx_cache_cap_set = 1;
   atomic_store_explicit(&engine->a_fx_cache_cap, bytes, memory_order_relaxed);
   /* Apply immediately (evict down / free all) rather than waiting a poll. */
   le_cache_tick(engine);

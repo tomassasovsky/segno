@@ -289,7 +289,58 @@ static void test_ask_of_a_snapped_take(void) {
   le_engine_destroy(e);
 }
 
+/* What the cache holds past the part the reserve covers. A Transpose takes old
+ * steps for it, and is refused without any. A print takes none, and is made once
+ * there is room. */
+static void test_ask_of_the_cache(void) {
+  printf("test_ask_of_the_cache\n");
+  for (int k = 0; k < 3; ++k) {
+    const int steps = k ? ASK_STEPS : 0, print = k == 2;
+    uint64_t id;
+    le_lane_cache_info i;
+    le_engine* e = ask_rig(steps);
+    le_test_cache_cap = 0; /* the reserve covers none of it */
+    CHECK(le_engine_set_fx_cache_cap(e, MEM_PLENTY) == LE_OK);
+    ask_full(e);
+    if (print) {
+      CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 1) == LE_OK);
+      CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE) == LE_OK);
+    } else {
+      CHECK(le_engine_install_transpose(e, 0, 5, &id) == LE_OK);
+    }
+    for (int n = 0; n < 200; ++n) {
+      mem_rig_run(e, 0.0f, 256, NULL);
+      test_sleep_ms(1);
+    }
+    if (print) {
+      le_engine_get_lane_cache(e, 0, 0, &i);
+      CHECK(i.state == LE_CACHE_LIVE && e->steps_dropped == 0);
+      g_mem_budget += MEM_PLENTY;
+      for (int n = 0; n < 4000 && i.state != LE_CACHE_CACHED; ++n) {
+        mem_rig_run(e, 0.0f, 256, NULL);
+        test_sleep_ms(1);
+        le_engine_get_lane_cache(e, 0, 0, &i);
+      }
+      CHECK(i.state == LE_CACHE_CACHED && e->steps_dropped == 0);
+    } else {
+      for (int n = 0; k && n < 4000 && tp_effective(e, 0) != 5; ++n) {
+        mem_rig_run(e, 0.0f, 256, NULL);
+        test_sleep_ms(1);
+      }
+      le_engine_get_transpose_cache(e, 0, &i);
+      CHECK(tp_effective(e, 0) == (k ? 5 : 0));
+      CHECK(k || (i.state == LE_CACHE_GAVE_UP &&
+                  i.reason == LE_CACHE_REASON_BUDGET));
+      CHECK((e->steps_dropped > 0) == (k != 0));
+      CHECK(e->tracks[1].undo_count >= (k ? 1 : 0));
+    }
+    le_test_cache_cap = LE_CACHE_DEFAULT_CAP_BYTES;
+    mem_rig_close(e);
+  }
+}
+
 static void run_memory_ask_tests(void) {
+  test_ask_of_the_cache();
   test_ask_of_an_overdub();
   test_ask_of_a_snapped_take();
   test_ask_gives_up_the_oldest_steps();
