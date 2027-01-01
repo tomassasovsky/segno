@@ -3527,6 +3527,21 @@ class NativeAudioEngine implements AudioEngine {
     );
   }
 
+  @override
+  int instrumentRackBytes(List<InstrumentRackChain> chains) {
+    _checkAlive();
+    return chains.fold(
+      0,
+      (sum, chain) =>
+          sum +
+          le_engine_instrument_device_bytes(
+            chain.device?.id ?? LE_INST_DEVICE_NONE,
+          ) +
+          instrumentEffectsBytes(chain.effects) +
+          chain.sampleBytes,
+    );
+  }
+
   /// Hands [effects] to [slot], or to chain [chain] of the rack begun on it.
   EngineResult _setEffects(
     int slot,

@@ -294,6 +294,13 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
       effects.fold(0, (sum, e) => sum + (e.sound?.samples.lengthInBytes ?? 0));
 
   @override
+  int instrumentRackBytes(List<InstrumentRackChain> chains) => chains.fold(
+    0,
+    (sum, chain) =>
+        sum + instrumentEffectsBytes(chain.effects) + chain.sampleBytes,
+  );
+
+  @override
   EngineResult setInstrumentEffectParams({
     required int slot,
     required int index,

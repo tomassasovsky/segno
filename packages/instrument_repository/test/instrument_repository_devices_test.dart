@@ -1241,6 +1241,8 @@ void main() {
     late InstrumentRepository player;
     late StreamController<EngineSnapshot> ticks;
 
+    final reads = <String>[];
+
     setUp(() {
       held
         ..clear()
@@ -1251,7 +1253,10 @@ void main() {
         engine: engine,
         snapshots: ticks.stream,
         midiCaptures: OpenMidiCaptures(),
-        samples: (place) async => sampleAt(place),
+        samples: (place) async {
+          reads.add(place);
+          return sampleAt(place);
+        },
         wavetables: (name) async => Float32List(kWavetableFrame),
       );
     });
@@ -1265,6 +1270,12 @@ void main() {
       ticks.add(engine.snapshot());
       for (var i = 0; i < 20; i++) {
         await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    Future<void> seconds(int n) async {
+      for (var i = 0; i < 60 * n; i++) {
+        await settle();
       }
     }
 
@@ -1404,11 +1415,7 @@ void main() {
       player.apply(copyOf(second));
       await settle();
       expect(engine.simulatedRack(2), isEmpty);
-      // It is not copied over again, but one an engine that was not running
-      // did not take is.
-      engine.refusal = null;
-      await settle();
-      expect(engine.simulatedRack(2), isEmpty);
+      // One that an engine that was not running did not take is sent again.
       engine.refusal = le.EngineResult.notRunning;
       player.apply(copyOf(kit()));
       await settle();
@@ -1416,6 +1423,47 @@ void main() {
       engine.refusal = null;
       await settle();
       expect(engine.simulatedRack(2), hasLength(5));
+    });
+
+    test('that does not fit is silent until it does, and costs nothing '
+        'meanwhile (SEG-376)', () async {
+      player.apply(copyOf(kit()));
+      await settle();
+      final whole = engine.instrumentRackBytes(engine.simulatedRack(2));
+      expect(whole, greaterThan(0));
+      // The same kit, as another sound.
+      engine
+        ..room = whole - 1
+        ..instrumentCalls.clear();
+      player.apply(copyOf(kit()));
+      for (var i = 0; i < 12; i++) {
+        await settle();
+      }
+      // The one before has stopped.
+      expect(engine.simulatedRack(2), isEmpty);
+      await seconds(1);
+      engine.instrumentCalls.clear();
+      engine.asked = 0;
+      reads.clear();
+      await seconds(2);
+      expect(engine.asked, 2);
+      expect(reads, isEmpty);
+      expect(engine.instrumentCalls, isNot(contains('setInstrumentRack')));
+
+      engine.room = whole;
+      await seconds(1);
+      expect(engine.simulatedRack(2), hasLength(5));
+
+      // One that was refused is not asked about once another is wanted.
+      engine.room = 0;
+      player.apply(copyOf(kit()));
+      await settle();
+      player.apply(copyOf(driftSound()));
+      await settle();
+      engine.asked = 0;
+      await seconds(1);
+      expect(engine.asked, 0);
+      expect(engine.simulatedRack(2), isEmpty);
     });
 
     test('asked for while another is read, the last stands', () async {

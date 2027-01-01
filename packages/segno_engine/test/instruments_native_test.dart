@@ -284,6 +284,31 @@ void main() {
       ]),
       0,
     );
+    // A rack is its chains' instruments, effects and samples; the zones of one
+    // chain that play one file hold it once.
+    InstrumentRackChain sampler(List<InstrumentSampleZone> zones) =>
+        InstrumentRackChain(
+          device: InstrumentDevice.sampler,
+          effects: [reverb()],
+          zones: zones,
+        );
+    final file = Int16List(4800);
+    final zone = InstrumentSampleZone(
+      settings: List.filled(kSamplerZoneSettings, 0),
+      int16: file,
+      channels: 1,
+      sampleRate: 48000,
+    );
+    final bare = engine.instrumentRackBytes([sampler(const [])]);
+    expect(bare, greaterThan(dry));
+    expect(
+      engine.instrumentRackBytes([
+        sampler([zone, zone]),
+        const InstrumentRackChain.returning(),
+      ]),
+      bare + file.lengthInBytes,
+    );
+    expect(engine.instrumentRackBytes(const []), 0);
     expect(engine.instrumentSoundFits(1), isTrue);
     final idle = PumpedNativeEngine();
     addTearDown(idle.dispose);

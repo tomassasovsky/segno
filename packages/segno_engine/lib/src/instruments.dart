@@ -776,6 +776,15 @@ final class InstrumentRackChain {
   /// Its effects in series, its volume and pan last.
   final List<InstrumentEffectValues> effects;
 
+  /// The bytes of the [zones], [samples] and [wavetables]: those that share
+  /// samples hold them once.
+  int get sampleBytes =>
+      (Set<TypedData>.identity()
+            ..addAll(zones.map((zone) => zone.int16 ?? zone.float32!))
+            ..addAll(samples.map((pad) => pad.int16 ?? pad.float32!))
+            ..addAll(wavetables))
+          .fold(0, (sum, held) => sum + held.lengthInBytes);
+
   /// What its notes pass before its instrument, in series.
   final List<InstrumentNoteEffectValues> noteEffects;
 

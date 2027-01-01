@@ -159,8 +159,9 @@ class InstrumentRepository {
     const [],
   );
 
-  /// What memory had no room for: the zones of a slot's device, or its effects
-  /// (no device). Each is sent again once there is room ([_retryRefused]).
+  /// What memory had no room for: the zones of a slot's device, its rack, or
+  /// its effects (no device). Each is sent again once there is room
+  /// ([_retryRefused]).
   final _refused = <({int slot, InstrumentDevice? device}), _Refused>{};
 
   /// The one of [_refused] that is being sent again.
@@ -1247,6 +1248,7 @@ class InstrumentRepository {
       return;
     }
     _racksSent[slot] = parts;
+    _refused.remove((slot: slot, device: InstrumentDevice.rack));
     unawaited(_sendRackPlaying(slot, parts));
   }
 
@@ -1259,13 +1261,29 @@ class InstrumentRepository {
       if (_disposed || !identical(_racksSent[slot], parts)) return;
       chains.add(chain!);
     }
-    final result = _engine.setInstrumentRack(slot: slot, chains: chains);
+    // Asked for as a whole, so that nothing is copied of what does not fit.
+    final bytes = _engine.instrumentRackBytes(chains);
+    final fits = bytes == 0 || _engine.instrumentSoundFits(bytes);
+    final result = fits
+        ? _engine.setInstrumentRack(slot: slot, chains: chains)
+        : le.EngineResult.capacity;
+    // An empty rack frees what was copied, and the rack before stops.
+    void handNone() => _engine.setInstrumentRack(slot: slot, chains: const []);
     if (result == le.EngineResult.notRunning) {
       _racksSent[slot] = null;
     } else if (!result.isOk) {
-      // One the engine has no memory for is not copied over again and again.
-      // An empty rack frees what was copied, and the rack before stops.
-      _engine.setInstrumentRack(slot: slot, chains: const []);
+      if (fits) handNone();
+      if (result == le.EngineResult.capacity) {
+        _refuse(
+          slot,
+          InstrumentDevice.rack,
+          _Refused(
+            bytes,
+            send: () => _sendRackPlaying(slot, parts),
+            giveUp: handNone,
+          ),
+        );
+      }
     }
     _racksMissing[slot]
       ..clear()
