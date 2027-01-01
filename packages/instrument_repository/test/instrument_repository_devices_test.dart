@@ -1102,6 +1102,31 @@ void main() {
         expect(engine.simulatedDevice(1), InstrumentDevice.sampler);
       });
 
+      test('a sound that stays goes as well when the loops need its memory, '
+          'and comes back', () async {
+        final (player, ticks) = await start(read);
+        player.apply(slots({0: 'Stays'}));
+        await settle(ticks);
+        player.letSoundsGo(); // no session opens
+        await settle(ticks);
+        expect(engine.simulatedSampleZones(0), hasLength(1));
+
+        player
+          ..holdSounds()
+          ..letSoundsGo();
+        await settle(ticks);
+        expect(engine.simulatedSampleZones(0), isEmpty);
+
+        player.releaseSounds();
+        await settle(ticks);
+        expect(engine.simulatedSampleZones(0), hasLength(1));
+
+        // The next Open keeps it again.
+        player.holdSounds();
+        await settle(ticks);
+        expect(engine.simulatedSampleZones(0), hasLength(1));
+      });
+
       test('a sound that is still being read is sent afterwards', () async {
         final gate = Completer<void>();
         final (player, ticks) = await start((place) async {

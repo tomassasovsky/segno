@@ -284,6 +284,7 @@ void main() {
       (SessionError.unsupportedVersion, l10n.sessionLoadNewer),
       (SessionError.unconvertible, l10n.sessionLoadUnconvertible),
       (SessionError.modeMismatch, l10n.sessionLoadModeMismatch),
+      (SessionError.notEnoughMemory, l10n.sessionNotEnoughMemory),
     ]) {
       test(error.name, () {
         expect(
@@ -349,13 +350,6 @@ void main() {
           error: SessionError.templateDoesNotFit,
         ),
         l10n.sessionTemplateDoesNotFit,
-      ),
-      (
-        const SessionState(
-          status: SessionStatus.failure,
-          error: SessionError.notEnoughMemory,
-        ),
-        l10n.sessionNotEnoughMemory,
       ),
       (
         const SessionState(

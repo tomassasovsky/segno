@@ -311,6 +311,7 @@ class LibraryPreviewRefusals extends StatelessWidget {
             SessionError.unconvertible => l10n.sessionErrorUnconvertible,
             SessionError.modeMismatch => l10n.sessionErrorModeMismatch,
             SessionError.audioDamaged => l10n.sessionErrorAudioDamaged,
+            SessionError.notEnoughMemory => l10n.sessionNotEnoughMemory,
             SessionError.corruptLayers => l10n.sessionLayersUnreadable(
               session.sessions.where((s) => s.id == id).firstOrNull?.name ?? '',
             ),
@@ -342,11 +343,13 @@ class LibraryPreviewRefusals extends StatelessWidget {
       LibraryListenRefusal.busy ||
       null => false,
     };
-    // A session this rig cannot take as it is (a newer Segno) or not yet
-    // (something else in flight) is a warning; one that did not load is red
-    // (#1562).
+    // A session this rig cannot take as it is (a newer Segno, or more memory
+    // than there is) or not yet (something else in flight) is a warning; one
+    // that did not load is red (#1562).
     final openFailed = switch (session.error) {
-      SessionError.unsupportedVersion || SessionError.busy => false,
+      SessionError.unsupportedVersion ||
+      SessionError.notEnoughMemory ||
+      SessionError.busy => false,
       _ => true,
     };
     return Column(

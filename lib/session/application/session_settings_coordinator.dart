@@ -102,7 +102,10 @@ class SessionSettingsCoordinator {
   /// (SEG-300).
   void holdSounds() => _instruments?.repository.holdSounds();
 
-  /// Sends the engine the sounds [holdSounds] kept back.
+  /// Lets go of the sounds that stay as well, when the loops need their memory.
+  void letSoundsGo() => _instruments?.repository.letSoundsGo();
+
+  /// Sends the engine the sounds [holdSounds] and [letSoundsGo] kept back.
   void releaseSounds() => _instruments?.repository.releaseSounds();
 
   /// Has the keyboard play the first instrument of the Session just opened

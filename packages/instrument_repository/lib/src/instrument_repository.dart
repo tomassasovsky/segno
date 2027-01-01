@@ -207,6 +207,9 @@ class InstrumentRepository {
   /// Whether a session is being opened ([holdSounds]).
   var _soundsHeld = false;
 
+  /// Whether not even a sound that stays is kept meanwhile ([letSoundsGo]).
+  var _soundsGone = false;
+
   /// Wavetables read, by name, most recently used last.
   final _tableCache = <String, Float32List>{};
   List<InstrumentRoute>? _publishedRoutes;
@@ -306,6 +309,8 @@ class InstrumentRepository {
       le.EngineResult.noInstrument => !_state.unavailable.contains(id),
       _ => null,
     };
+    // Its slot is only empty until the session has opened.
+    if (_soundsHeld && (failed ?? false)) return;
     if (failed == null || failed == _state.audioFailed.contains(id)) return;
     _state = _state.copyWith(
       audioFailed: failed
@@ -447,10 +452,18 @@ class InstrumentRepository {
   /// one that keeps its sound plays on.
   void holdSounds() => _soundsHeld = true;
 
-  /// Sends what [holdSounds] kept back.
+  /// Lets every sound go until [releaseSounds], also those that stay, when the
+  /// loops need their memory. Only after [holdSounds].
+  void letSoundsGo() {
+    if (!_soundsHeld || _soundsGone) return;
+    _soundsGone = true;
+    _reconcile();
+  }
+
+  /// Sends what [holdSounds] and [letSoundsGo] kept back.
   void releaseSounds() {
     if (!_soundsHeld) return;
-    _soundsHeld = false;
+    _soundsHeld = _soundsGone = false;
     _reconcile();
   }
 
@@ -889,7 +902,8 @@ class InstrumentRepository {
     var want = wanted;
     if (_soundsHeld) {
       final sent = _sent[slot];
-      if (sent != null &&
+      if (!_soundsGone &&
+          sent != null &&
           sent.patch == want.patch &&
           sent.device == want.device &&
           sent.saved == want.saved) {

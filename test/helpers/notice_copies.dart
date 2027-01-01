@@ -401,6 +401,11 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.sessionLoadFailed,
     body: (l) => l.sessionLoadModeMismatch,
   ),
+  _copy(
+    'session not enough memory',
+    (l) => l.sessionLoadFailed,
+    body: (l) => l.sessionNotEnoughMemory,
+  ),
   for (final kind in GuardKind.values)
     _copy('busy ${kind.name}', (l) => l.operationBusy(kind.name)),
   _copy('save failed', (l) => l.librarySaveFailed),
@@ -412,7 +417,6 @@ final noticeCopies = <NoticeCopy>[
   _copy('folder not empty', (l) => l.libraryFolderNotEmpty),
   _copy('take running', (l) => l.libraryTakeStillRunning),
   _copy('template', (l) => l.sessionTemplateDoesNotFit),
-  _copy('not enough memory', (l) => l.sessionNotEnoughMemory),
   _copy(
     'new session not saved',
     (l) => l.sessionNewLoopNotSaved('New session 12'),

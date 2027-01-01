@@ -1532,14 +1532,14 @@ class SessionCubit({
           }
         }
 
-        // The last point at which the loops that play can stay. The sounds of
-        // the session before have been let go by now, and those of this one
-        // wait for its loops.
+        // The last point at which the loops that play can stay. Sounds that
+        // only the session before plays have been let go by now, and the new
+        // ones of this one wait for its loops.
         if (!await _loopsFit(rig, soundsGo: instruments != null)) {
           final instrumentsNotRestored = await restoreInstruments();
           await rollBackMix();
           if (instrumentsNotRestored != null) throw instrumentsNotRestored;
-          throw const _SessionRefusal(SessionError.notEnoughMemory);
+          throw const _SessionRefusal.ofTarget(SessionError.notEnoughMemory);
         }
         // Keep transport admission closed across apply and boot storage.
         // The callback continues processing the imported, stopped tracks.
@@ -1647,10 +1647,19 @@ class SessionCubit({
     }
   }
 
-  /// Whether the memory can hold the loops of [rig]. With [soundsGo] it is
-  /// asked for a while: the engine lets go of an instrument's samples a few
-  /// blocks after they are replaced.
+  /// Whether the memory can hold the loops of [rig], if need be without any
+  /// sound: the sounds then take what the loops leave. [soundsGo] says that
+  /// some are going already.
   Future<bool> _loopsFit(SessionRig rig, {required bool soundsGo}) async {
+    if (await _loopsFitNow(rig, soundsGo: soundsGo)) return true;
+    _captureSettings.letSoundsGo();
+    return await _loopsFitNow(rig, soundsGo: true);
+  }
+
+  /// Whether the loops of [rig] fit as it is. With [soundsGo] it is asked for a
+  /// while: the engine lets go of an instrument's samples a few blocks after
+  /// they are replaced.
+  Future<bool> _loopsFitNow(SessionRig rig, {required bool soundsGo}) async {
     for (var left = soundsGo ? 50 : 0; !_looper.loopsFit(rig); left--) {
       if (left == 0) return false;
       await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -2018,6 +2027,7 @@ class SessionCubit({
           status: SessionStatus.failure,
           failureCount: state.failureCount + 1,
           savedApart: outgoing?.apart,
+          failedSessionId: refusal.ofTarget ? subject : null,
           error: refusal.error,
           errorMessage: '${refusal.cause ?? refusal.error.name}',
           keptSessionName: refusal.keptSessionName,
@@ -2130,9 +2140,19 @@ class SessionCubit({
 /// A refusal the cubit itself decides ([SessionError.currentSessionProtected])
 /// or classifies ([SessionError.saveFailed], with the write's own [cause]).
 class _SessionRefusal implements Exception {
-  const new(this.error, [this.cause, this.keptSessionName]);
+  const new(this.error, [this.cause, this.keptSessionName]) : ofTarget = false;
+
+  /// A refusal of the session that was to open.
+  const new ofTarget(this.error)
+    : cause = null,
+      keptSessionName = null,
+      ofTarget = true;
 
   final SessionError error;
+
+  /// Whether it is about the session the action addressed, which the failure
+  /// then names.
+  final bool ofTarget;
   final Object? cause;
 
   /// For [SessionError.newLoopNotSaved]: the name the outgoing session was

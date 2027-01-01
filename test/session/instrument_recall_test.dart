@@ -705,6 +705,27 @@ void main() {
       expect(instruments.confirmed.byId('id0')!.name, 'Opened');
     });
 
+    test('is given that of a sound that stays, when the loops need '
+        'it', () async {
+      await session.saveAs('Same');
+      final same = await idOf('Same');
+      await session.open(await idOf('Open'));
+      await pumpEventQueue();
+      expect(samples(), 1);
+      int? atApply;
+      looper
+        ..fits = (() => samples() == 0)
+        ..onApply = () => atApply = samples();
+
+      await session.open(same);
+      await tick();
+      await pumpEventQueue();
+
+      expect(session.state.status, SessionStatus.success);
+      expect(atApply, 0);
+      expect(samples(), 1);
+    });
+
     test('is asked for again while the engine lets the sounds go', () async {
       var asked = 0;
       looper.fits = () => ++asked == 4;
@@ -721,13 +742,15 @@ void main() {
       looper
         ..fits = (() => false)
         ..onApply = () => applied = true;
+      final opened = await idOf('Opened');
 
-      await session.open(await idOf('Opened'));
+      await session.open(opened);
       await tick();
       await pumpEventQueue();
 
       expect(session.state.status, SessionStatus.failure);
       expect(session.state.error, SessionError.notEnoughMemory);
+      expect(session.state.failedSessionId, opened);
       expect(session.state.currentSessionName, 'Open');
       expect(applied, isFalse);
       expect(samples(), 1);

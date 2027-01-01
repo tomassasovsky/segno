@@ -688,7 +688,8 @@ Notice? sessionOutcomeNotice(
           (l10n) => l10n.sessionTemplateInputsChanged,
         ),
         SessionError.notEnoughMemory => refuse(
-          (l10n) => l10n.sessionNotEnoughMemory,
+          loadFailed,
+          body: (l10n) => l10n.sessionNotEnoughMemory,
         ),
         // The new session started all the same, so a foot's New session still
         // says which session it kept.
