@@ -60,6 +60,19 @@ extern "C" {
 #define LE_CACHE_SOURCE_SEED 1179u
 #define LE_CACHE_SOURCE_FOLD_MS 20
 
+/* What the cache may hold at 44.1 kHz. At a higher rate it holds as many
+ * seconds (le_cache_seed_cap). */
+#ifdef LE_NATIVE_TESTS
+extern int64_t le_test_cache_cap; /* the tests' own */
+#define LE_CACHE_CAP_BYTES le_test_cache_cap
+#else
+#define LE_CACHE_CAP_BYTES LE_CACHE_DEFAULT_CAP_BYTES
+#endif
+
+/* Sets the cache's budget for the engine's rate, unless
+ * le_engine_set_fx_cache_cap did. At create and at every configure. */
+void le_cache_seed_cap(le_engine* e);
+
 /* Allocates the cache state and starts the render worker (control thread; the
  * tail of le_engine_configure, after the pools exist). A thread-start failure
  * leaves engine->cache NULL — caching silently disabled, every lane live. */
