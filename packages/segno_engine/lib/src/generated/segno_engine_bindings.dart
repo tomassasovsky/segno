@@ -1667,6 +1667,12 @@ external int le_engine_instrument_chord_on(
   int velocity,
 );
 
+/// The bytes that one instance of `device` takes in a rack as it is handed over,
+/// without its samples and effects; 0 for none and for a code that is no device.
+/// Meld's Noise Loop buffers are not in it: they take memory on their first use.
+@ffi.Native<ffi.Int64 Function(ffi.Int32)>()
+external int le_engine_instrument_device_bytes(int device);
+
 /// The bytes that a slot playing these effects takes (the arguments of
 /// le_engine_set_instrument_effects); 0 for none, and for arguments it refuses.
 @ffi.Native<

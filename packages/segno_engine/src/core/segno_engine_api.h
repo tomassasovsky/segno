@@ -8704,6 +8704,11 @@ LE_EXPORT int64_t le_engine_instrument_effects_bytes(le_engine* engine, const in
                                                      int32_t count, const float* values,
                                                      const le_inst_fx_sound* sounds);
 
+/* The bytes that one instance of `device` takes in a rack as it is handed over,
+ * without its samples and effects; 0 for none and for a code that is no device.
+ * Meld's Noise Loop buffers are not in it: they take memory on their first use. */
+LE_EXPORT int64_t le_engine_instrument_device_bytes(int32_t device);
+
 /* Sets every parameter of effect `index` of the slot's strip, which is an
  * `effect` (its parameter count of them), from the next block. Returns LE_OK,
  * LE_ERR_INVALID (a bad slot, another effect or none at `index`, NULL or a NaN

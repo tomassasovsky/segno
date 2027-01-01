@@ -467,6 +467,11 @@ LE_EXPORT int64_t le_engine_instrument_effects_bytes(le_engine* engine, const in
   return le_fx_strip_bytes(engine->inst_dev_rate, effects, count, values, sounds);
 }
 
+LE_EXPORT int64_t le_engine_instrument_device_bytes(int32_t device) {
+  const le_inst_device* dv = le_inst_device_find(device);
+  return dv != NULL ? (int64_t)le_inst_device_prefault(dv) : 0;
+}
+
 LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t slot,
                                                    const int32_t* effects, int32_t count,
                                                    const float* values,
