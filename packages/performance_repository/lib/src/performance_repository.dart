@@ -151,7 +151,7 @@ class PerformanceRepository {
         _status == PerformanceCaptureStatus.finalizing) {
       return PerformanceArmBusy.finalizing;
     }
-    if (!renderProgress.done && !_retrying) return PerformanceArmBusy.rendering;
+    if (_rendersAsked) return PerformanceArmBusy.rendering;
     if (_armHolds > 0) return PerformanceArmBusy.finalizing;
     return null;
   }
@@ -533,6 +533,9 @@ class PerformanceRepository {
   /// Whether the render that runs is a later try for an owed take. It gives way
   /// to a new take and to any other render, and is tried again after them.
   bool _retrying = false;
+
+  /// Whether a render runs that is not such a later try: one to wait for.
+  bool get _rendersAsked => !renderProgress.done && !_retrying;
 
   /// Stops the render that runs, if one does, and the work on finished takes,
   /// and lets none begin: they give back the memory that the loops of a session
@@ -1461,7 +1464,7 @@ class PerformanceRepository {
   /// it did not.
   Future<bool> _renderEnded() async {
     var waited = Duration.zero;
-    while (!renderProgress.done) {
+    while (_rendersAsked) {
       if (_disposed || waited >= _bootRecoveryRenderTimeout) return false;
       await Future<void>.delayed(_bootRecoveryPollInterval);
       waited += _bootRecoveryPollInterval;
@@ -1609,11 +1612,10 @@ class PerformanceRepository {
       // render, and the bundle would land in the recovered area stemless
       // with its marker gone. Stop; the remainder waits for the next boot.
       // A later try for another take gives way instead.
-      final rendering = !renderProgress.done && !_retrying;
-      if (_armedDir != null || _armInFlight || rendering) {
+      if (_armedDir != null || _armInFlight || _rendersAsked) {
         final why = [
           if (_armedDir != null || _armInFlight) 'a take is armed',
-          if (rendering) 'a render is running',
+          if (_rendersAsked) 'a render is running',
         ].join(' and ');
         _log?.call(
           'performance: recovery leaves ${pending.length - i} take(s) for '
@@ -1833,7 +1835,7 @@ class PerformanceRepository {
         await recoverCapture(dir);
       }
       var waited = Duration.zero;
-      while (!renderProgress.done) {
+      while (_rendersAsked) {
         if (waited >= _bootRecoveryRenderTimeout) {
           _warn(
             dir,

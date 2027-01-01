@@ -2351,8 +2351,8 @@ void main() {
         done: false,
         progressPercent: 10,
       );
-      engine.renderProgress = running;
       unawaited(performance.renderStems(owed.path));
+      engine.renderProgress = running;
       performance.holdRender();
       engine
         ..renderBeginResult = le.EngineResult.device
