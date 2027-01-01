@@ -41,6 +41,7 @@ export 'src/backing.dart'
     show
         AudioDecoder,
         AudioFileInfo,
+        AudioLoadCancelled,
         AudioProbe,
         BackingEnd,
         BackingEndEvent,
