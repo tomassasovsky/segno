@@ -1446,6 +1446,10 @@ class SessionCubit({
           'performance capture did not stop before session load',
         );
       }
+      // What is rendered of finished takes holds memory for minutes, and would
+      // take more while the loops come in. It gives way to them, and is begun
+      // again once the session is open.
+      if (rig.tracks.isNotEmpty) _performance.holdRender();
       final sessions = await _repository.listSessions();
       if (device.isEmpty &&
           (rig.inputPans.isNotEmpty ||
@@ -1674,14 +1678,11 @@ class SessionCubit({
 
   /// Whether the loops of [rig] fit, with [freed] bytes more free by then. It
   /// is asked for a while: the engine lets go of an instrument's samples a few
-  /// blocks after they are replaced. Stems that are being rendered hold memory
-  /// for minutes, so they give way to the loops and are begun again once the
-  /// session is open.
+  /// blocks after they are replaced.
   Future<bool> _looperHasRoom(SessionRig rig, {int Function()? freed}) async {
     for (var left = 50; ; left--) {
       if (_looper.loopsFit(rig, freed: freed?.call() ?? 0)) return true;
       if (left == 0) return false;
-      if (left == 25) _performance.holdRender();
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
   }

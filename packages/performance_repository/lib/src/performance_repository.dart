@@ -151,7 +151,7 @@ class PerformanceRepository {
         _status == PerformanceCaptureStatus.finalizing) {
       return PerformanceArmBusy.finalizing;
     }
-    if (!renderProgress.done) return PerformanceArmBusy.rendering;
+    if (!renderProgress.done && !_retrying) return PerformanceArmBusy.rendering;
     if (_armHolds > 0) return PerformanceArmBusy.finalizing;
     return null;
   }
@@ -242,6 +242,7 @@ class PerformanceRepository {
       _armedDir == null &&
       !_armInFlight &&
       _finalizesInFlight == 0 &&
+      !_held &&
       renderProgress.done;
 
   /// Whether [bytes] can be written at [path] and leave what a new take needs.
@@ -519,33 +520,59 @@ class PerformanceRepository {
     final percent => (done: false, progressPercent: percent, failed: false),
   };
 
-  /// How far the render was when [holdRender] stopped it, in percent; null when
-  /// none is held.
+  /// Whether a session opens ([holdRender]): nothing is rendered meanwhile.
+  bool _held = false;
+
+  /// How far the render that waits for [resumeRender] was, in percent; null
+  /// when none does.
   int? _renderHeldAt;
 
   /// The takes whose held render is owed until they have their stems.
   final Set<String> _owed = {};
 
-  /// Stops the render that runs, if one does, and has it let go of its memory,
-  /// which the loops of a session that opens may need (SEG-288). To everyone
-  /// else it runs on; [resumeRender] does it again from its start.
+  /// Whether the render that runs is a later try for an owed take. It gives way
+  /// to a new take, which the player asks for, and is tried again after it.
+  bool _retrying = false;
+
+  /// Stops the render that runs, if one does, and the work on finished takes,
+  /// and lets none begin: they give back the memory that the loops of a session
+  /// that opens may need (SEG-288). To everyone else the render runs on;
+  /// [resumeRender] does it again from its start.
   void holdRender() {
+    if (_held) return;
     final progress = renderProgress;
-    if (progress.done || _renderHeldAt != null) return;
+    _held = true;
+    _interruptTakeWork();
+    if (progress.done) return;
     _engine.renderCancel();
+    _retrying = false;
     _renderHeldAt = progress.progressPercent;
   }
 
-  /// Begins what [holdRender] stopped again, until the take has its stems: with
-  /// the session open there may still be too little memory for them. Nothing is
-  /// begun when the render had ended before it could be stopped.
+  /// Ends [holdRender]. Begins what it stopped again, until the take has its
+  /// stems: with the session open there may still be too little memory for
+  /// them.
+  /// Nothing is begun when the render had ended before it could be stopped.
   void resumeRender() {
+    if (!_held) return;
+    _held = false;
     final dir = _renderDir;
-    if (_renderHeldAt == null || dir == null) return;
+    final waits = _renderHeldAt != null;
     _renderHeldAt = null;
-    if (stemsRendered(dir)) return;
-    _beginRender(dir);
+    if (waits && dir != null && !stemsRendered(dir)) {
+      _retrying = _beginRender(dir) && _owed.contains(dir);
+      _owe(dir);
+    }
+    _wakeTakeWork();
+  }
+
+  void _owe(String dir) {
     if (_owed.add(dir)) unawaited(_renderOwed(dir));
+  }
+
+  /// The take in [dir] is in [target] now, and so is what it is owed.
+  void _owedMoved(String dir, String target) {
+    if (_owed.remove(dir)) _owe(target);
   }
 
   /// Renders the take in [dir] again, each time after a longer wait, until it
@@ -556,22 +583,20 @@ class PerformanceRepository {
       while (!_disposed && _renderDir == dir && rendering) {
         await Future<void>.delayed(_bootRecoveryPollInterval);
       }
-      if (_disposed ||
-          !_owed.contains(dir) ||
-          !_isDirectory(dir) ||
-          stemsRendered(dir)) {
-        break;
-      }
+      if (_disposed || !_owed.contains(dir)) return;
+      if (!_isDirectory(dir) || stemsRendered(dir)) break;
       _warn(dir, 'stems not rendered yet: tried again in ${wait.inSeconds} s');
       await Future<void>.delayed(wait);
       if (wait < _owedRenderLongest) wait *= 2;
       if (!_disposed &&
           _owed.contains(dir) &&
+          !_held &&
           _armedDir == null &&
           !_armInFlight &&
           armBusy == null &&
+          !rendering &&
           !stemsRendered(dir)) {
-        _beginRender(dir);
+        _retrying = _beginRender(dir);
       }
     }
     _owed.remove(dir);
@@ -581,6 +606,7 @@ class PerformanceRepository {
 
   void _cancelRender() {
     _renderHeldAt = null;
+    _retrying = false;
     _owed.remove(_renderDir);
     _engine.renderCancel();
   }
@@ -700,6 +726,10 @@ class PerformanceRepository {
     if (busy != null) return _refuseArm(PerformanceArmBusyRefusal(busy));
     _armInFlight = true;
     _interruptTakeWork();
+    if (_retrying) {
+      _engine.renderCancel();
+      _retrying = false;
+    }
     final finished = Completer<void>();
     _armFinished = finished;
     try {
@@ -1891,6 +1921,7 @@ class PerformanceRepository {
       suffix++;
     }
     Directory(dir).renameSync(target);
+    _owedMoved(dir, target);
     _syncRenamedDirectory(target);
     _syncRenamedDirectory(recoveredRoot);
     final marker = File('$target/$recoveryMarkerName');
@@ -2012,6 +2043,7 @@ class PerformanceRepository {
     try {
       Directory(dir).renameSync(target);
       _remadeSounds.moved(dir, target);
+      _owedMoved(dir, target);
       _syncRenamedDirectory(target);
     } finally {
       guard.release();
@@ -2915,7 +2947,14 @@ class PerformanceRepository {
   /// Starts the render of the take in [dir]; false when the slot is busy or
   /// its manifest does not read.
   bool _beginRender(String dir) {
-    if (_renderHeldAt != null || !_engine.renderBegin(dir).isOk) return false;
+    if (_held) {
+      if (_renderHeldAt != null) return false;
+      _renderHeldAt = 0;
+      _renderDir = dir;
+      return true;
+    }
+    if (!_engine.renderBegin(dir).isOk) return false;
+    _retrying = false;
     _renderDir = dir;
     _interruptTakeWork();
     unawaited(_watchRender());

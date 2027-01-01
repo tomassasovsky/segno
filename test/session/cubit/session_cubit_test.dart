@@ -4302,9 +4302,11 @@ void main() {
       late BackingAsset file;
       late SessionCubit cubit;
       late SessionBacking own;
+      late List<SessionTrack> tracks;
 
       setUp(() async {
         own = const SessionBacking();
+        tracks = const [];
         file = await backing.asset('a.wav');
         await backing.player.useAsBacking(file);
         expect(backing.repository.heldBytes, isPositive);
@@ -4319,12 +4321,15 @@ void main() {
               session: Session(
                 sampleRate: 48000,
                 channels: 1,
-                baseLengthFrames: 0,
-                tracks: const [],
+                baseLengthFrames: tracks.isEmpty ? 0 : 128,
+                tracks: tracks,
                 backing: own,
               ),
               heardStems: const <(int, int), List<RecordedAudio>>{},
-              laneStems: <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{
+                for (final track in tracks)
+                  (track.channel, 0): [RecordedSamples(Float32List(128))],
+              },
             ),
           ),
         );
@@ -4396,17 +4401,42 @@ void main() {
         expect(backing.repository.state.loaded, file.digest);
       });
 
-      test('stems that are being rendered wait until the session is '
-          'open', () async {
-        var held = false;
-        when(() => performance.holdRender()).thenAnswer((_) => held = true);
-        fits((_) => held);
+      test('nothing is rendered of finished takes from before they are '
+          'looked at until the session is open', () async {
+        tracks = const [
+          SessionTrack(
+            fadeAmount: 1,
+            reversed: false,
+            channel: 0,
+            multiple: 1,
+            lengthFrames: 128,
+            lanes: [
+              SessionLane(
+                lane: 0,
+                volume: 1,
+                muted: false,
+                outputMask: 1,
+                inputChannel: 0,
+                layers: [SessionLayer(file: 'track0_lane0_L0.wav')],
+                history: TrackHistory.none,
+              ),
+            ],
+          ),
+        ];
+        when(() => looper.state).thenReturn(
+          const LooperState(
+            transport: TransportState(deviceRunning: true),
+            status: EngineStatus(devicePresent: true),
+          ),
+        );
+        fits((_) => true);
 
         await cubit.open('X');
 
         expect(cubit.state.status, SessionStatus.success);
         verifyInOrder([
           () => performance.holdRender(),
+          () => looper.loopsFit(any(), freed: any(named: 'freed')),
           () => looper.applySession(any()),
           () => performance.resumeRender(),
         ]);

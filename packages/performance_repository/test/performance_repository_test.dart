@@ -4724,6 +4724,79 @@ void main() {
           expect(engine.renderBeginCalls, begun + 1);
         });
 
+        test(
+          'is not tried while a session opens, and is right after',
+          () async {
+            owing.holdRender();
+            expect(engine.renderCancelCalls, 0);
+            expect(owing.rendering, isFalse);
+
+            // A take that ends meanwhile waits for its render.
+            final rendered = owing.renderStems(dir, poll: Duration.zero);
+            expect(engine.renderBeginCalls, 0);
+            expect(owing.renderingTake, dir);
+            await settle();
+            expect(engine.renderBeginCalls, 0);
+
+            owing.resumeRender();
+            expect(engine.renderBeginCalls, 1);
+            writeIndex();
+            engine.renderProgress = PerformanceRenderProgress.empty;
+            expect(await rendered, isTrue);
+          },
+        );
+
+        /// Has the take owed its stems, with a later try of them running.
+        Future<void> retrying() async {
+          unawaited(owing.renderStems(dir, poll: Duration.zero));
+          owing.holdRender();
+          engine.renderBeginResult = le.EngineResult.device;
+          owing.resumeRender();
+          engine.renderBeginResult = le.EngineResult.ok;
+          await settle();
+          expect(owing.renderingTake, dir);
+        }
+
+        test('gives way to a new take, and is tried again after it', () async {
+          await retrying();
+          final cancelled = engine.renderCancelCalls;
+          expect(owing.armBusy, isNull);
+
+          expect((await owing.arm()).isOk, isTrue);
+          expect(engine.renderCancelCalls, cancelled + 1);
+          final begun = engine.renderBeginCalls;
+          await settle();
+          expect(engine.renderBeginCalls, begun);
+
+          await owing.disarm();
+          engine.renderProgress = PerformanceRenderProgress.empty;
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          expect(engine.lastRenderCaptureDir, dir);
+        });
+
+        test('keeps its first render from a new take', () async {
+          unawaited(owing.renderStems(dir, poll: Duration.zero));
+          owing
+            ..holdRender()
+            ..resumeRender();
+          expect(owing.armBusy, PerformanceArmBusy.rendering);
+        });
+
+        test('is where the take was renamed to', () async {
+          File('$dir/performance.json')
+              .writeAsStringSync('{"finalized":true,"slug":"perf-old"}');
+          unawaited(owing.renderStems(dir, poll: Duration.zero));
+          owing.holdRender();
+          engine.renderBeginResult = le.EngineResult.device;
+          owing.resumeRender();
+          final take = (await owing.listCaptures()).single;
+          final moved = await owing.renameCapture(take, 'Evening');
+          expect(moved.path, isNot(dir));
+          engine.renderBeginResult = le.EngineResult.ok;
+          await settle();
+          expect(engine.lastRenderCaptureDir, moved.path);
+        });
+
         test('is not when it had them before it could be stopped', () async {
           unawaited(owing.renderStems(dir, poll: Duration.zero));
           owing.holdRender();
