@@ -10,6 +10,26 @@ library;
 
 import 'dart:ffi' as ffi;
 
+/// Stretches [in] to exactly [frames] frames in a new buffer, its pitch
+/// unchanged (SEG-225: a file made to fit the loop's tempo). [in] stays the
+/// caller's. Any thread but the audio thread; no engine handle.
+///
+/// LE_ERR_INVALID on NULL, an empty buffer, or a length more than 16 times
+/// longer or shorter. LE_ERR_CAPACITY when the copies it works on would leave
+/// less memory free than a whole-file decode has to, or an allocation fails.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_backing_buffer>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Pointer<le_backing_buffer>>,
+  )
+>()
+external int le_backing_buffer_adapt(
+  ffi.Pointer<le_backing_buffer> in$,
+  int frames,
+  ffi.Pointer<ffi.Pointer<le_backing_buffer>> out,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_backing_buffer>)>()
 external int le_backing_buffer_frames(ffi.Pointer<le_backing_buffer> buffer);
 
@@ -7231,6 +7251,11 @@ enum le_command_code {
   /// evt arm: channel, slot (the live slot at the
   /// end), generation (le_heard_pass.gen).
   LE_EVT_HEARD_TAIL(102),
+
+  /// as LE_EVT_LAYER_RETIRED, for a pass that holds
+  /// a punch-out's fade and nothing else: no undo
+  /// step of its own (SEG-344).
+  LE_EVT_FADE_RETIRED(103),
   LE_CMD_SET_FX_RECIPE(77),
 
   /// one complete timing vector and receipt
@@ -7441,6 +7466,7 @@ enum le_command_code {
     100 => LE_EVT_LAYER_RETIRED,
     101 => LE_EVT_TAKE_CANCELLED,
     102 => LE_EVT_HEARD_TAIL,
+    103 => LE_EVT_FADE_RETIRED,
     77 => LE_CMD_SET_FX_RECIPE,
     78 => LE_CMD_SET_RECORD_TIMING,
     79 => LE_CMD_STOP_RECORD_CONTROL,

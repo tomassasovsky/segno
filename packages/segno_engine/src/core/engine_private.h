@@ -88,6 +88,9 @@ _Static_assert(LE_PERF_LOG_RING_CAPACITY >
  * sized by this (2 KB per lane), not audio. */
 #define LE_POOL_SLOTS 256
 
+/* One slot of le_track.a_dub_idle: 0 to LE_POOL_SLOTS. */
+#define LE_DUB_IDLE_BITS 10
+
 /* grid_prev_beat: sound the beat under way at the next frame (an external
  * Start whose downbeat is less than a beat old). */
 #define LE_GRID_BEAT_NOW (-2)
@@ -1795,11 +1798,22 @@ typedef struct le_track {
   uint32_t* dub_map;        /* the chunks dub_slot holds, one bit each */
   uint32_t* dub_retire_map; /* the chunks dub_retire_slot holds */
   int32_t dub_spare; /* next shadow, pre-posted by control (-1 = none) */
+  /* The one after it: both come during a pass that runs without a shadow, when
+   * two passes ended between two polls (-1 = none). */
+  int32_t dub_second_spare;
+  /* The three above while no overdub runs or waits to start (SEG-343). Each is
+   * its slot plus one in LE_DUB_IDLE_BITS. Who swaps the word for 0 has them:
+   * the callback for the next overdub, or control, for which they are buffers
+   * again that no step uses. */
+  _Atomic uint32_t a_dub_idle;
   int32_t dub_held;  /* how many chunks dub_slot holds: 0 until the pass's
                       * first write */
   int32_t dub_ended; /* 1: the pass dub_slot backed up is over, but its layer
                       * could not leave yet (le_dub_close). What is written
                       * meanwhile merges into it */
+  int32_t dub_played; /* 1: a frame of dub_slot's pass was overdubbed. 0: what
+                       * it holds so far is the fade of a punch-out at the end
+                       * of the lap before (SEG-344) */
   int32_t dub_phase; /* frames written since the last pass boundary; wraps at
                       * dub_len, where the next pass begins */
   int32_t dub_len;   /* pass length (track len), latched at session start;
@@ -1807,6 +1821,7 @@ typedef struct le_track {
   int32_t dub_offset; /* record offset latched for the whole dub session, so a
                        * mid-dub offset change cannot tear the pass */
   int32_t dub_retire_slot; /* the layer on its way out (-1 = none) */
+  int32_t dub_retire_fade; /* 1: dub_retire_slot's pass is such a fade alone */
   int32_t dub_retire_at;   /* the chunk its fill goes on at; the loop's chunk
                             * count once it holds them all, and then it only
                             * waits for space in the event ring */
@@ -1832,6 +1847,9 @@ typedef struct le_track {
 
   /* ---- control-thread-owned undo bookkeeping ---- */
   int32_t outstanding_slots[4]; /* shadow slots posted, not yet retired */
+  /* The shadow slot, plus one, that the take was given ahead
+   * (le_capture_may_overdub); 0 for none. */
+  int32_t ahead_slot;
   /* A Bounce install in flight (#1202), until its outcome is filed. Every
    * other history motion on the track waits for it (LE_ERR_NOT_READY); see
    * le_bounce_busy for why no slot can be taken on the track meanwhile. */

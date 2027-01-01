@@ -325,6 +325,15 @@ jobs:
             build/app/outputs/flutter-apk/app-production-release.apk)
           echo "$certs"
           grep -q "SHA-256 digest: $key" <<<"$certs"
+      - name: A build for the store is refused without the private key
+        working-directory: apps/companion
+        shell: bash
+        run: |
+          if flutter build appbundle --release --flavor production \
+            -t lib/main_production.dart 2>&1 | tee store-build.log; then
+            exit 1
+          fi
+          grep -q "needs the private key" store-build.log
       - name: Upload the APK
         uses: actions/upload-artifact@v7
         with:

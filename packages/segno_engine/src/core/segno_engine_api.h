@@ -549,6 +549,9 @@ typedef enum le_command_code {
                             * ended (#1713 part 3): its tail is rendered.
                             * evt arm: channel, slot (the live slot at the
                             * end), generation (le_heard_pass.gen). */
+  LE_EVT_FADE_RETIRED = 103, /* as LE_EVT_LAYER_RETIRED, for a pass that holds
+                              * a punch-out's fade and nothing else: no undo
+                              * step of its own (SEG-344). */
   LE_CMD_SET_FX_RECIPE = 77,
   LE_CMD_SET_RECORD_TIMING = 78, /* one complete timing vector and receipt */
   LE_CMD_STOP_RECORD_CONTROL = 79, /* cohort cancel or non-acquiring capture
@@ -3718,6 +3721,17 @@ LE_EXPORT int32_t le_backing_decode_file(const char* path, int32_t sample_rate,
 LE_EXPORT int32_t le_backing_probe_file(const char* path,
                                         le_backing_decode_info* info,
                                         float* peaks, int32_t buckets);
+
+/* Stretches [in] to exactly [frames] frames in a new buffer, its pitch
+ * unchanged (SEG-225: a file made to fit the loop's tempo). [in] stays the
+ * caller's. Any thread but the audio thread; no engine handle.
+ *
+ * LE_ERR_INVALID on NULL, an empty buffer, or a length more than 16 times
+ * longer or shorter. LE_ERR_CAPACITY when the copies it works on would leave
+ * less memory free than a whole-file decode has to, or an allocation fails. */
+LE_EXPORT int32_t le_backing_buffer_adapt(const le_backing_buffer* in,
+                                          int32_t frames,
+                                          le_backing_buffer** out);
 
 /* The buffer's interleaved stereo float32 samples (frames x 2), for a
  * consumer that copies them (the Library preview). */

@@ -3276,6 +3276,35 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  RequestAdmission importAudio(ImportRequest request) {
+    _checkAlive();
+    final buffer = _ownedBuffer(request.audio);
+    if (buffer == null) return (result: EngineResult.invalid, request: 0);
+    final native = calloc<le_bounce_request>();
+    try {
+      return _admitBounce(
+        topology: request.topology,
+        laneFx: request.laneFx,
+        trackFx: request.trackFx,
+        send: (topology, laneFx, trackFx, receipt) {
+          native.ref
+            ..destination = request.destination
+            ..topology = topology
+            ..lane_fx = laneFx
+            ..lane_fx_count = request.laneFx.length
+            ..track_fx = trackFx
+            ..buffer = buffer
+            ..length_frames = request.lengthFrames
+            ..bars = request.bars;
+          return le_engine_bounce(_engine, native, receipt);
+        },
+      );
+    } finally {
+      calloc.free(native);
+    }
+  }
+
+  @override
   RequestAdmission recoverBounce(BounceRecovery request) {
     _checkAlive();
     final native = calloc<le_bounce_recover_request>();

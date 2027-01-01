@@ -2148,8 +2148,8 @@ static void test_undo_layer_slot_regrows_for_longer_loop(void) {
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
   CHECK(s.tracks[0].length_frames == len);
 
-  /* One full dub pass; at this loop size the punch fade is engaged, so the
-   * post-punch-out tail commits a second sliver layer after the drain. */
+  /* One full dub pass; at this loop size the punch fade is engaged, and its
+   * tail runs on past the top without a step of its own (SEG-344). */
   CHECK(le_engine_record(e, 0) == LE_OK);
   pump_frames(e, 0.5f, len);
   le_engine_record(e, 0); /* punch out */
@@ -2158,7 +2158,7 @@ static void test_undo_layer_slot_regrows_for_longer_loop(void) {
   drain(e);
   drain(e);
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[0].undo_depth == 2); /* the pass + the punch-tail sliver */
+  CHECK(s.tracks[0].undo_depth == 1);
   CHECK(le_engine_undo(e, 0) == LE_OK);
   CHECK(le_engine_lane_slot_cap_for_test(e, 0, 0, -1) ==
         2 * LE_LAYER_QUANTUM);
@@ -8990,6 +8990,154 @@ static void test_quantize_div_record_end_min_one_unit(void) {
   CHECK(fabsf(dst[739] - 2.0f) < 1e-6f);
   CHECK(fabsf(dst[750]) < 1e-6f);
 
+  le_engine_destroy(e);
+}
+
+/* pump_frames, with the control side's poll after every block, as the app has
+ * it. */
+static void pump_polled(le_engine* e, float value, int frames) {
+  for (; frames > 0; frames -= 64) {
+    pump_frames(e, value, frames < 64 ? frames : 64);
+    le_engine_drain_events(e);
+  }
+}
+
+/* An overdub that ends at the loop's top leaves one Undo step a lap (SEG-344):
+ * its fade-out, which runs on into the next lap, is no step of its own, and one
+ * Undo brings back exactly the loop from before the lap. */
+static void test_overdub_ending_at_the_top_leaves_one_step_a_lap(void) {
+  printf("test_overdub_ending_at_the_top_leaves_one_step_a_lap\n");
+  enum { LEN = 4800, FADE = 480 };
+  static float laps[3][LEN], now[LEN];
+  for (int quantized = 0; quantized < 2; ++quantized) {
+    for (int count = 1; count <= 2; ++count) {
+      for (int early = 0; early < 2; ++early) { /* Undo within the fade */
+        le_engine* e = le_engine_create();
+        CHECK(le_engine_configure(e, 48000, 1, 1, 4 * LEN) == LE_OK);
+        drain(e);
+        for (int i = 0; i < LEN; ++i) laps[0][i] = .1f + (float)i * 1e-5f;
+        CHECK(le_engine_import_track(e, 0, laps[0], LEN) == LE_OK);
+        CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+        if (quantized) timing_gate(e, 1);
+        CHECK(le_engine_play(e, 0) == LE_OK);
+        pump_polled(e, 0.0f, quantized ? LEN - 64 : LEN);
+        le_track* t = &e->tracks[0];
+        CHECK(le_engine_record(e, 0) == LE_OK);
+        if (quantized) pump_polled(e, 0.0f, 64);
+        CHECK(e->clock.position == 0);
+        for (int lap = 1; lap <= count; ++lap) {
+          pump_polled(e, .2f, LEN - 64);
+          if (quantized && lap == count) CHECK(le_engine_record(e, 0) == LE_OK);
+          pump_polled(e, .2f, 64);
+          le_engine_drain_events(e);
+          if (lap < count) {
+            /* What the next lap starts from, read before it writes. */
+            memcpy(laps[lap], t->lanes[0].pool[load_i32(&t->lanes[0].a_live)],
+                   sizeof(laps[lap]));
+          }
+        }
+        if (!quantized) CHECK(le_engine_record(e, 0) == LE_OK);
+        pump_polled(e, .2f, FADE / 2);
+        if (early) CHECK(le_engine_undo(e, 0) == LE_OK);
+        pump_polled(e, .2f, LEN);
+        drain(e);
+        le_engine_drain_events(e);
+        CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING);
+        CHECK(t->undo_count == count - early);
+        for (int left = count - 1; left >= 0; --left) {
+          if (!(early && left == count - 1)) {
+            CHECK(le_engine_undo(e, 0) == LE_OK);
+          }
+          pump_polled(e, 0.0f, 256);
+          le_engine_drain_events(e);
+          CHECK(t->undo_count == left);
+          CHECK(le_engine_export_track(e, 0, now, LEN) == LEN);
+          CHECK(memcmp(now, laps[left], sizeof(now)) == 0);
+        }
+        le_engine_destroy(e);
+      }
+    }
+  }
+}
+
+/* A Record within that fade goes on with the overdub: the lap it starts is a
+ * step, with the fade in it. */
+static void test_record_within_a_fade_at_the_top_is_a_step(void) {
+  printf("test_record_within_a_fade_at_the_top_is_a_step\n");
+  enum { LEN = 4800 };
+  static float laps[2][LEN], now[LEN];
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, 4 * LEN) == LE_OK);
+  drain(e);
+  for (int i = 0; i < LEN; ++i) laps[0][i] = .1f + (float)i * 1e-5f;
+  CHECK(le_engine_import_track(e, 0, laps[0], LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  pump_polled(e, 0.0f, LEN);
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, LEN);
+  CHECK(e->clock.position == 0);
+  le_engine_drain_events(e);
+  memcpy(laps[1], t->lanes[0].pool[load_i32(&t->lanes[0].a_live)],
+         sizeof(laps[1]));
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, 100);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, 1000);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_OVERDUBBING);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, LEN);
+  drain(e);
+  le_engine_drain_events(e);
+  CHECK(t->undo_count == 2);
+  for (int left = 1; left >= 0; --left) {
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    pump_polled(e, 0.0f, 256);
+    CHECK(le_engine_export_track(e, 0, now, LEN) == LEN);
+    CHECK(memcmp(now, laps[left], sizeof(now)) == 0);
+  }
+  le_engine_destroy(e);
+}
+
+/* The device goes just after that fade and another Record, while the fade's
+ * layer is still being filled: the lap is the one step, as it is with the device
+ * open. */
+static void test_reopen_after_a_fade_at_the_top_adds_no_step(void) {
+  printf("test_reopen_after_a_fade_at_the_top_adds_no_step\n");
+  enum { LEN = 3 * LE_DRAIN_CHUNK_MAX, MAX = LEN + 60000 };
+  static float base[LEN], now[LEN];
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, MAX) == LE_OK);
+  drain(e);
+  for (int i = 0; i < LEN; ++i) base[i] = .1f + (float)i * 1e-6f;
+  CHECK(le_engine_import_track(e, 0, base, LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  pump_polled(e, 0.0f, LEN);
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, LEN);
+  CHECK(e->clock.position == 0);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, 576); /* the fade, 480, and into its layer's filling */
+  CHECK(t->undo_count == 1);
+  CHECK(layer_filling(t));
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, 64);
+  CHECK(layer_filling(t) && le_dub_written(t));
+
+  int32_t outcome = -1;
+  CHECK(le_engine_reopen_configured(e, 48000, 1, 1, MAX, &outcome, NULL) ==
+        LE_OK);
+  CHECK(outcome == LE_REOPEN_RETAINED);
+  CHECK(t->undo_count == 1);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  drain(e);
+  CHECK(t->undo_count == 0);
+  CHECK(le_engine_export_track(e, 0, now, LEN) == LEN);
+  CHECK(memcmp(now, base, sizeof(now)) == 0);
   le_engine_destroy(e);
 }
 
@@ -26610,6 +26758,9 @@ static void test_perf_render_concurrent_with_live_engine(void) {
 /* Acceptance: a per-stem failure (an unreadable pcmRef) yields partial
  * success — the render still completes, reporting that one track failed
  * while the other succeeded, rather than aborting the whole render. */
+static int32_t test_read_master_stem(const char* dir, float* out,
+                                     int32_t max_frames);
+
 static void test_perf_render_partial_success(void) {
   printf("test_perf_render_partial_success\n");
   const char* dir = render_test_dir("partial");
@@ -26681,6 +26832,29 @@ static void test_perf_render_partial_success(void) {
   CHECK(good == 1);
   CHECK(bad == 1);
   CHECK(test_read_stem(dir, 0, (float[4]){0}, 4) == loop_len);
+  /* Its sound is gone, so the master is the mix without it, and another
+   * render is no use (SEG-327). */
+  CHECK(test_read_master_stem(dir, (float[4]){0}, 4) == loop_len);
+  char index_path[700];
+  char index[512];
+  snprintf(index_path, sizeof(index_path), "%s/stems/stems.json", dir);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "\"partial\":true,\"final\":true}") != NULL);
+
+  /* One that is there and does not open is not gone. */
+  snprintf(wav_path, sizeof(wav_path), "%s/track1-lane0.wav", loops_dir);
+  test_write_wav_mono(wav_path, content, loop_len, sr);
+  CHECK(chmod(wav_path, 0) == 0);
+  FILE* readable = fopen(wav_path, "rb"); /* root reads it all the same */
+  if (readable == NULL) {
+    CHECK(le_perf_render_begin(e, dir) == LE_OK);
+    test_wait_for_render(e, 2000);
+    index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+    CHECK(strstr(index, "\"partial\":true}") != NULL);
+  } else {
+    fclose(readable);
+  }
+  CHECK(chmod(wav_path, 0600) == 0);
 
   le_engine_destroy(e);
 }
@@ -27113,19 +27287,14 @@ static void test_perf_render_arm_disabled_slot_is_silent(void) {
   le_engine_destroy(e);
 }
 
-/* Regression: a dry-stem write failure must exclude that channel's wet
- * content from master.wav even when the wet write for the SAME channel
- * succeeds. Before this fix, the master-accumulation gate in
- * le_pr_worker_main checked `wet_ok` alone, so a dry-write failure paired
- * with a wet-write success still baked that channel's audio into
- * master.wav despite le_perf_render_track_status correctly reporting the
- * channel as failed — violating the "check every track's status before
- * trusting master.wav" contract the surrounding code documents. Forcing
- * only the dry write to fail (le_perf_render_force_dry_write_failure_for_test)
- * leaves the wet write's real filesystem I/O untouched, reproducing that
- * exact scenario deterministically. */
-static void test_perf_render_dry_write_fail_excludes_from_master(void) {
-  printf("test_perf_render_dry_write_fail_excludes_from_master\n");
+/* A dry stem that cannot be written leaves no master.wav, even when the wet
+ * write of the same channel succeeds: le_perf_render_track_status reports the
+ * channel as failed, and nothing tells a master without it from a whole one
+ * (SEG-327). Forcing only the dry write to fail
+ * (le_perf_render_force_dry_write_failure_for_test) leaves the wet write's
+ * real filesystem I/O untouched. */
+static void test_perf_render_dry_write_fail_leaves_no_master(void) {
+  printf("test_perf_render_dry_write_fail_leaves_no_master\n");
   const char* dir = render_test_dir("dry-fail-master");
   const int32_t sr = 4800;
   const int32_t loop_len = 4;
@@ -27187,29 +27356,18 @@ static void test_perf_render_dry_write_fail_excludes_from_master(void) {
     CHECK(fabsf(wet[i] - 0.5f) < 1e-5f);
   }
 
-  /* ...but master.wav must NOT contain it: this channel's `ok` is 0 (the
-   * dry write failed), so the fixed gate (`if (ok && ...)`) must exclude it
-   * from the master sum even though wet_ok was 1. Before the fix (gating on
-   * `wet_ok` alone) this would have been 0.5f, not 0.0f. */
+  /* ...but there is no master.wav: the next render can bring the dry stem,
+   * and the whole mix with it (SEG-327). */
   float master[4];
-  const int32_t master_got =
-      test_read_master_stem(dir, master, (int32_t)capture_frames);
-  CHECK(master_got == (int32_t)capture_frames);
-  for (int32_t i = 0; i < master_got; ++i) {
-    CHECK(master[i] == 0.0f);
-  }
+  CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) <= 0);
 
   le_engine_destroy(e);
 }
 
 /* Regression (isolation): in a MULTI-channel render, forcing one channel's
- * dry write to fail must exclude only that channel from master.wav — a
- * second, healthy channel rendered in the same pass must still succeed and
- * still land correctly in master.wav. This is the channel-selective
- * counterpart to test_perf_render_dry_write_fail_excludes_from_master (which
- * only proves the single-channel case): the earlier single-channel test
- * cannot distinguish a per-channel gate from a process-wide one, since
- * failing "every channel" and failing "the only channel" look identical. */
+ * dry write to fail must fail only that channel: a second, healthy channel
+ * rendered in the same pass must still succeed. The next render brings the
+ * missing stem and the master, and leaves the others where they are. */
 static void test_perf_render_multi_channel_dry_fail_isolated(void) {
   printf("test_perf_render_multi_channel_dry_fail_isolated\n");
   const char* dir = render_test_dir("dry-fail-multi");
@@ -27297,7 +27455,7 @@ static void test_perf_render_multi_channel_dry_fail_isolated(void) {
                "\"wet\":\"stems/wet/track0-lane0.wav\"},"
                "{\"channel\":1,\"lane\":0,"
                "\"wet\":\"stems/wet/track1-lane0.wav\"}],\"tracks\":[],"
-               "\"partial\":true}\n") == 0);
+               "\"renderer\":1,\"partial\":true}\n") == 0);
 
   /* Both channels' wet stems land on disk with real content regardless of
    * status — the forced failure only ever touches channel 1's dry write. */
@@ -27312,17 +27470,65 @@ static void test_perf_render_multi_channel_dry_fail_isolated(void) {
     CHECK(fabsf(wet1[i] - failing_value) < 1e-5f);
   }
 
-  /* master.wav must contain channel 0's healthy content and nothing from
-   * channel 1: if it were 0.7f (healthy_value + failing_value), the gate
-   * would be leaking the failed channel in; if it were 0.0f, the gate would
-   * be over-excluding the healthy channel too (e.g. a process-wide flag
-   * instead of a per-channel one). */
   float master[4];
+  CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) <= 0);
+
+  /* Marked, to see that the next render does not write it again. */
+  char stem_path[700];
+  snprintf(stem_path, sizeof(stem_path), "%s/stems/wet/track0-lane0.wav", dir);
+  const float mark[4] = {0.9f, 0.9f, 0.9f, 0.9f};
+  test_write_wav_mono(stem_path, mark, 4, sr);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "partial") == NULL);
+  CHECK(strstr(index, "stems/dry/track1-lane0.wav") != NULL);
+  CHECK(test_read_wet_stem(dir, 0, wet0, 4) == (int32_t)capture_frames);
+  CHECK(wet0[0] == 0.9f);
   CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) ==
        (int32_t)capture_frames);
   for (int32_t i = 0; i < (int32_t)capture_frames; ++i) {
-    CHECK(fabsf(master[i] - healthy_value) < 1e-5f);
+    CHECK(fabsf(master[i] - (healthy_value + failing_value)) < 1e-5f);
   }
+
+  /* A track whose sound is gone by now keeps its stems and the master that
+   * holds it, and no further render is asked for. */
+  CHECK(remove(wav_path0) == 0);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "stems/wet/track0-lane0.wav") != NULL);
+  CHECK(strstr(index, "\"partial\":true,\"final\":true}") != NULL);
+  CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) ==
+       (int32_t)capture_frames);
+  CHECK(fabsf(master[0] - (healthy_value + failing_value)) < 1e-5f);
+  /* Nor does one go that cannot be read for a while. */
+  char dry_path[700];
+  snprintf(dry_path, sizeof(dry_path), "%s/stems/dry/track0-lane0.wav", dir);
+  CHECK(chmod(dry_path, 0) == 0);
+  FILE* readable = fopen(dry_path, "rb"); /* root reads it all the same */
+  const int shut = readable == NULL;
+  if (readable != NULL) fclose(readable);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(!shut || strstr(index, "\"partial\":true}") != NULL);
+  CHECK(chmod(dry_path, 0600) == 0);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "stems/dry/track0-lane0.wav") != NULL);
+  /* Without that master, the new one is the mix of what is left. */
+  char master_path[700];
+  snprintf(master_path, sizeof(master_path), "%s/stems/wet/master.wav", dir);
+  CHECK(remove(master_path) == 0);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) ==
+       (int32_t)capture_frames);
+  CHECK(fabsf(master[0] - failing_value) < 1e-5f);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "\"partial\":true,\"final\":true}") != NULL);
 
   le_engine_destroy(e);
 }
@@ -43786,6 +43992,9 @@ int main(void) {
   SHARD(test_quantize_div_record_end_rounds_down);
   SHARD(test_quantize_div_record_end_rounds_up);
   SHARD(test_quantize_div_record_end_min_one_unit);
+  SHARD(test_overdub_ending_at_the_top_leaves_one_step_a_lap);
+  SHARD(test_record_within_a_fade_at_the_top_is_a_step);
+  SHARD(test_reopen_after_a_fade_at_the_top_adds_no_step);
   SHARD(test_quantize_div_overdub_start_quantized_end_layer);
   SHARD(test_quantize_div_granularity_change_reevaluates);
   SHARD(test_quantize_div_off_reverts_pending_to_loop_top);
@@ -43937,7 +44146,9 @@ int main(void) {
   SHARD(test_perf_master_holds_the_monitor_chain);
   SHARD(test_perf_arm_skips_loopback_inputs);
   SHARD(test_perf_render_runs_through_reconfigure);
-  SHARD(test_perf_render_rerender_leaves_only_its_own_stems);
+  SHARD(test_perf_render_rerender_keeps_what_it_cannot_write);
+  SHARD(test_perf_render_rerender_writes_again);
+  SHARD(test_perf_render_kept_heard_stem_stands);
   SHARD(test_perf_render_concurrent_with_live_engine);
   SHARD(test_perf_render_partial_success);
   SHARD(test_perf_render_missing_or_corrupt_manifest);
@@ -43945,7 +44156,7 @@ int main(void) {
   SHARD(test_perf_render_wet_fx_sweep);
   SHARD(test_perf_render_wet_octaver_matches_lane_hop_phase);
   SHARD(test_perf_render_arm_disabled_slot_is_silent);
-  SHARD(test_perf_render_dry_write_fail_excludes_from_master);
+  SHARD(test_perf_render_dry_write_fail_leaves_no_master);
   SHARD(test_perf_render_multi_channel_dry_fail_isolated);
   SHARD(test_perf_render_wet_multi_slot_and_count_shrink);
   SHARD(test_perf_render_wet_plugin_passthrough);

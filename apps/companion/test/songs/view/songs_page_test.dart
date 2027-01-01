@@ -7,6 +7,7 @@ import 'package:companion/songs/view/song_row.dart';
 import 'package:companion/songs/view/song_text_field.dart';
 import 'package:companion/words/view/part_bar.dart';
 import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -632,6 +633,37 @@ void main() {
         final copy = tester.getCenter(inEditor(find.text('Copiar')));
         final length = tester.getCenter(inEditor(find.text('16 compases')));
         expect((copy.dy - length.dy).abs() < 10, isOneRow);
+        await rest(tester);
+      });
+    }
+
+    for (final size in const [_tablet, Size(1133, 744)]) {
+      testWidgets('does not break a word of the name of the set in Spanish at '
+          '${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+        tester.platformDispatcher.localesTestValue = const [Locale('es')];
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await open(
+          tester,
+          size: size,
+          planned: SongBook(songs: [plannedBook.song('Night Bus')!]),
+        );
+        const name = 'Tu repertorio';
+        final lines = tester
+            .renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.text(name),
+                matching: find.byType(RichText),
+              ),
+            )
+            .getBoxesForSelection(
+              TextSelection(
+                baseOffset: name.indexOf('repertorio'),
+                extentOffset: name.length,
+              ),
+            )
+            .map((box) => box.top)
+            .toSet();
+        expect(lines, hasLength(1));
         await rest(tester);
       });
     }

@@ -419,6 +419,32 @@ void main() {
       expect(await outcome, const EjectOutcome.safeToRemove());
     });
 
+    test('the wait is a transfer in flight: settled completes only once the '
+        'eject has ended', () async {
+      repo = h.build(initial: [h.record(1)]);
+      await pumpEventQueue();
+      final read = repo.beginYieldingRead(1, ReadPurpose.presetScan)!;
+      final outcome = repo.eject(1);
+      await pumpEventQueue();
+      expect(h.client.pendingRequests, isEmpty, reason: 'still reading');
+
+      expect(repo.transferInFlight, isTrue);
+      expect(repo.transferBesidesRecording, isTrue);
+      var idle = false;
+      unawaited(repo.settled().then((_) => idle = true));
+      await pumpEventQueue();
+      expect(idle, isFalse);
+
+      read.release();
+      await pumpEventQueue();
+      expect(idle, isFalse, reason: 'the helper has not answered');
+      h.client.settleEject('req-1', ok: true);
+      await outcome;
+      await pumpEventQueue();
+      expect(idle, isTrue);
+      expect(repo.transferInFlight, isFalse);
+    });
+
     test('a cancel while the readers stop withdraws the eject: nothing is '
         'filed and the drive is readable again', () async {
       repo = h.build(initial: [h.record(1)]);

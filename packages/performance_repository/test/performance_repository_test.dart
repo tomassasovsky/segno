@@ -4551,9 +4551,25 @@ void main() {
       Directory(dir).createSync(recursive: true);
     });
 
-    void writeIndex() => (File(
+    void writeIndex([String index = '{"lanes":[]}']) => (File(
       '$dir/stems/stems.json',
-    )..createSync(recursive: true)).writeAsStringSync('{"lanes":[]}');
+    )..createSync(recursive: true)).writeAsStringSync(index);
+
+    test('a take that lost a stem to a full drive still needs its render, '
+        'until one brings it (SEG-327)', () async {
+      writeIndex('{"lanes":[],"partial":true}');
+      expect(repo.stemsRendered(dir), isFalse);
+      expect(await repo.renderStems(dir), isFalse);
+
+      writeIndex();
+      expect(await repo.renderStems(dir), isTrue);
+    });
+
+    test('a take that can never have all its stems is not rendered for them '
+        'again (SEG-327)', () {
+      writeIndex('{"lanes":[],"partial":true,"final":true}');
+      expect(repo.stemsRendered(dir), isTrue);
+    });
 
     test('renders a take with no stem index and waits for the render, '
         'telling its progress', () async {
