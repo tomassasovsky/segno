@@ -129,8 +129,8 @@ static void test_session_load_torn(void) {
   /* Passed over for the next. */
   CHECK(le_engine_import_begin(e, 0, 0, 0, 0, 200) == LE_OK);
   CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 60) == LE_OK);
-  CHECK(le_engine_import_layer(e, 0, 0, 1, pcm, 200) == LE_OK);
-  CHECK(finalize_layer_history(e, 0, 1, 0, 200) == LE_ERR_INVALID);
+  CHECK(le_engine_import_layer(e, 0, 0, 1, pcm, 200) == LE_ERR_INVALID);
+  CHECK(le_engine_commit_session(e, 200, 0) == LE_ERR_INVALID);
   /* Its lane started over. */
   CHECK(le_engine_import_layer(e, 0, 0, 0, pcm, 200) == LE_OK);
   CHECK(le_engine_import_begin(e, 0, 0, 1, 0, 200) == LE_OK);
@@ -190,6 +190,27 @@ static void test_session_load_torn(void) {
   CHECK(le_engine_export_layer(e, 0, 0, 0, got, 200) == 200);
   CHECK(got[0] == 0.5f && got[199] == 0.5f);
   le_engine_destroy(e);
+  /* A device that opens anew in the middle of an import ends it: the next
+   * session does not need that track. */
+  for (int reopen = 0; reopen < 2; ++reopen) {
+    e = heard_engine(48000);
+    CHECK(le_engine_import_begin(e, 1, 0, 0, 0, 200) == LE_OK);
+    CHECK(le_engine_import_write(e, 1, 0, 0, 0, pcm, 60) == LE_OK);
+    if (reopen) {
+      int32_t outcome = 0;
+      int32_t dropped = 0;
+      CHECK(le_engine_reopen_configured(e, 48000, 1, 2, 48000, &outcome,
+                                        &dropped) == LE_OK);
+      CHECK(dropped == 1 << 1);
+    } else {
+      CHECK(le_engine_configure(e, 48000, 1, 2, 48000) == LE_OK);
+    }
+    CHECK(le_engine_import_write(e, 1, 0, 0, 0, pcm, 60) == LE_ERR_INVALID);
+    CHECK(le_engine_import_layer(e, 0, 0, 0, pcm, 200) == LE_OK);
+    CHECK(finalize_layer_history(e, 0, 0, 0, 200) == LE_OK);
+    CHECK(le_engine_commit_session(e, 200, 0) == LE_OK);
+    le_engine_destroy(e);
+  }
 }
 
 /* The loops of the session before give their memory back, and only once nothing
@@ -221,8 +242,7 @@ static void test_session_release_loops(void) {
     CHECK(le_engine_release_loops(e) != LE_OK); /* the Clear has not run */
     int32_t rc = LE_ERR_NOT_READY;
     for (int i = 0; i < 8 && rc == LE_ERR_NOT_READY; ++i) {
-      drain(e);
-      le_engine_drain_events(e);
+      drain(e); /* blocks of the callback, and nothing else */
       rc = le_engine_release_loops(e);
     }
     CHECK(rc == LE_OK);

@@ -386,6 +386,7 @@ static int64_t le_mem_sweep(le_engine* e, int64_t bytes, int64_t left) {
 
 int32_t le_engine_release_loops(le_engine* engine) {
   if (engine == NULL) return LE_ERR_INVALID;
+  le_engine_drain_events(engine); /* what waits would keep it from ever ending */
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];
     if (load_i32(&t->a_state) != LE_TRACK_EMPTY ||

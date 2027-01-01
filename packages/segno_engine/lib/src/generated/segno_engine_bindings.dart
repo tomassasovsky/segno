@@ -1412,8 +1412,8 @@ external int le_engine_import_anchor(
 /// With `heard` nonzero it begins the heard image (#1713) of the clean image
 /// begun last on the lane, which must be whole and as long.
 ///
-/// Lane 0 comes first. One image of a lane at a time, from ordinal 0, where the
-/// lane starts over; then le_engine_finalize_history and le_engine_commit_session,
+/// Lane 0 comes first. One image of a lane at a time, each whole before the next,
+/// from ordinal 0, where the lane starts over; then le_engine_finalize_history and le_engine_commit_session,
 /// which refuse a track with an image that is not whole. A lane >= the active
 /// count is activated. An import that is given up is ended by a Clear of the
 /// track.

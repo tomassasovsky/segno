@@ -167,11 +167,15 @@ static void test_own_rate_import_ends_blocks(void) {
   const le_own_source src = own_source(pcm, 100, 24000, 200);
   CHECK(le_engine_import_begin(e, 0, 0, 0, 0, 200) == LE_OK);
   CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 60) == LE_OK);
-  CHECK(le_engine_import_own(e, 0, 1, &src) == LE_OK);
-  CHECK(finalize_layer_history(e, 0, 1, 0, 200) == LE_ERR_INVALID);
+  CHECK(le_engine_import_own(e, 0, 1, &src) == LE_ERR_INVALID);
   CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
   CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 60) == LE_ERR_INVALID);
   CHECK(finalize_layer_history(e, 0, 0, 0, 200) == LE_OK);
+  /* The next waits for the audio of every input, not only the first. */
+  CHECK(le_engine_import_begin(e, 0, 1, 0, 0, 200) == LE_OK);
+  CHECK(le_engine_import_own(e, 0, 1, &src) == LE_ERR_INVALID);
+  CHECK(le_engine_import_write(e, 0, 1, 0, 0, pcm, 200) == LE_OK);
+  CHECK(le_engine_import_own(e, 0, 1, &src) == LE_OK);
   le_engine_destroy(e);
 }
 
