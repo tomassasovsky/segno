@@ -71,6 +71,13 @@ class _LevelLineState extends State<LevelLine>
   }
 
   @override
+  void didUpdateWidget(LevelLine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Another one is in its place, such as when an input goes.
+    if (widget.spot != oldWidget.spot) _hear(context.read<LevelsCubit>().state);
+  }
+
+  @override
   void dispose() {
     _ticker.dispose();
     _shown.dispose();

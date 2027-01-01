@@ -110,6 +110,18 @@ void main() {
         expect(levelOf(tester, 'Track 1'), 0);
       });
 
+      testWidgets('shows how loud the next one is where an input was that '
+          'goes', (tester) async {
+        await open(tester);
+        console.loud(const LiveLevels(tracks: [], inputs: {0: 255}));
+        await tester.pump();
+
+        console.plugIn([1]);
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(levelOf(tester, 'Guitar'), 0);
+      });
+
       testWidgets('shows the loudest track on all tracks, and on an output '
           'only of those that play there', (tester) async {
         console

@@ -138,6 +138,10 @@ class SoundsConsole extends ScriptedConsole {
   /// What was sent with a way back.
   final List<({Command to, Command back})> edits = [];
 
+  /// The answers to [edits], for a test to give. Each is there at once when
+  /// this is null.
+  List<Completer<CommandAnswer>>? answers;
+
   @override
   Stream<List<int>> get inputs => Stream.multi((listener) {
     listener
@@ -154,7 +158,10 @@ class SoundsConsole extends ScriptedConsole {
   @override
   Future<CommandAnswer> edit(Command command, {required Command back}) async {
     edits.add((to: command, back: back));
-    return const CommandAnswer.ok();
+    final waiting = answers;
+    if (waiting == null) return const CommandAnswer.ok();
+    waiting.add(Completer());
+    return await waiting.last.future;
   }
 
   /// Plugs in exactly the inputs [ids].

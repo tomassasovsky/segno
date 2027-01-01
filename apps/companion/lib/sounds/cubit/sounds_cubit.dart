@@ -63,10 +63,11 @@ class SoundsCubit extends Cubit<SoundsState> {
   /// The fingers on the page's controls, each by what it turns.
   final Map<Object, ControlHold> _holds = {};
 
-  /// What the last tap asked of each output, mono or not, until the console
-  /// answers. A quick second tap turns that around.
-  final Map<int, ({int tap, bool mono})> _askedMono = {};
-  int _lastMonoTap = 0;
+  /// What the last tap asked of each switch, by what it sets, until the
+  /// console answers. A quick second tap turns that around, not what the
+  /// console said before.
+  final Map<Object, ({int tap, bool on})> _asked = {};
+  int _lastTap = 0;
 
   /// What there is, in order. One is null until the console says it.
   Map<int, InputInfo?> _inputs = {};
@@ -430,23 +431,19 @@ class SoundsCubit extends Cubit<SoundsState> {
   void switchMute() {
     switch (_spot) {
       case BoardPlace(stage: BoardStage.input, :final index):
-        final muted = _inputs[index]?.muted;
-        if (muted == null) return;
         unawaited(
-          _console.edit(
-            SetInputMute(input: index, muted: !muted),
-            back: SetInputMute(input: index, muted: muted),
+          _switch(
+            (muted) => SetInputMute(input: index, muted: muted),
+            now: _inputs[index]?.muted,
           ),
         );
       case BoardPlace(stage: BoardStage.track, :final index):
         unawaited(_console.switchTrackMute(index));
       case BoardPlace(stage: BoardStage.output, :final index):
-        final muted = _outputMixes[index]?.muted;
-        if (muted == null) return;
         unawaited(
-          _console.edit(
-            SetOutputMute(output: index, muted: !muted),
-            back: SetOutputMute(output: index, muted: muted),
+          _switch(
+            (muted) => SetOutputMute(output: index, muted: muted),
+            now: _outputMixes[index]?.muted,
           ),
         );
       case BoardPlace(stage: BoardStage.allTracks) || null:
@@ -456,46 +453,57 @@ class SoundsCubit extends Cubit<SoundsState> {
 
   /// Lets both sides of the chosen output play the same when [mono], or each
   /// its own.
-  Future<void> setMono({required bool mono}) async {
+  void setMono({required bool mono}) {
     if (_spot case BoardPlace(stage: BoardStage.output, :final index)) {
-      final before = _askedMono[index]?.mono ?? _outputMixes[index]?.mono;
-      if (before == null || before == mono) return;
-      final asked = (tap: ++_lastMonoTap, mono: mono);
-      _askedMono[index] = asked;
-      await _console.edit(
-        SetOutputMono(output: index, mono: mono),
-        back: SetOutputMono(output: index, mono: before),
+      unawaited(
+        _switch(
+          (mono) => SetOutputMono(output: index, mono: mono),
+          now: _outputMixes[index]?.mono,
+          to: mono,
+        ),
       );
-      if (_askedMono[index] == asked) _askedMono.remove(index);
     }
   }
 
   /// Lets the chosen track play alone, or with the others again.
   void switchSolo() {
-    final solo = state.isSolo;
-    if (solo == null) return;
-    final channel = _spot!.index;
-    unawaited(
-      _console.edit(
-        SetTrackSolo(channel: channel, solo: !solo),
-        back: SetTrackSolo(channel: channel, solo: solo),
-      ),
-    );
+    if (_spot case BoardPlace(stage: BoardStage.track, :final index)) {
+      unawaited(
+        _switch(
+          (solo) => SetTrackSolo(channel: index, solo: solo),
+          now: state.isSolo,
+        ),
+      );
+    }
   }
 
   /// Lets the chosen input record to the track [channel], or no longer.
   void switchRecords(int channel) {
     if (_spot case BoardPlace(stage: BoardStage.input, :final index)) {
-      final on = _tracks[channel]?.inputs.contains(index);
-      if (on == null) return;
       // A track that records says no, and the player reads why.
       unawaited(
-        _console.edit(
-          SetInputRecords(input: index, channel: channel, on: !on),
-          back: SetInputRecords(input: index, channel: channel, on: on),
+        _switch(
+          (on) => SetInputRecords(input: index, channel: channel, on: on),
+          now: _tracks[channel]?.inputs.contains(index),
         ),
       );
     }
+  }
+
+  /// Turns the switch that [command] sets around, or sets it [to] that. It is
+  /// [now] what the console said, or null before it did.
+  Future<void> _switch(
+    Command Function(bool on) command, {
+    required bool? now,
+    bool? to,
+  }) async {
+    final control = command(true).control;
+    final before = _asked[control]?.on ?? now;
+    if (before == null || before == to) return;
+    final asked = (tap: ++_lastTap, on: to ?? !before);
+    _asked[control] = asked;
+    await _console.edit(command(asked.on), back: command(before));
+    if (_asked[control] == asked) _asked.remove(control);
   }
 
   @override

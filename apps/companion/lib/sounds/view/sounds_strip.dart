@@ -255,7 +255,10 @@ class const _TileBody({
       child: CompanionTap(
         onTap: () => context.read<SoundsCubit>().choose(spot),
         label: [
-          facts.name,
+          if (spot.stage == BoardStage.allTracks)
+            context.l10n.soundsAllTracks
+          else
+            facts.name,
           if (facts.isMuted)
             context.l10n.trackMuted
           else if (facts.isSilenced)

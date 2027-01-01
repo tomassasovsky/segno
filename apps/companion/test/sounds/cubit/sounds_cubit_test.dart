@@ -650,9 +650,9 @@ void main() {
             ..releaseLevel()
             ..turnPan(1)
             ..releasePan()
-            ..switchMute();
-          unawaited(cubit.setMono(mono: true));
-          unawaited(cubit.setMono(mono: false));
+            ..switchMute()
+            ..setMono(mono: true)
+            ..setMono(mono: false);
         },
         verify: (_) {
           expect(console.holds.map((hold) => (hold.back, hold.turned.single)), [
@@ -734,8 +734,8 @@ void main() {
           ..releasePan()
           ..switchMute()
           ..switchSolo()
+          ..setMono(mono: true)
           ..addPedal('Reverb');
-        await cubit.setMono(mono: true);
       },
       verify: (_) {
         expect(console.shown.last, 'allTracks');
@@ -747,6 +747,67 @@ void main() {
         ]);
       },
     );
+
+    group('before the console answers', () {
+      late List<Completer<CommandAnswer>> answers;
+
+      setUp(() {
+        answers = [];
+        console
+          ..sharedBoards()
+          ..answers = answers;
+      });
+
+      blocTest<SoundsCubit, SoundsState>(
+        'a switch goes by its last tap, each on its own',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..choose(const BoardPlace.output(1))
+            ..switchMute()
+            ..switchMute()
+            ..setMono(mono: true);
+        },
+        verify: (_) => expect(
+          [for (final edit in console.edits) edit.to],
+          const [
+            SetOutputMute(output: 1, muted: true),
+            SetOutputMute(output: 1, muted: false),
+            SetOutputMono(output: 1, mono: true),
+          ],
+        ),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'a switch goes by its last tap until that one is answered, then by '
+        'what the console says',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..choose(const BoardPlace.output(1))
+            ..switchMute()
+            ..switchMute();
+          answers.first.complete(const CommandAnswer.ok());
+          await heard();
+          cubit.switchMute();
+          // Refused, so it can still be heard.
+          answers.last.complete(const CommandAnswer.failed());
+          await heard();
+          cubit.switchMute();
+        },
+        verify: (_) => expect(
+          [for (final edit in console.edits) edit.to],
+          const [
+            SetOutputMute(output: 1, muted: true),
+            SetOutputMute(output: 1, muted: false),
+            SetOutputMute(output: 1, muted: true),
+            SetOutputMute(output: 1, muted: true),
+          ],
+        ),
+      );
+    });
 
     group('a dialog', () {
       blocTest<SoundsCubit, SoundsState>(
