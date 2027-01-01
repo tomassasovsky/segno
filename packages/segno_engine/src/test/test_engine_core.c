@@ -43052,6 +43052,7 @@ int main(void) {
   SHARD(test_own_rate_overtaken_press);
   SHARD(test_own_rate_heard_attach);
   SHARD(test_own_rate_prints);
+  SHARD(test_own_rate_renders_fit_at_any_rate);
   SHARD(test_own_rate_pitch_step_during_a_print);
   SHARD(test_own_rate_print_of_finished_prints);
   SHARD(test_own_rate_tempo);
