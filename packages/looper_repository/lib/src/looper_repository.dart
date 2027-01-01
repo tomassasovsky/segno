@@ -41,6 +41,7 @@ import 'package:looper_repository/src/models/selected_render.dart';
 import 'package:looper_repository/src/models/session_rig.dart';
 import 'package:looper_repository/src/models/track.dart';
 import 'package:looper_repository/src/models/track_effect.dart';
+import 'package:looper_repository/src/models/track_import.dart';
 import 'package:looper_repository/src/models/transport_state.dart';
 import 'package:looper_repository/src/models/tuner_reading.dart';
 import 'package:looper_repository/src/plugin_catalog.dart';
@@ -116,6 +117,7 @@ import 'package:segno_engine/segno_engine.dart'
     show ClockState, EngineResult, TrackState;
 
 part 'looper_bounce.dart';
+part 'looper_import.dart';
 
 /// The history action the player requested.
 enum RecoveryAction {
@@ -186,8 +188,10 @@ class LooperRepository {
   /// [dispose] closes it. It receives snapshots only while [looperState] is
   /// listened to, as the poll runs then. [midiOutputs] lists the open MIDI
   /// outputs [setClockOutputs] sends on; without it nothing is sent.
+  /// [_decoder] reads the files [importIntoTrack] loads.
   new({
     required this._engine,
+    this._decoder,
     this._ticker,
     this._engineSnapshots,
     this._pollInterval = const Duration(milliseconds: 16),
@@ -207,6 +211,7 @@ class LooperRepository {
   }
 
   final AudioEngine _engine;
+  final AudioDecoder? _decoder;
   final Stream<void>? _ticker;
   Duration _pollInterval;
   final Duration _renderPollInterval;
@@ -252,10 +257,11 @@ class LooperRepository {
       _bounceDone?.future.timeout(_bounceTimeout, onTimeout: () {}) ??
       Future.syncValue(null);
 
-  /// What each destination held before its Bounces, newest last, and what it
-  /// held before their Undos: the part the engine does not give back.
-  final Map<int, List<_BounceSide>> _bounceUndo = {};
-  final Map<int, List<_BounceSide>> _bounceRedo = {};
+  /// What each destination held before its Bounces and imports, newest last,
+  /// and what it held before their Undos: the part the engine does not give
+  /// back.
+  final Map<int, List<_BounceStep>> _bounceUndo = {};
+  final Map<int, List<_BounceStep>> _bounceRedo = {};
 
   /// The Bounces in place and the undone ones, each newest last.
   final List<BounceRecord> _bouncesIn = [];
@@ -5921,6 +5927,58 @@ class LooperRepository {
     return group.whole ? EngineResult.ok : EngineResult.tracksChanged;
   }
 
+  // ---- an audio file onto a track (SEG-225) ----
+
+  /// Reads how long the audio file at [path] is, decoding all of it once to
+  /// prove that it plays. Without a file the result says why:
+  /// [EngineResult.unsupported] (a format an import does not read),
+  /// [EngineResult.invalid] (missing or damaged) or [EngineResult.tooLong].
+  Future<({EngineResult result, TrackImportFile? file})> probeImport(
+    String path,
+  ) async {
+    final decoder = _decoder;
+    if (decoder == null) return (result: EngineResult.unsupported, file: null);
+    try {
+      final AudioProbe(:info) = await decoder.probe(path, buckets: 0);
+      return (
+        result: EngineResult.ok,
+        file: TrackImportFile(
+          path: path,
+          sampleRate: info.sourceRate,
+          channels: info.sourceChannels,
+          frames: info.sourceFrames,
+        ),
+      );
+    } on EngineException catch (error) {
+      return (result: error.result.toRepo, file: null);
+    }
+  }
+
+  /// Whether the rig as it is now takes [file] with [timing], and how long the
+  /// take would be. Without a [track], for any empty one. Changes nothing.
+  TrackImportCheck checkImport(
+    TrackImportFile file,
+    TrackImportTiming timing, {
+    int? track,
+  }) => _checkImport(_engine.snapshot(), file, timing, track: track);
+
+  /// Puts [file] on the empty [track] as its take, stopped, while the other
+  /// tracks play on. The left and right sides are its two lanes; the track
+  /// keeps its level, its pan and its own effects. With no other loop the file
+  /// is the loop, as a first recording would be. [undo] empties the track again
+  /// and [redo] brings the take back.
+  ///
+  /// The track takes edits while the file is read: one that fills it refuses
+  /// the import, and so does opening another session.
+  Future<TrackImportOutcome> importIntoTrack(
+    TrackImportFile file,
+    TrackImportTiming timing, {
+    required int track,
+  }) => switch (_decoder) {
+    null => Future.syncValue(const TrackImportFailed(EngineResult.unsupported)),
+    final decoder => _importIntoTrack(decoder, file, timing, track: track),
+  };
+
   // ---- the shared render recipe (#1202): Bounce and Save selected audio ----
 
   /// The engine's verdict on [render]: its plan (length in frames, seconds
@@ -6339,9 +6397,25 @@ class LooperRepository {
     // the
     // rig restore below re-grows and re-routes the tracks this session
     // defines.
-    // Imports grow settled EMPTY tracks; the final canonical mix publishes
-    // exact counts after import, without a queued reset racing that growth.
+    // The lane counts go in one edit, and the import waits for it: a track
+    // left with more lanes than this session has would be refused for the
+    // audio those lack.
     if (_intendRunning) {
+      _mixRevision = (_mixRevision + 1) & 0xffffffff;
+      if (_mixRevision == 0) _mixRevision = 1;
+      _requireSessionSetting(
+        _engine
+            .setMix(
+              EngineMixSettings(
+                revision: _mixRevision,
+                laneCounts: {
+                  for (var channel = 0; channel < trackCount; channel++)
+                    channel: 1,
+                },
+              ),
+            )
+            .toRepo,
+      );
       for (var channel = 0; channel < trackCount; channel++) {
         _engine
           ..setLaneInput(channel: channel, lane: 0, inputChannel: 0)

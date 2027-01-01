@@ -158,6 +158,27 @@ static void test_own_rate_short_loops(void) {
   }
 }
 
+/* An image at a rate of its own takes the place of one whose audio never came,
+ * and none of another ordinal. */
+static void test_own_rate_import_ends_blocks(void) {
+  printf("test_own_rate_import_ends_blocks\n");
+  static float pcm[200];
+  le_engine* e = heard_engine(48000);
+  const le_own_source src = own_source(pcm, 100, 24000, 200);
+  CHECK(le_engine_import_begin(e, 0, 0, 0, 0, 200) == LE_OK);
+  CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 60) == LE_OK);
+  CHECK(le_engine_import_own(e, 0, 1, &src) == LE_ERR_INVALID);
+  CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+  CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 60) == LE_ERR_INVALID);
+  CHECK(finalize_layer_history(e, 0, 0, 0, 200) == LE_OK);
+  /* The next waits for the audio of every input, not only the first. */
+  CHECK(le_engine_import_begin(e, 0, 1, 0, 0, 200) == LE_OK);
+  CHECK(le_engine_import_own(e, 0, 1, &src) == LE_ERR_INVALID);
+  CHECK(le_engine_import_write(e, 0, 1, 0, 0, pcm, 200) == LE_OK);
+  CHECK(le_engine_import_own(e, 0, 1, &src) == LE_OK);
+  le_engine_destroy(e);
+}
+
 /* What the import refuses, and what a slot without such audio answers. */
 static void test_own_rate_import_checks(void) {
   printf("test_own_rate_import_checks\n");

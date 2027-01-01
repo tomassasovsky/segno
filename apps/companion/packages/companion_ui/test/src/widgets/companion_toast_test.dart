@@ -209,6 +209,33 @@ void main() {
 
       expect(await answer, 'a' * kNameLength);
     });
+
+    testWidgets('shows its whole field above the keyboard of a phone on its '
+        'side', (tester) async {
+      const keyboard = 219.0;
+      tester.useScreen(const Size(844, 390));
+      tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+      await open(tester);
+
+      final field = tester.getRect(find.byType(TextField));
+      expect(field.bottom, lessThan(390 - keyboard));
+      // No view it scrolls in cuts it.
+      final views = find.ancestor(
+        of: find.byType(TextField),
+        matching: find.byType(Scrollable),
+      );
+      for (var i = 0; i < views.evaluate().length; i++) {
+        final seen = tester.getRect(views.at(i));
+        expect(seen.expandToInclude(field), seen);
+      }
+
+      await tester.ensureVisible(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(await answer, 'Set');
+    });
   });
 
   group(CompanionDialog, () {
@@ -255,7 +282,12 @@ void main() {
       await open(tester);
       final scroll = find.descendant(
         of: find.byType(CompanionDialog),
-        matching: find.byType(Scrollable),
+        matching: find.byElementPredicate(
+          (element) =>
+              element is StatefulElement &&
+              element.state is ScrollableState &&
+              (element.state as ScrollableState).position.maxScrollExtent > 0,
+        ),
       );
 
       expect(scroll, findsOneWidget);

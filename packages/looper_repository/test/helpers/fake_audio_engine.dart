@@ -2240,6 +2240,15 @@ class FakeAudioEngine
     return _admitBounce('bounce');
   }
 
+  /// Imports sent, in order.
+  final List<ImportRequest> imports = [];
+
+  @override
+  RequestAdmission importAudio(ImportRequest request) {
+    imports.add(request);
+    return _admitBounce('import');
+  }
+
   @override
   RequestAdmission recoverBounce(BounceRecovery request) {
     bounceRecoveries.add(request);

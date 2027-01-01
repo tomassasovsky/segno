@@ -65,6 +65,41 @@ int32_t le_engine_export_track_lane(le_engine* engine, int32_t channel,
   return n;
 }
 
+static void le_import_mark(le_heard* h, int32_t ordinal, int whole) {
+  const uint32_t bit = 1u << (ordinal % 32);
+  if (whole) {
+    h->import_whole[ordinal / 32] |= bit;
+  } else {
+    h->import_whole[ordinal / 32] &= ~bit;
+  }
+}
+
+static int le_import_has(const le_heard* h, int32_t ordinal) {
+  return (h->import_whole[ordinal / 32] >> (ordinal % 32)) & 1u;
+}
+
+/* [lane] takes no more audio of the image that was staged last. */
+static void le_import_close(le_heard* h) {
+  h->import_ordinal = -1;
+  h->import_left[0] = 0;
+  h->import_left[1] = 0;
+}
+
+/* Whether the image before [ordinal] still waits for audio. At ordinal 0 the
+ * lane starts over, so nothing does. */
+static int le_import_waits(const le_heard* h, int32_t ordinal) {
+  return ordinal > 0 && h->import_ordinal != ordinal &&
+         (h->import_left[0] != 0 || h->import_left[1] != 0);
+}
+
+void le_import_end(le_engine* engine, int32_t channel) {
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    le_heard* h = &engine->heard[channel][l];
+    le_import_close(h);
+    memset(h->import_whole, 0, sizeof(h->import_whole));
+  }
+}
+
 int32_t le_engine_import_track_lane(le_engine* engine, int32_t channel,
                                     int32_t lane, const float* pcm,
                                     int32_t frames) {
@@ -147,6 +182,8 @@ int32_t le_engine_import_track_lane(le_engine* engine, int32_t channel,
   ln->pool_cap[live] = engine->max_loop_frames;
   /* An imported take has no heard image (#1713): it plays clean. */
   (void)le_heard_match(engine, channel, lane, live, 0, LE_HEARD_RETIRE);
+  le_import_close(&engine->heard[channel][lane]);
+  le_import_mark(&engine->heard[channel][lane], live, 1);
   store_i32(&ln->a_len, frames);
   /* #595: imported content IS captured audio — the recoverable flag rides the
    * session round-trip (export only ever covers lanes that recorded, so this
@@ -494,6 +531,7 @@ static int32_t le_import_begin_heard(le_engine* engine, int32_t channel,
     return LE_ERR_INVALID;
   }
   h->import_left[1] = frames;
+  le_import_mark(h, ordinal, 0);
   return LE_OK;
 }
 
@@ -506,11 +544,10 @@ int32_t le_engine_import_begin(le_engine* engine, int32_t channel, int32_t lane,
   }
   le_track* t = &engine->tracks[channel];
   le_heard* h = &engine->heard[channel][lane];
-  /* The image before this one has to be whole. A lane starts over at 0. */
-  if (ordinal > 0 && ordinal != h->import_ordinal &&
-      (h->import_left[0] != 0 || h->import_left[1] != 0)) {
-    return LE_ERR_INVALID;
-  }
+  /* A length on lane 0 is what marks the track staged (le_mem_opening): without
+   * it the other lanes' buffers could be taken for memory. */
+  if (lane > 0 && load_i32(&t->lanes[0].a_len) <= 0) return LE_ERR_INVALID;
+  if (le_import_waits(h, ordinal)) return LE_ERR_INVALID;
   /* The first layer landing on a lane activates it. */
   le_import_grow_lanes(engine, channel, lane + 1);
   /* A new take's first image: no span until le_engine_import_span (#1179). */
@@ -539,14 +576,16 @@ int32_t le_engine_import_begin(le_engine* engine, int32_t channel, int32_t lane,
     memset(ln->pool[ordinal] + frames, 0,
            (size_t)(want - frames) * sizeof(float));
   }
-  /* Marks the lane staged, so nothing takes the slots for memory meanwhile
-   * (le_mem_opening). Images may differ in length (#1168), so this is not the
-   * loop length: le_engine_finalize_history publishes the live one. */
+  /* Images may differ in length (#1168), so this is not the loop length:
+   * le_engine_finalize_history publishes the live one. */
   store_i32(&ln->a_len, frames);
   store_i32(&ln->a_recoverable, 1); /* #595: see le_engine_import_track_lane */
   h->import_ordinal = ordinal; /* #1713 */
   h->import_left[0] = frames;
   h->import_left[1] = 0;
+  /* A lane starts over at 0: what it had is of another session. */
+  if (ordinal == 0) memset(h->import_whole, 0, sizeof(h->import_whole));
+  le_import_mark(h, ordinal, 0);
   return LE_OK;
 }
 
@@ -579,6 +618,7 @@ int32_t le_engine_import_write(le_engine* engine, int32_t channel, int32_t lane,
     memcpy(ln->pool[ordinal] + at, pcm, (size_t)frames * sizeof(float));
   }
   *left -= frames;
+  if (*left == 0) le_import_mark(h, ordinal, 1);
   return LE_OK;
 }
 
@@ -626,6 +666,11 @@ int32_t le_engine_import_own(le_engine* engine, int32_t channel,
   if (ready != LE_OK) return ready;
   /* An attach in flight may still install into the live slot. */
   if (le_heard_attach_pending(engine, channel)) return LE_ERR_NOT_READY;
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    if (le_import_waits(&engine->heard[channel][l], ordinal)) {
+      return LE_ERR_INVALID; /* its audio first, as for any next image */
+    }
+  }
   struct le_own_image* img = le_own_make(engine, src);
   if (img == NULL || !le_own_publish(engine, channel, ordinal, img)) {
     le_own_release(img);
@@ -649,9 +694,12 @@ int32_t le_engine_import_own(le_engine* engine, int32_t channel,
   for (int32_t l = 0; l < src->lanes; ++l) {
     store_i32(&t->lanes[l].a_len, src->len); /* staged */
     if (src->pcm[l] != NULL) store_i32(&t->lanes[l].a_recoverable, 1);
-    engine->heard[channel][l].import_ordinal = -1; /* no layer of its own */
-    engine->heard[channel][l].import_left[0] = 0;
-    engine->heard[channel][l].import_left[1] = 0;
+  }
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) { /* it is whole on every lane */
+    le_heard* h = &engine->heard[channel][l];
+    le_import_close(h);
+    if (ordinal == 0) memset(h->import_whole, 0, sizeof(h->import_whole));
+    le_import_mark(h, ordinal, 1);
   }
   return LE_OK;
 }
@@ -763,13 +811,8 @@ int32_t le_engine_finalize_history(le_engine* engine, int32_t channel,
   if (ready != LE_OK) return ready;
   const int32_t lanes = le_lanes_active(t);
   if (load_i32(&t->lanes[0].a_len) <= 0) return LE_ERR_INVALID; /* unstaged */
-  /* Nor one whose audio is still on its way (le_engine_import_write). */
-  for (int32_t l = 0; l < lanes; ++l) {
-    const le_heard* h = &engine->heard[channel][l];
-    if (h->import_left[0] != 0 || h->import_left[1] != 0) return LE_ERR_INVALID;
-  }
-  /* Every active lane must hold every image ordinal at that image's length
-   * (the stacks are shared in lockstep) — reject a torn/partial
+  /* Every active lane must hold every image ordinal, with all of its audio, at
+   * that image's length (the stacks are shared in lockstep) — reject a torn/partial
    * reconstruction rather than publish it: a slot shorter than its image
    * would be read past by playback or export. An image at a rate of its own
    * stands for exactly its length, on every lane. */
@@ -779,12 +822,16 @@ int32_t le_engine_finalize_history(le_engine* engine, int32_t channel,
       return LE_ERR_INVALID;
     }
     for (int32_t l = 0; l < lanes; ++l) {
-      if (le_slot_frames(engine, channel, l, s) < lens[s]) {
+      if (!le_import_has(&engine->heard[channel][l], s) ||
+          le_slot_frames(engine, channel, l, s) < lens[s]) {
         return LE_ERR_INVALID;
       }
     }
   }
   if (!le_import_fade_room(engine)) return LE_ERR_NOT_READY;
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    le_import_close(&engine->heard[channel][l]); /* no late block changes it */
+  }
   /* Slot index == image ordinal: the undo entries occupy [0, undo_count), the
    * live buffer sits at undo_count, and the redo images follow top-down
    * (mirror of le_layer_slot_for_ordinal); a redo marker names slot -1. */
@@ -836,6 +883,19 @@ int32_t le_engine_finalize_history(le_engine* engine, int32_t channel,
   return LE_OK;
 }
 
+/* Whether [channel] is staged with an image that lacks audio. */
+static int le_import_torn(le_engine* engine, int32_t channel) {
+  le_track* t = &engine->tracks[channel];
+  if (load_i32(&t->a_state) != LE_TRACK_EMPTY ||
+      load_i32(&t->lanes[0].a_len) <= 0) return 0;
+  const int32_t lanes = le_lanes_active(t);
+  for (int32_t l = 0; l < lanes; ++l) {
+    const le_heard* h = &engine->heard[channel][l];
+    if (h->import_left[0] != 0 || h->import_left[1] != 0) return 1;
+  }
+  return 0;
+}
+
 int32_t le_engine_commit_session(le_engine* engine, int32_t base_frames,
                                   int32_t loop_beats) {
   if (engine == NULL) return LE_ERR_INVALID;
@@ -847,6 +907,9 @@ int32_t le_engine_commit_session(le_engine* engine, int32_t base_frames,
    * length (song-mode-spec section 2). Their commit takes no base and no grid;
    * the handler parks each staged take on its own clock. A base, or a grid,
    * would be a loop these modes do not have. */
+  for (int32_t t = 0; t < engine->track_count; ++t) {
+    if (le_import_torn(engine, t)) return LE_ERR_INVALID;
+  }
   const int32_t mode = load_i32(&engine->a_looper_mode);
   const int free_mode =
       mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG;

@@ -2111,6 +2111,18 @@ abstract interface class EngineSelectedRender {
   /// [EngineResult.invalid]. A callback refusal changes nothing either.
   RequestAdmission bounce(BounceRequest request);
 
+  /// Puts a decoded file on an empty track, stopped (SEG-225). Undo and Redo
+  /// are [recoverBounce]'s. Refusals, which change nothing:
+  /// [EngineResult.notReady] (the track is not empty, or another one records
+  /// or waits to record the take that defines the loop),
+  /// [EngineResult.tooLong] (the file is longer than its length),
+  /// [EngineResult.modeMismatch] (the length does not fit the loop),
+  /// [EngineResult.tracksChanged] (bars beside another take),
+  /// [EngineResult.externalClock] (bars under an external clock),
+  /// [EngineResult.capacity] or [EngineResult.invalid] (another sample rate,
+  /// or bars at a tempo outside 30 to 300 BPM).
+  RequestAdmission importAudio(ImportRequest request);
+
   /// Undoes or redoes a whole Bounce, its cleared sources included.
   /// [EngineResult.invalid] when no Bounce is the next step on its
   /// destination, [EngineResult.tracksChanged] when a newer edit on one of
