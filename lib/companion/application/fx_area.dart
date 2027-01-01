@@ -61,6 +61,7 @@ class FxArea extends BridgeArea {
   void addTo(Map<String, StateValue> view, ViewAsk ask) {
     final (:boards, :l10n, :shelf) = ask;
     view[StateKeys.sharedBoards] = _boards.sharedBoards();
+    view[StateKeys.trails] = _boards.trails();
     if (shelf || boards.isNotEmpty) _sounds.follow();
     for (final text in boards) {
       final spot = BoardPlace.tryParse(text);
@@ -271,6 +272,55 @@ class FxArea extends BridgeArea {
       outcomes: [for (final result in results) ...result.outcomes],
       back: [for (final result in results.reversed) ...result.back],
     );
+  }
+
+  /// Lets the echoes of every pedal on a board ring out after Stop, or ends
+  /// them there.
+  Future<CommandAnswer> setTrails(
+    SetTrails command, {
+    required String deviceId,
+  }) async {
+    final spot = BoardPlace.tryParse(command.spot);
+    // The others are after the mix, where a Stop cuts nothing.
+    final canBeSet = switch (spot?.stage) {
+      BoardStage.input || BoardStage.track => true,
+      BoardStage.loop ||
+      BoardStage.allTracks ||
+      BoardStage.output ||
+      null => false,
+    };
+    if (!canBeSet) return const CommandAnswer.refused(CommandReason.notFound);
+    return await _onSpot(
+      spot,
+      (cables) => _edited(
+        () => _placed(
+          _chainsOf(cables),
+          command.on ? FxPlacement.post : FxPlacement.pre,
+        ),
+        deviceId: deviceId,
+      ),
+    );
+  }
+
+  /// Puts the pedals of [chains] at [placement], up to the first chain that
+  /// does not take it.
+  Future<FxBoardResult> _placed(
+    Iterable<BoardChain> chains,
+    FxPlacement placement,
+  ) async {
+    var status = FxEditStatus.unchanged;
+    final changes = <FxChainChange>[];
+    for (final chain in chains) {
+      if (chain.entries.isEmpty) continue;
+      final result = await _fxEdits.setPlacement(chain.address, placement);
+      if (result.status == FxEditStatus.unchanged) continue;
+      changes.addAll(_ofOne(chain.address, result).changes);
+      if (status != FxEditStatus.unsaved) status = result.status;
+      if (!_isDone(result.status)) {
+        return (status: result.status, changes: changes);
+      }
+    }
+    return (status: status, changes: changes);
   }
 
   /// Runs [run] on the chain that a message calls [text] and the cables of its

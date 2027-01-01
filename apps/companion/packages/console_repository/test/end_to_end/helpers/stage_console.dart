@@ -211,6 +211,25 @@ class StageConsole implements CompanionConsole {
         put(StateKeys.backing, {'pan': pan});
       case SetClickPan(:final pan):
         put(StateKeys.clickPan, {'pan': pan});
+      case RenameSpot(:final name):
+        return _undoably(_input, {'name': name});
+      case SetTrails(:final spot, :final on):
+        return _undoably(StateKeys.trails, {
+          'spots': {spot: (on ? Trails.on : Trails.off).name},
+        });
+      case SetFadeTime(:final time):
+        put(StateKeys.fade, {'time': time});
+      case SetFadeUnit(:final unit):
+        put(StateKeys.fade, {'unit': unit.name});
+      case SetTrackReversed(:final channel, :final reversed):
+        final DirectionsInfo(:tracks) =
+            state[StateKeys.directions]! as DirectionsInfo;
+        put(StateKeys.directions, {
+          'tracks': [
+            for (final (each, track) in tracks.indexed)
+              {...track.toJson(), if (each == channel) 'reversed': reversed},
+          ],
+        });
       case SetTempo(:final bpm):
         put(StateKeys.transport, {'bpm': bpm});
       case SetSignature(:final numerator, :final denominator):

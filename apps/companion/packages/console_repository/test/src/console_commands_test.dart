@@ -791,6 +791,34 @@ void main() {
             const ClickPanInfo(pan: 1),
           ),
           (
+            const SetFadeTime(time: 2),
+            const SetFadeTime(time: 1),
+            StateKeys.fade,
+            fadeOf(),
+            fadeOf(time: 2),
+          ),
+          (
+            const SetFadeTime(channel: 1, time: 2),
+            const SetFadeTime(channel: 1, time: null),
+            StateKeys.fade,
+            fadeOf(own: {0: 4}),
+            fadeOf(own: {0: 4, 1: 2}),
+          ),
+          (
+            const SetFadeUnit(FadeUnit.seconds),
+            const SetFadeUnit(FadeUnit.loops),
+            StateKeys.fade,
+            fadeOf(),
+            fadeOf(unit: FadeUnit.seconds),
+          ),
+          (
+            const SetTrackReversed(channel: 1, reversed: true),
+            const SetTrackReversed(channel: 1, reversed: false),
+            StateKeys.directions,
+            directionsOf(),
+            directionsOf(reversed: true),
+          ),
+          (
             const SetTempo(90),
             const SetTempo(100),
             StateKeys.transport,
@@ -863,6 +891,7 @@ void main() {
               SetBackingLevel() ||
               SetBackingPan() ||
               SetClickPan() ||
+              SetFadeTime() ||
               SetTempo() ||
               SetClickLevel()) {
         test('of ${command.kind}: a finger on it has its value at once', () {

@@ -287,6 +287,7 @@ class AppRuntime {
               fxCatalogue: companion.fxCatalogue,
               tempo: tempo,
               backing: backingSettings,
+              fade: fade,
               timing: timing,
               control: control,
               tracks: tracks,

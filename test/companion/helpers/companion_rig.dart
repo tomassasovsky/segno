@@ -297,6 +297,7 @@ class CompanionRig {
       fxCatalogue: catalogue,
       tempo: runtime.tempo,
       backing: runtime.backingSettings,
+      fade: runtime.fade,
       timing: runtime.timing,
       control: runtime.control,
       tracks: runtime.tracks,

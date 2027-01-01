@@ -59,8 +59,18 @@ class PretendConsole {
     for (final gain in const [0.856, 0.766])
       OutputMixInfo(gain: gain, pan: 0, muted: false, mono: false),
   ];
+  final List<String> _outputNames = ['Main', 'Monitor'];
   BackingInfo _backing = const BackingInfo(gain: 0.7, pan: 0);
   double _clickPan = 0;
+  FadeUnit _fadeUnit = .loops;
+
+  // Each unit keeps its own times.
+  final Map<FadeUnit, double> _fadeTimes = {
+    for (final unit in FadeUnit.values) unit: unit.initial.toDouble(),
+  };
+  final Map<FadeUnit, Map<int, double>> _ownFadeTimes = {
+    for (final unit in FadeUnit.values) unit: {},
+  };
   List<int> _backingOutputs = [0];
   List<int> _clickOutputs = [1];
 
@@ -167,6 +177,15 @@ class PretendConsole {
         () => _clickPan = pan,
         valid: pan.abs() <= 1,
       ),
+      RenameSpot(:final spot, :final name) => _rename(spot, name.trim()),
+      SetTrails(:final spot, :final on) => _setTrails(spot, on: on),
+      SetFadeTime(:final channel, :final time) => _setFadeTime(channel, time),
+      SetFadeUnit(:final unit) => _change(() => _fadeUnit = unit),
+      SetTrackReversed(:final channel, :final reversed) => _onTrack(
+        channel,
+        (track) => track.reversed = reversed,
+        valid: _rig.tracks.elementAtOrNull(channel)?.recorded ?? false,
+      ),
       SetTempo(:final bpm) => _change(() {
         // The loops go on from where they are, at another speed.
         _moveTo(positionAt(now), now);
@@ -255,6 +274,81 @@ class PretendConsole {
     valid: gain == null || (gain >= 0 && gain <= 2),
   );
 
+  // Names, trails and fades.
+
+  CommandAnswer _rename(String spot, String name) {
+    final place = BoardPlace.tryParse(spot);
+    final index = place?.index ?? 0;
+    final input = place?.stage == .input ? _inputOf(index) : null;
+    final tracks = place?.stage == .track
+        ? _rig.tracks
+        : const <PretendTrackValues>[];
+    final outputs = place?.stage == .output ? _outputNames : const <String>[];
+    final named = input != null
+        ? (() => input.name, (String to) => input.name = to)
+        : index < tracks.length
+        ? (() => tracks[index].name, (String to) => tracks[index].name = to)
+        : index < outputs.length
+        ? (() => outputs[index], (String to) => outputs[index] = to)
+        : null;
+    if (named == null) return _notFound;
+    if (name.isEmpty) return _invalid;
+    final (read, write) = named;
+    final before = read();
+    if (before == name) return _ok;
+    write(name);
+    return _keep(() {
+      if (read() != name) return false;
+      write(before);
+      return true;
+    });
+  }
+
+  CommandAnswer _setTrails(String spot, {required bool on}) {
+    final rig = _rig;
+    if (!_trails.containsKey(spot)) return _notFound;
+    void set({required bool on}) =>
+        on ? rig.cut.remove(spot) : rig.cut.add(spot);
+    if (on != rig.cut.contains(spot)) return _ok;
+    set(on: on);
+    return _keep(() {
+      if (on == rig.cut.contains(spot)) return false;
+      set(on: !on);
+      return true;
+    });
+  }
+
+  /// Whether the echoes of each input and track with pedals ring out.
+  Map<String, Trails> get _trails => {
+    for (final spot in [
+      for (final id in _rig.inputs.keys) BoardPlace.input(id).text,
+      for (final kit in _kits) BoardPlace.input(kit.input).text,
+      for (final (channel, _) in _rig.tracks.indexed)
+        BoardPlace.track(channel).text,
+    ])
+      if (_looksOf(spot).isNotEmpty)
+        spot: _rig.cut.contains(spot) ? Trails.off : Trails.on,
+  };
+
+  CommandAnswer _setFadeTime(int? channel, double? time) {
+    if (channel != null && (channel < 0 || channel >= _rig.tracks.length)) {
+      return _notFound;
+    }
+    final isTime = [
+      for (var step = 0; step < _fadeUnit.steps; step++) _fadeUnit.at(step),
+    ].contains(time);
+    return _change(() {
+      final own = _ownFadeTimes[_fadeUnit]!;
+      if (channel == null) {
+        _fadeTimes[_fadeUnit] = time!;
+      } else if (time == null) {
+        own.remove(channel);
+      } else {
+        own[channel] = time;
+      }
+    }, valid: isTime || (time == null && channel != null));
+  }
+
   // Outputs.
 
   CommandAnswer _setOutput(
@@ -342,10 +436,10 @@ class PretendConsole {
     PlaySource() => _clickOutputs = outputs,
   };
 
-  static RoutingInfo _routing(Map<String, List<int>> plays, String language) =>
+  RoutingInfo _routing(Map<String, List<int>> plays, String language) =>
       RoutingInfo(
         outputs: [
-          for (final (id, name) in const ['Main', 'Monitor'].indexed)
+          for (final (id, name) in _outputNames.indexed)
             OutputInfo(
               id: id,
               name: name,
@@ -648,6 +742,16 @@ class PretendConsole {
       }),
       StateKeys.backing: _backing,
       StateKeys.clickPan: ClickPanInfo(pan: _clickPan),
+      StateKeys.fade: FadeInfo(
+        unit: _fadeUnit,
+        time: _fadeTimes[_fadeUnit]!,
+        own: {...?_ownFadeTimes[_fadeUnit]},
+      ),
+      StateKeys.directions: DirectionsInfo([
+        for (final track in _rig.tracks)
+          TrackDirection(reversed: track.reversed, canTurn: track.recorded),
+      ]),
+      StateKeys.trails: TrailsInfo(_trails),
       for (final (channel, track) in _rig.tracks.indexed)
         StateKeys.track(channel): TrackInfo(
           name: track.name,
@@ -718,7 +822,7 @@ class PretendConsole {
 
   InputInfo _inputInfo(int id, PretendInputValues input) => InputInfo(
     name: input.name,
-    source: input.source,
+    source: _sourceOf(input),
     pair: false,
     gain: input.gain,
     pan: input.pan,
@@ -726,6 +830,24 @@ class PretendConsole {
     heard: input.heard,
     looks: _looksOf(BoardPlace.input(id).text),
   );
+
+  /// What is plugged in, which the name says as it does on the console.
+  static InputSource _sourceOf(PretendInputValues input) {
+    if (input.source == .instrument) return .instrument;
+    final name = input.name.toLowerCase();
+    for (final (word, source) in const <(String, InputSource)>[
+      ('drum', .drum),
+      ('bater', .drum),
+      ('guitar', .guitar),
+      ('key', .keys),
+      ('teclado', .keys),
+      ('mic', .mic),
+      ('voz', .mic),
+    ]) {
+      if (name.contains(word)) return source;
+    }
+    return .unknown;
+  }
 
   BoardInfo _board(String spot, String language) {
     final chains = _chainsOf(spot);
