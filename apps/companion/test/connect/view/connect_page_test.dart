@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:companion/app/app_tab.dart';
 import 'package:companion/app/router/routes.dart';
 import 'package:companion/connect/connect.dart';
@@ -334,6 +336,19 @@ void main() {
         expect(find.byType(ConnectPage), findsNothing);
         expect(find.byType(MixPage), findsOneWidget);
         expect(find.text('Connected to Segno'), findsOneWidget);
+        await console.close(tester);
+      });
+
+      testWidgets('tells a screen reader that it connects', (tester) async {
+        final late = console.link.stall = Completer();
+        await scan(tester);
+        await see(tester, link.text);
+        expect(
+          tester.getSemantics(find.text('Connecting…')),
+          isSemantics(isLiveRegion: true),
+        );
+        late.complete();
+        await tester.settle();
         await console.close(tester);
       });
 

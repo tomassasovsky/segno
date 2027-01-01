@@ -337,6 +337,65 @@ void main() {
       }
 
       blocTest<ConnectCubit, ConnectState>(
+        'goes on with the code that the console showed meanwhile',
+        setUp: () {
+          finds();
+          pairs(() async {});
+          when(() => console.pair(any(), code: '123456', deviceName: 'iPad'))
+              .thenThrow(const WrongCode());
+        },
+        seed: () => scanning,
+        build: build,
+        act: (connect) async {
+          final scanned = scan(connect);
+          await scan(
+            connect,
+            _link.text.replaceFirst('code=123456', 'code=654321'),
+          );
+          await scanned;
+        },
+        expect: () => [
+          busy,
+          at(isScanning: true, trouble: ConnectTrouble.oldCode),
+          busy,
+          at(),
+        ],
+        verify: (_) => verify(
+          () => console.pair(_address, code: '654321', deviceName: 'iPad'),
+        ).called(1),
+      );
+
+      blocTest<ConnectCubit, ConnectState>(
+        'tries a code once, also when the camera reads it again meanwhile',
+        setUp: () {
+          finds();
+          pairs(() async => throw const WrongCode());
+        },
+        seed: () => scanning,
+        build: build,
+        act: (connect) => Future.wait([scan(connect), scan(connect)]),
+        expect: () => [
+          busy,
+          at(isScanning: true, trouble: ConnectTrouble.oldCode),
+        ],
+      );
+
+      test('pairs with nobody once the page is closed', () async {
+        finds();
+        final connect = build()..scan();
+        final scanned = scan(connect);
+        await connect.close();
+        await scanned;
+        verifyNever(
+          () => console.pair(
+            any(),
+            code: any(named: 'code'),
+            deviceName: any(named: 'deviceName'),
+          ),
+        );
+      });
+
+      blocTest<ConnectCubit, ConnectState>(
         'pairs with nobody once the player went back',
         setUp: finds,
         seed: () => scanning,

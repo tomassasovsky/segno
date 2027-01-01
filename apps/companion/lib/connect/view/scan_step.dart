@@ -23,10 +23,14 @@ class const ScanStep({super.key}) extends StatelessWidget {
         );
     final wide = context.isWide;
     final words = trouble == null
-        ? Text(
-            isBusy ? l10n.connectConnecting : l10n.connectScanHelp,
-            textAlign: wide ? null : TextAlign.center,
-            style: context.type.label.copyWith(color: context.colors.sub),
+        ? Semantics(
+            // Nobody tapped anything.
+            liveRegion: isBusy,
+            child: Text(
+              isBusy ? l10n.connectConnecting : l10n.connectScanHelp,
+              textAlign: wide ? null : TextAlign.center,
+              style: context.type.label.copyWith(color: context.colors.sub),
+            ),
           )
         : ConnectTroubleText(trouble, isCentered: !wide);
     final instead = CompanionButton(

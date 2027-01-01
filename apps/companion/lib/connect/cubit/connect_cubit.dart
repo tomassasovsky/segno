@@ -49,6 +49,9 @@ class ConnectCubit extends Cubit<ConnectState> {
   /// Counts the questions, so that the answer to an older one is dropped.
   int _question = 0;
 
+  /// What the camera read last while this was busy with another code.
+  String? _readMeanwhile;
+
   /// Links with the console at [address], or asks for its code first.
   Future<void> choose(ConsoleAddress address) async {
     final question = ++_question;
@@ -57,7 +60,7 @@ class ConnectCubit extends Cubit<ConnectState> {
     try {
       met = await _console.hello(address);
     } on LinkException catch (exception) {
-      if (question != _question || isClosed) return;
+      if (question != _question) return;
       final announces = state.found.any(
         (console) => ConsoleAddress(console.host, console.port) == address,
       );
@@ -71,7 +74,7 @@ class ConnectCubit extends Cubit<ConnectState> {
         ),
       );
     }
-    if (question != _question || isClosed) return;
+    if (question != _question) return;
     final (:consoleId, :reply) = met;
     if (_troubleWith(reply) case final trouble?) {
       return emit(state._at(trouble: trouble));
@@ -101,7 +104,13 @@ class ConnectCubit extends Cubit<ConnectState> {
   /// The camera read [text]. If that is the code of a console, this pairs with
   /// it, as [deviceName]; whatever else the camera sees is none of our concern.
   Future<void> scanned(String text, {required String deviceName}) async {
-    if (!state.isScanning || state.isBusy) return;
+    if (!state.isScanning) return;
+    if (state.isBusy) {
+      // The camera says it only once, and the code may have just changed.
+      _readMeanwhile = text;
+      return;
+    }
+    _readMeanwhile = null;
     final link = PairingLink.tryParse(text);
     if (link == null) {
       if (!PairingLink.isNewer(text)) return;
@@ -112,7 +121,7 @@ class ConnectCubit extends Cubit<ConnectState> {
     final question = ++_question;
     emit(state._at(isScanning: true, isBusy: true));
     final trouble = await _pairByLink(link, deviceName, question);
-    if (question != _question || isClosed) return;
+    if (question != _question) return;
     if (trouble == null) return _paired();
     _chosen = null;
     emit(
@@ -126,6 +135,9 @@ class ConnectCubit extends Cubit<ConnectState> {
         },
       ),
     );
+    if (_readMeanwhile case final next? when next != text) {
+      await scanned(next, deviceName: deviceName);
+    }
   }
 
   Future<ConnectTrouble?> _pairByLink(
@@ -166,7 +178,7 @@ class ConnectCubit extends Cubit<ConnectState> {
       code: code,
       deviceName: deviceName,
     );
-    if (question != _question || isClosed) return;
+    if (question != _question) return;
     if (trouble == null) return _paired();
     _chosen = null;
     emit(state._at(pairing: pairing, trouble: trouble));
@@ -262,6 +274,8 @@ class ConnectCubit extends Cubit<ConnectState> {
 
   @override
   Future<void> close() async {
+    // No answer that comes now pairs with a console.
+    _leave();
     _patience.cancel();
     _measuring.cancel();
     unawaited(_states.cancel());

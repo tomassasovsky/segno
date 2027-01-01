@@ -424,6 +424,19 @@ void main() {
         });
       });
 
+      test('goes past another console that answers first', () {
+        inFakeTime((rig) {
+          rig.network.consoles[_elsewhere] = ScriptedConsole(
+            rig,
+            id: 'console-2',
+          );
+          ConsoleAddress? found;
+          unawaited(rig.app.find(link).then((met) => found = met.address));
+          rig.async.flushMicrotasks();
+          expect(found, home);
+        });
+      });
+
       test('does not wait for the addresses that say nothing', () {
         inFakeTime((rig) {
           // The first one it asks.

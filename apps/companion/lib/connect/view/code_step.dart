@@ -67,10 +67,14 @@ class _CodeStepState extends State<CodeStep> {
         child: ConnectColumn(
           children: [
             if (trouble == null)
-              Text(
-                isBusy ? l10n.connectConnecting : l10n.connectCodeText,
-                textAlign: TextAlign.center,
-                style: context.type.label.copyWith(color: context.colors.sub),
+              Semantics(
+                // The last digit sends the code.
+                liveRegion: isBusy,
+                child: Text(
+                  isBusy ? l10n.connectConnecting : l10n.connectCodeText,
+                  textAlign: TextAlign.center,
+                  style: context.type.label.copyWith(color: context.colors.sub),
+                ),
               )
             else
               ConnectTroubleText(trouble, isCentered: true),
