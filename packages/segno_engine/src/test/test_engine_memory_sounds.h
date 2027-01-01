@@ -713,6 +713,144 @@ static void test_record_while_a_lap_comes_back(void) {
   }
 }
 
+/* An overdub of track 0 that is over, with its spare lap asked for and not yet
+ * given back. */
+static le_engine* snd_lap_asked_for(void) {
+  le_engine* e = ask_rig(0);
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, .01f, ASK_LEN + 4096, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  for (int i = 0; i < 1000 && t->back_request == 0; ++i) {
+    snd_callback(e, 0.0f, 1);
+    le_engine_drain_events(e);
+  }
+  CHECK(t->back_request != 0 && t->outstanding_count > 0);
+  return e;
+}
+
+/* Whether the laps the callback holds are ones that control counts as posted,
+ * and not the loop itself. */
+static int snd_laps_agree(le_track* t) {
+  const int32_t held[2] = {t->dub_slot, t->dub_spare};
+  for (int i = 0; i < 2; ++i) {
+    int posted = held[i] < 0;
+    for (int k = 0; k < t->outstanding_count; ++k) {
+      posted |= t->outstanding_slots[k] == held[i];
+    }
+    if (!posted || held[i] == load_i32(&t->lanes[0].a_live)) return 0;
+  }
+  return held[0] < 0 || held[0] != held[1];
+}
+
+/* A drain of the control side that read [state] and no layer in flight just
+ * before the callback changed both. */
+static void snd_drain_behind(le_engine* e, le_track* t, int32_t state) {
+  const int32_t now = load_i32(&t->a_state);
+  const int32_t flies = load_i32(&t->a_layer_in_flight);
+  store_i32(&t->a_state, state);
+  store_i32(&t->a_layer_in_flight, 0);
+  le_engine_drain_events(e);
+  store_i32(&t->a_state, now);
+  store_i32(&t->a_layer_in_flight, flies);
+}
+
+/* The callback may start a waiting overdub between what control reads of the
+ * track and the request for its laps. The overdub, and the fade after it, keep
+ * them, and Undo takes the overdub away (SEG-343). */
+static void test_laps_asked_for_while_an_overdub_runs(void) {
+  printf("test_laps_asked_for_while_an_overdub_runs\n");
+  static float before[ASK_LEN], after[ASK_LEN];
+  for (int fade = 0; fade < 2; ++fade) {
+    le_engine* e = ask_rig(0);
+    le_track* t = &e->tracks[0];
+    CHECK(le_engine_export_track(e, 0, before, ASK_LEN) == ASK_LEN);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    snd_callback(e, .02f, 2);
+    const int32_t lap = t->dub_slot;
+    CHECK(lap >= 0 && load_i32(&t->a_state) == LE_TRACK_OVERDUBBING);
+    float in[16] = {0}, out[32];
+    if (fade) {
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      le_engine_process(e, out, in, 16);
+      CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING && t->od_gain > 0.0f);
+    }
+    snd_drain_behind(e, t, LE_TRACK_PLAYING);
+    CHECK(t->back_request != 0);
+    le_engine_process(e, out, in, 16);
+    CHECK(t->dub_slot == lap);
+    le_engine_drain_events(e);
+    CHECK(t->back_request == 0);
+    le_engine_process(e, out, in, 16);
+    CHECK(t->dub_slot == lap && t->dub_spare >= 0 && snd_laps_agree(t));
+    if (!fade) {
+      mem_rig_run(e, .02f, 4096, NULL);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+    }
+    mem_rig_run(e, 0.0f, 2 * ASK_LEN, NULL);
+    CHECK(t->undo_count == 1 && t->outstanding_count == 0);
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, 1024, NULL);
+    CHECK(le_engine_export_track(e, 0, after, ASK_LEN) == ASK_LEN);
+    CHECK(memcmp(before, after, sizeof(after)) == 0);
+    mem_rig_close(e);
+  }
+}
+
+/* A Clear takes the laps back by itself: an answer that comes after it is not
+ * for the laps of the next take (SEG-343). */
+static void test_clear_forgets_the_laps_asked_for(void) {
+  printf("test_clear_forgets_the_laps_asked_for\n");
+  le_engine* e = snd_lap_asked_for();
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  CHECK(t->outstanding_count == 0 && t->back_request == 0);
+  snd_callback(e, 0.0f, 1);
+  CHECK(t->dub_slot < 0 && t->dub_spare < 0);
+  mem_rig_close(e);
+}
+
+/* Without room to say that the laps are let go the callback keeps them, and
+ * control asks again (SEG-343). */
+static void test_laps_stay_without_room_to_answer(void) {
+  printf("test_laps_stay_without_room_to_answer\n");
+  le_engine* e = snd_lap_asked_for();
+  le_track* t = &e->tracks[0];
+  const int32_t slot = t->dub_slot, spare = t->dub_spare;
+  CHECK(slot >= 0 || spare >= 0);
+  const le_command junk = {.code = 9999};
+  while (le_ring_push(&e->evt_ring, junk)) {
+  }
+  snd_callback(e, 0.0f, 1);
+  CHECK(t->dub_slot == slot && t->dub_spare == spare);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(t->outstanding_count == 0 && t->dub_slot < 0 && t->dub_spare < 0);
+  mem_rig_close(e);
+}
+
+/* A Record with its settings that finds room for all of its commands but one is
+ * refused before it changes anything (SEG-343). */
+static void test_record_needs_room_to_keep_the_laps(void) {
+  printf("test_record_needs_room_to_keep_the_laps\n");
+  const le_record_image image = {
+      .revision = 1, .lane_mask = 1, .gain = {1.0f}};
+  for (int room = 1; room < 3; ++room) {
+    le_engine* e = snd_lap_asked_for();
+    le_track* t = &e->tracks[0];
+    const int posted = t->outstanding_count;
+    while (ring_room(e) > room) CHECK(le_push(e, 0, 0, 0) == LE_OK);
+    /* The lap is there, so it takes the keeping and the Record. */
+    CHECK(le_engine_record_with_image(e, 0, &image) ==
+          (room == 2 ? LE_OK : LE_ERR_INVALID));
+    CHECK((t->back_request == 0) == (room == 2));
+    CHECK(t->outstanding_count == posted);
+    snd_callback(e, .02f, 1);
+    CHECK((load_i32(&t->a_state) == LE_TRACK_OVERDUBBING) == (room == 2));
+    CHECK((t->dub_slot >= 0) == (room == 2) && snd_laps_agree(t));
+    mem_rig_close(e);
+  }
+}
+
 /* With the memory full of loops alone, each lap of an overdub is an Undo step:
  * the laps lie in the room for the sounds (SEG-343). */
 static void test_laps_in_the_room_for_sounds(void) {
@@ -752,5 +890,9 @@ static void run_memory_sound_tests(void) {
   test_sounds_callback_allocates_nothing();
   test_spare_laps_go_before_steps();
   test_record_while_a_lap_comes_back();
+  test_laps_asked_for_while_an_overdub_runs();
+  test_clear_forgets_the_laps_asked_for();
+  test_laps_stay_without_room_to_answer();
+  test_record_needs_room_to_keep_the_laps();
   test_laps_in_the_room_for_sounds();
 }
