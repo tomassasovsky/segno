@@ -100,7 +100,7 @@ extension _Import on LooperRepository {
       _barFrames(s, bars, alone: _definesLoop(s, track)),
       span,
     ),
-    _ => null,
+    FileTempoTiming() || UnchangedTiming() => null,
   };
 
   /// Whether a take of [span] frames stands beside the one the others are

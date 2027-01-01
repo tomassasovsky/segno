@@ -381,6 +381,10 @@ abstract interface class AudioDecoder {
   /// [audio] stretched to exactly [frames] frames, its pitch unchanged: what
   /// an import does to fit a file to the loop's tempo. Both belong to the
   /// caller, and [audio] must stay owned until this completes.
+  ///
+  /// Throws [EngineResult.invalid] for audio that is no longer owned and for
+  /// a length of zero or over 16 times away, and [EngineResult.capacity] when
+  /// there is too little memory.
   Future<DecodedAudio> adapt(DecodedAudio audio, {required int frames});
 
   /// Decodes all of [path] in small chunks, keeping no samples, to prove it

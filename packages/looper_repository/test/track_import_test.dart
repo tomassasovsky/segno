@@ -9,6 +9,7 @@ import 'package:segno_engine/segno_engine.dart'
         BounceGroup,
         ClockSyncSnapshot,
         DecodedAudio,
+        EngineException,
         EngineSnapshot,
         MockAudioDecoder,
         MockAudioFile,
@@ -93,6 +94,15 @@ class _SlowDecoder implements AudioDecoder {
   @override
   Future<AudioProbe> probe(String path, {int buckets = 512}) =>
       inner.probe(path, buckets: buckets);
+}
+
+/// A decoder that reads every file and has no memory left to stretch one.
+class _FullDecoder extends MockAudioDecoder {
+  new({required super.files});
+
+  @override
+  Future<DecodedAudio> adapt(DecodedAudio audio, {required int frames}) =>
+      throw const EngineException(le.EngineResult.capacity, 'adapt');
 }
 
 void main() {
@@ -338,6 +348,41 @@ void main() {
         expectCheck(rig(.free), _bar * 2, two, fits(_bar * 2));
       });
 
+      test('counts as many beats in a bar as the time signature', () {
+        for (final (beats, unit) in [(3, 4), (6, 8)]) {
+          final rig = _rig(bpm: 120).copyWith(tsNum: beats, tsDen: unit);
+
+          expectCheck(rig, _bar, adaptOne, fits(beats * 24000));
+        }
+      });
+
+      test('counts bars at the tempo beside a loop that has no beats', () {
+        EngineSnapshot rig(int loop) =>
+            _rig(lengths: {0: loop}, loop: loop, bpm: 120);
+
+        expectCheck(rig(_bar * 2), 80000, adaptOne, fits(_bar * 2));
+        // The bar is a few frames over the loop, and ends with it.
+        expectCheck(rig(_bar - 4), 80000, adaptOne, fits(_bar - 4));
+      });
+
+      test('holds the maximum loop length against the adapted length', () {
+        const second = 48000;
+        final rig = _rig(bpm: 120);
+
+        expectCheck(
+          rig,
+          40 * second,
+          const AdaptTiming(bars: 40),
+          const .refused(TrackImportRefusal.overMaximum),
+        );
+        expectCheck(
+          rig,
+          70 * second,
+          const AdaptTiming(bars: 25),
+          fits(50 * second),
+        );
+      });
+
       test('refuses a take over the maximum loop length', () {
         const over = TrackImportCheck.refused(.overMaximum);
         const minute = 60 * 48000;
@@ -479,6 +524,42 @@ void main() {
         // The tempo is the player's: the file does not set it.
         expect(sent.bars, isZero);
         expect(decoder.live, isZero);
+      });
+
+      test('sends nothing when there is no memory to adapt it', () async {
+        engine.nextSnapshot = _rig(bpm: 90);
+        final full = _FullDecoder(
+          files: {
+            'loop.wav': const MockAudioFile(
+              sourceRate: 48000,
+              sourceFrames: _bar,
+            ),
+          },
+        );
+        final other = LooperRepository(
+          engine: engine,
+          decoder: full,
+          ticker: ticker.stream,
+        )..startEngine(const EngineConfig());
+        addTearDown(other.dispose);
+
+        expect(
+          await other.importIntoTrack(_file(_bar), adaptOne, track: 1),
+          equals(const TrackImportFailed(EngineResult.capacity)),
+        );
+        expect(engine.imports, isEmpty);
+        expect(full.live, isZero);
+      });
+
+      test('ends an adapted file with a loop a few frames shorter', () async {
+        engine.nextSnapshot = _rig(
+          lengths: {0: _bar - 4},
+          loop: _bar - 4,
+          bpm: 120,
+        );
+
+        expect(await load(timing: adaptOne), equals(const TrackImportLanded()));
+        expect(engine.imports.single.audio.frames, equals(_bar - 4));
       });
 
       test('fills only its own bars of a longer loop', () async {

@@ -401,9 +401,9 @@ changes the UI matches its boards and carries screenshots of the app. New
 animations go to the owner for approval.
 
 ```
-Part 1 native ── Part 2 repository ── Part 3 sheet ── Part 4 Adapt
-                                          ├─ Part 5 USB
-                                          └─ Part 6 clock
+Part 1 native ── Part 2 repository ── Part 4 Adapt ── Part 3 sheet
+                                                          ├─ Part 5 USB
+                                                          └─ Part 6 clock
 ```
 
 ### Part 1. Native: the Bounce install takes a decoded buffer (#2433)
