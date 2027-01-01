@@ -3412,6 +3412,8 @@ class SessionRepository {
       final wav = await WavCodec.readFloat32Format(File(path));
       return RecordedFile(
         path,
+        track: channel,
+        lane: lane,
         offset: wav.offset,
         frames: wav.frames,
         channels: wav.channels,

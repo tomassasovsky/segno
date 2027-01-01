@@ -5,10 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 
 import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
-import 'helpers/stems.dart';
 
 /// A save over an existing bundle is written beside it and swapped in, so a
 /// failure at any write leaves the previous save as it was (rule 2; Part 3

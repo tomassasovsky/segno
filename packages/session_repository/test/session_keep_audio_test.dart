@@ -4,10 +4,10 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 
 import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
-import 'helpers/stems.dart';
 
 /// [SessionRepository.saveKeepingAudio] tells what the rig still has of the
 /// bundle by the engine's image keys, never by the audio (SEG-138).

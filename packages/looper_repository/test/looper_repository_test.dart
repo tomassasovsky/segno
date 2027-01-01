@@ -7660,6 +7660,25 @@ void main() {
       expect(engine.importedLayers[(0, 0, 0)], pcm);
     });
 
+    test('loads also when the engine never gives the loops back '
+        '(SEG-288)', () async {
+      engine
+        ..nextSnapshot = clearedSnapshot()
+        ..releaseNotReadyCountdown = 100;
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+      final pcm = Float32List.fromList([1, 2, 3, 4]);
+
+      await repo.applySession(
+        SessionRig(baseLengthFrames: 4, tracks: [rigTrack(0, pcm)]),
+        clearPollInterval: Duration.zero,
+        clearPollAttempts: 3,
+      );
+
+      expect(engine.calls.where((c) => c == 'releaseLoops'), hasLength(3));
+      expect(engine.importedLayers[(0, 0, 0)], pcm);
+    });
+
     test('a recording that ends early fails the load and leaves no track '
         '(SEG-288)', () async {
       engine.nextSnapshot = clearedSnapshot();

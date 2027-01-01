@@ -13,6 +13,24 @@ import 'package:segno_engine/segno_engine.dart'
 import 'helpers/fake_audio_engine.dart';
 import 'helpers/output_peak.dart';
 
+/// A recording whose second half comes when [rest] completes.
+class _HeldRecording extends RecordedAudio {
+  new(this.samples) : super(frames: samples.length);
+
+  final Float32List samples;
+  final rest = Completer<void>();
+  bool waits = false;
+
+  @override
+  Stream<Float32List> blocks() async* {
+    final half = samples.length ~/ 2;
+    yield Float32List.sublistView(samples, 0, half);
+    waits = true;
+    await rest.future;
+    yield Float32List.sublistView(samples, half);
+  }
+}
+
 class _ImportEngine extends PumpedNativeEngine {
   bool deviceAvailable = true;
 
@@ -129,6 +147,19 @@ class _ImportEngine extends PumpedNativeEngine {
     return result;
   }
 
+  bool refuseBlocks = false;
+
+  @override
+  le.EngineResult writeLayer(
+    int channel,
+    int lane,
+    int ordinal,
+    Float32List pcm, {
+    bool heard = false,
+  }) => refuseBlocks
+      ? le.EngineResult.invalid
+      : super.writeLayer(channel, lane, ordinal, pcm, heard: heard);
+
   @override
   le.EngineResult commitSession(int baseFrames, {required int loopBeats}) {
     if (dropCommit) return le.EngineResult.ok;
@@ -154,6 +185,7 @@ SessionRig _rig({
   bool secondTrack = false,
   double amount = 1,
   double pcm = .25,
+  RecordedAudio? recording,
   Set<int> reversed = const {},
 }) => SessionRig(
   baseLengthFrames: 256,
@@ -167,7 +199,8 @@ SessionRig _rig({
           SessionRigLane(
             lane: 0,
             layers: [
-              RecordedSamples(Float32List.fromList(List.filled(256, pcm))),
+              recording ??
+                  RecordedSamples(Float32List.fromList(List.filled(256, pcm))),
             ],
             volume: 1,
             muted: false,
@@ -675,6 +708,33 @@ void main() {
         expect(repository.state.tracks[0].lengthFrames, 256);
       },
     );
+
+    test('a load that another one replaces between two blocks adds nothing to '
+        'it (SEG-288)', () async {
+      final held = _HeldRecording(Float32List.fromList(List.filled(256, .9)));
+      final first = repository.applySession(_rig(recording: held));
+      final rejected = expectLater(first, throwsStateError);
+      await _until(() => held.waits);
+      await repository.applySession(_rig(pcm: .5));
+      held.rest.complete();
+      await rejected;
+      expect(repository.state.tracks[0].lengthFrames, 256);
+      expect(engine.exportLayer(0, 0, 0), everyElement(.5));
+      expect(engine.stops, 0);
+      states.forEach(_coherent);
+    });
+
+    test('a block the engine refuses fails the load and leaves no track '
+        '(SEG-288)', () async {
+      engine.refuseBlocks = true;
+      await expectLater(repository.applySession(_rig()), throwsStateError);
+      expect(engine.staged, isTrue);
+      expect(engine.snapshot().tracks[0].lengthFrames, 0);
+      states.forEach(_coherent);
+      engine.refuseBlocks = false;
+      await repository.applySession(_rig());
+      expect(repository.state.tracks[0].lengthFrames, 256);
+    });
 
     test('a superseded commit wait never clears the replacement rig', () async {
       engine.holdCommit = true;

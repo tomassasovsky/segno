@@ -13,10 +13,6 @@ import 'package:segno_engine/src/generated/segno_engine_bindings.dart'
         LE_MAX_GAIN,
         LE_MAX_LANES;
 
-/// Drives the REAL native engine through the device-free pump: configure (no
-/// device), record a loop by pumping blocks, and read the snapshot back —
-/// the foundation the app-level sequence fuzzer builds on.
-///
 /// Gives lane 0 of track 0 its image at [ordinal] in two blocks.
 EngineResult importLayer(
   AudioEngine engine,
@@ -43,6 +39,9 @@ EngineResult importLayer(
   return EngineResult.ok;
 }
 
+/// Drives the REAL native engine through the device-free pump: configure (no
+/// device), record a loop by pumping blocks, and read the snapshot back —
+/// the foundation the app-level sequence fuzzer builds on.
 void main() {
   test(
     'atomic FX recipe crosses FFI with power channels and application identity',
@@ -721,8 +720,14 @@ void main() {
     expect(history.imageCount, 3);
 
     // Rebuild the track from the exported layers and commit.
+    expect(engine.releaseLoops(), EngineResult.invalid); // a take is there
     expect(engine.clear(), EngineResult.ok);
-    engine.pump(frames: 0);
+    var released = EngineResult.notReady;
+    for (var i = 0; i < 8 && !released.isOk; i++) {
+      engine.pump(frames: 0);
+      released = engine.releaseLoops();
+    }
+    expect(released, EngineResult.ok);
     expect(importLayer(engine, 0, l0), EngineResult.ok);
     expect(importLayer(engine, 1, l1), EngineResult.ok);
     expect(importLayer(engine, 2, l2), EngineResult.ok);

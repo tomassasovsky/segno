@@ -9,8 +9,7 @@ import 'package:segno/session/session_mapping.dart';
 import 'package:segno_engine/segno_engine.dart'
     show MockAudioEngine, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
-
-import '../helpers/stems.dart';
+import 'package:session_repository/testing.dart';
 
 /// Real bundles written by every schema's own save path (#1196), opened and
 /// applied through the app's own mapping onto a real `LooperRepository`.

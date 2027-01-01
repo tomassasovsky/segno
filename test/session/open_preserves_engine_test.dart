@@ -27,11 +27,11 @@ import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, PumpedNativeEngine;
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 import '../helpers/fake_storage_io.dart';
-import '../helpers/stems.dart';
 import '../helpers/test_log.dart';
 
 class _NamedEngine extends PumpedNativeEngine {

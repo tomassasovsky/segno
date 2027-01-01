@@ -1625,11 +1625,12 @@ abstract interface class SessionIo {
   /// the heard image (#1713) of the lane's last image, which must be whole and
   /// as long.
   ///
-  /// One image of a lane at a time, ordinals contiguous from 0, each whole
-  /// before the next; then [finalizeHistory], then [commitSession]. A clear
-  /// ends an import that is given up. Returns [EngineResult.invalid] for a
-  /// non-empty track or an out-of-range ordinal, and [EngineResult.notReady]
-  /// while a heard image of the track is in flight.
+  /// Lane 0 comes first. One image of a lane at a time, ordinals contiguous
+  /// from 0, each whole before the next; then [finalizeHistory], then
+  /// [commitSession]. A clear ends an import that is given up. Returns
+  /// [EngineResult.invalid] for a track that is not empty, also until a clear
+  /// just posted has run, and for an out-of-range ordinal, and
+  /// [EngineResult.notReady] while a heard image of the track is in flight.
   EngineResult beginLayer(
     int channel,
     int lane,
@@ -1651,8 +1652,9 @@ abstract interface class SessionIo {
 
   /// Gives back the memory of every loop, before a session is opened in its
   /// place. Returns [EngineResult.invalid] while a track holds a take or can
-  /// restore one, and [EngineResult.notReady] while the audio thread may still
-  /// read one: ask again in a moment.
+  /// restore one, also until a clear just posted has run, and
+  /// [EngineResult.notReady] while the audio thread may still read one: ask
+  /// again in a moment.
   EngineResult releaseLoops();
 
   /// Publishes a track reconstructed via [beginLayer] with its [history]

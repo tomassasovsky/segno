@@ -20,9 +20,9 @@ import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 import 'package:settings_repository/settings_repository.dart';
 
-import '../helpers/stems.dart';
 import '../helpers/test_log.dart';
 
 /// A Save that writes a rig with no audio over a session that held some

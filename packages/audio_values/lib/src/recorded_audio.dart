@@ -14,7 +14,8 @@ abstract class RecordedAudio {
   final int channels;
 
   /// Its samples from the start, in blocks of whole frames. A block is only
-  /// good until the next one is asked for.
+  /// good until the next one is asked for. The stream fails when the recording
+  /// cannot be read to its end.
   Stream<Float32List> blocks();
 }
 

@@ -3,12 +3,16 @@ import 'dart:typed_data';
 
 import 'package:audio_values/audio_values.dart' show RecordedAudio;
 import 'package:segno_engine/segno_engine.dart' show HeldImage;
+import 'package:session_repository/src/session_exception.dart';
 
-/// The 32-bit float samples of the file at [path], from byte [offset] on.
+/// The 32-bit float samples of the file at [path], from byte [offset] on: a
+/// recording of one lane of a session.
 class RecordedFile extends RecordedAudio {
   /// Creates a [RecordedFile].
   const new(
     this.path, {
+    required this.track,
+    required this.lane,
     required this.offset,
     required super.frames,
     super.channels,
@@ -17,13 +21,28 @@ class RecordedFile extends RecordedAudio {
   /// The file.
   final String path;
 
+  /// The track it belongs to.
+  final int track;
+
+  /// The lane it belongs to.
+  final int lane;
+
   /// Where its samples start.
   final int offset;
 
-  /// Throws a [FileSystemException] when the file cannot be read to the end
-  /// of the recording.
+  /// Throws a [SessionCorruptLayers] when the file cannot be read to the end of
+  /// the recording.
   @override
-  Stream<Float32List> blocks() async* {
+  Stream<Float32List> blocks() => _read().handleError(
+    (Object error) => throw SessionCorruptLayers(
+      channel: track,
+      lane: lane,
+      reason: '$error',
+    ),
+    test: (error) => error is FileSystemException,
+  );
+
+  Stream<Float32List> _read() async* {
     final block = Float32List(HeldImage.blockSamples ~/ channels * channels);
     final file = await File(path).open();
     try {

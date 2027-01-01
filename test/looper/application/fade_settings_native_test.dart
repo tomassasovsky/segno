@@ -11,9 +11,9 @@ import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 import 'package:settings_repository/settings_repository.dart';
 
-import '../../helpers/stems.dart';
 import '../../helpers/test_log.dart';
 
 void main() {

@@ -5,9 +5,9 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 
 import 'helpers/fake_session_engine.dart';
-import 'helpers/stems.dart';
 
 /// Real bundles written by each schema's own save path (#1196); see
 /// `fixtures/generators/` for the code and commit that wrote each one.

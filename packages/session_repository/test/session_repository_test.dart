@@ -22,11 +22,11 @@ import 'package:segno_engine/segno_engine.dart'
         TrackHistory;
 import 'package:session_repository/session_repository.dart';
 import 'package:session_repository/src/engine_contract.dart';
+import 'package:session_repository/testing.dart';
 import 'package:wav_codec/wav_codec.dart';
 
 import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
-import 'helpers/stems.dart';
 
 void main() {
   late Directory tempDir;
@@ -1266,6 +1266,26 @@ void main() {
         );
       });
     }
+
+    test('read refuses a layer that is stereo (SEG-288)', () async {
+      final engine = FakeSessionEngine()
+        ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
+      final dir = '${tempDir.path}/stereo';
+      await repoFor(engine).save(dir, settings: const SessionSettings());
+      File(layerPath(dir)!).writeAsBytesSync(
+        WavCodec.encodeFloat32(
+          samples: stereo(4, 1, 1),
+          sampleRate: 48000,
+          channels: 2,
+        ),
+      );
+      dropIdentities(dir);
+
+      await expectLater(
+        repoFor(FakeSessionEngine()).read(dir),
+        throwsA(isA<SessionCorruptLayers>()),
+      );
+    });
   });
 
   test('save then read round-trips a redo-side Peel marker with the kinds of '

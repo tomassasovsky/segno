@@ -8,11 +8,11 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart'
     hide AuditionStart, AuditionState, EngineResult, LooperMode, TempoSource;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 import 'package:wav_codec/wav_codec.dart';
 
 import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
-import 'helpers/stems.dart';
 
 void main() {
   late Directory root;

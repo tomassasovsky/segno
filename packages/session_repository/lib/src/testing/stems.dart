@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:session_repository/session_repository.dart';
+import 'package:audio_values/audio_values.dart' show RecordedAudio;
 
 /// The audio of an opened bundle's [stems], read from its files: empty for an
 /// image a layer does not have.

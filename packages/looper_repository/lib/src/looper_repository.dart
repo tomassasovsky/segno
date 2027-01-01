@@ -6377,8 +6377,7 @@ class LooperRepository {
     }
     requireCurrent();
     if (rig.tracks.isNotEmpty) {
-      await _releaseLoops(clearPollInterval, clearPollAttempts);
-      requireCurrent();
+      await _releaseLoops(clearPollInterval, clearPollAttempts, requireCurrent);
     }
 
     _importTracks = null;
@@ -7137,10 +7136,15 @@ class LooperRepository {
   /// before and the one being opened are never in memory together (SEG-288).
   /// The audio thread is done with them within a buffer or two; what it still
   /// holds after [attempts] stays until the engine needs it.
-  Future<void> _releaseLoops(Duration interval, int attempts) async {
+  Future<void> _releaseLoops(
+    Duration interval,
+    int attempts,
+    void Function() requireCurrent,
+  ) async {
     for (var attempt = 0; attempt < attempts; attempt++) {
       if (_engine.releaseLoops() != engine.EngineResult.notReady) return;
       await Future<void>.delayed(interval);
+      requireCurrent();
     }
   }
 

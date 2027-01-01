@@ -42,10 +42,10 @@ import 'package:segno_engine/segno_engine.dart'
     show EngineSnapshot, LaneSnapshot, TrackSnapshot;
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/fake_audio_engine.dart';
-import '../helpers/stems.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -1390,7 +1390,7 @@ void main() {
       expect(loopFx.slotId, isNull);
     });
 
-    test('maps every lane that has decoded audio', () async {
+    test('maps every lane that has a recording', () async {
       final l0 = Float32List.fromList([1, 1, 1, 1]);
       final l1 = Float32List.fromList([2, 2, 2, 2]);
       final bundle = (
@@ -1589,7 +1589,7 @@ void main() {
             ],
           ),
         ]),
-        // Lane 1 has no decoded audio.
+        // Lane 1 has no recording.
         heardStems: const <(int, int), List<RecordedAudio>>{},
         laneStems: <(int, int), List<RecordedAudio>>{
           (0, 0): [RecordedSamples(l0)],
@@ -1622,7 +1622,7 @@ void main() {
             lanes: [lane(0, 'track1_lane0_L0.wav')],
           ),
         ]),
-        // Only track 0's audio decoded.
+        // Only track 0 has recordings.
         heardStems: const <(int, int), List<RecordedAudio>>{},
         laneStems: <(int, int), List<RecordedAudio>>{
           (0, 0): [
