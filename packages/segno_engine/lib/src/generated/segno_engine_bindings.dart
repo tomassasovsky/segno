@@ -1405,6 +1405,38 @@ external int le_engine_import_anchor(
   int anchor_lap,
 );
 
+/// Stages the image at `ordinal` (which becomes the pool slot index) of track
+/// `channel`'s lane `lane`, `frames` frames long, into an EMPTY track, and takes
+/// its memory. le_engine_import_write then hands it its audio, block by block, so
+/// a recording goes from its file into the loop without a copy of it in memory.
+/// With `heard` nonzero it begins the heard image (#1713) of the clean image
+/// begun last on the lane, which must be whole and as long.
+///
+/// One image of a lane at a time, ordinals contiguous from 0, each whole before
+/// the next; then le_engine_finalize_history, which refuses a track with an image
+/// that is not, and le_engine_commit_session. A lane >= the active count is
+/// activated. An import that is given up is ended by a Clear of the track.
+/// Returns LE_OK, LE_ERR_NOT_READY while a heard image of the track is in flight,
+/// or LE_ERR_INVALID as le_engine_import_layer. Control thread.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+  )
+>()
+external int le_engine_import_begin(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int lane,
+  int ordinal,
+  int heard,
+  int frames,
+);
+
 /// Loads `frames` mono frames into track `channel`'s lane `lane` at image
 /// `ordinal` (which becomes the pool slot index), staging a reconstruction into
 /// an EMPTY track. Call once per (lane, ordinal) — ordinals contiguous from 0 —
@@ -1518,6 +1550,31 @@ external int le_engine_import_track_lane(
   ffi.Pointer<le_engine> engine,
   int channel,
   int lane,
+  ffi.Pointer<ffi.Float> pcm,
+  int frames,
+);
+
+/// The next `frames` frames of the image le_engine_import_begin staged last on
+/// the lane: mono, or interleaved stereo for its `heard` image. LE_ERR_INVALID
+/// for another image, for more than it still waits for, or once the track was
+/// cleared. Control thread.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_import_write(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int lane,
+  int ordinal,
+  int heard,
   ffi.Pointer<ffi.Float> pcm,
   int frames,
 );
@@ -1954,6 +2011,14 @@ external int le_engine_redo_reclears(
   ffi.Pointer<le_engine> engine,
   int channel,
 );
+
+/// Gives back the memory of every loop, before a session is opened in its place:
+/// the takes nothing can bring back and the buffers their steps left.
+/// LE_ERR_INVALID while a track holds a take or can restore one, and
+/// LE_ERR_NOT_READY while the callback may still read a buffer: ask again in a
+/// moment. Control thread.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
+external int le_engine_release_loops(ffi.Pointer<le_engine> engine);
 
 /// Starts the job: re-measures and posts LE_CMD_RENDER_FREEZE. Returns LE_OK
 /// with *job set, any measure refusal, LE_ERR_ALREADY_RUNNING while a job
