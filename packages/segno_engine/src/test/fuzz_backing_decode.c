@@ -262,6 +262,10 @@ int main(void) {
   const char* seed_env = getenv("SEGNO_FUZZ_SEED");
   if (seed_env != NULL) g_seed ^= (uint32_t)strtoul(seed_env, NULL, 10) * 2654435761u;
   if (g_seed == 0) g_seed = 1;
+  /* First of all, since a crash ends the run. */
+  printf("fuzz_backing_decode: SEGNO_FUZZ_SEED=%s SEGNO_FUZZ_ITERATIONS=%d\n",
+         seed_env != NULL ? seed_env : "", iterations);
+  fflush(stdout);
   signal(SIGALRM, on_alarm);
   static const uint32_t extremes[] = {
       0u,          1u,          2u,          3u,      0x7FFFFFFFu, 0x80000000u,

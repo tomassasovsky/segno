@@ -1,0 +1,132 @@
+name: nightly-fuzz
+
+# Runs the two fuzzers with seeds no run had before (SEG-338). The pull
+# request checks keep their fixed seeds, so their result never depends on
+# luck.
+#
+#   - control: random presses on every surface, over the real engine
+#     (test/fuzz/control_sequence_fuzz_test.dart). A failure prints its seed
+#     and the shortest list of presses that still fails; that list goes into
+#     the same file as a test of its own.
+#   - decoder: damaged audio files (src/test/fuzz_backing_decode.c) under the
+#     address and undefined behaviour sanitizers. A failure prints its seed.
+#
+# A failure opens one GitHub issue, or adds to the one that is open. Like any
+# other, it is moved to Jira (docs/TRACKING.md).
+#
+# To run one seed again, start the workflow by hand with that number. A pull
+# request that changes this file runs it too, and opens no issue.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  pull_request:
+    paths:
+      - .github/workflows/nightly-fuzz.yaml
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: The seed to run again (empty takes a new one)
+        required: false
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+permissions:
+  contents: read
+
+# Restore caches, never save them (see main.yaml).
+cache-mode: read
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    outputs:
+      seed: ${{ steps.pick.outputs.seed }}
+    steps:
+      - name: Pick the seed
+        id: pick
+        env:
+          ASKED: ${{ inputs.seed }}
+        run: |
+          seed="${ASKED:-$((GITHUB_RUN_ID % 1000000000))}"
+          case "$seed" in
+            "" | *[!0-9]*) echo "The seed is a number, not '$seed'" >&2; exit 1 ;;
+          esac
+          echo "seed=$seed" >> "$GITHUB_OUTPUT"
+          echo "Seed: $seed" >> "$GITHUB_STEP_SUMMARY"
+
+  control:
+    needs: seed
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.x"
+          channel: stable
+          cache: true
+      - name: Install the ALSA headers
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev
+      - run: flutter pub get
+      - name: Random presses
+        env:
+          SEED: ${{ needs.seed.outputs.seed }}
+        # One test runs all the sequences, so it has no time limit of its own.
+        run: >
+          flutter test test/fuzz/control_sequence_fuzz_test.dart
+          --timeout none
+          --dart-define=SEGNO_FUZZ_BASE="$SEED"
+          --dart-define=SEGNO_FUZZ_SEEDS=1500
+
+  decoder:
+    needs: seed
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the ALSA headers
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev
+      - name: Damaged audio files
+        env:
+          SEGNO_FUZZ_SEED: ${{ needs.seed.outputs.seed }}
+        run: >
+          EXTRA_CFLAGS="-fsanitize=address -fno-omit-frame-pointer -g"
+          FUZZ_CFLAGS="-fsanitize=undefined -fno-sanitize-recover=undefined"
+          SEGNO_FUZZ_ITERATIONS=300000
+          SEGNO_TEST_TIMEOUT=2700
+          NATIVE_TESTS_ONLY=fuzz
+          bash packages/segno_engine/src/test/run_native_tests.sh
+
+  report:
+    needs: [seed, control, decoder]
+    if: >-
+      ${{ always() && github.event_name != 'pull_request' &&
+      (needs.control.result == 'failure' || needs.decoder.result == 'failure') }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open the issue, or add to it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The nightly fuzz run failed
+          BODY: |
+            Seed `${{ needs.seed.outputs.seed }}`, commit ${{ github.sha }}.
+
+            - Random presses: ${{ needs.control.result }}
+            - Damaged audio files: ${{ needs.decoder.result }}
+
+            The log has what failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            To run it again, start the `nightly-fuzz` workflow with this seed.
+        run: |
+          open="$(gh issue list --state open --search "in:title \"$TITLE\"" \
+            --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
