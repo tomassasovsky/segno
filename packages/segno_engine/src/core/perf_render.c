@@ -422,7 +422,7 @@ typedef struct le_pr_manifest {
   const le_json_value* spec;
   int spec_unmuted;           /* nothing of the track is muted */
   int spec_centred;           /* no lane of it is panned */
-  const _Atomic int* running; /* a remake's: 0 also ends its loading */
+  const _Atomic int* running; /* 0 also ends the loading */
 } le_pr_manifest;
 
 /* Whether `arm` is an arm snapshot as the builds before capture destinations
@@ -3930,8 +3930,9 @@ void le_perf_render_force_dry_write_failure_for_test(int32_t channel) {
                         memory_order_relaxed);
 }
 
-/* Test-only: while set, the render worker waits after each block (a cancel
- * still ends it), so a test acts on a render known to be mid-way.
+/* Test-only: the render worker waits after each block while this is 1, and
+ * before it seals a stem while it is 2 (a cancel still ends it), so a test
+ * acts on a render known to be there.
  * g_pr_held_for_test reads 1 once a worker is waiting. */
 static _Atomic int g_pr_hold_for_test = 0;
 static _Atomic int g_pr_held_for_test = 0;
@@ -4657,14 +4658,26 @@ static int32_t le_pr_replace_moves(const le_json_value* moves,
   return LE_OK;
 }
 
-/* Notes that [frames] of [r]'s file can be read. */
-static void le_pr_remake_progress(le_perf_render* r, uint64_t frames) {
-  atomic_store_explicit(&r->frames, frames, memory_order_release);
-  while (atomic_load_explicit(&g_pr_hold_for_test, memory_order_acquire) &&
-         atomic_load_explicit(&r->running, memory_order_acquire)) {
+static int le_pr_cancelled(le_perf_render* r) {
+  return !atomic_load_explicit(&r->running, memory_order_acquire);
+}
+
+/* Whether [r] was cancelled; waits here first while a test holds it [at]
+ * (1 or 2: le_perf_render_hold_for_test). */
+static int le_pr_stopped(le_perf_render* r, int at) {
+  while (atomic_load_explicit(&g_pr_hold_for_test, memory_order_acquire) ==
+             at &&
+         !le_pr_cancelled(r)) {
     atomic_store_explicit(&g_pr_held_for_test, 1, memory_order_release);
     le_pr_sleep_ms(1);
   }
+  return le_pr_cancelled(r);
+}
+
+/* Notes that [frames] of [r]'s file can be read. */
+static void le_pr_remake_progress(le_perf_render* r, uint64_t frames) {
+  atomic_store_explicit(&r->frames, frames, memory_order_release);
+  (void)le_pr_stopped(r, 1);
 }
 
 /* Renders the track into r->out, its lanes in [lanes] and its own chain in
@@ -5102,8 +5115,13 @@ static void le_pr_worker_main(void* arg) {
     const le_pr_stem_index earlier = le_pr_read_stem_index(r->capture_dir);
     const int same = earlier.renderer == LE_PR_RENDERER;
     const int kept = same && earlier.partial;
+    /* A cancel joins this thread, on the one that draws the screen: nothing
+     * more is loaded, and no further stem is sealed. */
+    manifest.running = &r->running;
     for (int i = 0, k = 0; i < channel_count; ++i) {
+      if (le_pr_cancelled(r)) break;
       for (int32_t l = 0; l < lane_counts[i]; ++l, ++k) {
+        if (le_pr_cancelled(r)) break;
         le_pr_channel_open(&runs[k], r->capture_dir, dry_dir, wet_dir,
                            &manifest, log, log_count, channels[i], l, kept);
       }
@@ -5149,7 +5167,7 @@ static void le_pr_worker_main(void* arg) {
                        keep_master);
     }
 
-    int cancelled = 0;
+    int cancelled = le_pr_cancelled(r);
     for (uint64_t f0 = 0; f0 < total;) {
       if (!atomic_load_explicit(&r->running, memory_order_acquire)) {
         cancelled = 1;
@@ -5199,30 +5217,29 @@ static void le_pr_worker_main(void* arg) {
       f0 += (uint64_t)n;
       atomic_store_explicit(&r->progress_pct, (int)(f0 * 100 / total),
                             memory_order_relaxed);
-      /* Test-only: stop between blocks while a test holds the render. */
-      while (atomic_load_explicit(&g_pr_hold_for_test, memory_order_acquire) &&
-             atomic_load_explicit(&r->running, memory_order_acquire)) {
-        atomic_store_explicit(&g_pr_held_for_test, 1, memory_order_release);
-        le_pr_sleep_ms(1);
-      }
+      (void)le_pr_stopped(r, 1);
     }
 
+    for (int i = 0, k = 0; i < run_count && !cancelled; ++i) {
+      cancelled = le_pr_stopped(r, 2);
+      if (cancelled) break;
+      le_pr_channel_run* c = &runs[i];
+      while (channels[k] != c->channel) ++k; /* its track's place */
+      le_pr_channel_seal(c);
+      if (!c->ok && !c->gone) le_pr_stem_drop(&master_file);
+      heard[k].gone |= c->gone;
+      le_pr_stem_find(&c->dry_file, c->dry_path, &manifest, 1, same);
+      le_pr_stem_find(&c->wet_file, c->wet_path, &manifest, 1, same);
+    }
+    for (int i = 0; i < channel_count && !cancelled; ++i) {
+      cancelled = le_pr_stopped(r, 2);
+      le_pr_heard_run* h = &heard[i];
+      if (cancelled || !h->wanted) continue;
+      if (h->file.open && !le_pr_stem_seal(&h->file)) h->ok = 0;
+      le_pr_stem_find(&h->file, h->path, &manifest, 2, same);
+    }
+    if (!cancelled) cancelled = le_pr_stopped(r, 2);
     if (!cancelled) {
-      for (int i = 0, k = 0; i < run_count; ++i) {
-        le_pr_channel_run* c = &runs[i];
-        while (channels[k] != c->channel) ++k; /* its track's place */
-        le_pr_channel_seal(c);
-        if (!c->ok && !c->gone) le_pr_stem_drop(&master_file);
-        heard[k].gone |= c->gone;
-        le_pr_stem_find(&c->dry_file, c->dry_path, &manifest, 1, same);
-        le_pr_stem_find(&c->wet_file, c->wet_path, &manifest, 1, same);
-      }
-      for (int i = 0; i < channel_count; ++i) {
-        le_pr_heard_run* h = &heard[i];
-        if (!h->wanted) continue;
-        if (h->file.open && !le_pr_stem_seal(&h->file)) h->ok = 0;
-        le_pr_stem_find(&h->file, h->path, &manifest, 2, same);
-      }
       le_pr_stem_seal(&master_file);
       if (manifest.rebuilds_master) {
         le_pr_stem_find(&master_file, master_path, &manifest, master_channels,
@@ -5268,7 +5285,8 @@ static void le_pr_worker_main(void* arg) {
                                 memory_order_release);
       }
     }
-    /* Cancelled, or the master failed: nothing partial stays on disk. */
+    /* Cancelled, or the master failed: nothing partial stays on disk. Stems
+     * sealed before a cancel are whole, and no index names them yet. */
     le_pr_stem_drop(&master_file);
     le_pr_master_close(master);
     for (int i = 0; i < run_count; ++i) le_pr_channel_close(&runs[i]);

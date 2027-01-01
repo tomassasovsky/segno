@@ -4551,8 +4551,8 @@ void main() {
       Directory(dir).createSync(recursive: true);
     });
 
-    void writeIndex([String index = '{"lanes":[]}']) => (File(
-      '$dir/stems/stems.json',
+    void writeIndex([String index = '{"lanes":[]}', String? of]) => (File(
+      '${of ?? dir}/stems/stems.json',
     )..createSync(recursive: true)).writeAsStringSync(index);
 
     test('a take that lost a stem to a full drive still needs its render, '
@@ -4772,6 +4772,40 @@ void main() {
           engine.renderProgress = PerformanceRenderProgress.empty;
           await Future<void>.delayed(const Duration(milliseconds: 500));
           expect(engine.lastRenderCaptureDir, dir);
+        });
+
+        for (final held in [false, true]) {
+          test('gives way to a render that is asked for'
+              '${held ? ' while a session opens' : ''}', () async {
+            await retrying();
+            final other = '${tempDir.path}/exports/perf-other';
+            Directory(other).createSync(recursive: true);
+            final cancelled = engine.renderCancelCalls;
+
+            if (held) owing.holdRender();
+            unawaited(owing.renderStems(other, poll: Duration.zero));
+            expect(engine.renderCancelCalls, cancelled + 1);
+            expect(owing.renderingTake, other);
+            if (held) owing.resumeRender();
+            expect(engine.lastRenderCaptureDir, other);
+            expect(owing.armBusy, PerformanceArmBusy.rendering);
+
+            writeIndex('{"lanes":[]}', other);
+            engine.renderProgress = PerformanceRenderProgress.empty;
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+            expect(engine.lastRenderCaptureDir, dir);
+          });
+        }
+
+        test('keeps a render that is waited for from a new take when two '
+            'sessions open during it', () async {
+          unawaited(owing.renderStems(dir, poll: Duration.zero));
+          for (var i = 0; i < 2; i++) {
+            owing
+              ..holdRender()
+              ..resumeRender();
+          }
+          expect(owing.armBusy, PerformanceArmBusy.rendering);
         });
 
         test('keeps its first render from a new take', () async {

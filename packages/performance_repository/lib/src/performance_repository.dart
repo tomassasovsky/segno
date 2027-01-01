@@ -531,7 +531,7 @@ class PerformanceRepository {
   final Set<String> _owed = {};
 
   /// Whether the render that runs is a later try for an owed take. It gives way
-  /// to a new take, which the player asks for, and is tried again after it.
+  /// to a new take and to any other render, and is tried again after them.
   bool _retrying = false;
 
   /// Stops the render that runs, if one does, and the work on finished takes,
@@ -545,14 +545,12 @@ class PerformanceRepository {
     _interruptTakeWork();
     if (progress.done) return;
     _engine.renderCancel();
-    _retrying = false;
     _renderHeldAt = progress.progressPercent;
   }
 
   /// Ends [holdRender]. Begins what it stopped again, until the take has its
   /// stems: with the session open there may still be too little memory for
-  /// them.
-  /// Nothing is begun when the render had ended before it could be stopped.
+  /// them. Nothing is begun when the render had ended before it was stopped.
   void resumeRender() {
     if (!_held) return;
     _held = false;
@@ -560,10 +558,18 @@ class PerformanceRepository {
     final waits = _renderHeldAt != null;
     _renderHeldAt = null;
     if (waits && dir != null && !stemsRendered(dir)) {
-      _retrying = _beginRender(dir) && _owed.contains(dir);
+      final retried = _retrying;
+      _retrying = false;
+      _retrying = _beginRender(dir) && retried;
       _owe(dir);
     }
     _wakeTakeWork();
+  }
+
+  void _stopRetry() {
+    if (!_retrying) return;
+    _retrying = false;
+    _engine.renderCancel();
   }
 
   void _owe(String dir) {
@@ -726,10 +732,7 @@ class PerformanceRepository {
     if (busy != null) return _refuseArm(PerformanceArmBusyRefusal(busy));
     _armInFlight = true;
     _interruptTakeWork();
-    if (_retrying) {
-      _engine.renderCancel();
-      _retrying = false;
-    }
+    _stopRetry();
     final finished = Completer<void>();
     _armFinished = finished;
     try {
@@ -2948,13 +2951,15 @@ class PerformanceRepository {
   /// its manifest does not read.
   bool _beginRender(String dir) {
     if (_held) {
-      if (_renderHeldAt != null) return false;
+      if (_renderHeldAt != null && !_retrying) return false;
       _renderHeldAt = 0;
+      _retrying = false;
       _renderDir = dir;
       return true;
     }
+    // A later try for another take gives way to a render that was asked for.
+    _stopRetry();
     if (!_engine.renderBegin(dir).isOk) return false;
-    _retrying = false;
     _renderDir = dir;
     _interruptTakeWork();
     unawaited(_watchRender());

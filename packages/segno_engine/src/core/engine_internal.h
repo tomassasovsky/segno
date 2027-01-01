@@ -506,8 +506,9 @@ int le_fs_synced_for_test(const char* path);
  * Not part of the FFI surface. */
 void le_perf_render_force_dry_write_failure_for_test(int32_t channel);
 
-/* Holds the offline render worker between blocks while `hold` is 1 (a cancel
- * still ends it), so a test can act on a render known to be mid-way;
+/* Holds the offline render worker between blocks while `hold` is 1, and before
+ * it seals a stem while it is 2 (a cancel still ends it), so a test can act on
+ * a render known to be there;
  * le_perf_render_held_for_test reads 1 once a worker waits. Process-global;
  * a test must release it (pass 0). Not part of the FFI surface. */
 void le_perf_render_hold_for_test(int hold);
