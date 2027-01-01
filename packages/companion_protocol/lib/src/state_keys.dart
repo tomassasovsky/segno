@@ -23,6 +23,9 @@ abstract final class StateKeys {
   /// The key of a `TakesInfo`.
   static const String takes = 'takes';
 
+  /// The key of a `RoutingInfo`.
+  static const String routing = 'routing';
+
   /// What the key of every [board] starts with.
   static const String boardPrefix = 'board/';
 
