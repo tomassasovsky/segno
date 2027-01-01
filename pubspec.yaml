@@ -62,6 +62,7 @@ dependencies:
     path: packages/pedal_repository
   performance_repository:
     path: packages/performance_repository
+  qr: ^4.0.1
   readout_repository:
     path: packages/readout_repository
   routing_graph:
