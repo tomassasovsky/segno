@@ -1,4 +1,5 @@
 import 'package:companion/l10n/l10n.dart';
+import 'package:companion/outputs/outputs.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion/sounds/dialogs/pick_sound_dialog.dart';
 import 'package:companion/sounds/dialogs/show_sounds_dialog.dart';
@@ -10,6 +11,9 @@ import 'package:material_ui/material_ui.dart';
 /// Whose board shows and what sound it has, with what silences the input or
 /// its pedals.
 class const SoundsHeader({super.key}) extends StatelessWidget {
+  /// Up to this width the words need the room of the pictures.
+  static const double _iconWidth = 1290;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -82,6 +86,10 @@ class const SoundsHeader({super.key}) extends StatelessWidget {
                 on: areOff,
                 onPressed: cubit.switchEffects,
               ),
+            // On a phone there is only room for the way to the outputs of this
+            // one, under the speaker.
+            if (isWide)
+              OutputsButton(hasIcon: MediaQuery.widthOf(context) > _iconWidth),
           ],
         ),
       ],

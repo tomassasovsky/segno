@@ -1,4 +1,5 @@
 import 'package:companion/app/app.dart';
+import 'package:companion/outputs/outputs.dart';
 import 'package:companion/sounds/cubit/levels_cubit.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion/sounds/view/sounds_page.dart';
@@ -51,6 +52,10 @@ extension PumpSounds on WidgetTester {
           BlocProvider(
             create: (context) =>
                 LevelsCubit(console: context.read<ConsoleRepository>()),
+          ),
+          BlocProvider(
+            create: (context) =>
+                OutputsCubit(console: context.read<ConsoleRepository>()),
           ),
         ],
         child: view,

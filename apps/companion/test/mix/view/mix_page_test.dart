@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:companion/common/small_pedals.dart';
 import 'package:companion/mix/mix.dart';
 import 'package:companion/mix/view/track_strip.dart';
+import 'package:companion/outputs/outputs.dart';
 import 'package:companion/playing/playing.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -18,6 +19,7 @@ import 'package:pedal_art/pedal_art.dart';
 
 import '../../connect/test_console.dart';
 import '../../helpers/helpers.dart';
+import '../../outputs/routing.dart';
 import '../../playing/playing_songs.dart';
 import '../mix_console.dart';
 
@@ -91,7 +93,8 @@ void main() {
         ..rig()
         ..transport()
         ..sessions(drawnSessions, current: 's1')
-        ..nameInputs({0: 'Vocal mic', 1: 'Guitar'});
+        ..nameInputs({0: 'Vocal mic', 1: 'Guitar'})
+        ..route();
       for (var channel = 0; channel < 8; channel++) {
         console.mixTrack(channel);
       }
@@ -158,6 +161,28 @@ void main() {
       expect(find.byType(PanSlider), findsNothing);
       expect(tester.getTopLeft(strip(1)).dx, tester.getTopLeft(strip(0)).dx);
     });
+
+    for (final (name, size) in const [('tablet', _tablet), ('phone', _phone)]) {
+      testWidgets('leads to the table of the outputs on a $name', (
+        tester,
+      ) async {
+        await pumpPage(tester, size: size);
+        await tester.tap(find.byType(OutputsButton));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(OutputsTableDialog), findsOneWidget);
+
+        // Its interface is gone, and the outputs with it.
+        console.route(outputs: const []);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(OutputsTableDialog), findsNothing);
+        expect(
+          tester.getTopLeft(strip(0)).dy,
+          lessThan(tester.getTopLeft(find.byType(MixView)).dy + 20),
+        );
+      });
+    }
 
     testWidgets('lets the rows scroll where they would get too low', (
       tester,
