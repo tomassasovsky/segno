@@ -6,8 +6,6 @@ import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/companion/application/command_answers.dart';
 import 'package:segno/companion/application/waiting_edits.dart';
 import 'package:segno/looper/application/backing_settings.dart';
-import 'package:segno/looper/application/settings_owner.dart';
-import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/sound_rig.dart';
 
 /// How each output, the backing track and the click sound, for the companion
@@ -115,40 +113,28 @@ class OutputMixArea extends BridgeArea {
   );
 
   /// Sets how loud the backing track is.
-  Future<CommandAnswer> setBackingLevel(SetBackingLevel command) => _set(
+  Future<CommandAnswer> setBackingLevel(SetBackingLevel command) => editSetting(
     _backing.mixOwner,
+    fxPersistence: _fxPersistence,
     refusal: refusalOutside(command.gain, to: _loudestBacking),
     write: () => _backing.setLevel(command.gain),
   );
 
   /// Sets the balance of the backing track.
-  Future<CommandAnswer> setBackingPan(SetBackingPan command) => _set(
+  Future<CommandAnswer> setBackingPan(SetBackingPan command) => editSetting(
     _backing.mixOwner,
+    fxPersistence: _fxPersistence,
     refusal: refusalOutside(command.pan, from: -1),
     write: () => _backing.setPan(command.pan),
   );
 
   /// Sets where the click is between left and right.
-  Future<CommandAnswer> setClickPan(SetClickPan command) => _set(
+  Future<CommandAnswer> setClickPan(SetClickPan command) => editSetting(
     _backing.clickPanOwner,
+    fxPersistence: _fxPersistence,
     refusal: refusalOutside(command.pan, from: -1),
     write: () => _backing.setClickPan(command.pan),
   );
-
-  Future<CommandAnswer> _set(
-    SettingsOwner<Object, Object?> owner, {
-    required CommandReason? refusal,
-    required Future<SettingOutcome> Function() write,
-  }) async {
-    final refused =
-        refusal ??
-        (_fxPersistence.sessionTransitionActive
-            ? CommandReason.sessionBusy
-            : refusalOfSetting(owner));
-    return refused == null
-        ? answerOfSetting(await write())
-        : CommandAnswer.refused(refused);
-  }
 
   @override
   Future<void> close() => _edits.close();

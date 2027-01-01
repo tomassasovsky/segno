@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 
 import '../helpers/companion_rig.dart';
 
@@ -93,6 +94,39 @@ void main() {
         expect(rig.notices, isEmpty);
       });
     }
+
+    test('is not changed while a session loads', () async {
+      final rig = await CompanionRig.boot();
+      final before = (rig.output(0), rig.backing, rig.clickPan);
+      rig.runtime.fxPersistence.reserveSessionLoad();
+      addTearDown(rig.runtime.fxPersistence.cancelSessionLoad);
+
+      for (final command in const <Command>[
+        SetOutputLevel(output: 0, gain: .5),
+        SetBackingLevel(.5),
+        SetBackingPan(.5),
+        SetClickPan(.5),
+      ]) {
+        expect(
+          await rig.run(command),
+          _refused(CommandReason.sessionBusy),
+          reason: command.kind,
+        );
+      }
+      expect((rig.output(0), rig.backing, rig.clickPan), before);
+    });
+
+    test('leaves a backing mix alone that the console cannot read', () async {
+      final rig = await CompanionRig.boot(
+        store: FakeKeyValueStore()..values['backing.mix'] = 1,
+      );
+
+      expect(
+        await rig.run(const SetBackingLevel(.5)),
+        _refused(CommandReason.notReady),
+      );
+      expect(rig.store.values['backing.mix'], 1);
+    });
 
     test('waits for a controller, and takes the last value then', () async {
       final rig = await CompanionRig.boot();

@@ -1,5 +1,6 @@
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
@@ -83,3 +84,25 @@ CommandReason? refusalOfSetting(SettingsOwner<Object, Object?> owner) =>
     : owner.initialized
     ? CommandReason.notSaved
     : CommandReason.notReady;
+
+/// [refusalOfSetting], and while a session loads, which brings its own value.
+CommandReason? refusalOfSettingNow(
+  SettingsOwner<Object, Object?> owner, {
+  required FxChainPersistence fxPersistence,
+}) => fxPersistence.sessionTransitionActive
+    ? CommandReason.sessionBusy
+    : refusalOfSetting(owner);
+
+/// Runs [write], an edit of [owner], unless something speaks against it.
+Future<CommandAnswer> editSetting(
+  SettingsOwner<Object, Object?> owner, {
+  required FxChainPersistence fxPersistence,
+  required Future<SettingOutcome> Function() write,
+  CommandReason? refusal,
+}) async {
+  final refused =
+      refusal ?? refusalOfSettingNow(owner, fxPersistence: fxPersistence);
+  return refused == null
+      ? answerOfSetting(await write())
+      : CommandAnswer.refused(refused);
+}
