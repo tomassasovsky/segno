@@ -1076,6 +1076,49 @@ static void test_a_sound_and_the_laps_alone(void) {
   }
 }
 
+/* Undo of a take that still records leaves its lap ahead with nobody: the track is
+ * EMPTY, so the lap comes back (SEG-343). */
+static void test_cancelled_take_gives_its_lap_back(void) {
+  printf("test_cancelled_take_gives_its_lap_back\n");
+  le_engine* e = ask_rig(0);
+  le_track* t = &e->tracks[2];
+  CHECK(le_engine_set_rec_dub(e, 1) == LE_OK);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  mem_rig_run(e, .1f, ASK_LEN, NULL);
+  CHECK(t->outstanding_count == 1);
+  CHECK(le_engine_undo(e, 2) == LE_OK);
+  mem_rig_run(e, 0.0f, 8192, NULL);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_EMPTY);
+  CHECK(t->outstanding_count == 0);
+  mem_rig_close(e);
+}
+
+/* The laps of an overdub that waits for the loop's top are no room for a sound:
+ * the overdub keeps them (SEG-343). */
+static void test_a_sound_beside_a_waiting_overdub(void) {
+  printf("test_a_sound_beside_a_waiting_overdub\n");
+  le_engine* e = mem_rig(MEM_PLENTY, 4 * ASK_LEN, 0);
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, .1f, 16384, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 4096, NULL);
+  CHECK(timing_gate(e, 1) == LE_OK);
+  mem_rig_run(e, 0.0f, 256, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 256, NULL);
+  CHECK(load_i32(&t->a_pending) && t->outstanding_count == 2);
+  le_test_mem_available_hook = snd_avail;
+  le_test_mem_sounds = 0;
+  ask_full(e);
+  g_mem_budget -= le_mem_free(e); /* nothing is free */
+  CHECK(snd_small(e, 0) == LE_ERR_CAPACITY);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(load_i32(&t->a_pending));
+  CHECK(le_mem_free(e) >= -MEM_MB / 16);
+  snd_close(e);
+}
+
 /* With the memory full of loops alone, each lap of an overdub is an Undo step:
  * the laps lie in the room for the sounds (SEG-343). */
 static void test_laps_in_the_room_for_sounds(void) {
@@ -1127,5 +1170,7 @@ static void run_memory_sound_tests(void) {
   test_reopen_with_a_parked_lap();
   test_undone_take_gives_its_lap_ahead_back();
   test_a_sound_and_the_laps_alone();
+  test_cancelled_take_gives_its_lap_back();
+  test_a_sound_beside_a_waiting_overdub();
   test_laps_in_the_room_for_sounds();
 }
