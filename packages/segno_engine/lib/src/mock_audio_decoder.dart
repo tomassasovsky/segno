@@ -67,6 +67,8 @@ class MockAudioDecoder implements AudioDecoder {
     required int sampleRate,
     int startFrame = 0,
     int maxFrames = 0,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
   }) async {
     requests.add(path);
     final file = _file(path);
@@ -87,6 +89,7 @@ class MockAudioDecoder implements AudioDecoder {
       frames = maxFrames;
       truncated = true;
     }
+    _watch(cancelled, onProgress);
     decoded++;
     return DecodedAudio(
       frames: frames,
@@ -102,10 +105,16 @@ class MockAudioDecoder implements AudioDecoder {
   }
 
   @override
-  Future<DecodedAudio> adapt(DecodedAudio audio, {required int frames}) async {
+  Future<DecodedAudio> adapt(
+    DecodedAudio audio, {
+    required int frames,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
+  }) async {
     if (!audio.isOwned || frames <= 0) {
       throw const EngineException(EngineResult.invalid, 'adapt');
     }
+    _watch(cancelled, onProgress);
     decoded++;
     return DecodedAudio(
       frames: frames,
@@ -130,6 +139,16 @@ class MockAudioDecoder implements AudioDecoder {
       ),
       peaks: _rampPeaks(file.sourceFrames, buckets),
     );
+  }
+
+  /// Half way, then done, unless it is cancelled there.
+  static void _watch(
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
+  ) {
+    onProgress?.call(0.5);
+    if (cancelled?.call() ?? false) throw const AudioLoadCancelled();
+    onProgress?.call(1);
   }
 
   MockAudioFile _file(String path) {

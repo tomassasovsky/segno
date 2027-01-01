@@ -3713,6 +3713,26 @@ LE_EXPORT int32_t le_backing_decode_file(const char* path, int32_t sample_rate,
                                          le_backing_buffer** out,
                                          le_backing_decode_info* info);
 
+/* How far a decode or a stretch is, and the way to stop it, for the thread that
+ * waits for it (SEG-225: an import shows its progress and has a Cancel). One
+ * job watches one call at a time. */
+typedef struct le_load_job le_load_job;
+LE_EXPORT le_load_job* le_load_job_create(void);
+/* Frees [job], which no call may still watch. NULL is a no-op. */
+LE_EXPORT void le_load_job_free(le_load_job* job);
+/* The share done of the call that watches [job], 0 to 1. Any thread. */
+LE_EXPORT float le_load_job_fraction(const le_load_job* job);
+/* Stops the call that watches [job], and each one begun later, at its next
+ * chunk: it returns LE_ERR_NOT_READY and no buffer. Any thread. */
+LE_EXPORT void le_load_job_cancel(le_load_job* job);
+
+/* le_backing_decode_file that [job] (may be NULL) watches. The samples are the
+ * same. */
+LE_EXPORT int32_t le_backing_decode_watched(
+    const char* path, int32_t sample_rate, int64_t start_frame,
+    int32_t max_frames, le_load_job* job, le_backing_buffer** out,
+    le_backing_decode_info* info);
+
 /* Decodes all of [path] in small chunks, retaining no PCM, to prove it plays
  * and to measure it: fills [info] and [buckets] per-bucket absolute peaks
  * (max of both sides; buckets may be 0). The same refusals as a whole-file
@@ -3724,13 +3744,14 @@ LE_EXPORT int32_t le_backing_probe_file(const char* path,
 
 /* Stretches [in] to exactly [frames] frames in a new buffer, its pitch
  * unchanged (SEG-225: a file made to fit the loop's tempo). [in] stays the
- * caller's. Any thread but the audio thread; no engine handle.
+ * caller's, and [job] (may be NULL) watches it. Any thread but the audio
+ * thread; no engine handle.
  *
  * LE_ERR_INVALID on NULL, an empty buffer, or a length more than 16 times
  * longer or shorter. LE_ERR_CAPACITY when the copies it works on would leave
  * less memory free than a whole-file decode has to, or an allocation fails. */
 LE_EXPORT int32_t le_backing_buffer_adapt(const le_backing_buffer* in,
-                                          int32_t frames,
+                                          int32_t frames, le_load_job* job,
                                           le_backing_buffer** out);
 
 /* The buffer's interleaved stereo float32 samples (frames x 2), for a

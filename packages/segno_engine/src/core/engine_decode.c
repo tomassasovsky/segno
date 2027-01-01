@@ -31,6 +31,7 @@
  * managed internal copy that already passed.
  */
 #include <math.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #if defined(_WIN32)
@@ -140,6 +141,45 @@ void le_resample_row(double r, int32_t half, double frac, float* row) {
   for (int32_t j = 0; j < taps; ++j) row[j] = (float)(row[j] / sum);
 }
 
+/* ---- how far a load is, and its stop (SEG-225) ---- */
+
+struct le_load_job {
+  _Atomic float fraction;
+  _Atomic int32_t cancelled;
+};
+
+le_load_job* le_load_job_create(void) {
+  le_load_job* job = (le_load_job*)malloc(sizeof(*job));
+  if (job == NULL) return NULL;
+  atomic_init(&job->fraction, 0.0f);
+  atomic_init(&job->cancelled, 0);
+  return job;
+}
+
+void le_load_job_free(le_load_job* job) { free(job); }
+
+float le_load_job_fraction(const le_load_job* job) {
+  return job == NULL
+             ? 0.0f
+             : atomic_load_explicit(&job->fraction, memory_order_relaxed);
+}
+
+void le_load_job_cancel(le_load_job* job) {
+  if (job != NULL) {
+    atomic_store_explicit(&job->cancelled, 1, memory_order_relaxed);
+  }
+}
+
+/* Notes that [job] is at [fraction]; returns 0 when it was cancelled. */
+static int le_load_job_at(le_load_job* job, double fraction) {
+  if (job == NULL) return 1;
+  atomic_store_explicit(&job->fraction, (float)fraction, memory_order_relaxed);
+  return !atomic_load_explicit(&job->cancelled, memory_order_relaxed);
+}
+
+/* Between two looks at the job: about a second of audio. */
+#define LE_LOAD_STEP 65536
+
 /* Converts [out_frames] outputs starting at index [out_first] of the output
  * grid, from [in_frames] inputs whose first is frame [in_origin] of the
  * source (both grids start together at frame 0). The whole-file case is
@@ -149,7 +189,8 @@ static int32_t le_resample_span(const float* in, int32_t in_stride,
                                 int64_t in_frames, int32_t in_rate,
                                 int64_t in_origin, float* out,
                                 int32_t out_stride, int64_t out_first,
-                                int64_t out_frames, int32_t out_rate) {
+                                int64_t out_frames, int32_t out_rate,
+                                le_load_job* job, double done, double share) {
   if (in_rate == out_rate) {
     for (int64_t t = 0; t < out_frames; ++t) {
       const int64_t i = out_first + t - in_origin;
@@ -184,6 +225,12 @@ static int32_t le_resample_span(const float* in, int32_t in_stride,
       acc += (double)in[(size_t)(first + j) * in_stride] * row[j];
     }
     out[(size_t)t * out_stride] = (float)acc;
+    if ((t + 1) % LE_LOAD_STEP == 0 &&
+        !le_load_job_at(job, done + share * (double)(t + 1) /
+                                        (double)out_frames)) {
+      free(table);
+      return LE_ERR_NOT_READY;
+    }
   }
   free(table);
   return LE_OK;
@@ -200,7 +247,7 @@ int32_t le_resample_offline(const float* in, int32_t in_stride,
     return LE_ERR_INVALID;
   }
   return le_resample_span(in, in_stride, in_frames, in_rate, 0, out,
-                          out_stride, 0, out_frames, out_rate);
+                          out_stride, 0, out_frames, out_rate, NULL, 0, 0);
 }
 
 /* ---- the format whitelist: our own header parse, before miniaudio ----
@@ -597,9 +644,11 @@ static int64_t le_decode_read(le_decode_src* s, float* buf, int64_t want) {
 
 /* For a format that states no length: decodes through once to count the
  * frames (into a scratch chunk, nothing retained), then rewinds. */
-static int32_t le_decode_count(le_decode_src* s, float* chunk, int64_t cap) {
+static int32_t le_decode_count(le_decode_src* s, float* chunk, int64_t cap,
+                               le_load_job* job) {
   int64_t total = 0;
   for (;;) {
+    if (!le_load_job_at(job, 0.0)) return LE_ERR_NOT_READY;
     const int64_t n = le_decode_read(s, chunk, LE_DECODE_CHUNK);
     if (n < 0) return (int32_t)n;
     total += n;
@@ -631,7 +680,7 @@ int32_t le_backing_probe_file(const char* path, le_backing_decode_info* info,
   } else if (s.stated > cap) {
     rc = LE_ERR_TOO_LONG;
   } else if (s.stated == 0) {
-    rc = le_decode_count(&s, chunk, cap);
+    rc = le_decode_count(&s, chunk, cap, NULL);
   }
   const int64_t total = s.stated;
   if (rc == LE_OK) {
@@ -700,6 +749,14 @@ int32_t le_backing_decode_file(const char* path, int32_t sample_rate,
                                int64_t start_frame, int32_t max_frames,
                                le_backing_buffer** out,
                                le_backing_decode_info* info) {
+  return le_backing_decode_watched(path, sample_rate, start_frame, max_frames,
+                                   NULL, out, info);
+}
+
+int32_t le_backing_decode_watched(const char* path, int32_t sample_rate,
+                                  int64_t start_frame, int32_t max_frames,
+                                  le_load_job* job, le_backing_buffer** out,
+                                  le_backing_decode_info* info) {
   if (out != NULL) *out = NULL;
   if (info != NULL) memset(info, 0, sizeof(*info));
   if (out == NULL || sample_rate < LE_DECODE_MIN_RATE ||
@@ -726,7 +783,8 @@ int32_t le_backing_decode_file(const char* path, int32_t sample_rate,
   const int whole = start_frame == 0 && max_frames == 0;
   if (s.stated == 0) {
     chunk = (float*)malloc(sizeof(float) * LE_DECODE_CHUNK * 2);
-    rc = chunk == NULL ? LE_ERR_CAPACITY : le_decode_count(&s, chunk, cap);
+    rc = chunk == NULL ? LE_ERR_CAPACITY
+                       : le_decode_count(&s, chunk, cap, job);
     if (rc != LE_OK) goto done;
   }
   const int k = le_decode_halvings(s.rate, sample_rate);
@@ -777,6 +835,8 @@ int32_t le_backing_decode_file(const char* path, int32_t sample_rate,
     rc = LE_ERR_INVALID;
     goto done;
   }
+  /* Converting the rate takes about as long as reading. */
+  const double reading = s.rate == sample_rate ? 1.0 : 0.5;
   int64_t frames = 0;
   if (k == 0) {
     src = (float*)malloc((size_t)size * (size_t)ch * sizeof(float));
@@ -784,7 +844,22 @@ int32_t le_backing_decode_file(const char* path, int32_t sample_rate,
       rc = LE_ERR_CAPACITY;
       goto done;
     }
-    frames = le_decode_read(&s, src, size);
+    while (frames < size) {
+      int64_t want = size - frames;
+      if (want > LE_LOAD_STEP) want = LE_LOAD_STEP;
+      const int64_t n =
+          le_decode_read(&s, src + (size_t)frames * (size_t)ch, want);
+      if (n < 0) {
+        frames = n;
+        break;
+      }
+      frames += n;
+      if (!le_load_job_at(job, reading * (double)frames / (double)size)) {
+        rc = LE_ERR_NOT_READY;
+        goto done;
+      }
+      if (n < want) break;
+    }
   } else {
     /* Halving works on planes: read straight into them, a chunk at a time,
      * so the interleaved source never exists beside them. */
@@ -808,6 +883,10 @@ int32_t le_backing_decode_file(const char* path, int32_t sample_rate,
         for (int c = 0; c < ch; ++c) plane[c][frames + f] = chunk[f * ch + c];
       }
       frames += n;
+      if (!le_load_job_at(job, reading * (double)frames / (double)size)) {
+        rc = LE_ERR_NOT_READY;
+        goto done;
+      }
       if (n < want) break;
     }
   }
@@ -888,9 +967,12 @@ int32_t le_backing_decode_file(const char* path, int32_t sample_rate,
     const int c = ch == 2 ? side : 0;
     const float* in = k > 0 ? plane[c] : src + c;
     const int32_t stride = k > 0 ? 1 : ch;
+    const double share = (1.0 - reading) / 2;
     rc = le_resample_span(in, stride, frames, rate, from >> k, b->pcm + side,
-                          2, first, count, sample_rate);
+                          2, first, count, sample_rate, job,
+                          reading + side * share, share);
   }
+  if (rc == LE_OK && !le_load_job_at(job, 1.0)) rc = LE_ERR_NOT_READY;
   if (rc == LE_OK) {
     b->frames = (int32_t)count;
     b->sample_rate = sample_rate;
@@ -912,8 +994,12 @@ done:
 /* Any fixed seed: the same file at the same length is the same take. */
 #define LE_ADAPT_SEED 225u
 
+static int32_t le_adapt_step(void* job, int64_t done, int64_t total) {
+  return le_load_job_at((le_load_job*)job, (double)done / (double)total);
+}
+
 int32_t le_backing_buffer_adapt(const le_backing_buffer* in, int32_t frames,
-                                le_backing_buffer** out) {
+                                le_load_job* job, le_backing_buffer** out) {
   if (out != NULL) *out = NULL;
   if (in == NULL || out == NULL || in->frames <= 0 || frames <= 0) {
     return LE_ERR_INVALID;
@@ -943,11 +1029,12 @@ int32_t le_backing_buffer_adapt(const le_backing_buffer* in, int32_t frames,
      * is one shot: silence before and after it, not its own other end. */
     const float* ins[2] = {from, from + in->frames};
     float* outs[2] = {to, to + frames};
-    const int32_t stretched = le_stretch_render_offline(
+    const int32_t stretched = le_stretch_render_offline_steps(
         ins, in->frames, 2, in->sample_rate, ratio, 0.0f, 0.0f, 0,
-        LE_ADAPT_SEED, 0, outs, frames);
+        LE_ADAPT_SEED, 0, outs, frames, le_adapt_step, job);
     if (stretched != LE_STRETCH_OK) {
       if (stretched == LE_STRETCH_ERR_INVALID) rc = LE_ERR_INVALID;
+      if (stretched == LE_STRETCH_ERR_STOPPED) rc = LE_ERR_NOT_READY;
       goto done;
     }
   }

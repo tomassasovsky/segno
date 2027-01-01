@@ -5971,13 +5971,25 @@ class LooperRepository {
   ///
   /// The track takes edits while the file is read: one that fills it refuses
   /// the import, and so does opening another session.
+  ///
+  /// [onProgress] hears the share done, 0 to 1, now and then. Once [cancelled]
+  /// says so the import stops, unless the file is already with the engine.
   Future<TrackImportOutcome> importIntoTrack(
     TrackImportFile file,
     TrackImportTiming timing, {
     required int track,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
   }) => switch (_decoder) {
     null => Future.syncValue(const TrackImportFailed(EngineResult.unsupported)),
-    final decoder => _importIntoTrack(decoder, file, timing, track: track),
+    final decoder => _importIntoTrack(
+      decoder,
+      file,
+      timing,
+      track: track,
+      cancelled: cancelled,
+      onProgress: onProgress,
+    ),
   };
 
   // ---- the shared render recipe (#1202): Bounce and Save selected audio ----

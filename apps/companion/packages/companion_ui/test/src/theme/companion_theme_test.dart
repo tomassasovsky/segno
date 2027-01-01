@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -33,5 +34,12 @@ void main() {
         expect(weights, contains(style.fontWeight!.value));
       }
     });
+
+    testWidgets('is one and the same on a platform, and made for it', (
+      tester,
+    ) async {
+      expect(companionTheme, same(companionTheme));
+      expect(companionTheme.platform, defaultTargetPlatform);
+    }, variant: const TargetPlatformVariant({.iOS, .android}));
   });
 }

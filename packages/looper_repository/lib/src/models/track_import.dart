@@ -150,6 +150,12 @@ class TrackImportLanded extends TrackImportOutcome {
   const new();
 }
 
+/// The player cancelled it; nothing changed.
+class TrackImportCancelled extends TrackImportOutcome {
+  /// Creates a [TrackImportCancelled].
+  const new();
+}
+
 /// The rig could not take it; nothing changed.
 class TrackImportRefused extends TrackImportOutcome {
   /// Creates a [TrackImportRefused].

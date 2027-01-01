@@ -58,6 +58,8 @@ class ContentAudioDecoder implements AudioDecoder {
     required int sampleRate,
     int startFrame = 0,
     int maxFrames = 0,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
   }) async {
     _learn(path);
     await beforeDecode?.call();
@@ -66,12 +68,23 @@ class ContentAudioDecoder implements AudioDecoder {
       sampleRate: sampleRate,
       startFrame: startFrame,
       maxFrames: maxFrames,
+      cancelled: cancelled,
+      onProgress: onProgress,
     );
   }
 
   @override
-  Future<DecodedAudio> adapt(DecodedAudio audio, {required int frames}) =>
-      mock.adapt(audio, frames: frames);
+  Future<DecodedAudio> adapt(
+    DecodedAudio audio, {
+    required int frames,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
+  }) => mock.adapt(
+    audio,
+    frames: frames,
+    cancelled: cancelled,
+    onProgress: onProgress,
+  );
 
   @override
   Future<AudioProbe> probe(String path, {int buckets = 512}) {
