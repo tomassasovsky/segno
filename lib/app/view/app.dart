@@ -63,6 +63,7 @@ import 'package:segno/control/view/external_pedals/plugged_pedal.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_backing_cubit.dart';
+import 'package:segno/library/cubit/library_loop_cubit.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
@@ -837,6 +838,15 @@ class _AppState extends State<App> {
           BlocProvider(
             create: (context) => LibraryBackingCubit(
               player: _runtime.backingPlayer,
+              performance: context.read<PerformanceRepository>(),
+              sessions: context.read<SessionRepository>(),
+              guards: context.read<GuardRegistry>(),
+            ),
+          ),
+          // The Library's Use in loop, which goes on when it closes too.
+          BlocProvider(
+            create: (context) => LibraryLoopCubit(
+              looper: context.read<LooperRepository>(),
               performance: context.read<PerformanceRepository>(),
               sessions: context.read<SessionRepository>(),
               guards: context.read<GuardRegistry>(),

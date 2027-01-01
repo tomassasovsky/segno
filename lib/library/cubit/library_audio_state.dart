@@ -24,6 +24,12 @@ sealed class LibraryAudioItem extends Equatable {
 
   /// How long it plays.
   Duration get duration;
+
+  /// The same in frames, at the [sampleRate] of the file.
+  int get frames;
+
+  /// The rate [frames] count at.
+  int get sampleRate;
 }
 
 /// A finished recording.
@@ -42,6 +48,12 @@ final class LibraryRecording extends LibraryAudioItem {
 
   @override
   Duration get duration => capture.duration;
+
+  @override
+  int get frames => capture.durationFrames;
+
+  @override
+  int get sampleRate => capture.sampleRate;
 
   @override
   List<Object?> get props => [capture];
@@ -68,6 +80,12 @@ final class LibraryMixdown extends LibraryAudioItem {
   Duration get duration => mixdown.duration;
 
   @override
+  int get frames => mixdown.frames;
+
+  @override
+  int get sampleRate => mixdown.sampleRate;
+
+  @override
   List<Object?> get props => [session.id, session.name, mixdown];
 }
 
@@ -87,6 +105,12 @@ final class LibrarySavedAudio extends LibraryAudioItem {
 
   @override
   Duration get duration => file.duration;
+
+  @override
+  int get frames => file.frames;
+
+  @override
+  int get sampleRate => file.sampleRate;
 
   @override
   List<Object?> get props => [file];
