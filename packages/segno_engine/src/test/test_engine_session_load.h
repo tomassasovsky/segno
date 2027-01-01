@@ -387,10 +387,11 @@ static void test_session_load_own_rate_in_blocks(void) {
     CHECK(le_engine_import_own(e[1], 0, o, &src) == LE_OK);
   }
   CHECK(mem_own_held(e[0]) == mem_own_held(e[1]));
-  /* The recorded frames and the filter's reach at most, and no more. */
-  const int64_t said = SLO_LANES * (3 + 2 * LE_HEARD_PLANES) *
-                       (int64_t)(SLO_FRAMES + LE_OWN_MAX_TAPS) *
-                       (int64_t)sizeof(float);
+  /* No more than was said, but for the filter's reach at most. */
+  const int64_t said =
+      SLO_LANES *
+      (3 * le_engine_import_bytes(e[0], SLO_FRAMES, SLO_RATE, SLO_LEN, 0) +
+       2 * le_engine_import_bytes(e[0], SLO_FRAMES, SLO_RATE, SLO_LEN, 1));
   CHECK(mem_own_held(e[0]) <= said);
   CHECK(mem_own_held(e[0]) >= said - SLO_LANES * 7 * LE_OWN_MAX_TAPS *
                                          (int64_t)sizeof(float));
@@ -497,5 +498,92 @@ static void test_session_load_own_rate_refusals(void) {
   drain(e);
   CHECK(SLO_BEGIN(0, 0, 0, 100, 44100, 109) == LE_ERR_INVALID);
 #undef SLO_BEGIN
+  le_engine_destroy(e);
+}
+
+/* What a session may take is the same before the loops it replaces are cleared,
+ * once they are, and when they are given back; and an image takes what it was
+ * said to. */
+static void test_session_room(void) {
+  printf("test_session_room\n");
+  enum { LEN = 48000, LONG = 60000, MB64 = 64 << 20 };
+  static float pcm[2 * LONG];
+  for (int32_t i = 0; i < 2 * LONG; ++i) pcm[i] = 0.5f;
+  le_engine* e = heard_engine(48000 * 4);
+  le_engine_drain_events(e);
+  drain(e);
+  CHECK(le_engine_session_room(NULL) == 0);
+  CHECK(le_engine_session_room(e) == INT64_MAX); /* not known: no limit */
+  CHECK(le_engine_import_bytes(NULL, LEN, 48000, LEN, 0) == 0);
+  CHECK(le_engine_import_bytes(e, 0, 48000, LEN, 0) == 0);
+  CHECK(le_engine_import_bytes(e, LEN, -1, LEN, 0) == 0);
+  CHECK(le_engine_import_bytes(e, LEN, 48000, 48000 * 4 + 1, 0) == 0);
+
+  g_mem_rig = e;
+  g_mem_budget = MB64;
+  le_test_mem_available_hook = mem_avail_rig;
+  mem_fill(e);
+  CHECK(le_engine_session_room(e) == MB64);
+  /* A track's first buffer is as long as the longest take, and only filled as
+   * far as its image goes; the others are as long as they are said to be. */
+  const int32_t lens[] = {LEN, LONG, 48000 * 4, 1};
+  CHECK(le_engine_import_layer(e, 1, 0, 0, pcm, 1) == LE_OK);
+  for (int i = 0; i < 4; ++i) {
+    CHECK(le_engine_import_begin(e, 1, 0, i + 1, 0, lens[i]) == LE_OK);
+    const int64_t bytes = le_engine_import_bytes(e, lens[i], 0, 0, 0);
+    CHECK(bytes == e->tracks[1].lanes[0].pool_cap[i + 1] *
+                       (int64_t)sizeof(float));
+    CHECK(le_engine_import_bytes(e, lens[i], 48000, lens[i], 1) == 2 * bytes);
+    for (int32_t at = 0; at < lens[i]; at += LEN) {
+      const int32_t n = lens[i] - at < LEN ? lens[i] - at : LEN;
+      CHECK(le_engine_import_write(e, 1, 0, i + 1, 0, pcm, n) == LE_OK);
+    }
+  }
+  CHECK(le_engine_clear(e, 1) == LE_OK);
+  int32_t rc = LE_ERR_NOT_READY;
+  for (int i = 0; i < 8 && rc != LE_OK; ++i) {
+    drain(e);
+    rc = le_engine_release_loops(e);
+  }
+  CHECK(rc == LE_OK);
+
+  for (int32_t o = 0; o < 4; ++o) {
+    sl_image(e, 0, o, 0, pcm, LEN, 1000);
+    sl_image(e, 0, o, 1, pcm, LEN, 1000);
+  }
+  CHECK(finalize_layer_history(e, 0, 2, 1, LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  drain(e);
+  mem_fill(e);
+  const int64_t held = (int64_t)4 * 3 * LEN * (int64_t)sizeof(float);
+  const int64_t pages = 4 * 3 * 4096; /* the last one of each is part filled */
+  CHECK(llabs(MB64 - held - le_mem_free(e)) <= pages);
+  CHECK(llabs(MB64 - le_engine_session_room(e)) <= pages);
+  CHECK(e->tracks[0].undo_count == 2 && e->tracks[0].redo_count == 1);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  rc = LE_ERR_NOT_READY;
+  for (int i = 0; i < 8 && rc != LE_OK; ++i) {
+    drain(e);
+    rc = le_engine_release_loops(e);
+  }
+  CHECK(rc == LE_OK);
+  mem_fill(e);
+  CHECK(le_engine_session_room(e) == MB64);
+
+  /* A loop at a rate of its own counts with its steps, and the empty buffer that
+   * the loop before left does not. */
+  const le_own_source src = {
+      .lanes = 1, .frames = LEN, .rate = 44100, .len = LEN, .pcm = {pcm}};
+  CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+  CHECK(le_engine_import_own(e, 0, 1, &src) == LE_OK);
+  CHECK(finalize_layer_history(e, 0, 1, 0, LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  drain(e);
+  mem_fill(e);
+  CHECK(mem_own_held(e) > LEN * (int64_t)sizeof(float));
+  CHECK(llabs(MB64 - le_engine_session_room(e)) <= pages);
+  le_test_mem_available_hook = test_mem_unknown;
   le_engine_destroy(e);
 }

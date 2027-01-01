@@ -863,6 +863,14 @@ void main() {
       );
       expect(engine.writeLayer(0, 0, 0, pcm, heard: isHeard), EngineResult.ok);
     }
+    final bytes = engine.importBytes(clean.length, recordedAt: at);
+    expect(bytes, greaterThanOrEqualTo(clean.length * 4));
+    expect(bytes, lessThan(4800 * 4));
+    expect(
+      engine.importBytes(clean.length, recordedAt: at, heard: true),
+      2 * bytes,
+    );
+    expect(engine.importBytes(4800), greaterThanOrEqualTo(4800 * 4));
     expect(
       engine.finalizeHistory(
         0,

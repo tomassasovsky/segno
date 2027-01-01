@@ -1533,6 +1533,27 @@ external int le_engine_import_begin_own(
   int len,
 );
 
+/// The bytes one image of `frames` frames at `rate`, which stand for `len` of the
+/// device's, takes on one lane when it is imported (le_engine_import_begin,
+/// le_engine_import_begin_own), with `heard` those of its heard image. 0 for an
+/// invalid length.
+@ffi.Native<
+  ffi.Int64 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+  )
+>()
+external int le_engine_import_bytes(
+  ffi.Pointer<le_engine> engine,
+  int frames,
+  int rate,
+  int len,
+  int heard,
+);
+
 /// Loads `frames` mono frames into track `channel`'s lane `lane` at image
 /// `ordinal` (which becomes the pool slot index), staging a reconstruction into
 /// an EMPTY track. Call once per (lane, ordinal) — ordinals contiguous from 0 —
@@ -2353,6 +2374,13 @@ external int le_engine_scale_loop_bars(
   ffi.Pointer<le_engine> engine,
   int direction,
 );
+
+/// The bytes a session opened now may take: what is free beside the reserve
+/// (SEG-300), and what le_engine_release_loops would give back. INT64_MAX when
+/// the free memory is not known, 0 for NULL. Gives back what no loop and no step
+/// uses on the way. Control thread.
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<le_engine>)>()
+external int le_engine_session_room(ffi.Pointer<le_engine> engine);
 
 /// Sets the wet-cache memory budget in BYTES (stereo entries at 2x frames,
 /// toggled pairs, and in-flight enqueue copies all count against it). 0

@@ -1417,6 +1417,11 @@ class SessionCubit({
         if (!live.transport.deviceRunning || !live.status.devicePresent) {
           throw StateError('audio device must be running before session load');
         }
+        // Before anything changes: a load that fails takes the loops that play
+        // with it.
+        if (!_looper.loopsFit(rig)) {
+          throw StateError('the loops of the session do not fit in memory');
+        }
       }
       // The session is written into the open interface's setup, so that has to
       // be the one that plays.

@@ -38,6 +38,10 @@ class _ImportEngine extends PumpedNativeEngine {
   EngineSnapshot snapshot() =>
       super.snapshot().copyWith(devicePresent: deviceAvailable);
 
+  /// Whether the oldest Undo step of every track goes as soon as it came in,
+  /// for something that asked for its memory.
+  bool oldestGoes = false;
+
   bool holdFinalization = false;
   bool finalized = false;
   bool holdFade = false;
@@ -57,10 +61,16 @@ class _ImportEngine extends PumpedNativeEngine {
     le.TrackHistory history, {
     required List<int> imageLengths,
   }) {
+    final goes = oldestGoes && history.undoCount > 0;
     final result = super.finalizeHistory(
       channel,
-      history,
-      imageLengths: imageLengths,
+      goes
+          ? le.TrackHistory(
+              history.entries.sublist(1),
+              undoCount: history.undoCount - 1,
+            )
+          : history,
+      imageLengths: goes ? imageLengths.sublist(1) : imageLengths,
     );
     if (result.isOk) finalized = true;
     return result;
@@ -156,6 +166,11 @@ class _ImportEngine extends PumpedNativeEngine {
   le.EngineResult releaseLoops() => released = super.releaseLoops();
 
   bool refuseBlocks = false;
+
+  int? room;
+
+  @override
+  int? sessionRoom() => room;
 
   @override
   le.EngineResult writeLayer(
@@ -734,6 +749,60 @@ void main() {
       expect(repository.state.tracks[0].lengthFrames, 256);
       expect(engine.exportLayer(0, 0, 0), everyElement(.5));
       expect(engine.stops, 0);
+      states.forEach(_coherent);
+    });
+
+    test('opens without the oldest Undo steps when they do not fit '
+        '(SEG-300)', () async {
+      const layer = le.HistoryEntry(le.HistoryKind.layer);
+      SessionRig rig() => SessionRig(
+        baseLengthFrames: 256,
+        tracks: [
+          SessionRigTrack(
+            channel: 0,
+            fadeAmount: 1,
+            reversed: false,
+            lanes: [
+              SessionRigLane(
+                lane: 0,
+                layers: [
+                  for (final level in [.1, .2, .3, .4, .5])
+                    RecordedSamples(
+                      Float32List.fromList(List.filled(256, level)),
+                    ),
+                ],
+                volume: 1,
+                muted: false,
+                outputMask: 1,
+                inputChannel: 0,
+                history: const TrackHistory([
+                  HistoryEntry(HistoryKind.layer),
+                  HistoryEntry(HistoryKind.layer),
+                  HistoryEntry(HistoryKind.layer),
+                  HistoryEntry(HistoryKind.layer),
+                ], undoCount: 3),
+              ),
+            ],
+          ),
+        ],
+      );
+      await repository.applySession(rig());
+      expect(repository.state.tracks[0].undoDepth, 3);
+
+      engine.room = 3 * engine.importBytes(256);
+      await repository.applySession(rig());
+      expect(repository.state.tracks[0].undoDepth, 1);
+      expect(repository.state.tracks[0].redoDepth, 1);
+      expect(engine.exportHistory(0).entries, const [layer, layer]);
+      for (final (i, level) in [.3, .4, .5].indexed) {
+        expect(engine.exportLayer(0, 0, i), everyElement(closeTo(level, 1e-6)));
+      }
+
+      // And one more that goes before the load is done does not fail it.
+      engine.oldestGoes = true;
+      await repository.applySession(rig());
+      expect(repository.state.tracks[0].undoDepth, 0);
+      expect(repository.state.tracks[0].state, TrackState.stopped);
       states.forEach(_coherent);
     });
 
