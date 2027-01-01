@@ -7,6 +7,8 @@ void main() {
       expect(const BoardPlace.track(0).text, 'track:0');
       expect(const BoardPlace.input(32).text, 'input:32');
       expect(const BoardPlace.loop(3, 1).text, 'loop:3:1');
+      expect(const BoardPlace.allTracks().text, 'allTracks');
+      expect(const BoardPlace.output(1).text, 'output:1');
     });
 
     test('is read back', () {
@@ -14,6 +16,8 @@ void main() {
         BoardPlace.track(7),
         BoardPlace.input(0),
         BoardPlace.loop(3, 1),
+        BoardPlace.allTracks(),
+        BoardPlace.output(0),
       ]) {
         expect(BoardPlace.tryParse(place.text), place);
       }
@@ -22,7 +26,8 @@ void main() {
     test('is null for any other text', () {
       for (final text in [
         '', 'track', 'track:', 'track:x', 'track:-1', 'track:01', //
-        'track:1:2', 'loop:1', 'loop:1:', 'output:0',
+        'track:1:2', 'loop:1', 'loop:1:', 'output', //
+        'output:1:2', 'allTracks:0', 'mix:0',
       ]) {
         expect(BoardPlace.tryParse(text), isNull, reason: text);
       }

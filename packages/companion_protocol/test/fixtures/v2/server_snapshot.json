@@ -112,6 +112,17 @@
         }
       ]
     },
+    "sharedBoards": {
+      "looks": {
+        "allTracks": [
+          {
+            "look": "Comp",
+            "on": true
+          }
+        ],
+        "output:1": []
+      }
+    },
     "backing": {
       "gain": 1.25,
       "pan": 0.5

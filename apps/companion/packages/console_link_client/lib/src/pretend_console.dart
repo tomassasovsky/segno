@@ -461,6 +461,10 @@ class PretendConsole {
     BoardPlace(stage: .input, :final index) when _inputOf(index) != null => [
       spot,
     ],
+    BoardPlace(stage: .allTracks) => [spot],
+    BoardPlace(stage: .output, :final index) when index < _outputs.length => [
+      spot,
+    ],
     _ => const [],
   };
 
@@ -635,6 +639,13 @@ class PretendConsole {
         for (final track in _rig.tracks)
           TrackListen(solo: track.solo, through: track.through),
       ]),
+      StateKeys.sharedBoards: SharedBoardsInfo({
+        for (final spot in [
+          const BoardPlace.allTracks().text,
+          for (final (id, _) in _outputs.indexed) BoardPlace.output(id).text,
+        ])
+          spot: _looksOf(spot),
+      }),
       StateKeys.backing: _backing,
       StateKeys.clickPan: ClickPanInfo(pan: _clickPan),
       for (final (channel, track) in _rig.tracks.indexed)
@@ -719,9 +730,11 @@ class PretendConsole {
   BoardInfo _board(String spot, String language) {
     final chains = _chainsOf(spot);
     final place = BoardPlace.tryParse(spot)!;
-    final inputs = place.stage == .track
-        ? _rig.tracks[place.index].inputs
-        : [place.index];
+    final inputs = switch (place.stage) {
+      .track => _rig.tracks[place.index].inputs,
+      .input => [place.index],
+      .loop || .allTracks || .output => const <int>[],
+    };
     BoardRun run(int? input, List<String> chains) => BoardRun(
       input: input,
       chains: chains,

@@ -60,6 +60,7 @@ class FxArea extends BridgeArea {
   @override
   void addTo(Map<String, StateValue> view, ViewAsk ask) {
     final (:boards, :l10n, :shelf) = ask;
+    view[StateKeys.sharedBoards] = _boards.sharedBoards();
     if (shelf || boards.isNotEmpty) _sounds.follow();
     for (final text in boards) {
       final spot = BoardPlace.tryParse(text);
@@ -335,13 +336,12 @@ class FxArea extends BridgeArea {
       cables.expand((cable) => cable.chains);
 
   /// Where the first pedal of a chain goes: with the others on its board, or
-  /// null for an input and where they do not agree. The Sound page has the
-  /// same rule.
+  /// null where they do not agree or it is not a track's. The Sound page has
+  /// the same rule.
   static FxPlacement? _placementOn(List<BoardCable> cables) {
     final chains = _chainsOf(cables);
-    if (chains.last.destination.kind == FxDestinationKind.liveInput) {
-      return null;
-    }
+    final FxDestination(:kind, :isAllTracks) = chains.last.destination;
+    if (kind != FxDestinationKind.recordedTrack || isAllTracks) return null;
     return switch (BoardTrails.of(chains.expand((chain) => chain.entries))) {
       BoardTrails.on => FxPlacement.post,
       BoardTrails.off => FxPlacement.pre,

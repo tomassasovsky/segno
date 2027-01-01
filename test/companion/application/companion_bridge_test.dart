@@ -64,6 +64,7 @@ void main() {
         StateKeys.click,
         StateKeys.routing,
         StateKeys.listen,
+        StateKeys.sharedBoards,
         StateKeys.output(0),
         StateKeys.backing,
         StateKeys.clickPan,

@@ -179,6 +179,10 @@ final Map<String, StateValue> stateExamples = {
     TrackListen(solo: false, through: MonitorThrough.armed),
     TrackListen(solo: true, through: MonitorThrough.off),
   ]),
+  StateKeys.sharedBoards: const SharedBoardsInfo({
+    'allTracks': [LookInfo(look: 'Comp', on: true)],
+    'output:1': [],
+  }),
   StateKeys.backing: const BackingInfo(gain: 1.25, pan: 0.5),
   StateKeys.clickPan: const ClickPanInfo(pan: -0.25),
   StateKeys.board('track:0'): const BoardInfo(
