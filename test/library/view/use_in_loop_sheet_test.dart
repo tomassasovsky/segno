@@ -87,7 +87,7 @@ void main() {
       expect(find.byType(UseInLoopSheet), findsNothing);
       expect(verifyImport(rig).captured, [
         const TrackImportFile(
-          path: '/takes/groove/master-001.wav',
+          path: '/takes/Groove idea, take 1/master-001.wav',
           sampleRate: 48000,
           frames: 398400,
         ),
@@ -112,6 +112,17 @@ void main() {
           onProgress: any(named: 'onProgress'),
         ),
       );
+    });
+
+    testWidgets('a take of no known sample rate cannot be used', (
+      tester,
+    ) async {
+      await UseInLoopRig(sampleRate: 0).pump(tester, storage: drive);
+
+      final button = tester.widget<SetupButton>(
+        find.byKey(const Key('library_audio_use_in_loop')),
+      );
+      expect(button.onTap, isNull);
     });
 
     testWidgets('a track with audio cannot be chosen', (tester) async {
@@ -246,6 +257,50 @@ void main() {
           find.byKey(const Key('library_audio_use_in_loop')),
           findsOneWidget,
         );
+      });
+
+      testWidgets("never calls the file's own load another one's", (
+        tester,
+      ) async {
+        final rig = loop();
+        await open(tester, rig);
+        await pressKey(tester, 'use_in_loop_track_1');
+        await tester.tap(find.byKey(const Key('use_in_loop_load')));
+        for (var frame = 0; frame < 30; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(find.byKey(const Key('library_loop_line')), findsNothing);
+        }
+      });
+
+      testWidgets('on another file says what is loading', (tester) async {
+        final rig = loop();
+        await load(tester, rig);
+        await pressKey(tester, 'library_audio_row_${rig.other.path}');
+
+        expect(
+          textOf(tester, 'library_loop_line'),
+          l10n.useInLoopOtherLoading(rig.take.name, 'BOOM'),
+        );
+      });
+
+      testWidgets('lets go of a file selected again while it loaded', (
+        tester,
+      ) async {
+        final rig = loop();
+        await load(tester, rig);
+        await pressKey(tester, 'library_audio_row_${rig.other.path}');
+        await pressKey(tester, 'library_audio_row_${rig.take.path}');
+        rig.import.complete(const TrackImportLanded());
+        await tester.pumpAndSettle();
+        await pressKey(tester, 'library_audio_main');
+
+        for (final key in [
+          'library_audio_use_in_loop',
+          'library_audio_delete',
+        ]) {
+          final button = tester.widget<SetupButton>(find.byKey(Key(key)));
+          expect(button.onTap, isNotNull, reason: key);
+        }
       });
 
       testWidgets('says that the audio did not load', (tester) async {

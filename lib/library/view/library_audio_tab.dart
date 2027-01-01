@@ -1026,7 +1026,8 @@ class LibraryAudioUseActions extends StatelessWidget {
           SetupButton(
             key: const Key('library_audio_use_in_loop'),
             label: l10n.useInLoop,
-            onTap: held || loading || adding
+            // A take whose manifest gives no sample rate has no known length.
+            onTap: held || loading || adding || item.sampleRate <= 0
                 ? null
                 : () => unawaited(useInLoop(context, item)),
           ),
@@ -1121,10 +1122,10 @@ class LibraryLoopLine extends StatelessWidget {
       (c) => c.state.names,
     );
     final (text, failed) = switch (state) {
-      LibraryLoopLoading(:final name, :final track) => (
-        l10n.useInLoopOtherLoading(name, l10n.trackName(names, track)),
-        false,
-      ),
+      // This file's own load shows in the foot, which fades in over this.
+      LibraryLoopLoading(:final key, :final name, :final track)
+          when key != item.key =>
+        (l10n.useInLoopOtherLoading(name, l10n.trackName(names, track)), false),
       LibraryLoopFailed(:final key, :final track, :final trackTaken)
           when key == item.key =>
         (

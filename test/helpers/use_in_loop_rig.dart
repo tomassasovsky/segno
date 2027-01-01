@@ -10,8 +10,8 @@ import 'package:storage_repository/storage_repository.dart';
 
 import 'save_audio_rig.dart';
 
-/// The Library's Audio section over a rig of eight tracks, with one
-/// performance, `Groove idea, take 1`, that `Use in loop` can load. An import
+/// The Library's Audio section over a rig of eight tracks, with a performance,
+/// `Groove idea, take 1`, that `Use in loop` can load, and [other]. An import
 /// runs until a test ends it.
 class UseInLoopRig {
   /// Creates the rig. The tracks in [taken] hold audio, in a loop of [bars]
@@ -22,7 +22,8 @@ class UseInLoopRig {
     double? bpm,
     double seconds = 8.3,
     LooperMode mode = LooperMode.multi,
-  }) : take = _take(seconds),
+    int sampleRate = 48000,
+  }) : take = _take('Groove idea, take 1', seconds, 51, sampleRate),
        _audio = SaveAudioRig(
          rig: state(taken: taken, bars: bars, bpm: bpm, mode: mode),
        ) {
@@ -56,7 +57,7 @@ class UseInLoopRig {
       cancelled = call.namedArguments[#cancelled] as bool Function();
       return import.future;
     });
-    when(performance.listCaptures).thenAnswer((_) async => [take]);
+    when(performance.listCaptures).thenAnswer((_) async => [other, take]);
     when(() => performance.listeningParts(any())).thenReturn(take.masterParts);
     when(() => performance.readPeaks(any(), buckets: any(named: 'buckets')))
         .thenAnswer(
@@ -70,6 +71,9 @@ class UseInLoopRig {
 
   /// The performance.
   final CaptureSummary take;
+
+  /// Another performance.
+  final CaptureSummary other = _take('Evening loop, take 1', 83, 40, 48000);
 
   /// What the looper says now.
   late LooperState looperState;
@@ -95,14 +99,19 @@ class UseInLoopRig {
   /// The recordings.
   PerformanceRepository get performance => _audio.performance;
 
-  static CaptureSummary _take(double seconds) {
+  static CaptureSummary _take(
+    String name,
+    double seconds,
+    int minute,
+    int sampleRate,
+  ) {
     final frames = (48000 * seconds).round();
     return CaptureSummary(
-      path: '/takes/groove',
-      name: 'Groove idea, take 1',
+      path: '/takes/$name',
+      name: name,
       durationFrames: frames,
-      sampleRate: 48000,
-      startedAt: DateTime(2026, 12, 21, 22, 51),
+      sampleRate: sampleRate,
+      startedAt: DateTime(2026, 12, 21, 22, minute),
       parts: [
         CapturePart(
           stream: 0,
