@@ -159,39 +159,17 @@ void main() {
       expect(tester.getTopLeft(strip(1)).dx, tester.getTopLeft(strip(0)).dx);
     });
 
-    {
-      testWidgets('lets the rows scroll where they would get too low', (
-        tester,
-      ) async {
-        await pumpPage(tester, size: const Size(800, 380));
-        expect(tester.takeException(), isNull);
-        final list = find.byType(ListView);
-        final start = tester.getCenter(list);
-        final under = tester.hitTestOnBinding(start).path.take(8).toList();
+    testWidgets('lets the rows scroll where they would get too low', (
+      tester,
+    ) async {
+      await pumpPage(tester, size: const Size(800, 380));
+      expect(tester.takeException(), isNull);
 
-        await tester.drag(list, const Offset(0, -1000));
-        await tester.pump();
+      await tester.drag(find.byType(ListView), const Offset(0, -1000));
+      await tester.pump();
 
-        final position = tester
-            .state<ScrollableState>(
-              find.descendant(of: list, matching: find.byType(Scrollable)),
-            )
-            .position;
-        final last = strip(7).evaluate().isEmpty
-            ? null
-            : tester.getCenter(strip(7));
-        expect(
-          strip(7).hitTestable(),
-          findsOneWidget,
-          reason:
-              'pixels ${position.pixels} of ${position.maxScrollExtent}, '
-              'viewport ${position.viewportDimension}, '
-              'physics ${position.physics}, activity ${position.activity}, '
-              'drag from $start on $under, row 7 at $last under '
-              '${last == null ? null : tester.hitTestOnBinding(last).path.take(8).toList()}',
-        );
-      });
-    }
+      expect(strip(7).hitTestable(), findsOneWidget);
+    });
 
     for (final (name, size) in const [
       ('tablet', _tablet),
