@@ -531,6 +531,50 @@ static void test_clock_lock_slips_drift(void) {
   le_engine_destroy(e);
 }
 
+/* An audio file that sets the loop under the master's clock (SEG-225): cut at
+ * the tempo in force, or a tenth of a BPM beside it, it keeps its place on the
+ * master's beats for 80 s. At another tempo, or with no clock, it is refused. */
+static void test_clock_import_sets_the_loop(void) {
+  printf("test_clock_import_sets_the_loop\n");
+  for (int k = 0; k < 2; ++k) {
+    mi_fake_capture c;
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_configure(e, 48000, 2, 2, 1000000) == LE_OK);
+    le_engine_set_now_fn_for_test(e, ec_now, NULL);
+    memset(&c, 0, sizeof(c));
+    CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 0) == LE_OK);
+    CHECK(le_engine_set_clock_sync(e, 0, 0, 0) == LE_OK);
+    drain(e);
+    CHECK(it_import(e, 0, 480000, 0, 4) == LE_ERR_EXTERNAL_CLOCK);
+    cl_master m = cl_master_at(e, 97.3, 0.0, 0.0);
+    cl_run(e, &c, &m, 8 * 48000, 256, NULL);
+    const double bpm = load_f32(&e->a_tempo_bpm_bits);
+    CHECK(fabs(bpm - 97.3) < 0.05);
+    const int32_t len =
+        (int32_t)llround(16 * 60.0 * 48000.0 / (bpm + 0.1 * k));
+    CHECK(it_import(e, 0, len, 0, 5) == LE_ERR_EXTERNAL_CLOCK);
+    CHECK(it_import(e, 0, len, 0, 4) == LE_OK);
+    le_snapshot rig = it_rig(e);
+    CHECK(rig.tempo_source == LE_TEMPO_SOURCE_EXTERNAL);
+    CHECK(rig.loop_beats == 16);
+    CHECK(rig.master_length_frames == len);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    cl_run(e, &c, &m, 4 * 48000, 256, NULL);
+    CHECK(e->lock_on);
+    double ref = 0.0, worst = 0.0;
+    for (int b = 0; b < 80 * 48000 / 256; ++b) {
+      cl_run(e, &c, &m, 256, 256, NULL);
+      const double at =
+          cl_phase(e, &m) - 384.0 * e->clock.position / e->clock.length;
+      if (b == 0) ref = at;
+      const double off = fabs(remainder(at - ref, 384.0));
+      if (off > worst) worst = off;
+    }
+    CHECK(worst < 0.1); /* of a pulse: 2.5 ms */
+    le_engine_destroy(e);
+  }
+}
+
 /* An overdub defers the slips: none while it runs, and the first loop top
  * after it slips the drift of every lap since the last one (clamped to 2 ms
  * a lap). */

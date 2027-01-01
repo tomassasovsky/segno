@@ -495,7 +495,15 @@ If it passes the ceiling, Imported moves to a 5b.
 ### Part 6. Under an external MIDI clock (about 250 lines)
 
 Only Adapt is offered, with the line "MIDI clock owns the loop tempo.", and
-Load waits for SYNCED. This replaces Part 3's blanket refusal. Its
+Load waits for SYNCED. This replaces Part 3's blanket refusal.
+
+The rule is built before the sheet: `checkImport` refuses the other timings
+(`externalClock`) and a clock that is not steady (`clockNotSynced`). The
+clock's tempo moves a little on every beat, so a file that defines the loop
+may be 0.1 BPM off when it lands, and the engine takes its tempo from the
+file's exact length (`bars`, at the clock's own tempo only). The loop is then
+whole bars of the clock and does not drift from it. What is left is the line
+and the waiting state in the sheet. Its
 boards are drawn (section 6, item 11). Closes SEG-225.
 
 ### Later, separate issue: Import into Track N from a track

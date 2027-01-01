@@ -6607,12 +6607,18 @@ static void le_import_retire_loop(le_engine* e) {
 }
 
 /* The tempo that makes the import of [len] frames [bars] bars, derived like a
- * first recording's, so a Clear of the rig forgets it. */
+ * first recording's, so a Clear of the rig forgets it. An external clock's
+ * tempo stays its own: it moves a little on every beat, and here it takes the
+ * loop's exact length, so that whole laps are whole bars of the clock. */
 static void le_import_set_tempo(le_engine* e, int32_t len, int32_t bars) {
   if (e->clock.length > 0) {
     if (le_grid_reinterpret_bars(e, bars)) le_analysis_settle(e);
+    if (e->clock_source >= 0) {
+      store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_EXTERNAL);
+    }
     return;
   }
+  if (e->clock_source >= 0) return;
   const float bpm = le_grid_bars_bpm(e, len, bars); /* Free, Song: no grid */
   if (bpm <= 0.0f) return;
   store_f32(&e->a_tempo_bpm_bits, bpm);

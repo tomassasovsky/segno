@@ -12,6 +12,11 @@ extension _Import on LooperRepository {
   /// out a drum groove smears.
   static const ({double max, double min}) _stretchRange = (min: 0.5, max: 2);
 
+  /// How far an external clock's tempo may read from the one a file was
+  /// stretched to, in BPM: it moves a little on every beat. The engine takes
+  /// twice this, since the clock goes on moving.
+  static const _clockSlack = 0.1;
+
   TrackImportCheck _checkImport(
     EngineSnapshot s,
     TrackImportFile file,
@@ -24,11 +29,19 @@ extension _Import on LooperRepository {
     if (track != null && s.tracks[track].state != engine.TrackState.empty) {
       return refused(TrackImportRefusal.trackNotEmpty);
     }
-    if (s.clockSync.state != engine.ClockState.internal) {
-      return refused(TrackImportRefusal.externalClock);
+    final alone = _definesLoop(s, track);
+    final clock = s.clockSync.state;
+    if (clock != engine.ClockState.internal) {
+      if (timing is! AdaptTiming) {
+        return refused(TrackImportRefusal.externalClock);
+      }
+      // An empty rig gets the clock's tempo a beat after the clock is steady.
+      if (clock != engine.ClockState.synced ||
+          (alone && s.tempoSource.toRepo != TempoSource.external)) {
+        return refused(TrackImportRefusal.clockNotSynced);
+      }
     }
     var frames = file.framesAt(s.sampleRate);
-    final alone = _definesLoop(s, track);
     if (timing case AdaptTiming(:final bars)) {
       // While a first loop's tempo settles, its bars may still change.
       if (s.tempoSettling || s.tempoSource.toRepo == TempoSource.none) {
@@ -103,6 +116,30 @@ extension _Import on LooperRepository {
     ),
     FileTempoTiming() || UnchangedTiming() => null,
   };
+
+  /// Whether a file stretched to [length] frames still follows the external
+  /// clock, whose tempo has moved a little since. Not beside a shared loop:
+  /// there it must have that loop's length to the frame.
+  bool _clockKeeps(
+    EngineSnapshot s,
+    TrackImportTiming timing, {
+    required int track,
+    required int? length,
+  }) {
+    if (length == null ||
+        timing is! AdaptTiming ||
+        s.clockSync.state == engine.ClockState.internal) {
+      return false;
+    }
+    final mode = s.looperMode.toRepo;
+    if (mode != LooperMode.free &&
+        mode != LooperMode.song &&
+        !_definesLoop(s, track)) {
+      return false;
+    }
+    final bpm = timing.bars * s.tsNum * 60 * s.sampleRate / length;
+    return (bpm - s.tempoBpm).abs() <= _clockSlack;
+  }
 
   /// Whether a take of [span] frames stands beside the one the others are
   /// counted from in Sync and Band: 1/2, 1, 2 or 4 of it. That is the primary
@@ -191,22 +228,28 @@ extension _Import on LooperRepository {
       }
       // Another session's tracks are not the ones the player chose from, and
       // a file stretched to another tempo does not fit this one.
+      final same = adapted(now, check) == stretched;
       if (session != _sessionRevision ||
           now.sampleRate != audio.sampleRate ||
-          adapted(now, check) != stretched) {
+          !(same ||
+              _clockKeeps(now, timing, track: track, length: stretched))) {
         _bounceTracks = const {};
         return const TrackImportFailed(EngineResult.tracksChanged);
       }
       final result = await _sendImport(
         audio,
         track: track,
-        frames: check.frames,
+        frames: same ? check.frames : audio.frames,
         bars: switch (timing) {
           FileTempoTiming(:final bars) when _definesLoop(now, track) => bars,
           // A tempo the player set stays. One that an undone take left behind
-          // goes with that take, so the file brings it again.
+          // goes with that take, so the file brings it again. An external
+          // clock's takes the file's exact length, so that they stay together.
           AdaptTiming(:final bars)
-              when now.tempoSource.toRepo == TempoSource.derived &&
+              when const {
+                    TempoSource.derived,
+                    TempoSource.external,
+                  }.contains(now.tempoSource.toRepo) &&
                   _definesLoop(now, track) =>
             bars,
           _ => 0,
