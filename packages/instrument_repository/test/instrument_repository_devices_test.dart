@@ -56,6 +56,9 @@ class _RefusingEngine extends MockAudioEngine {
     required int slot,
     required List<InstrumentEffectValues> effects,
   }) {
+    if (refusal == le.EngineResult.notRunning && effects.isNotEmpty) {
+      return refusal!;
+    }
     if (instrumentEffectsBytes(effects) <= room) {
       return super.setInstrumentEffects(slot: slot, effects: effects);
     }
@@ -874,6 +877,18 @@ void main() {
           engine.instrumentCalls.where((c) => c == 'setInstrumentEffects'),
           hasLength(1),
         );
+      });
+
+      test('that an engine that was not running did not take are sent with the '
+          'next snapshot', () async {
+        final (player, ticks) = await start((_) async => stereo);
+        engine.refusal = le.EngineResult.notRunning;
+        player.apply(copyOf(reverb(['Samples/L.wav', 'Samples/R.wav'])));
+        await settle(ticks);
+        expect(engine.simulatedEffects(2), isEmpty);
+        engine.refusal = null;
+        await settle(ticks);
+        expect(handed()!.channels, equals(4));
       });
 
       test('that did not fit does not keep other effects from playing while '
