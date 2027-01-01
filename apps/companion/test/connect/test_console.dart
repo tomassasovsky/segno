@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:companion/app/app_tab.dart';
 import 'package:companion/app/app_version.dart';
 import 'package:companion_protocol/companion_protocol.dart';
+import 'package:companion_ui/companion_ui.dart';
 import 'package:console_link_client/console_link_client.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:discovery_client/testing.dart';
@@ -14,6 +16,15 @@ import 'package:songs_repository/songs_repository.dart';
 import 'package:token_store_client/testing.dart';
 
 import '../helpers/helpers.dart';
+
+/// Types [code] with the keys of the page that asks for it.
+Future<void> typeCode(WidgetTester tester, String code) async {
+  for (final digit in code.split('')) {
+    await tester.tap(find.widgetWithText(CompanionTap, digit));
+    await tester.pump();
+  }
+  await tester.settle();
+}
 
 /// The whole app's repositories with a console that a test controls. It
 /// answers at every address.
@@ -133,14 +144,21 @@ class TestLinkClient extends PretendConsoleLinkClient {
   String? code;
   String? deviceName;
 
+  /// Holds the answer to who it is back until it completes.
+  Completer<void>? stall;
+
+  /// Who it says it is.
+  String? consoleId;
+
   /// The version that it says it speaks.
   int protocol = kCompanionProtocolVersion;
 
   @override
   Future<FromConsole<HelloReply>> hello(ConsoleAddress address) async {
+    await stall?.future;
     final (:consoleId, :reply) = await super.hello(address);
     return (
-      consoleId: consoleId,
+      consoleId: this.consoleId ?? consoleId,
       reply: HelloReply(
         consoleName: 'Segno',
         pairing: reply.pairing,
@@ -159,12 +177,13 @@ class TestLinkClient extends PretendConsoleLinkClient {
     if (pairRefusal case final refusal?) throw refusal;
     this.code = code;
     this.deviceName = deviceName;
-    return await super.pair(
+    final (:consoleId, :reply) = await super.pair(
       address,
       code: code,
       deviceName: deviceName,
       installId: installId,
     );
+    return (consoleId: this.consoleId ?? consoleId, reply: reply);
   }
 
   @override

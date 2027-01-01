@@ -14,7 +14,11 @@ class _MockClock extends Mock implements ConsoleClock;
 const _address = ConsoleAddress('192.168.1.20', 7346);
 const _known = KnownConsole(id: 'a', name: 'Segno', address: _address);
 const _found = FoundConsole(name: 'segno', host: '192.168.1.20', port: 7346);
-const _pairing = ConsoleToPair(address: _address, name: 'Segno');
+final _link = PairingLink(
+  consoleId: 'a1' * 32,
+  code: '123456',
+  addresses: [(host: _address.host, port: _address.port)],
+);
 const _online = ConsoleState(
   link: ConsoleLinkStatus.online,
   console: _known,
@@ -28,7 +32,10 @@ void main() {
     late StreamController<ConsoleState> states;
     late StreamController<List<FoundConsole>> found;
 
-    setUpAll(() => registerFallbackValue(_address));
+    setUpAll(() {
+      registerFallbackValue(_address);
+      registerFallbackValue(_link);
+    });
 
     setUp(() {
       console = _MockConsole();
@@ -65,11 +72,15 @@ void main() {
       ),
     ).thenAnswer((_) => answer());
 
-    Matcher at({ConsoleToPair? pairing, ConnectTrouble? trouble}) =>
-        isA<ConnectState>()
-            .having((state) => state.isBusy, 'isBusy', isFalse)
-            .having((state) => state.pairing, 'pairing', pairing)
-            .having((state) => state.trouble, 'trouble', trouble);
+    Matcher at({
+      ConsoleAddress? pairing,
+      ConnectTrouble? trouble,
+      bool isScanning = false,
+    }) => isA<ConnectState>()
+        .having((state) => state.isBusy, 'isBusy', isFalse)
+        .having((state) => state.isScanning, 'isScanning', isScanning)
+        .having((state) => state.pairing, 'pairing', pairing)
+        .having((state) => state.trouble, 'trouble', trouble);
 
     final busy = isA<ConnectState>().having(
       (state) => state.isBusy,
@@ -82,7 +93,7 @@ void main() {
       setUp: answers,
       build: build,
       act: (connect) => connect.choose(_address),
-      expect: () => [busy, at(pairing: _pairing)],
+      expect: () => [busy, at(pairing: _address)],
       verify: (_) => verifyNever(() => console.connect(any())),
     );
 
@@ -172,7 +183,7 @@ void main() {
     blocTest<ConnectCubit, ConnectState>(
       'pairs with the code, as this device',
       setUp: () => pairs(() async {}),
-      seed: () => const ConnectState(pairing: _pairing),
+      seed: () => const ConnectState(pairing: _address),
       build: build,
       act: (connect) async {
         await connect.pair(code: '123456', deviceName: 'iPad');
@@ -199,12 +210,169 @@ void main() {
       blocTest<ConnectCubit, ConnectState>(
         'stays at the code and says $trouble for $exception',
         setUp: () => pairs(() async => throw exception),
-        seed: () => const ConnectState(pairing: _pairing),
+        seed: () => const ConnectState(pairing: _address),
         build: build,
         act: (connect) => connect.pair(code: '123456', deviceName: 'iPad'),
-        expect: () => [busy, at(pairing: _pairing, trouble: trouble)],
+        expect: () => [busy, at(pairing: _address, trouble: trouble)],
       );
     }
+
+    group('scanning', () {
+      const scanning = ConnectState(isScanning: true);
+
+      Future<void> scan(ConnectCubit connect, [String? text]) =>
+          connect.scanned(text ?? _link.text, deviceName: 'iPad');
+
+      void finds({int protocol = kCompanionProtocolVersion}) =>
+          when(() => console.find(any())).thenAnswer(
+            (_) async => (
+              address: _address,
+              reply: HelloReply(
+                consoleName: 'Segno',
+                pairing: true,
+                protocol: protocol,
+              ),
+            ),
+          );
+
+      blocTest<ConnectCubit, ConnectState>(
+        'starts and ends when the player says so',
+        build: build,
+        act: (connect) => connect
+          ..scan()
+          ..back(),
+        expect: () => [at(isScanning: true), at()],
+      );
+
+      blocTest<ConnectCubit, ConnectState>(
+        'pairs with the console whose code it read, as this device',
+        setUp: () {
+          finds();
+          pairs(() async {});
+        },
+        seed: () => scanning,
+        build: build,
+        act: (connect) async {
+          await scan(connect);
+          states.add(_online);
+        },
+        expect: () => [
+          busy.having((state) => state.isScanning, 'isScanning', isTrue),
+          at(),
+          const ConnectState(console: _online, isDone: true),
+        ],
+        verify: (_) => verifyInOrder([
+          () => console.find(_link),
+          () => console.pair(_address, code: '123456', deviceName: 'iPad'),
+        ]),
+      );
+
+      blocTest<ConnectCubit, ConnectState>(
+        'takes no notice of any other code',
+        seed: () => scanning,
+        build: build,
+        act: (connect) => scan(connect, 'https://example.com'),
+        expect: () => <ConnectState>[],
+        verify: (_) => verifyNever(() => console.find(any())),
+      );
+
+      blocTest<ConnectCubit, ConnectState>(
+        'takes no code that comes after the player left',
+        build: build,
+        act: scan,
+        expect: () => <ConnectState>[],
+        verify: (_) => verifyNever(() => console.find(any())),
+      );
+
+      blocTest<ConnectCubit, ConnectState>(
+        'says to update the app for the code of a newer console',
+        seed: () => scanning,
+        build: build,
+        act: (connect) => scan(connect, 'segno:pair?v=2'),
+        expect: () => [at(isScanning: true, trouble: ConnectTrouble.appTooOld)],
+      );
+
+      blocTest<ConnectCubit, ConnectState>(
+        'says to update the console that is older',
+        setUp: () => finds(protocol: kCompanionProtocolVersion - 1),
+        seed: () => scanning,
+        build: build,
+        act: scan,
+        expect: () => [
+          busy,
+          at(isScanning: true, trouble: ConnectTrouble.consoleTooOld),
+        ],
+      );
+
+      for (final (exception, trouble) in const <(Exception, ConnectTrouble)>[
+        (NoConsole(), ConnectTrouble.noAnswer),
+        (AnotherConsole(), ConnectTrouble.anotherConsole),
+      ]) {
+        blocTest<ConnectCubit, ConnectState>(
+          'goes on and says $trouble for $exception',
+          setUp: () => when(() => console.find(any())).thenThrow(exception),
+          seed: () => scanning,
+          build: build,
+          act: scan,
+          expect: () => [busy, at(isScanning: true, trouble: trouble)],
+        );
+      }
+
+      for (final (exception, trouble) in const <(Exception, ConnectTrouble)>[
+        (WrongCode(), ConnectTrouble.oldCode),
+        (PairingClosed(), ConnectTrouble.oldCode),
+        (SlowDown(), ConnectTrouble.tooFast),
+      ]) {
+        blocTest<ConnectCubit, ConnectState>(
+          'goes on and says $trouble when pairing ends with $exception',
+          setUp: () {
+            finds();
+            pairs(() async => throw exception);
+          },
+          seed: () => scanning,
+          build: build,
+          act: scan,
+          expect: () => [busy, at(isScanning: true, trouble: trouble)],
+        );
+      }
+
+      blocTest<ConnectCubit, ConnectState>(
+        'pairs with nobody once the player went back',
+        setUp: finds,
+        seed: () => scanning,
+        build: build,
+        act: (connect) async {
+          final scanned = scan(connect);
+          connect.back();
+          await scanned;
+        },
+        expect: () => [busy, at()],
+        verify: (_) => verifyNever(
+          () => console.pair(
+            any(),
+            code: any(named: 'code'),
+            deviceName: any(named: 'deviceName'),
+          ),
+        ),
+      );
+
+      blocTest<ConnectCubit, ConnectState>(
+        'asks for the digits of the one console on the network instead',
+        setUp: answers,
+        seed: () => const ConnectState(isScanning: true, found: [_found]),
+        build: build,
+        act: (connect) => connect.typeInstead(),
+        expect: () => [busy, at(pairing: _address)],
+      );
+
+      blocTest<ConnectCubit, ConnectState>(
+        'goes back to the consoles instead when there is not just one',
+        seed: () => scanning,
+        build: build,
+        act: (connect) => connect.typeInstead(),
+        expect: () => [at()],
+      );
+    });
 
     test('starts at the code of a console that forgot this device', () async {
       when(() => console.state).thenReturn(
@@ -215,12 +383,12 @@ void main() {
         ),
       );
       final connect = build();
-      expect(connect.state.pairing, _pairing);
+      expect(connect.state.pairing, _address);
 
       connect.back();
       expect(connect.state.pairing, isNull);
       connect.pairAgain();
-      expect(connect.state.pairing, _pairing);
+      expect(connect.state.pairing, _address);
       await connect.close();
     });
 

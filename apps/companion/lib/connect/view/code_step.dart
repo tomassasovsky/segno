@@ -1,149 +1,205 @@
 import 'dart:async';
 
 import 'package:companion/connect/cubit/connect_cubit.dart';
-import 'package:companion/connect/view/connect_field.dart';
+import 'package:companion/connect/view/connect_step.dart';
 import 'package:companion/connect/view/connect_trouble_text.dart';
+import 'package:companion/connect/view/device_name.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion_ui/companion_ui.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 const int _codeLength = 6;
 
-/// Asks for the code that the console shows.
-class const CodeStep({required final ConsoleToPair pairing, super.key})
-    extends StatefulWidget {
+/// Asks for the six digits that the console shows.
+class const CodeStep({super.key}) extends StatefulWidget {
   @override
   State<CodeStep> createState() => _CodeStepState();
 }
 
 class _CodeStepState extends State<CodeStep> {
   // The code stays here: the app's observer may see a cubit's state.
-  final TextEditingController _code = TextEditingController();
-  final FocusNode _focus = FocusNode();
+  String _code = '';
 
-  @override
-  void dispose() {
-    _code.dispose();
-    _focus.dispose();
-    super.dispose();
+  void _type(String digit) {
+    final connect = context.read<ConnectCubit>();
+    if (connect.state.isBusy) return;
+    // The next digit replaces a wrong code.
+    final before = _code.length == _codeLength ? '' : _code;
+    setState(() => _code = '$before$digit');
+    if (_code.length < _codeLength) return;
+    unawaited(connect.pair(code: _code, deviceName: deviceNameOf(context)));
   }
 
-  void _send() {
-    final code = _code.text;
-    if (code.length < _codeLength) return _focus.requestFocus();
-    unawaited(
-      context.read<ConnectCubit>().pair(
-        code: code,
-        deviceName: _deviceName(context),
-      ),
-    );
+  void _delete() {
+    if (_code.isEmpty || context.read<ConnectCubit>().state.isBusy) return;
+    setState(() => _code = _code.substring(0, _code.length - 1));
   }
 
-  /// The next digit replaces the wrong code.
-  void _typeAgain() {
-    _focus.requestFocus();
-    _code.selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: _code.text.length,
-    );
+  /// A device can have a keyboard of its own.
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.backspace) {
+      _delete();
+      return KeyEventResult.handled;
+    }
+    final typed = event.character;
+    if (typed == null || !_digit.hasMatch(typed)) return KeyEventResult.ignored;
+    _type(typed);
+    return KeyEventResult.handled;
   }
+
+  static final RegExp _digit = RegExp(r'^\d$');
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final scale = context.scale;
     final (isBusy, trouble) = context
         .select<ConnectCubit, (bool, ConnectTrouble?)>(
           (connect) => (connect.state.isBusy, connect.state.trouble),
         );
-    return BlocListener<ConnectCubit, ConnectState>(
-      listenWhen: (before, now) =>
-          before.trouble != now.trouble && now.trouble != null,
-      listener: (_, _) => _typeAgain(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: scale(14),
-        children: [
-          Text(
-            l10n.connectCodeText(widget.pairing.name),
-            style: context.type.label.copyWith(color: context.colors.sub),
-          ),
-          SizedBox(
-            width: scale(260),
-            child: ConnectField(
-              controller: _code,
-              focusNode: _focus,
-              label: l10n.connectCode,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              autofillHints: const [AutofillHints.oneTimeCode],
-              inputFormatters: const [CodeFormatter()],
-              style: context.type.page.copyWith(
-                letterSpacing: scale(8),
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-              onChanged: (code) {
-                if (code.length == _codeLength) _send();
-              },
-              onSubmitted: (_) => _send(),
-            ),
-          ),
-          if (trouble != null) ConnectTroubleText(trouble),
-          Wrap(
-            spacing: context.spacing.gap,
-            runSpacing: context.spacing.gap,
-            children: [
-              CompanionButton(
-                label: isBusy ? l10n.connectConnecting : l10n.connectDo,
-                ground: CompanionButtonGround.ink,
-                onPressed: isBusy ? null : _send,
-              ),
-              CompanionButton(
-                label: l10n.connectBack,
-                ground: CompanionButtonGround.raised,
-                onPressed: context.read<ConnectCubit>().back,
-              ),
-            ],
-          ),
-        ],
+    return Focus(
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: ConnectStep(
+        title: l10n.connectCodeTitle,
+        child: ConnectColumn(
+          children: [
+            if (trouble == null)
+              Text(
+                isBusy ? l10n.connectConnecting : l10n.connectCodeText,
+                textAlign: TextAlign.center,
+                style: context.type.label.copyWith(color: context.colors.sub),
+              )
+            else
+              ConnectTroubleText(trouble, isCentered: true),
+            _Digits(code: _code),
+            _Keypad(onDigit: _type, onDelete: _delete),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// Keeps the digits of what is typed or pasted, such as "123 456", and no more
-/// of them than a code has.
-class const CodeFormatter() extends TextInputFormatter {
+/// A box for each digit of the [code]. The next one goes where the ring is.
+class const _Digits({required final String code}) extends StatelessWidget {
   @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
-    if (digits == newValue.text && digits.length <= _codeLength) {
-      return newValue;
-    }
-    final code = digits.length > _codeLength
-        ? digits.substring(0, _codeLength)
-        : digits;
-    return TextEditingValue(
-      text: code,
-      selection: TextSelection.collapsed(offset: code.length),
+  Widget build(BuildContext context) {
+    final scale = context.scale;
+    final colors = context.colors;
+    return Semantics(
+      label: context.l10n.connectCode,
+      // One digit after another, not one number.
+      value: code.split('').join(' '),
+      child: ExcludeSemantics(
+        child: Row(
+          spacing: scale(8),
+          children: [
+            for (var at = 0; at < _codeLength; at++) ...[
+              // The console shows them as two groups of three.
+              if (at == _codeLength ~/ 2) const SizedBox.shrink(),
+              Expanded(
+                child: Container(
+                  height: scale(68),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    borderRadius: BorderRadius.circular(
+                      context.spacing.tileCorner,
+                    ),
+                    border: at == code.length
+                        ? Border.all(color: colors.ink, width: 2)
+                        : null,
+                  ),
+                  child: at < code.length
+                      ? FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            code[at],
+                            style: context.type.page.copyWith(
+                              fontSize: scale(32),
+                            ),
+                          ),
+                        )
+                      : null,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
 
-/// What the console calls this device in its list. The system does not give an
-/// app the name its owner gave it.
-String _deviceName(BuildContext context) {
-  // Where a tablet begins for Android too.
-  final isTablet = MediaQuery.sizeOf(context).shortestSide >= 600;
-  return defaultTargetPlatform == TargetPlatform.iOS
-      ? (isTablet ? 'iPad' : 'iPhone')
-      : (isTablet
-            ? context.l10n.connectTabletName
-            : context.l10n.connectPhoneName);
+class const _Keypad({
+  required final ValueChanged<String> onDigit,
+  required final VoidCallback onDelete,
+}) extends StatelessWidget {
+  static const List<List<String?>> _rows = [
+    ['1', '2', '3'],
+    ['4', '5', '6'],
+    ['7', '8', '9'],
+    [null, '0', _delete],
+  ];
+  static const String _delete = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final gap = context.scale(8);
+    return Column(
+      spacing: gap,
+      children: [
+        for (final row in _rows)
+          Row(
+            spacing: gap,
+            children: [
+              for (final key in row)
+                Expanded(
+                  child: switch (key) {
+                    null => const SizedBox.shrink(),
+                    _delete => _Key(
+                      onTap: onDelete,
+                      label: context.l10n.connectDigitDelete,
+                      child: CompanionIcon(
+                        CompanionIcons.backspace,
+                        size: context.scale(26),
+                        color: context.colors.ink,
+                        stroke: 2,
+                      ),
+                    ),
+                    final digit => _Key(
+                      onTap: () => onDigit(digit),
+                      child: Text(
+                        digit,
+                        style: context.type.dialog.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  },
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class const _Key({
+  required final VoidCallback onTap,
+  required final Widget child,
+  final String? label,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => CompanionTap(
+    onTap: onTap,
+    label: label,
+    radius: context.spacing.tileCorner,
+    ground: context.colors.card,
+    minSize: Size(44, context.scale(64)),
+    child: Center(heightFactor: 1, child: child),
+  );
 }
