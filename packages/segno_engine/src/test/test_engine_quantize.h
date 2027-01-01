@@ -257,6 +257,13 @@ static void test_quantize_keeps_a_note_whole(void) {
   CHECK((qz_heard(mv, k, over[0], bar) - qz_heard(mv, k, over[3], bar) + bar) %
             bar ==
         3000);
+  /* Also where no hit of it is nearest the loop point's own line. */
+  const int32_t apart[] = {6500, 2 * QZ_BEAT, bar - 100};
+  const int32_t a = qz_plan(&g, apart, 3, mv);
+  CHECK(a == 2);
+  CHECK((qz_heard(mv, a, apart[0], bar) - qz_heard(mv, a, apart[2], bar) + bar) %
+            bar ==
+        6600);
   /* In 7/8 the last quarter of a bar is an eighth long: the next bar's first
    * beat is a note of its own. */
   const le_quantize_grid seven =

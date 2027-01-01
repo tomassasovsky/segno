@@ -3722,6 +3722,17 @@ LE_EXPORT int32_t le_backing_probe_file(const char* path,
                                         le_backing_decode_info* info,
                                         float* peaks, int32_t buckets);
 
+/* Stretches [in] to exactly [frames] frames in a new buffer, its pitch
+ * unchanged (SEG-225: a file made to fit the loop's tempo). [in] stays the
+ * caller's. Any thread but the audio thread; no engine handle.
+ *
+ * LE_ERR_INVALID on NULL, an empty buffer, or a length more than 16 times
+ * longer or shorter. LE_ERR_CAPACITY when the copies it works on would leave
+ * less memory free than a whole-file decode has to, or an allocation fails. */
+LE_EXPORT int32_t le_backing_buffer_adapt(const le_backing_buffer* in,
+                                          int32_t frames,
+                                          le_backing_buffer** out);
+
 /* The buffer's interleaved stereo float32 samples (frames x 2), for a
  * consumer that copies them (the Library preview). */
 LE_EXPORT const float* le_backing_buffer_pcm(const le_backing_buffer* buffer);

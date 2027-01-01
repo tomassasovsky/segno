@@ -10,6 +10,26 @@ library;
 
 import 'dart:ffi' as ffi;
 
+/// Stretches [in] to exactly [frames] frames in a new buffer, its pitch
+/// unchanged (SEG-225: a file made to fit the loop's tempo). [in] stays the
+/// caller's. Any thread but the audio thread; no engine handle.
+///
+/// LE_ERR_INVALID on NULL, an empty buffer, or a length more than 16 times
+/// longer or shorter. LE_ERR_CAPACITY when the copies it works on would leave
+/// less memory free than a whole-file decode has to, or an allocation fails.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_backing_buffer>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Pointer<le_backing_buffer>>,
+  )
+>()
+external int le_backing_buffer_adapt(
+  ffi.Pointer<le_backing_buffer> in$,
+  int frames,
+  ffi.Pointer<ffi.Pointer<le_backing_buffer>> out,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_backing_buffer>)>()
 external int le_backing_buffer_frames(ffi.Pointer<le_backing_buffer> buffer);
 

@@ -413,7 +413,34 @@ static void test_heard_tail_keeps_an_instruments_right_channel(void) {
   CHECK(apart > 1e-3);
 }
 
+/* An input that is excluded records silence, so the tail of a take does not
+ * hear it either: what the effects are fed from then on is silence. */
+static void test_heard_tail_of_an_excluded_input(void) {
+  printf("test_heard_tail_of_an_excluded_input\n");
+  enum { HALF = 4800 };
+  le_engine* e = heard_engine(48000);
+  heard_monitor_reverb(e);
+  le_record_image image = heard_image(41, 1);
+  CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+  le_engine_drain_events(e);
+  heard_feed(e, 0, HALF, 64, NULL);
+  le_engine_set_excluded_input_mask_for_test(e, 1u);
+  heard_feed(e, 0, HALF, 64, NULL);
+  const le_heard_ring* r = &e->heard_ring[0];
+  const float* fed = atomic_load(&r->buf);
+  CHECK(fed != NULL && r->cap >= 2 * HALF);
+  const uint32_t end = atomic_load(&r->a_end);
+  double before = 0.0, after = 0.0;
+  for (uint32_t i = 1; fed != NULL && i <= HALF; ++i) {
+    after += fabs((double)fed[(end - i) & ((uint32_t)r->cap - 1u)]);
+    before += fabs((double)fed[(end - HALF - i) & ((uint32_t)r->cap - 1u)]);
+  }
+  CHECK(before > 1.0 && after == 0.0);
+  le_engine_destroy(e);
+}
+
 static void run_heard_tail_tests(void) {
+  test_heard_tail_of_an_excluded_input();
   test_heard_tail_keeps_an_instruments_right_channel();
   test_heard_tail_after_a_take();
   test_heard_tail_keeps_a_delay_past_its_gap();

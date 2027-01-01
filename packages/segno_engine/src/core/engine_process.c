@@ -3421,6 +3421,65 @@ static int le_dub_writing(le_track* t) {
          (st == LE_TRACK_PLAYING && t->od_gain > 0.0f);
 }
 
+/* Takes the idle shadows into the callback's hands again, unless control has
+ * them. */
+static void le_dub_unpark(le_track* t) {
+  if (atomic_load_explicit(&t->a_dub_idle, memory_order_relaxed) == 0) return;
+  const uint32_t idle =
+      atomic_exchange_explicit(&t->a_dub_idle, 0u, memory_order_acquire);
+  if (idle == 0) return;
+  const uint32_t one = (1u << LE_DUB_IDLE_BITS) - 1;
+  t->dub_slot = (int32_t)(idle & one) - 1;
+  t->dub_spare = (int32_t)((idle >> LE_DUB_IDLE_BITS) & one) - 1;
+  t->dub_second_spare = (int32_t)(idle >> (2 * LE_DUB_IDLE_BITS)) - 1;
+}
+
+/* Takes shadow slot [slot] for the running pass, or for the next one when a
+ * pass has begun without. */
+static void le_dub_take_shadow(le_track* t, int32_t slot) {
+  le_dub_unpark(t);
+  const int mid_pass = le_dub_writing(t) && t->dub_phase > 0;
+  if (t->dub_slot < 0 && !mid_pass) {
+    le_dub_arm(t, slot);
+  } else if (t->dub_spare < 0) {
+    t->dub_spare = slot;
+  } else if (t->dub_second_spare < 0) {
+    t->dub_second_spare = slot;
+  }
+}
+
+/* The spare is taken: the one after it is the next. */
+static void le_dub_spare_taken(le_track* t) {
+  t->dub_spare = t->dub_second_spare;
+  t->dub_second_spare = -1;
+}
+
+/* At the end of a block: lets control have the shadows while no take and no
+ * overdub runs, is on its way out or waits to start. Before a wait ends they are
+ * back in the callback's hands, so an overdub that starts by itself has them
+ * (SEG-343). */
+static void le_dub_park(le_engine* e, int32_t ch) {
+  le_track* t = &e->tracks[ch];
+  if (t->pending_record || load_i32(&t->a_pending) ||
+      load_i32(&t->a_pending_launch) || e->launch_action[ch] != 0) {
+    le_dub_unpark(t);
+    return;
+  }
+  if ((t->dub_slot < 0 && t->dub_spare < 0) ||
+      load_i32(&t->a_state) == LE_TRACK_RECORDING || le_dub_writing(t) ||
+      load_i32(&t->a_layer_in_flight) || t->dub_retire_slot >= 0) {
+    return;
+  }
+  const uint32_t idle =
+      (uint32_t)(t->dub_slot + 1) |
+      (uint32_t)(t->dub_spare + 1) << LE_DUB_IDLE_BITS |
+      (uint32_t)(t->dub_second_spare + 1) << (2 * LE_DUB_IDLE_BITS);
+  t->dub_slot = -1;
+  t->dub_spare = -1;
+  t->dub_second_spare = -1;
+  atomic_store_explicit(&t->a_dub_idle, idle, memory_order_release);
+}
+
 /* The pass the armed layer belongs to is over: the layer starts on its way out,
  * and the armed slot is free for the next one. It stays, and what is written
  * next merges into it (dub_ended), while an earlier layer is still on its way
@@ -3545,9 +3604,10 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
   t->dub_tail_end = 0;   /* finalize_new_track may set it */
   t->pass_key = pre_key; /* the pass backs up this content */
   t->pass_timed = pre_timed;
+  le_dub_unpark(t);
   if (t->dub_slot < 0) {
     t->dub_slot = t->dub_spare;
-    t->dub_spare = -1;
+    le_dub_spare_taken(t);
   }
   if (t->dub_slot >= 0) le_dub_arm(t, t->dub_slot);
   atomic_store_explicit(&t->a_layer_in_flight, 1, memory_order_release);
@@ -3584,8 +3644,10 @@ static void le_dub_try_retire(le_engine* e, le_track* t, uint64_t frame) {
  * via the poll-driven replenish once a dub session runs. */
 static void le_dub_drop_armed(le_track* t) {
   t->pending_capture_shadow = 0;
+  atomic_store_explicit(&t->a_dub_idle, 0u, memory_order_relaxed);
   t->dub_slot = -1;
   t->dub_spare = -1;
+  t->dub_second_spare = -1;
   t->dub_retire_slot = -1;
   t->dub_held = 0;
   t->dub_ended = 0;
@@ -3640,7 +3702,7 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
   t->pass_timed = le_track_timed(t);
   if (t->dub_spare >= 0) {
     le_dub_arm(t, t->dub_spare);
-    t->dub_spare = -1;
+    le_dub_spare_taken(t);
   }
 }
 
@@ -7392,7 +7454,6 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
          * its length included (SEG-267); control finishes it. */
         le_fold_hold(e, t);
         t->held_fold.shadow = -1;
-        t->dub_slot = -1; /* control reclaims it with the Redo or next take */
         t->dub_held = 0;
         t->dub_ended = 0;
         len = load_i32(&t->lanes[0].a_len);
@@ -7426,12 +7487,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         t->pending_capture_shadow = slot + 1;
         break;
       }
-      const int mid_pass = le_dub_writing(t) && t->dub_phase > 0;
-      if (t->dub_slot < 0 && !mid_pass) {
-        le_dub_arm(t, slot);
-      } else if (t->dub_spare < 0) {
-        t->dub_spare = slot;
-      }
+      le_dub_take_shadow(t, slot);
       break;
     }
     case LE_CMD_UNDO_TO_EMPTY: {
@@ -15537,6 +15593,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
                           tr->seam_capture || tr->xfade_capture ||
                               tr->od_gain != 0.0f,
                           memory_order_release);
+    le_dub_park(e, t);
   }
   /* Session capture waits on publication, not a ring that becomes empty
    * before its last command is applied. Release covers every snapshot store
