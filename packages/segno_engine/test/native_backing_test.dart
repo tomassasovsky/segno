@@ -156,6 +156,38 @@ void main() {
       );
     });
 
+    test('says how far a load is, and stops it when asked', () async {
+      // Sixty seconds, so that the load outlives a few looks at it.
+      final path = writeWav('long.wav', 60 * 44100, rate: 44100);
+      final decoder = NativeAudioDecoder(poll: const Duration(milliseconds: 1));
+      final heard = <double>[];
+
+      final audio = await decoder.decode(
+        path,
+        sampleRate: 48000,
+        onProgress: heard.add,
+      );
+
+      expect(heard.last, greaterThan(0));
+      expect(heard, orderedEquals([...heard]..sort()));
+      await expectLater(
+        decoder.decode(path, sampleRate: 48000, cancelled: () => true),
+        throwsA(isA<AudioLoadCancelled>()),
+      );
+      var at = 0.0;
+      await expectLater(
+        decoder.adapt(
+          audio,
+          frames: audio.frames + 48000,
+          cancelled: () => at > 0,
+          onProgress: (fraction) => at = fraction,
+        ),
+        throwsA(isA<AudioLoadCancelled>()),
+      );
+      expect(audio.isOwned, isTrue);
+      audio.dispose();
+    });
+
     test('probes without keeping samples', () async {
       final probe = await NativeAudioDecoder().probe(
         writeWav('d.wav', 1000),

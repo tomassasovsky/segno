@@ -17,6 +17,9 @@ extension _Import on LooperRepository {
   /// engine refuses the file, since the clock would retime it.
   static const _clockSlack = 0.05;
 
+  /// How much of the work the read is, where a stretch follows it.
+  static const _readShare = 0.25;
+
   TrackImportCheck _checkImport(
     EngineSnapshot s,
     TrackImportFile file,
@@ -187,6 +190,8 @@ extension _Import on LooperRepository {
     TrackImportFile file,
     TrackImportTiming timing, {
     required int track,
+    required bool Function()? cancelled,
+    required void Function(double fraction)? onProgress,
   }) async {
     if (_transportReserved) {
       return const TrackImportFailed(EngineResult.notReady);
@@ -198,6 +203,7 @@ extension _Import on LooperRepository {
     int? adapted(EngineSnapshot s, TrackImportCheck check) =>
         _adaptedFrames(s, timing, track: track, span: check.frames);
     final stretched = adapted(rig, first);
+    final reading = stretched == null ? 1.0 : _readShare;
     DecodedAudio audio;
     try {
       audio = await decoder.decode(
@@ -207,20 +213,34 @@ extension _Import on LooperRepository {
             stretched == null && file.framesAt(rig.sampleRate) > first.frames
             ? first.frames
             : 0,
+        cancelled: cancelled,
+        onProgress: (done) => onProgress?.call(done * reading),
       );
       if (stretched != null) {
         final source = audio;
         try {
-          audio = await decoder.adapt(source, frames: stretched);
+          audio = await decoder.adapt(
+            source,
+            frames: stretched,
+            cancelled: cancelled,
+            onProgress: (done) =>
+                onProgress?.call(reading + done * (1 - reading)),
+          );
         } finally {
           source.dispose();
         }
       }
+    } on AudioLoadCancelled {
+      return const TrackImportCancelled();
     } on EngineException catch (error) {
       return TrackImportFailed(error.result.toRepo);
     }
     try {
       final ready = await _reserveBounce({track});
+      if (cancelled?.call() ?? false) {
+        if (ready.isOk) _bounceTracks = const {};
+        return const TrackImportCancelled();
+      }
       if (!ready.isOk) return TrackImportFailed(ready);
       // The rig may have changed since.
       final now = _engine.snapshot();
