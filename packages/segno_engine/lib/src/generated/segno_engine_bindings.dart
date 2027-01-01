@@ -1412,10 +1412,11 @@ external int le_engine_import_anchor(
 /// With `heard` nonzero it begins the heard image (#1713) of the clean image
 /// begun last on the lane, which must be whole and as long.
 ///
-/// One image of a lane at a time, ordinals contiguous from 0, each whole before
-/// the next; then le_engine_finalize_history, which refuses a track with an image
-/// that is not, and le_engine_commit_session. A lane >= the active count is
-/// activated. An import that is given up is ended by a Clear of the track.
+/// Lane 0 comes first. One image of a lane at a time, from ordinal 0, where the
+/// lane starts over; then le_engine_finalize_history and le_engine_commit_session,
+/// which refuse a track with an image that is not whole. A lane >= the active
+/// count is activated. An import that is given up is ended by a Clear of the
+/// track.
 /// Returns LE_OK, LE_ERR_NOT_READY while a heard image of the track is in flight,
 /// or LE_ERR_INVALID as le_engine_import_layer. Control thread.
 @ffi.Native<
@@ -2014,9 +2015,10 @@ external int le_engine_redo_reclears(
 
 /// Gives back the memory of every loop, before a session is opened in its place:
 /// the takes nothing can bring back and the buffers their steps left.
-/// LE_ERR_INVALID while a track holds a take or can restore one, and
-/// LE_ERR_NOT_READY while the callback may still read a buffer: ask again in a
-/// moment. Control thread.
+/// LE_ERR_INVALID while a track holds a take or can restore one (also until a
+/// Clear has run), and LE_ERR_NOT_READY while the callback or a hold
+/// (le_engine_hold_image) may still read a buffer: ask again in a moment. Control
+/// thread.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_engine_release_loops(ffi.Pointer<le_engine> engine);
 

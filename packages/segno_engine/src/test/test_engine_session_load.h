@@ -149,8 +149,28 @@ static void test_session_load_torn(void) {
   drain(e);
   CHECK(le_engine_commit_session(e, 0, 0) == LE_ERR_INVALID);
   CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_MULTI) == LE_OK);
-  /* A Clear ends the import: nothing of it keeps a later one back, whole takes
-   * and late blocks included. */
+  /* A whole take in its place ends it, and a late block does not reach it. */
+  CHECK(le_engine_import_begin(e, 0, 0, 0, 0, 6000) == LE_OK);
+  CHECK(le_engine_import_track_lane(e, 0, 0, pcm, 100) == LE_OK);
+  CHECK(le_engine_import_write(e, 0, 0, 0, 0, pcm, 100) == LE_ERR_INVALID);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  drain(e);
+  /* So does a Clear: what a lane had before it is not of the next session, and
+   * does not keep that back. */
+  CHECK(le_engine_import_layer(e, 1, 0, 0, pcm, 200) == LE_OK);
+  CHECK(le_engine_import_layer(e, 1, 1, 0, pcm, 200) == LE_OK);
+  CHECK(le_engine_clear(e, 1) == LE_OK);
+  drain(e);
+  CHECK(le_engine_import_layer(e, 1, 0, 0, pcm, 200) == LE_OK);
+  CHECK(finalize_layer_history(e, 1, 0, 0, 200) == LE_ERR_INVALID);
+  CHECK(le_engine_import_begin(e, 1, 1, 0, 0, 200) == LE_OK);
+  CHECK(le_engine_clear(e, 1) == LE_OK);
+  drain(e);
+  CHECK(le_engine_import_track_lane(e, 1, 0, pcm, 100) == LE_OK);
+  CHECK(le_engine_commit_session(e, 100, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_clear(e, 1) == LE_OK);
+  drain(e);
   CHECK(le_engine_import_begin(e, 0, 0, 0, 0, 6000) == LE_OK);
   CHECK(le_engine_clear(e, 0) == LE_OK);
   drain(e);
