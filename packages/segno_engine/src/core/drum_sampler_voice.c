@@ -726,7 +726,7 @@ static void cut(le_drum_sampler* d) {
   env_aim(&d->v.env, ENV_CUT, 0.0f, (float)d->sample_rate * 0.001f, 0);
 }
 
-static void take_sample(le_drum_sampler* d) {
+void le_drum_sampler_take_samples(le_drum_sampler* d) {
   const int old_used = d->v.note.on && le_pad_samples_in_old(&d->samples, d->v.sample);
   if (le_pad_samples_take(&d->samples, old_used)) cut(d);
 }
@@ -737,7 +737,7 @@ static int has_sample(const le_drum_sampler* d) { return le_pad_samples_of(&d->s
 int32_t le_drum_sampler_note_on(le_drum_sampler* d, uint32_t origin, int32_t note,
                                 float velocity, int chord) {
   if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
-  take_sample(d);
+  le_drum_sampler_take_samples(d);
   if (!chord) le_drum_sampler_note_off(d, origin);
   if (!has_sample(d)) return 0;
   d->next = (le_drs_note){.origin = origin,
@@ -884,7 +884,7 @@ static int voice_over(le_drs_voice* v) {
 
 void le_drum_sampler_render(le_drum_sampler* d, float* left, float* right, int32_t frames) {
   if (d == NULL || left == NULL || right == NULL || frames <= 0) return;
-  take_sample(d);
+  le_drum_sampler_take_samples(d);
   const float rate = (float)d->sample_rate;
   le_drs_voice* v = &d->v;
   for (int32_t i = 0; i < frames; ++i) {

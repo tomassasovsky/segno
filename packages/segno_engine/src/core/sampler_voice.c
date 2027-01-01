@@ -271,15 +271,14 @@ static void free_set(le_smp_set* s) {
   free(s);
 }
 
-/* The setter frees a set the audio thread let go. */
-static void collect(le_sampler* d) {
+void le_sampler_collect(le_sampler* d) {
   free_set(atomic_exchange_explicit(&d->retired, NULL, memory_order_acq_rel));
 }
 
 int32_t le_sampler_begin_samples(le_sampler* d) {
   if (d == NULL) return -1;
   tables_ensure();
-  collect(d);
+  le_sampler_collect(d);
   free_set(d->building);
   d->building = (le_smp_set*)calloc(1, sizeof(le_smp_set));
   return d->building != NULL ? 0 : -2;
@@ -419,7 +418,7 @@ int32_t le_sampler_share_sample(le_sampler* d, const float* zone, int32_t of,
 
 int32_t le_sampler_commit_samples(le_sampler* d) {
   if (d == NULL || d->building == NULL) return -1;
-  collect(d);
+  le_sampler_collect(d);
   le_smp_set* s = d->building;
   d->building = NULL;
   /* a set committed before and not taken was never read: freed here */
@@ -429,7 +428,7 @@ int32_t le_sampler_commit_samples(le_sampler* d) {
 
 void le_sampler_free_samples(le_sampler* d) {
   if (d == NULL) return;
-  collect(d);
+  le_sampler_collect(d);
   free_set(atomic_exchange_explicit(&d->pending, NULL, memory_order_acq_rel));
   free_set(d->building);
   free_set(d->live);
@@ -456,7 +455,7 @@ static void shaper_aim(const le_sampler* d, le_smp_voice* v, int now);
 /* The audio thread's half: a set no voice reads any more goes back to the
  * setter; a committed set is taken once the one before it has gone, and
  * the voices of the set it replaces fade. */
-static void take_samples(le_sampler* d) {
+void le_sampler_take_samples(le_sampler* d) {
   if (d->old != NULL && !uses_set(d, d->old) &&
       atomic_load_explicit(&d->retired, memory_order_acquire) == NULL) {
     atomic_store_explicit(&d->retired, d->old, memory_order_release);
@@ -2122,7 +2121,7 @@ static le_smp_voice* legato_voice(le_sampler* d) {
 int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, float velocity,
                            int chord) {
   if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
-  take_samples(d);
+  le_sampler_take_samples(d);
   if (!chord) {
     for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
       le_smp_voice* v = &d->voices[i];
@@ -2804,7 +2803,7 @@ void le_sampler_set_values(le_sampler* d, const float* values) {
 
 void le_sampler_render(le_sampler* d, float* left, float* right, int32_t frames) {
   if (d == NULL || left == NULL || right == NULL || frames <= 0) return;
-  take_samples(d);
+  le_sampler_take_samples(d);
   double accl[256], accr[256];
   int32_t done = 0;
   while (done < frames) {

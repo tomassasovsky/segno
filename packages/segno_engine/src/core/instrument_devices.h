@@ -106,6 +106,11 @@ const le_inst_device* le_inst_device_find(int32_t id);
 /* The pad samples of `d`, an instance of device `id`; NULL when that device
  * plays none, or `d` is NULL. */
 le_pad_samples* le_inst_device_pads(int32_t id, void* d);
+/* Audio thread: instance `d` of device `id` takes the samples last handed to it
+ * and lets go of those before, also when it plays nothing. */
+void le_inst_device_take_samples(int32_t id, void* d);
+/* The setting thread: frees the samples it has let go. */
+void le_inst_device_collect_samples(int32_t id, void* d);
 
 /* The bytes at the start of each instance of `dv` the engine prefaults:
  * the whole instance, but for buffers the device fills only on first use. */

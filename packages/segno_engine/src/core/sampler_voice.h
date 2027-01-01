@@ -266,6 +266,11 @@ int32_t le_sampler_share_sample(le_sampler* d, const float* zone, int32_t of,
                                 const int32_t* markers, int32_t marker_count,
                                 const le_sampler_warp* warp);
 int32_t le_sampler_commit_samples(le_sampler* d);
+/* The setter, now and then: frees a set that the audio thread let go. */
+void le_sampler_collect(le_sampler* d);
+/* The audio thread's half, which a render or a note does too: for an instance
+ * that plays nothing, so that it lets its samples go. */
+void le_sampler_take_samples(le_sampler* d);
 /* Frees every set, with no audio thread running (the engine's teardown). */
 void le_sampler_free_samples(le_sampler* d);
 
