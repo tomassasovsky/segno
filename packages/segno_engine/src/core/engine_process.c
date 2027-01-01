@@ -6677,12 +6677,18 @@ static void le_import_retire_loop(le_engine* e) {
 }
 
 /* The tempo that makes the import of [len] frames [bars] bars, derived like a
- * first recording's, so a Clear of the rig forgets it. */
+ * first recording's, so a Clear of the rig forgets it. An external clock's
+ * tempo stays its own: it moves a little on every beat, and here it takes the
+ * loop's exact length, so that whole laps are whole bars of the clock. */
 static void le_import_set_tempo(le_engine* e, int32_t len, int32_t bars) {
   if (e->clock.length > 0) {
     if (le_grid_reinterpret_bars(e, bars)) le_analysis_settle(e);
+    if (e->clock_source >= 0) {
+      store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_EXTERNAL);
+    }
     return;
   }
+  if (e->clock_source >= 0) return;
   const float bpm = le_grid_bars_bpm(e, len, bars); /* Free, Song: no grid */
   if (bpm <= 0.0f) return;
   store_f32(&e->a_tempo_bpm_bits, bpm);
@@ -6708,6 +6714,17 @@ static void le_import_take_tempo(le_engine* e, const le_hist_entry* g) {
       load_f32(&e->a_tempo_bpm_bits) == g->set_bpm) {
     store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_NONE);
   }
+}
+
+/* The import [g] comes back to set a loop of [len] frames under an external
+ * clock, whose tempo has moved since: the loop has its own again, and the
+ * clock's lock retimes it from there. */
+static void le_import_return_tempo(le_engine* e, const le_hist_entry* g,
+                                   int32_t len) {
+  if (e->clock_source < 0 || g->rec_bpm <= 0.0f || g->rec_len <= 0) return;
+  store_f32(&e->a_tempo_bpm_bits,
+            (float)((double)g->rec_bpm * g->rec_len / len));
+  store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_EXTERNAL);
 }
 
 static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
@@ -6857,6 +6874,7 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
                            : reclock > 0 ? reclock
                            : e->clock.length > 0 ? 0 : g->len;
     if (back > 0) {
+      if (import) le_import_return_tempo(e, g, back);
       /* Redo into an empty rig: the result sets the loop again, as a cleared
        * take does (SEG-211). */
       le_shared_clock_return(e, &e->a_bounce_lap[ch], lap, frame);
