@@ -24,6 +24,11 @@ class OutputsCubit extends Cubit<OutputsState> {
   /// The values of the inputs and the tracks, by their keys.
   final Map<String, StreamSubscription<void>> _values = {};
 
+  /// What the last tap on each square asked for, until the console answers. A
+  /// quick second tap turns that around, not what the console said before.
+  final Map<(PlaySource, int), ({int tap, bool on})> _asked = {};
+  int _lastTap = 0;
+
   RoutingInfo? get _routing => _console.value(StateKeys.routing);
 
   List<PlaySource> get _sources => [
@@ -106,18 +111,19 @@ class OutputsCubit extends Cubit<OutputsState> {
   }
 
   /// Lets [source] play in [output], or no longer.
-  void switchPlays(PlaySource source, OutputInfo output) {
+  Future<void> switchPlays(PlaySource source, OutputInfo output) async {
     final plays = _routing?.plays[source.text];
     if (plays == null) return;
-    final on = plays.contains(output.id);
-    SetPlaysIn to({required bool on}) =>
-        SetPlaysIn(source: source.text, output: output.id, on: on);
-    unawaited(
-      _console.edit(
-        to(on: !on),
-        back: to(on: on),
-      ),
+    final square = (source, output.id);
+    final on = !(_asked[square]?.on ?? plays.contains(output.id));
+    final tap = ++_lastTap;
+    _asked[square] = (tap: tap, on: on);
+    // The answer to a change carries the way back, and one that changes nothing
+    // is no step to undo.
+    await _console.send(
+      SetPlaysIn(source: source.text, output: output.id, on: on),
     );
+    if (_asked[square]?.tap == tap) _asked.remove(square);
   }
 
   @override

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/outputs/outputs.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 
 import '../../sounds/sounds_console.dart';
 import '../routing.dart';
@@ -132,23 +135,81 @@ void main() {
     );
 
     blocTest<OutputsCubit, OutputsState>(
-      'lets a source play in an output or no longer, with a way back',
+      'lets a source play in an output or no longer',
       setUp: () => console.route(),
       build: build,
-      act: (cubit) => cubit
-        ..switchPlays(const PlaySource.track(2), twoOutputs.last)
-        ..switchPlays(const PlaySource.backing(), twoOutputs.first),
-      verify: (_) => expect(console.edits, const [
-        (
-          to: SetPlaysIn(source: 'track:2', output: 1, on: true),
-          back: SetPlaysIn(source: 'track:2', output: 1, on: false),
-        ),
-        (
-          to: SetPlaysIn(source: 'backing', output: 0, on: false),
-          back: SetPlaysIn(source: 'backing', output: 0, on: true),
-        ),
-      ]),
+      act: (cubit) async {
+        await cubit.switchPlays(const PlaySource.track(2), twoOutputs.last);
+        await cubit.switchPlays(const PlaySource.backing(), twoOutputs.first);
+      },
+      verify: (_) {
+        expect(console.sent, const [
+          SetPlaysIn(source: 'track:2', output: 1, on: true),
+          SetPlaysIn(source: 'backing', output: 0, on: false),
+        ]);
+        // The console gives the way back of what it changed.
+        expect(console.edits, isEmpty);
+      },
     );
+
+    group('before the console answers', () {
+      late List<Completer<CommandAnswer>> answers;
+
+      setUp(() {
+        answers = [];
+        console.route();
+        when(() => console.send(any())).thenAnswer((call) {
+          console.sent.add(call.positionalArguments.single as Command);
+          answers.add(Completer());
+          return answers.last.future;
+        });
+      });
+
+      blocTest<OutputsCubit, OutputsState>(
+        'turns the tap before around, on the same square alone',
+        build: build,
+        act: (cubit) {
+          for (final output in [
+            twoOutputs.last,
+            twoOutputs.last,
+            twoOutputs.first,
+            twoOutputs.last,
+          ]) {
+            unawaited(cubit.switchPlays(const PlaySource.track(2), output));
+          }
+        },
+        verify: (_) => expect(console.sent, const [
+          SetPlaysIn(source: 'track:2', output: 1, on: true),
+          SetPlaysIn(source: 'track:2', output: 1, on: false),
+          SetPlaysIn(source: 'track:2', output: 0, on: false),
+          SetPlaysIn(source: 'track:2', output: 1, on: true),
+        ]),
+      );
+
+      blocTest<OutputsCubit, OutputsState>(
+        'goes by the last tap until that one is answered, then by what the '
+        'console says',
+        build: build,
+        act: (cubit) async {
+          void tap() => unawaited(
+            cubit.switchPlays(const PlaySource.track(2), twoOutputs.last),
+          );
+          tap();
+          tap();
+          answers.first.complete(const CommandAnswer.ok());
+          await pumpEventQueue();
+          tap();
+          // Refused, so it still does not play there.
+          answers.last.complete(const CommandAnswer.failed());
+          await pumpEventQueue();
+          tap();
+        },
+        verify: (_) => expect(
+          [for (final command in console.sent) (command as SetPlaysIn).on],
+          [true, false, true, true],
+        ),
+      );
+    });
 
     blocTest<OutputsCubit, OutputsState>(
       'sends nothing for a source that is gone',
@@ -156,7 +217,7 @@ void main() {
       build: build,
       act: (cubit) =>
           cubit.switchPlays(const PlaySource.input(7), twoOutputs.first),
-      verify: (_) => expect(console.edits, isEmpty),
+      verify: (_) => expect(console.sent, isEmpty),
     );
   });
 }

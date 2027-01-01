@@ -129,7 +129,7 @@ void main() {
       await tap(tester, square('Track 3', 'Monitor'));
 
       expect(
-        console.edits.single.to,
+        console.sent.single,
         const SetPlaysIn(source: 'track:2', output: 1, on: true),
       );
 
@@ -251,7 +251,7 @@ void main() {
 
       await tap(tester, card('Monitor'));
       expect(
-        console.edits.single.to,
+        console.sent.single,
         const SetPlaysIn(source: 'input:0', output: 1, on: true),
       );
       console.route(
