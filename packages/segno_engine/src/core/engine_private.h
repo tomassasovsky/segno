@@ -88,6 +88,9 @@ _Static_assert(LE_PERF_LOG_RING_CAPACITY >
  * sized by this (2 KB per lane), not audio. */
 #define LE_POOL_SLOTS 256
 
+/* One slot of le_track.a_dub_idle: 0 to LE_POOL_SLOTS. */
+#define LE_DUB_IDLE_BITS 10
+
 /* grid_prev_beat: sound the beat under way at the next frame (an external
  * Start whose downbeat is less than a beat old). */
 #define LE_GRID_BEAT_NOW (-2)
@@ -1798,10 +1801,11 @@ typedef struct le_track {
   /* The one after it: both come during a pass that runs without a shadow, when
    * two passes ended between two polls (-1 = none). */
   int32_t dub_second_spare;
-  /* What LE_CMD_DUB_BACK let go last, for an LE_CMD_DUB_KEEP with its number
-   * (0: nothing). */
-  uint32_t back_given;
-  int32_t back_gave[3];
+  /* The three above while no overdub runs or waits to start (SEG-343). Each is
+   * its slot plus one in LE_DUB_IDLE_BITS. Who swaps the word for 0 has them:
+   * the callback for the next overdub, or control, for which they are buffers
+   * again that no step uses. */
+  _Atomic uint32_t a_dub_idle;
   int32_t dub_held;  /* how many chunks dub_slot holds: 0 until the pass's
                       * first write */
   int32_t dub_ended; /* 1: the pass dub_slot backed up is over, but its layer
@@ -1843,12 +1847,6 @@ typedef struct le_track {
 
   /* ---- control-thread-owned undo bookkeeping ---- */
   int32_t outstanding_slots[4]; /* shadow slots posted, not yet retired */
-  /* The ones of them that the callback was asked to give back once the overdub
-   * was over (SEG-343, le_dub_ask_back), and the number of that request; 0 for
-   * none. */
-  int32_t back_slots[4];
-  int32_t back_count;
-  uint32_t back_request;
   /* The shadow slot, plus one, that the take was given ahead
    * (le_capture_may_overdub); 0 for none. */
   int32_t ahead_slot;
@@ -4473,7 +4471,6 @@ struct le_engine {
   uint64_t empty_ticket[LE_MAX_TRACKS]; /* seen EMPTY, no take waiting; 0: not */
   int empty_clean[LE_MAX_TRACKS]; /* its own buffer was replaced since */
   int32_t opened_seq;     /* the newest step a session brought (le_hist_entry) */
-  uint32_t back_requests; /* numbers LE_CMD_DUB_BACK (SEG-343) */
   uint64_t mem_looked_at; /* a_frames at the last le_mem_look */
   int32_t mem_copying;    /* le_mem_ask_copy runs for this track + 1, or 0 */
   uint32_t mem_plans;     /* le_mem_plan.id of the last plan */

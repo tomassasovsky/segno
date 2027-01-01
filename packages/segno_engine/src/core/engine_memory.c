@@ -675,6 +675,15 @@ static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
       const int64_t gain = le_mem_left_over(e, c, s);
       if (gain > 0) left += gain;
     }
+    /* So do the spare laps of an overdub that is ending (SEG-343). */
+    le_track* t = &e->tracks[c];
+    const int32_t st = load_i32(&t->a_state);
+    if (st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) continue;
+    for (int32_t k = 0; k < t->outstanding_count; ++k) {
+      const int32_t slot = t->outstanding_slots[k];
+      if (slot + 1 == t->ahead_slot) continue;
+      left += le_mem_slot_bytes(e, c, slot, load_i32(&t->lanes[0].a_len));
+    }
   }
   le_mem_plan p;
   le_mem_plan_begin(e, &p);

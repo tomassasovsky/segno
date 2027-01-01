@@ -21803,10 +21803,6 @@ static void test_record_refuses_replacing_callback_held_history_shadow(void) {
     CHECK(e->tracks[0].redo_count == 1 && e->tracks[0].redo_stack[0].slot == 0);
     for (int i = 0; i < e->tracks[0].outstanding_count; ++i)
       CHECK(e->tracks[0].outstanding_slots[i] != 1);
-    /* The callback holds the spare laps again: they were on their way back. */
-    CHECK(le_dub_keep(e, 0));
-    drain(e);
-    CHECK(e->tracks[0].outstanding_count > 0 && e->tracks[0].dub_slot >= 0);
     CHECK(capture_guard_block(e, CAPTURE_GUARD_SWAP_CLEAR_SHADOW, 0, image, 1) ==
           LE_ERR_NOT_READY);
     CHECK(load_i32(&e->tracks[0].lanes[0].a_live) == 0);
@@ -39387,16 +39383,6 @@ static int cache_wait_state(le_engine* e, int32_t ch, int32_t lane,
   return 0;
 }
 
-/* What the app's polls do once an overdub's fade is over: the spare laps go back
- * (SEG-343). A cache waits while a command is on its way, and begins its settle
- * window again. */
-static void cache_spares_back(le_engine* e) {
-  for (int i = 0; i < 2 * LE_MAX_TRACKS; ++i) {
-    le_engine_drain_events(e);
-    drain(e);
-  }
-}
-
 static int32_t cache_renders(le_engine* e, int32_t ch, int32_t lane) {
   le_lane_cache_info info;
   le_engine_get_lane_cache(e, ch, lane, &info);
@@ -40471,8 +40457,6 @@ static void test_cache_overdub_invalidates_never_stale(void) {
   pump_frames(b, 0.0f, 4000);
   drain(a);
   drain(b);
-  cache_spares_back(a);
-  cache_spares_back(b);
   /* Re-render of the new content, then cached playback equals live again. */
   le_lane_cache_info info;
   le_engine_get_lane_cache(a, 0, 0, &info);
@@ -40647,8 +40631,6 @@ static void test_cache_eviction_lru_and_recover(void) {
   pump_frames(a, 0.8f, CACHE_LOOP);
   CHECK(le_engine_record(a, 1) == LE_OK);
   drain(a);
-  pump_frames(a, 0.0f, 4000);
-  cache_spares_back(a);
   for (int t = 0; t < 2; ++t) {
     CHECK(le_engine_set_lane_fx_count(a, t, 0, 1, 1) == LE_OK);
     CHECK(le_engine_set_lane_fx(a, t, 0, 0, LE_FX_DRIVE) == LE_OK);
@@ -41060,8 +41042,6 @@ static void test_cache_job_queue_full_degrades_then_retries(void) {
     CHECK(le_engine_record(a, t) == LE_OK);
     drain(a);
   }
-  pump_frames(a, 0.0f, 4000);
-  cache_spares_back(a);
   for (int32_t t = 0; t < tracks; ++t) {
     CHECK(le_engine_set_lane_fx_count(a, t, 0, 1, 1) == LE_OK);
     CHECK(le_engine_set_lane_fx(a, t, 0, 0, LE_FX_DRIVE) == LE_OK);
