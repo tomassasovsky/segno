@@ -6,8 +6,8 @@
  * The samples (le_pad_samples_begin, _add, _commit) are copied and
  * allocated on the thread that sets them, and the audio thread takes a
  * committed set with le_pad_samples_take. The audio thread never frees: a
- * set it let go is handed back and freed by the setter's next call (or
- * le_pad_samples_free).
+ * set it let go is handed back and freed by the setter's next call
+ * (le_pad_samples_collect is one that does no more).
  */
 #ifndef SEGNO_PAD_SAMPLES_H
 #define SEGNO_PAD_SAMPLES_H
@@ -67,6 +67,8 @@ int32_t le_pad_samples_add(le_pad_samples* d, const double* zone, const int16_t*
 int32_t le_pad_samples_share(le_pad_samples* d, const double* zone, int32_t of,
                              const int32_t* markers, int32_t marker_count);
 int32_t le_pad_samples_commit(le_pad_samples* d);
+/* The setter, now and then: frees a set that the audio thread let go. */
+void le_pad_samples_collect(le_pad_samples* d);
 /* Frees every set, with no audio thread running (the engine's teardown). */
 void le_pad_samples_free(le_pad_samples* d);
 

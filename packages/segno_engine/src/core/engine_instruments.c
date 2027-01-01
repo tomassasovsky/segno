@@ -488,6 +488,9 @@ void le_instruments_collect(le_engine* e) {
   for (int32_t k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
     le_rack_collect(rack_at(e, k));
     le_fx_slot_collect(&e->inst_fx[k]);
+    for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+      le_inst_device_collect_samples(le_inst_devices[i].id, dev_at(e, i, k));
+    }
   }
 }
 
@@ -1432,6 +1435,14 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
   if (e->inst_notes_timed) le_budget_begin(e, frames);
   publish_sustain(e, s);
   if (frames == 0) return;
+  /* A device that its slot no longer plays gets an empty set of samples, and
+   * must let go of the ones it had (SEG-333). */
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+    for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+      const int32_t id = le_inst_devices[i].id;
+      if (e->inst_device[k] != id) le_inst_device_take_samples(id, dev_at(e, i, k));
+    }
+  }
   /* A slot with a device loaded renders every block, silent or not, so the
    * device's own time (its free-running LFOs, its parameter grid) runs on
    * between notes. */

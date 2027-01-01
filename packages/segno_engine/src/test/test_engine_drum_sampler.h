@@ -444,7 +444,95 @@ static void test_engine_drum_sampler_slot_matches_offline(void) {
   le_pad_samples_free(&g_drs.samples);
 }
 
+/* Hands the slot's `device` its samples, or none, as the app does. */
+static void drs_hand(le_engine* e, int32_t device, int some) {
+  if (device == LE_INST_DEVICE_SAMPLER) {
+    float z[LE_SAMPLER_ZONE_SETTINGS];
+    smp_zone(z, SMP_FRAMES, 60);
+    CHECK(le_engine_begin_instrument_samples(e, 0, -1) == LE_OK);
+    if (some) {
+      CHECK(le_engine_add_instrument_sample(e, 0, -1, z, g_smp_i, NULL, SMP_FRAMES, 2, 44100,
+                                            NULL, 0, NULL) == LE_OK);
+    }
+    CHECK(le_engine_commit_instrument_samples(e, 0, -1) == LE_OK);
+    return;
+  }
+  const double z[LE_PAD_SAMPLE_SETTINGS] = {0.0, 0.0, (double)IMP_FRAMES};
+  CHECK(le_engine_begin_pad_samples(e, device, 0, -1) == LE_OK);
+  if (some) {
+    CHECK(le_engine_add_pad_sample(e, device, 0, -1, z, g_imp_i, NULL, IMP_FRAMES, 2, 44100,
+                                   NULL, 0) == LE_OK);
+  }
+  CHECK(le_engine_commit_pad_samples(e, device, 0, -1) == LE_OK);
+}
+
+/* How many sets the slot's `device` holds, and the samples of the live one. */
+static int32_t drs_sets(le_engine* e, int32_t device, int32_t* samples) {
+  void* d = le_instruments_device(e, device, 0);
+  if (device == LE_INST_DEVICE_SAMPLER) {
+    const le_sampler* s = (const le_sampler*)d;
+    *samples = s->live != NULL ? s->live->count : 0;
+    return (s->live != NULL) + (s->old != NULL) + (s->building != NULL) +
+           (atomic_load(&s->pending) != NULL) + (atomic_load(&s->retired) != NULL);
+  }
+  const le_pad_samples* s = le_inst_device_pads(device, d);
+  *samples = s->live != NULL ? s->live->count : 0;
+  return (s->live != NULL) + (s->old != NULL) + (s->building != NULL) +
+         (atomic_load(&s->pending) != NULL) + (atomic_load(&s->retired) != NULL);
+}
+
+/* A replaced set is gone at the poll after it fades, and the samples are gone
+ * once the slot plays another instrument, or none (SEG-333). */
+static void test_samples_are_let_go(void) {
+  printf("test_samples_are_let_go\n");
+  static const int32_t devices[] = {LE_INST_DEVICE_SAMPLER, LE_INST_DEVICE_IMPULSE,
+                                    LE_INST_DEVICE_DRUM_SAMPLER};
+  static const int32_t next[] = {LE_INST_DEVICE_DRIFT, LE_INST_DEVICE_NONE};
+  smp_fixture();
+  imp_fixture();
+  for (int i = 0; i < 3; ++i) {
+    for (int n = 0; n < 2; ++n) {
+      const int32_t device = devices[i];
+      const le_inst_device* dv = le_inst_device_find(device);
+      le_engine* e = ins_engine(INS_SR);
+      le_snapshot snap;
+      int32_t samples = 0;
+      drs_hand(e, device, 1);
+      CHECK(le_engine_set_instrument_device(e, 0, device, NULL) == LE_OK);
+      CHECK(le_engine_instrument_note_on(e, 0, 1, 60, 100) == LE_OK);
+      drift_run(e, 1024, 64, 0, NULL, NULL);
+      CHECK(dv->active(le_instruments_device(e, device, 0)) > 0);
+      CHECK(drs_sets(e, device, &samples) == 1 && samples == 1);
+
+      drs_hand(e, device, 1);
+      drift_run(e, INS_SR / 10, 64, 0, NULL, NULL); /* the old voices fade */
+      le_engine_get_snapshot(e, &snap);
+      CHECK(drs_sets(e, device, &samples) == 1 && samples == 1);
+
+      CHECK(le_engine_instrument_note_on(e, 0, 2, 60, 100) == LE_OK);
+      drift_run(e, 1024, 64, 0, NULL, NULL);
+      drs_hand(e, device, 0);
+      CHECK((next[n] == LE_INST_DEVICE_NONE
+                 ? le_engine_set_instrument(e, 0, -1, NULL)
+                 : le_engine_set_instrument_device(e, 0, next[n], NULL)) == LE_OK);
+      drift_run(e, INS_SR / 10, 64, 0, NULL, NULL);
+      le_engine_get_snapshot(e, &snap);
+      CHECK(drs_sets(e, device, &samples) == 1 && samples == 0);
+
+      /* Handed over while the slot plays another, they still sound in time. */
+      drs_hand(e, device, 1);
+      drift_run(e, 128, 64, 0, NULL, NULL);
+      CHECK(le_engine_set_instrument_device(e, 0, device, NULL) == LE_OK);
+      CHECK(le_engine_instrument_note_on(e, 0, 3, 60, 100) == LE_OK);
+      drift_run(e, 1024, 64, 0, NULL, NULL);
+      CHECK(dv->active(le_instruments_device(e, device, 0)) > 0);
+      le_engine_destroy(e);
+    }
+  }
+}
+
 static void run_drum_sampler_tests(void) {
+  test_samples_are_let_go();
   test_drum_sampler_values();
   test_drum_sampler_samples();
   test_drum_sampler_one_voice();

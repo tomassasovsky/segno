@@ -27,14 +27,14 @@ static void free_set(le_pad_set* s) {
   free(s);
 }
 
-/* The setter frees a set the audio thread let go. */
-static void collect(le_pad_samples* d) {
+void le_pad_samples_collect(le_pad_samples* d) {
+  if (d == NULL) return;
   free_set(atomic_exchange_explicit(&d->retired, NULL, memory_order_acq_rel));
 }
 
 int32_t le_pad_samples_begin(le_pad_samples* d) {
   if (d == NULL) return -1;
-  collect(d);
+  le_pad_samples_collect(d);
   free_set(d->building);
   d->building = (le_pad_set*)calloc(1, sizeof(le_pad_set));
   return d->building != NULL ? 0 : -2;
@@ -133,7 +133,7 @@ int32_t le_pad_samples_share(le_pad_samples* d, const double* zone, int32_t of,
 
 int32_t le_pad_samples_commit(le_pad_samples* d) {
   if (d == NULL || d->building == NULL) return -1;
-  collect(d);
+  le_pad_samples_collect(d);
   le_pad_set* s = d->building;
   d->building = NULL;
   /* a set committed before and not taken was never read: freed here */
@@ -143,7 +143,7 @@ int32_t le_pad_samples_commit(le_pad_samples* d) {
 
 void le_pad_samples_free(le_pad_samples* d) {
   if (d == NULL) return;
-  collect(d);
+  le_pad_samples_collect(d);
   free_set(atomic_exchange_explicit(&d->pending, NULL, memory_order_acq_rel));
   free_set(d->building);
   free_set(d->live);

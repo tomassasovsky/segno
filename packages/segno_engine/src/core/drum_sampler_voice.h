@@ -111,6 +111,9 @@ float le_drum_sampler_clamp(int32_t param, float value);
 /* Resets everything but the sample. */
 int32_t le_drum_sampler_init(le_drum_sampler* d, int32_t sample_rate);
 void le_drum_sampler_set_values(le_drum_sampler* d, const float* values);
+/* Audio thread: takes the samples last committed and lets go of those before,
+ * as a render or a note does too: for an instance that plays nothing. */
+void le_drum_sampler_take_samples(le_drum_sampler* d);
 int32_t le_drum_sampler_note_on(le_drum_sampler* d, uint32_t origin, int32_t note,
                                 float velocity, int chord);
 void le_drum_sampler_note_off(le_drum_sampler* d, uint32_t origin);
