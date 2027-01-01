@@ -130,6 +130,31 @@
     "clickPan": {
       "pan": -0.25
     },
+    "fade": {
+      "unit": "loops",
+      "time": 1.0,
+      "own": {
+        "2": 0.25
+      }
+    },
+    "directions": {
+      "tracks": [
+        {
+          "reversed": true,
+          "canTurn": true
+        },
+        {
+          "reversed": false,
+          "canTurn": false
+        }
+      ]
+    },
+    "trails": {
+      "spots": {
+        "input:0": "off",
+        "track:0": "mixed"
+      }
+    },
     "board/track:0": {
       "sound": {
         "id": "vocal-close-reverb",

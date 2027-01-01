@@ -38,6 +38,15 @@ abstract final class StateKeys {
   /// The key of a `ClickPanInfo`.
   static const String clickPan = 'clickPan';
 
+  /// The key of a `FadeInfo`.
+  static const String fade = 'fade';
+
+  /// The key of a `DirectionsInfo`.
+  static const String directions = 'directions';
+
+  /// The key of a `TrailsInfo`.
+  static const String trails = 'trails';
+
   /// What the key of every [board] starts with.
   static const String boardPrefix = 'board/';
 
