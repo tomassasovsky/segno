@@ -1795,10 +1795,13 @@ typedef struct le_track {
   uint32_t* dub_map;        /* the chunks dub_slot holds, one bit each */
   uint32_t* dub_retire_map; /* the chunks dub_retire_slot holds */
   int32_t dub_spare; /* next shadow, pre-posted by control (-1 = none) */
+  /* The one after it: both come during a pass that runs without a shadow, when
+   * two passes ended between two polls (-1 = none). */
+  int32_t dub_second_spare;
   /* What LE_CMD_DUB_BACK let go last, for an LE_CMD_DUB_KEEP with its number
    * (0: nothing). */
   uint32_t back_given;
-  int32_t back_gave[2];
+  int32_t back_gave[3];
   int32_t dub_held;  /* how many chunks dub_slot holds: 0 until the pass's
                       * first write */
   int32_t dub_ended; /* 1: the pass dub_slot backed up is over, but its layer

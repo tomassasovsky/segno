@@ -650,6 +650,40 @@ static void snd_callback(le_engine* e, float level, int blocks) {
   }
 }
 
+/* When two laps end between two polls, both new laps reach the callback in the
+ * middle of a pass. It keeps both, so as many laps are steps of their own the
+ * next time, and control counts none that is not there. */
+static void test_two_laps_between_two_polls(void) {
+  printf("test_two_laps_between_two_polls\n");
+  const int laps = 2; /* LE_DUB_SHADOWS */
+  le_engine* e = ask_rig(0);
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  for (int i = 0; i < 4; ++i) {
+    snd_callback(e, .01f, 1);
+    le_engine_drain_events(e);
+  }
+  CHECK(t->outstanding_count == laps);
+  for (int time = 0; time < 3; ++time) {
+    const int steps = t->undo_count;
+    for (int i = 0; i < 2 * ASK_LEN + ASK_LEN / 2; i += 256) {
+      snd_callback(e, .01f, 1);
+    }
+    le_engine_drain_events(e);
+    CHECK(t->undo_count == steps + 2);
+    snd_callback(e, .01f, 1);
+    CHECK(t->outstanding_count == laps);
+    CHECK((t->dub_slot >= 0) + (t->dub_spare >= 0) +
+              (t->dub_second_spare >= 0) ==
+          laps);
+    /* The pass that ran without one ends, and the next takes the first. */
+    for (int i = 0; i < ASK_LEN / 2; i += 256) snd_callback(e, .01f, 1);
+    le_engine_drain_events(e);
+    CHECK(t->dub_slot >= 0 && t->dub_second_spare < 0);
+  }
+  mem_rig_close(e);
+}
+
 /* A Record while the spare lap is on its way back has a lap of its own, and
  * Undo takes that lap away again (SEG-343). */
 static void test_record_while_a_lap_comes_back(void) {
@@ -751,6 +785,7 @@ static void run_memory_sound_tests(void) {
   test_sounds_replaced_effects_go();
   test_sounds_callback_allocates_nothing();
   test_spare_laps_go_before_steps();
+  test_two_laps_between_two_polls();
   test_record_while_a_lap_comes_back();
   test_laps_in_the_room_for_sounds();
 }

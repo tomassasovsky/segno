@@ -3429,7 +3429,15 @@ static void le_dub_take_shadow(le_track* t, int32_t slot) {
     le_dub_arm(t, slot);
   } else if (t->dub_spare < 0) {
     t->dub_spare = slot;
+  } else if (t->dub_second_spare < 0) {
+    t->dub_second_spare = slot;
   }
+}
+
+/* The spare is taken: the one after it is the next. */
+static void le_dub_spare_taken(le_track* t) {
+  t->dub_spare = t->dub_second_spare;
+  t->dub_second_spare = -1;
 }
 
 /* LE_CMD_DUB_BACK [request]: no overdub uses the shadows, so control gets them
@@ -3447,8 +3455,10 @@ static void le_dub_give_back(le_engine* e, int32_t ch, uint32_t request) {
   t->back_given = request;
   t->back_gave[0] = t->dub_slot;
   t->back_gave[1] = t->dub_spare;
+  t->back_gave[2] = t->dub_second_spare;
   t->dub_slot = -1;
   t->dub_spare = -1;
+  t->dub_second_spare = -1;
 }
 
 /* The pass the armed layer belongs to is over: the layer starts on its way out,
@@ -3577,7 +3587,7 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
   t->pass_timed = pre_timed;
   if (t->dub_slot < 0) {
     t->dub_slot = t->dub_spare;
-    t->dub_spare = -1;
+    le_dub_spare_taken(t);
   }
   if (t->dub_slot >= 0) le_dub_arm(t, t->dub_slot);
   atomic_store_explicit(&t->a_layer_in_flight, 1, memory_order_release);
@@ -3617,6 +3627,7 @@ static void le_dub_drop_armed(le_track* t) {
   t->back_given = 0;
   t->dub_slot = -1;
   t->dub_spare = -1;
+  t->dub_second_spare = -1;
   t->dub_retire_slot = -1;
   t->dub_held = 0;
   t->dub_ended = 0;
@@ -3671,7 +3682,7 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
   t->pass_timed = le_track_timed(t);
   if (t->dub_spare >= 0) {
     le_dub_arm(t, t->dub_spare);
-    t->dub_spare = -1;
+    le_dub_spare_taken(t);
   }
 }
 
@@ -7470,7 +7481,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       le_track* t = &e->tracks[cmd->lanei.channel];
       if (t->back_given != (uint32_t)cmd->lanei.value) break;
       t->back_given = 0;
-      for (int i = 0; i < 2; ++i) {
+      for (int i = 0; i < 3; ++i) {
         if (t->back_gave[i] >= 0) le_dub_take_shadow(t, t->back_gave[i]);
       }
       break;
