@@ -23,8 +23,10 @@ _Atomic int64_t le_test_ahead_found, le_test_ahead_missed;
 #define LE_AHEAD_INLINE 0
 #endif
 
-/* Blocks on their way between the two threads. */
-#define LE_AHEAD_SPARE 16
+/* Blocks on their way between the two threads, a power of two. They change hands
+ * once a callback, so this is how many pieces can come in one: twice what eight
+ * tracks read in the longest buffer (512 frames) at the highest speed (8). */
+#define LE_AHEAD_SPARE 256
 #define LE_AHEAD_BLOCKS (LE_MAX_TRACKS * LE_AHEAD_PLACES + LE_AHEAD_SPARE)
 #define LE_AHEAD_SAMPLES (LE_AHEAD_PARTS * LE_AHEAD_FRAMES)
 /* Pieces behind the play head that stay, for the grains that read there. */

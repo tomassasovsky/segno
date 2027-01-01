@@ -44,8 +44,9 @@ static void test_own_ahead_is_there_in_time(void) {
     CHECK(le_engine_configure(e[k], 48000, 1, 2, LEN) == LE_OK);
     CHECK(le_engine_set_looper_mode(e[k], LE_LOOPER_MODE_FREE) == LE_OK);
     drain(e[k]);
-    le_own_source src = {.lanes = 2, .frames = OWN, .rate = 44100, .len = LEN};
-    src.pcm[0] = src.pcm[1] = pcm;
+    /* Lane 2 holds nothing. */
+    le_own_source src = {.lanes = 4, .frames = OWN, .rate = 44100, .len = LEN};
+    src.pcm[0] = src.pcm[1] = src.pcm[3] = pcm;
     src.heard[1] = heard;
     for (int32_t t = 0; t < 2; ++t) {
       CHECK(le_engine_import_own(e[k], t, 0, &src) == LE_OK);
@@ -96,6 +97,54 @@ static void test_own_ahead_is_there_in_time(void) {
   le_test_own_ahead = 0;
 }
 
+/* It keeps up with eight tracks in long buffers and at high speed, and each
+ * piece counts once. */
+static void test_own_ahead_keeps_up(void) {
+  printf("test_own_ahead_keeps_up\n");
+  enum { LEN = 240000, TRACKS = 8, MOST = 512 };
+  static const struct {
+    int block, speed;
+  } runs[] = {{512, 1}, {64, 8}, {512, 8}};
+  static float pcm[LEN], in[MOST], out[2 * MOST];
+  for (int32_t i = 0; i < LEN; ++i) pcm[i] = own_audio(0, 0, -1, i, LEN);
+  le_test_own_ahead = 1;
+  for (int r = 0; r < 3; ++r) {
+    const int block = runs[r].block, speed = runs[r].speed;
+    le_snapshot snap;
+    uint64_t id;
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_configure(e, 48000, 1, 2, LEN) == LE_OK);
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+    drain(e);
+    const le_own_source src = own_source(pcm, LEN * 2 / 3, 32000, LEN);
+    for (int32_t t = 0; t < TRACKS; ++t) {
+      CHECK(le_engine_import_own(e, t, 0, &src) == LE_OK);
+      CHECK(finalize_layer_history(e, t, 0, 0, LEN) == LE_OK);
+    }
+    CHECK(le_engine_commit_session(e, 0, 0) == LE_OK);
+    drain(e);
+    for (int32_t t = 0; t < TRACKS; ++t) CHECK(le_engine_play(e, t) == LE_OK);
+    if (speed != 1) CHECK(le_engine_set_speed(e, speed, 1, &id) == LE_OK);
+    int64_t found = 0, missed = 0;
+    const int warm = 200, blocks = 8 * LE_AHEAD_FRAMES;
+    for (int k = 0; k < warm + blocks; ++k) {
+      if (k == warm) {
+        found = atomic_load(&le_test_ahead_found);
+        missed = atomic_load(&le_test_ahead_missed);
+      }
+      le_engine_process(e, out, in, (uint32_t)block);
+      le_engine_get_snapshot(e, &snap);
+    }
+    CHECK(atomic_load(&le_test_ahead_missed) == missed);
+    const int64_t pieces = (int64_t)TRACKS * blocks * block * speed /
+                           LE_AHEAD_FRAMES;
+    const int64_t counted = atomic_load(&le_test_ahead_found) - found;
+    CHECK(counted > pieces * 95 / 100 && counted < pieces * 105 / 100);
+    le_engine_destroy(e);
+  }
+  le_test_own_ahead = 0;
+}
+
 /* A read that comes back to a piece after others took its place finds that it is
  * gone: a play head that was away at another speed keeps no old block. */
 static void test_own_ahead_comes_back(void) {
@@ -140,6 +189,7 @@ static void run_own_ahead_tests(void) {
   test_own_ahead_places();
   test_own_ahead_comes_back();
   test_own_ahead_is_there_in_time();
+  test_own_ahead_keeps_up();
 }
 
 /* [test] with it: 1 as control drains, 2 by the thread. */

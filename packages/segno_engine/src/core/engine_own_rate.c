@@ -129,10 +129,11 @@ static inline const float* le_own_ahead_at(struct le_own_row* r,
     r->ahead_pcm = at->image == img->id && at->piece == piece ? at->pcm : NULL;
     atomic_store_explicit(&a->reads, (uint64_t)img->id << 32 | (uint32_t)piece,
                           memory_order_relaxed);
-    if (r->ahead_pcm != NULL) {
-      ++a->found;
-    } else {
-      ++a->missed;
+    if (a->counted_image != img->id || a->counted_piece != piece) {
+      a->counted_image = img->id;
+      a->counted_piece = piece;
+      a->found += r->ahead_pcm != NULL;
+      a->missed += r->ahead_pcm == NULL;
     }
   }
   return r->ahead_pcm;

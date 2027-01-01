@@ -50,8 +50,11 @@ typedef struct le_ahead_entry {
 struct le_ahead_track {
   le_ahead_entry at[LE_AHEAD_PLACES];
   uint32_t changes; /* counts the blocks put in [at] */
-  /* Pieces read since the callback began that were there, and that were not. */
+  /* Pieces the callback began to read: there, and not there. Each is counted
+   * once, as the lanes read it in turn. */
   uint32_t found, missed;
+  uint32_t counted_image;
+  int32_t counted_piece;
   /* Where the callback read last: the image above, the piece below. */
   _Atomic uint64_t reads;
   _Atomic int32_t back; /* the play head runs backwards */
