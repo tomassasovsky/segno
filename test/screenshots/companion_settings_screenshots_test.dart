@@ -41,6 +41,7 @@ void main() {
     bool enabled = true,
     bool largeText = false,
     bool explained = false,
+    Locale? locale,
     List<CompanionDevice> devices = const [],
     List<String> connected = const [],
   }) async {
@@ -51,8 +52,9 @@ void main() {
       settings: await companionSettings(enabled: enabled, devices: devices),
     )..attach(EmptyCompanionConsole());
     await repository.load();
-    await DestinationHarness(setupOpensAs: opensAs)
-        .pump(tester, companion: repository, largeText: largeText);
+    await DestinationHarness(
+      setupOpensAs: opensAs,
+    ).pump(tester, companion: repository, largeText: largeText, locale: locale);
     unawaited(
       segnoNavigatorKey.currentContext!.read<ConsoleFactsCubit>().load(),
     );
@@ -104,6 +106,14 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  testWidgets('no network', (tester) async {
+    await shoot(
+      tester,
+      'no_network',
+      server: FakeCompanionServer()..addresses = [],
+    );
+  }, skip: !rendersScreenshots);
+
   testWidgets('large text', (tester) async {
     await shoot(
       tester,
@@ -112,6 +122,18 @@ void main() {
       devices: devices,
       connected: ['a'],
       largeText: true,
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Spanish', (tester) async {
+    await shoot(
+      tester,
+      'es',
+      server: FakeCompanionServer(),
+      devices: devices,
+      connected: ['a'],
+      largeText: true,
+      locale: const Locale('es'),
     );
   }, skip: !rendersScreenshots);
 
