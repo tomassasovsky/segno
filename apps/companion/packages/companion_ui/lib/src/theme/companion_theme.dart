@@ -3,11 +3,19 @@ import 'package:companion_ui/src/theme/companion_scale.dart';
 import 'package:companion_ui/src/theme/companion_slider_look.dart';
 import 'package:companion_ui/src/theme/companion_spacing.dart';
 import 'package:companion_ui/src/theme/companion_type.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The app's one look, at the size the design is drawn in. It is dark on every
 /// device: it is used on stage.
-final ThemeData companionTheme = companionThemeAt(const CompanionScale(1));
+///
+/// It stays the same one, as the app fades over to a new theme. There is one
+/// for each platform, as a theme keeps the platform it was made on, and tests
+/// that share a process run on several.
+ThemeData get companionTheme => _themes[defaultTargetPlatform] ??=
+    companionThemeAt(const CompanionScale(1));
+
+final Map<TargetPlatform, ThemeData> _themes = {};
 
 /// The look at [scale].
 ThemeData companionThemeAt(CompanionScale scale) {
