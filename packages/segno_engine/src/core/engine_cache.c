@@ -709,9 +709,10 @@ static int32_t le_cache_room(le_engine* e, struct le_fx_cache* c, int64_t cap,
         bytes += le_ca_job_bytes(&c->jobs[j]);
       }
     }
-    if (le_mem_free(e) < bytes) {
+    const int render = who == LE_ROOM_RENDER;
+    if ((render ? le_mem_free_unused(e, bytes) : le_mem_free(e)) < bytes) {
       int32_t rc = LE_ERR_CAPACITY;
-      if (who == LE_ROOM_RENDER &&
+      if (render &&
           !le_cache_can_fit(e, c, covered, needed, keep_used)) {
         rc = le_mem_ask(e, -1, bytes, 0, 0, LE_MEM_LAP);
       }
