@@ -43119,6 +43119,7 @@ int main(void) {
   SHARD(test_clock_sync_no_tempo_write_during_refit);
   SHARD(test_clock_lock_slips_drift);
   SHARD(test_clock_import_sets_the_loop);
+  SHARD(test_clock_import_redone_at_another_tempo);
   SHARD(test_clock_lock_defers_during_overdub);
   SHARD(test_clock_lock_auto_take_whole_bars);
   SHARD(test_clock_lock_render_matches_live);
