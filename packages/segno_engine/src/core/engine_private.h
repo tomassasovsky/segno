@@ -1800,6 +1800,9 @@ typedef struct le_track {
   int32_t dub_ended; /* 1: the pass dub_slot backed up is over, but its layer
                       * could not leave yet (le_dub_close). What is written
                       * meanwhile merges into it */
+  int32_t dub_played; /* 1: a frame of dub_slot's pass was overdubbed. 0: what
+                       * it holds so far is the fade of a punch-out at the end
+                       * of the lap before (SEG-344) */
   int32_t dub_phase; /* frames written since the last pass boundary; wraps at
                       * dub_len, where the next pass begins */
   int32_t dub_len;   /* pass length (track len), latched at session start;
@@ -1807,6 +1810,7 @@ typedef struct le_track {
   int32_t dub_offset; /* record offset latched for the whole dub session, so a
                        * mid-dub offset change cannot tear the pass */
   int32_t dub_retire_slot; /* the layer on its way out (-1 = none) */
+  int32_t dub_retire_fade; /* 1: dub_retire_slot's pass is such a fade alone */
   int32_t dub_retire_at;   /* the chunk its fill goes on at; the loop's chunk
                             * count once it holds them all, and then it only
                             * waits for space in the event ring */
@@ -4312,6 +4316,7 @@ struct le_engine {
   int32_t heard_retire_slot[LE_MAX_TRACKS];
   uint32_t heard_retire_gen[LE_MAX_TRACKS];
   int32_t heard_retire_len[LE_MAX_TRACKS];
+  int32_t heard_retire_fade[LE_MAX_TRACKS]; /* its dub_retire_fade */
   uint32_t heard_retire_mask;
   /* Control: le_record_impl's verdict that the fresh take it prepares zeroes
    * its live slots, for le_post_record_image. */

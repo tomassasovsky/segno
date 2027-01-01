@@ -2148,8 +2148,8 @@ static void test_undo_layer_slot_regrows_for_longer_loop(void) {
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
   CHECK(s.tracks[0].length_frames == len);
 
-  /* One full dub pass; at this loop size the punch fade is engaged, so the
-   * post-punch-out tail commits a second sliver layer after the drain. */
+  /* One full dub pass; at this loop size the punch fade is engaged, and its
+   * tail runs on past the top without a step of its own (SEG-344). */
   CHECK(le_engine_record(e, 0) == LE_OK);
   pump_frames(e, 0.5f, len);
   le_engine_record(e, 0); /* punch out */
@@ -2158,7 +2158,7 @@ static void test_undo_layer_slot_regrows_for_longer_loop(void) {
   drain(e);
   drain(e);
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[0].undo_depth == 2); /* the pass + the punch-tail sliver */
+  CHECK(s.tracks[0].undo_depth == 1);
   CHECK(le_engine_undo(e, 0) == LE_OK);
   CHECK(le_engine_lane_slot_cap_for_test(e, 0, 0, -1) ==
         2 * LE_LAYER_QUANTUM);
@@ -8990,6 +8990,114 @@ static void test_quantize_div_record_end_min_one_unit(void) {
   CHECK(fabsf(dst[739] - 2.0f) < 1e-6f);
   CHECK(fabsf(dst[750]) < 1e-6f);
 
+  le_engine_destroy(e);
+}
+
+/* pump_frames, with the control side's poll after every block, as the app has
+ * it. */
+static void pump_polled(le_engine* e, float value, int frames) {
+  for (; frames > 0; frames -= 64) {
+    pump_frames(e, value, frames < 64 ? frames : 64);
+    le_engine_drain_events(e);
+  }
+}
+
+/* An overdub that ends at the loop's top leaves one Undo step a lap (SEG-344):
+ * its fade-out, which runs on into the next lap, is no step of its own, and one
+ * Undo brings back exactly the loop from before the lap. */
+static void test_overdub_ending_at_the_top_leaves_one_step_a_lap(void) {
+  printf("test_overdub_ending_at_the_top_leaves_one_step_a_lap\n");
+  enum { LEN = 4800, FADE = 480 };
+  static float laps[3][LEN], now[LEN];
+  for (int quantized = 0; quantized < 2; ++quantized) {
+    for (int count = 1; count <= 2; ++count) {
+      for (int early = 0; early < 2; ++early) { /* Undo within the fade */
+        le_engine* e = le_engine_create();
+        CHECK(le_engine_configure(e, 48000, 1, 1, 4 * LEN) == LE_OK);
+        drain(e);
+        for (int i = 0; i < LEN; ++i) laps[0][i] = .1f + (float)i * 1e-5f;
+        CHECK(le_engine_import_track(e, 0, laps[0], LEN) == LE_OK);
+        CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+        if (quantized) timing_gate(e, 1);
+        CHECK(le_engine_play(e, 0) == LE_OK);
+        pump_polled(e, 0.0f, quantized ? LEN - 64 : LEN);
+        le_track* t = &e->tracks[0];
+        CHECK(le_engine_record(e, 0) == LE_OK);
+        if (quantized) pump_polled(e, 0.0f, 64);
+        CHECK(e->clock.position == 0);
+        for (int lap = 1; lap <= count; ++lap) {
+          pump_polled(e, .2f, LEN - 64);
+          if (quantized && lap == count) CHECK(le_engine_record(e, 0) == LE_OK);
+          pump_polled(e, .2f, 64);
+          le_engine_drain_events(e);
+          if (lap < count) {
+            /* What the next lap starts from, read before it writes. */
+            memcpy(laps[lap], t->lanes[0].pool[load_i32(&t->lanes[0].a_live)],
+                   sizeof(laps[lap]));
+          }
+        }
+        if (!quantized) CHECK(le_engine_record(e, 0) == LE_OK);
+        pump_polled(e, .2f, FADE / 2);
+        if (early) CHECK(le_engine_undo(e, 0) == LE_OK);
+        pump_polled(e, .2f, LEN);
+        drain(e);
+        le_engine_drain_events(e);
+        CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING);
+        CHECK(t->undo_count == count - early);
+        for (int left = count - 1; left >= 0; --left) {
+          if (!(early && left == count - 1)) {
+            CHECK(le_engine_undo(e, 0) == LE_OK);
+          }
+          pump_polled(e, 0.0f, 256);
+          le_engine_drain_events(e);
+          CHECK(t->undo_count == left);
+          CHECK(le_engine_export_track(e, 0, now, LEN) == LEN);
+          CHECK(memcmp(now, laps[left], sizeof(now)) == 0);
+        }
+        le_engine_destroy(e);
+      }
+    }
+  }
+}
+
+/* A Record within that fade goes on with the overdub: the lap it starts is a
+ * step, with the fade in it. */
+static void test_record_within_a_fade_at_the_top_is_a_step(void) {
+  printf("test_record_within_a_fade_at_the_top_is_a_step\n");
+  enum { LEN = 4800 };
+  static float laps[2][LEN], now[LEN];
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, 4 * LEN) == LE_OK);
+  drain(e);
+  for (int i = 0; i < LEN; ++i) laps[0][i] = .1f + (float)i * 1e-5f;
+  CHECK(le_engine_import_track(e, 0, laps[0], LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  pump_polled(e, 0.0f, LEN);
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, LEN);
+  CHECK(e->clock.position == 0);
+  le_engine_drain_events(e);
+  memcpy(laps[1], t->lanes[0].pool[load_i32(&t->lanes[0].a_live)],
+         sizeof(laps[1]));
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, 100);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, 1000);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_OVERDUBBING);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, LEN);
+  drain(e);
+  le_engine_drain_events(e);
+  CHECK(t->undo_count == 2);
+  for (int left = 1; left >= 0; --left) {
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    pump_polled(e, 0.0f, 256);
+    CHECK(le_engine_export_track(e, 0, now, LEN) == LEN);
+    CHECK(memcmp(now, laps[left], sizeof(now)) == 0);
+  }
   le_engine_destroy(e);
 }
 
@@ -43786,6 +43894,8 @@ int main(void) {
   SHARD(test_quantize_div_record_end_rounds_down);
   SHARD(test_quantize_div_record_end_rounds_up);
   SHARD(test_quantize_div_record_end_min_one_unit);
+  SHARD(test_overdub_ending_at_the_top_leaves_one_step_a_lap);
+  SHARD(test_record_within_a_fade_at_the_top_is_a_step);
   SHARD(test_quantize_div_overdub_start_quantized_end_layer);
   SHARD(test_quantize_div_granularity_change_reevaluates);
   SHARD(test_quantize_div_off_reverts_pending_to_loop_top);

@@ -1739,7 +1739,9 @@ static void le_handle_retired(le_engine* engine, const le_command* evt,
    * always safe. */
   const int32_t len = le_track_settled_len(t);
   if (len > 0) le_shrink_layer(engine, ch, evt->evt.slot, len);
-  if (t->undo_count < LE_POOL_SLOTS) {
+  /* A fade alone is no step: the one below it is the loop from before the lap
+   * it ends, so that step takes it away too (SEG-344). Its slot is free. */
+  if (evt->code != LE_EVT_FADE_RETIRED && t->undo_count < LE_POOL_SLOTS) {
     t->undo_stack[t->undo_count++] = le_hist_layer(evt->evt.slot);
     le_publish_undo_depth(t);
   }
@@ -1783,6 +1785,7 @@ static void le_handle_event(le_engine* engine, const le_command* evt,
                             int replenish) {
   switch (evt->code) {
     case LE_EVT_LAYER_RETIRED:
+    case LE_EVT_FADE_RETIRED:
       le_handle_retired(engine, evt, replenish);
       break;
     case LE_EVT_TAKE_CANCELLED:
@@ -2058,7 +2061,9 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
      * keeps whatever was written after the second (the same merge spare
      * starvation produces). */
     while (le_engine_reopen_layer(engine, ch)) {
-      const le_command synth = {.code = LE_EVT_LAYER_RETIRED,
+      const le_command synth = {.code = t->dub_retire_fade
+                                            ? LE_EVT_FADE_RETIRED
+                                            : LE_EVT_LAYER_RETIRED,
                                 .evt = {ch, t->dub_retire_slot,
                                         t->dub_gen_audio, t->dub_len,
                                         LE_RETIRE_UNLOGGED}};
