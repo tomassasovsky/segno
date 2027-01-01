@@ -225,7 +225,7 @@ void main() {
       tester,
       state: SessionState(
         status: SessionStatus.failure,
-        error: SessionError.sampleRateMismatch,
+        error: SessionError.unsupportedVersion,
         failedSessionId: 'shape',
         failureCount: 1,
         sessions: SetlistsLibrary.catalog,

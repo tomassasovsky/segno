@@ -1477,14 +1477,6 @@ void main() {
       rewrite(dir, (m) => m['tempoBpm'] = 400);
       await expectRefused(dir, isA<SessionUnconvertible>());
     });
-
-    test('recorded at another sample rate', () async {
-      await expectRefused(
-        copyFixture('v7_master_full'),
-        isA<SessionSampleRateMismatch>(),
-        engine: FakeSessionEngine(sampleRate: 44100),
-      );
-    });
   });
 
   group('the original survives saving the converted session', () {

@@ -79,9 +79,6 @@ typedef SavedApart = ({String session, String changes});
 /// A classified failure kind, so the UI can show a localized, human-readable
 /// message instead of a raw `toString()`.
 enum SessionError {
-  /// The session's sample rate differs from the running device's.
-  sampleRateMismatch,
-
   /// The session was written by a newer, incompatible version of the app.
   unsupportedVersion,
 

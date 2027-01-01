@@ -232,17 +232,17 @@ own clock. Two clocks of the same length are one clock.
 
 After a tempo change the engine works out the loop's length itself, and it can
 differ from the mapped one by a few frames. So `_retimeSession` checks that the
-tempo is the session's instead of comparing the length; a refused change still
-fails. A loop at the 600 second limit can come out a few frames past it by that
+tempo is the session's and the length within a millisecond; a refused change
+still fails. A loop at the 600 second limit can come out a few frames past it by that
 rounding. `le_retime_length` then stops at the limit instead of refusing.
 
 ### The saved session
 
 The manifest already names each recording's own rate and frames
-(`SessionAudioIdentity`). Schema 30 allows them to differ from the session's
+(`SessionAudioIdentity`). Schema 34 allows them to differ from the session's
 rate, and gives such a recording the length it stands for. An older Segno then
 says the session is from a newer version, instead of reading it wrongly. A
-session of schema 29 needs no change beyond the number.
+session of schema 33 needs no change beyond the number.
 
 An unchanged recording keeps its file in the next save, as today. A loop that
 plays from its copy is saved as its original.
@@ -397,7 +397,7 @@ buffer is allocated.
 
 - `SessionRepository.open` checks each image's length and the 600 second limit
   at its own rate, then maps the lengths.
-- Schema 30 and its step in `session_migration.dart`. A recording repaired with
+- Schema 34 and its step in `session_migration.dart`. A recording repaired with
   silence takes its own rate (`_trackWithout`).
 - `SessionSampleRateMismatch`, `SessionError.sampleRateMismatch` and their texts
   go.

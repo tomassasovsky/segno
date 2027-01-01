@@ -73,9 +73,7 @@
         }
     },
     "sessionDeleteConfirmBody": "Esto elimina permanentemente la sesión guardada. El montaje actual sigue sonando.",
-    "sessionErrorSampleRate": "No se pudo cargar la sesión: se grabó a una frecuencia de muestreo distinta a la del dispositivo actual. Vuelve a abrir el dispositivo a la frecuencia de la sesión e inténtalo de nuevo.",
     "sessionLoadFailed": "No se pudo cargar la sesión",
-    "sessionLoadSampleRate": "Tiene otra frecuencia de muestreo",
     "sessionLoadNewer": "Es de un Segno más nuevo: actualiza la aplicación.",
     "sessionLoadUnconvertible": "Esta versión no puede convertirla. Quedó sin cambios.",
     "sessionLoadModeMismatch": "Sus pistas no encajan en su modo. Quedó sin cambios.",
