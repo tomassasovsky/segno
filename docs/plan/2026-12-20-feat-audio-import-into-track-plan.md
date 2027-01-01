@@ -304,7 +304,7 @@ lib/app/track_import_notices.dart         TrackImportNotices, the outcome on the
         │ reads
         ├── LooperRepository      probeImport, checkImport, importIntoTrack, imports, rig facts
         ├── BackingRepository     store.import and the Imported list (Part 5 only)
-        └── StorageRepository     withReadHold, listAudioFiles (Part 5 only)
+        └── StorageRepository     withWriteLease, listAudioFiles (Part 5 only)
                 │
 segno_engine (data client)        le_engine_bounce with a buffer source, AudioDecoder.probe/decode/adapt
 ```
@@ -344,7 +344,8 @@ segno_engine (data client)        le_engine_bounce with a buffer source, AudioDe
   TrackImportOutcome`, which re-checks, decodes, adapts when asked and
   installs.
 - **The cubit composes the USB copy:**
-  `storage.withReadHold(drive, purpose, () => backing.store.import(path))`,
+  `storage.withWriteLease(drive, WritePurpose.audioImport, (_) =>
+  backing.store.import(path))`,
   and passes it to `importIntoTrack` as the step that gives the path. The
   copy is then part of the import: it reports on `imports`, and its failure
   reaches the track's column if the player has left the Library. No
@@ -469,13 +470,15 @@ Part 5 criterion).
 
 It no longer waits for SEG-171: #2166 already removed the USB segment.
 
-- **Holding the drive.** `StorageRepository.withReadHold`, as the SEG-60
-  plan's D8 names it, is a thin wrapper over `acquire` with a new read-only
-  purpose beside `update`: eject is refused naming the copy, and a pulled
-  drive ends the copy and leaves nothing. SEG-60 Part 9 then reuses it.
-- **Listing the drive.** `StorageRepository.listAudioFiles`, modelled on
-  `listUpdatePackages`, under a `beginYieldingRead` with a new
-  `ReadPurpose`, so looking at the list never stops an eject.
+- **Holding the drive.** `withWriteLease` already holds a drive for reading
+  when its purpose only reads, so the `withReadHold` of the SEG-60 plan's D8
+  is not needed: a new purpose, `WritePurpose.audioImport`, is. Eject is
+  refused naming the copy, and a pulled drive ends the copy. SEG-60 Part 9
+  then reuses it.
+- **Listing the drive.** `StorageRepository.listAudioFiles` walks every folder
+  of the drive, since players keep their loops in folders, under a
+  `beginYieldingRead` with a new `ReadPurpose`, so looking at the list never
+  stops an eject.
 - **The Audio section.** Two more chips after Session exports: **Imported**
   (the store's copies, `BackingAssetStore.list`) and the drive's name, shown
   while a drive can be read. The drive's WAV and MP3 files are listed, and
