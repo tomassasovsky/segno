@@ -4815,6 +4815,26 @@ void main() {
           expect(Directory(crashed).existsSync(), isFalse);
         });
 
+        test('does not count a recovery that failed meanwhile as one the app '
+            'stopped in', () async {
+          await retrying();
+          final crashed = '${tempDir.path}/exports/perf-crashed';
+          Directory(crashed).createSync();
+          File('$crashed/performance.json')
+              .writeAsStringSync('{"finalized":false}');
+          File('$crashed/arm-snapshot.json').writeAsStringSync('{not json');
+
+          await owing.runBootRecovery();
+
+          expect(owing.rendering, isTrue);
+          expect(Directory(crashed).existsSync(), isTrue);
+          expect(
+            File('$crashed/${PerformanceRepository.recoveryAttemptName}')
+                .existsSync(),
+            isFalse,
+          );
+        });
+
         test('keeps a render that is waited for from a new take when two '
             'sessions open during it', () async {
           unawaited(owing.renderStems(dir, poll: Duration.zero));

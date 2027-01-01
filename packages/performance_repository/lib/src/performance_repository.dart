@@ -1875,7 +1875,7 @@ class PerformanceRepository {
       // The bundle (and its marker) stay for the next boot; a failure the
       // app survived is no reason not to try again then.
       _warn(dir, 'not recovered: $error');
-      if (renderProgress.done) _endAttempt(dir);
+      if (!_rendersAsked) _endAttempt(dir);
       return;
     }
   }
