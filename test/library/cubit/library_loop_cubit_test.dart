@@ -4,8 +4,8 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
-import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_loop_cubit.dart';
+import 'package:segno/library/model/library_audio_item.dart';
 import 'package:session_repository/session_repository.dart';
 
 class _MockLooper extends Mock implements LooperRepository;
@@ -213,33 +213,45 @@ void main() {
       );
     }
 
-    blocTest<LibraryLoopCubit, LibraryLoopState>(
-      'load fails while a session opens, and when the take is in parts',
-      build: build,
-      act: (cubit) async {
-        await cubit.load(_recording(parts: 2), track: 1, timing: timing);
-        guards.enter(
-          GuardKind.sessionApply,
-          const GuardScope.internal(),
-          purpose: 'opening',
-        );
-        await cubit.load(item, track: 1, timing: timing);
-      },
-      expect: () => [
-        loading(),
-        LibraryLoopFailed(item.key, track: 1),
-        loading(),
-        LibraryLoopFailed(item.key, track: 1),
-      ],
-      verify: (_) => verifyNever(
-        () => looper.importIntoTrack(
-          any(),
-          any(),
-          track: any(named: 'track'),
-          cancelled: any(named: 'cancelled'),
-          onProgress: any(named: 'onProgress'),
-        ),
+    void verifyNotImported() => verifyNever(
+      () => looper.importIntoTrack(
+        any(),
+        any(),
+        track: any(named: 'track'),
+        cancelled: any(named: 'cancelled'),
+        onProgress: any(named: 'onProgress'),
       ),
+    );
+
+    blocTest<LibraryLoopCubit, LibraryLoopState>(
+      'load fails when the take is in parts',
+      build: build,
+      act: (cubit) =>
+          cubit.load(_recording(parts: 2), track: 1, timing: timing),
+      expect: () => [loading(), LibraryLoopFailed(item.key, track: 1)],
+      verify: (_) => verifyNotImported(),
+    );
+
+    blocTest<LibraryLoopCubit, LibraryLoopState>(
+      'load fails while a session opens',
+      setUp: () => guards.enter(
+        GuardKind.sessionApply,
+        const GuardScope.internal(),
+        purpose: 'opening',
+      ),
+      build: build,
+      act: (cubit) => cubit.load(item, track: 1, timing: timing),
+      expect: () => [loading(), LibraryLoopFailed(item.key, track: 1)],
+      verify: (_) => verifyNotImported(),
+    );
+
+    blocTest<LibraryLoopCubit, LibraryLoopState>(
+      'load does nothing while another file loads',
+      build: build,
+      seed: loading,
+      act: (cubit) => cubit.load(item, track: 2, timing: timing),
+      expect: () => const <LibraryLoopState>[],
+      verify: (_) => verifyNotImported(),
     );
 
     blocTest<LibraryLoopCubit, LibraryLoopState>(

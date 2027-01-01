@@ -7,7 +7,7 @@ import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/library/application/audio_export.dart';
 import 'package:segno/library/application/library_audio_file.dart';
-import 'package:segno/library/cubit/library_audio_cubit.dart';
+import 'package:segno/library/model/library_audio_item.dart';
 import 'package:session_repository/session_repository.dart';
 
 part 'library_backing_state.dart';

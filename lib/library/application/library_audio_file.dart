@@ -1,5 +1,5 @@
 import 'package:performance_repository/performance_repository.dart';
-import 'package:segno/library/cubit/library_audio_cubit.dart';
+import 'package:segno/library/model/library_audio_item.dart';
 import 'package:session_repository/session_repository.dart';
 
 /// Where [item]'s one audio file is, and what has to be held so that it stays

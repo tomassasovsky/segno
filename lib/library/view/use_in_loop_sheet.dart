@@ -8,6 +8,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_loop_cubit.dart';
 import 'package:segno/library/cubit/use_in_loop_cubit.dart';
+import 'package:segno/library/model/library_audio_item.dart';
 import 'package:segno/library/model/library_listen_refusal.dart';
 import 'package:segno/library/view/library_audio_sheets.dart';
 import 'package:segno/library/view/library_audio_tab.dart';
@@ -251,6 +252,7 @@ class UseInLoopChoiceBox extends StatelessWidget {
     enabled: onTap != null,
     selected: selected,
     label: label,
+    onTap: onTap,
     excludeSemantics: true,
     child: SetupFocusable(
       radius: 14,
@@ -436,7 +438,7 @@ class UseInLoopTrack extends StatelessWidget {
                 ],
               ),
             ),
-            if (selected) UseInLoopTick(shown: selected, size: 30),
+            UseInLoopTick(shown: selected, size: 30),
           ],
         ),
       ),
@@ -650,19 +652,22 @@ class UseInLoopBars extends StatelessWidget {
           Expanded(
             child: ExcludeFocus(
               excluding: !needed,
-              child: IgnorePointer(
-                ignoring: !needed,
-                child: AnimatedOpacity(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : UseInLoopChoiceBox.duration,
-                  opacity: needed ? 1 : 0.35,
-                  child: const Row(
-                    children: [
-                      UseInLoopBarCount(),
-                      SizedBox(width: 36),
-                      Expanded(child: UseInLoopFileTempo()),
-                    ],
+              child: ExcludeSemantics(
+                excluding: !needed,
+                child: IgnorePointer(
+                  ignoring: !needed,
+                  child: AnimatedOpacity(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : UseInLoopChoiceBox.duration,
+                    opacity: needed ? 1 : 0.35,
+                    child: const Row(
+                      children: [
+                        UseInLoopBarCount(),
+                        SizedBox(width: 36),
+                        Expanded(child: UseInLoopFileTempo()),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -816,6 +821,7 @@ class UseInLoopStepButton extends StatelessWidget {
     button: true,
     enabled: onStep != null,
     label: label,
+    onTap: onStep,
     excludeSemantics: true,
     child: HoldToRepeat(
       onStep: onStep,

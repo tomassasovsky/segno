@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/library/view/use_in_loop_sheet.dart';
 import 'package:segno/settings/view/setup_kit.dart';
@@ -94,6 +96,33 @@ void main() {
         const AdaptTiming(bars: 5),
         1,
       ]);
+    });
+
+    testWidgets('Load ends Listen', (tester) async {
+      final rig = loop();
+      final audition = Completer<AuditionStart>();
+      when(
+        () => rig.performance.startAudition(
+          any(),
+          stillWanted: any(named: 'stillWanted'),
+        ),
+      ).thenAnswer((_) => audition.future);
+      await open(tester, rig);
+      await pressKey(tester, 'use_in_loop_listen');
+      final wanted =
+          verify(
+                () => rig.performance.startAudition(
+                  any(),
+                  stillWanted: captureAny(named: 'stillWanted'),
+                ),
+              ).captured.single
+              as bool Function();
+      expect(wanted(), isTrue);
+
+      await pressKey(tester, 'use_in_loop_track_1');
+      await pressKey(tester, 'use_in_loop_load');
+
+      expect(wanted(), isFalse);
     });
 
     testWidgets('Cancel closes it and loads nothing', (tester) async {
@@ -206,6 +235,68 @@ void main() {
       }
     });
 
+    testWidgets('a bar count that does not fit says why', (tester) async {
+      final rig = loop();
+      await open(tester, rig);
+      await pressKey(tester, 'use_in_loop_adapt');
+
+      for (final (refusal, text) in [
+        (TrackImportRefusal.tooFar, l10n.useInLoopAdaptTooFar('84')),
+        (
+          TrackImportRefusal.overMaximum,
+          l10n.useInLoopOverMaximum(l10n.maxLoopMinutes(1)),
+        ),
+      ]) {
+        rig.refuse = (timing) => timing is AdaptTiming ? refusal : null;
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump();
+
+        expect(find.text(text), findsOneWidget, reason: '$refusal');
+      }
+    });
+
+    testWidgets('a tempo no loop can have says so', (tester) async {
+      final rig = UseInLoopRig();
+      await open(tester, rig);
+      rig.refuse = (timing) =>
+          timing is FileTempoTiming ? TrackImportRefusal.tempoRange : null;
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump();
+
+      expect(find.text(l10n.useInLoopFileTempoRange), findsOneWidget);
+    });
+
+    testWidgets('a screen reader can choose a track, and the bars only when '
+        'they count', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester, loop());
+      final more = find.bySemanticsLabel(l10n.useInLoopMoreBars);
+      expect(more, findsNothing);
+
+      for (final key in ['use_in_loop_track_1', 'use_in_loop_adapt']) {
+        tester.semantics.tap(
+          find.semantics.byLabel(
+            tester
+                .widget<UseInLoopChoiceBox>(
+                  find.descendant(
+                    of: find.byKey(Key(key)),
+                    matching: find.byType(UseInLoopChoiceBox),
+                    matchRoot: true,
+                  ),
+                )
+                .label,
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      expect(more, findsOneWidget);
+      tester.semantics.tap(find.semantics.byLabel(l10n.useInLoopMoreBars));
+      await tester.pumpAndSettle();
+      expect(textOf(tester, 'use_in_loop_bars'), '5');
+      handle.dispose();
+    });
+
     testWidgets('a rig with a tempo and no bars says its tempo', (
       tester,
     ) async {
@@ -281,6 +372,10 @@ void main() {
           textOf(tester, 'library_loop_line'),
           l10n.useInLoopOtherLoading(rig.take.name, 'BOOM'),
         );
+        final button = tester.widget<SetupButton>(
+          find.byKey(const Key('library_audio_use_in_loop')),
+        );
+        expect(button.onTap, isNull);
       });
 
       testWidgets('lets go of a file selected again while it loaded', (

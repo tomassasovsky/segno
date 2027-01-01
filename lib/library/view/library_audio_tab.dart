@@ -12,6 +12,7 @@ import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/cubit/library_loop_cubit.dart';
+import 'package:segno/library/model/library_audio_item.dart';
 import 'package:segno/library/view/library_audio_sheets.dart';
 import 'package:segno/library/view/library_eject.dart';
 import 'package:segno/library/view/library_list.dart';
