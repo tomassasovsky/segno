@@ -52,6 +52,10 @@ class CompanionDialog extends StatelessWidget {
   /// would cut off.
   static const double _ring = 6;
 
+  /// Below this height the whole card scrolls, not only [child]: the keyboard
+  /// of a phone on its side leaves less than a name needs.
+  static const double _leastHeight = 240;
+
   @override
   Widget build(BuildContext context) {
     final scale = context.scale;
@@ -80,55 +84,68 @@ class CompanionDialog extends StatelessWidget {
             BoxShadow(color: Color(0x14FFFFFF), spreadRadius: 1),
           ],
         ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: pad - _ring, vertical: pad),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: scale(14) - _ring,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: _ring),
-                child: Row(
+        child: LayoutBuilder(
+          builder: (context, room) => SingleChildScrollView(
+            primary: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: math.max(room.maxHeight, scale(_leastHeight)),
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: pad - _ring,
+                  vertical: pad,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: scale(14) - _ring,
                   children: [
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        namesRoute: true,
-                        child: Text(title, style: context.type.dialog),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: _ring),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              header: true,
+                              namesRoute: true,
+                              child: Text(title, style: context.type.dialog),
+                            ),
+                          ),
+                          if (closeLabel case final label?)
+                            CompanionButton.icon(
+                              icon: CompanionIcons.close,
+                              label: label,
+                              onPressed: () => Navigator.pop(context),
+                            ),
+                        ],
                       ),
                     ),
-                    if (closeLabel case final label?)
-                      CompanionButton.icon(
-                        icon: CompanionIcons.close,
-                        label: label,
-                        onPressed: () => Navigator.pop(context),
+                    Flexible(
+                      child: scrolls
+                          ? SingleChildScrollView(
+                              padding: const EdgeInsets.all(_ring),
+                              child: child,
+                            )
+                          : Padding(
+                              padding: const EdgeInsets.all(_ring),
+                              child: child,
+                            ),
+                    ),
+                    if (actions.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: _ring),
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: spacing.gap,
+                          runSpacing: spacing.gap,
+                          children: actions,
+                        ),
                       ),
                   ],
                 ),
               ),
-              Flexible(
-                child: scrolls
-                    ? SingleChildScrollView(
-                        padding: const EdgeInsets.all(_ring),
-                        child: child,
-                      )
-                    : Padding(
-                        padding: const EdgeInsets.all(_ring),
-                        child: child,
-                      ),
-              ),
-              if (actions.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: _ring),
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: spacing.gap,
-                    runSpacing: spacing.gap,
-                    children: actions,
-                  ),
-                ),
-            ],
+            ),
           ),
         ),
       ),
