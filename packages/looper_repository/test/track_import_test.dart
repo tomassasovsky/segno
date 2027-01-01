@@ -9,6 +9,7 @@ import 'package:segno_engine/segno_engine.dart'
         BounceGroup,
         ClockSyncSnapshot,
         DecodedAudio,
+        EngineException,
         EngineSnapshot,
         MockAudioDecoder,
         MockAudioFile,
@@ -25,12 +26,14 @@ EngineSnapshot _rig({
   Map<int, int> redos = const {},
   le.LooperMode mode = le.LooperMode.multi,
   int loop = 0,
+  int beats = 0,
   double? bpm,
 }) => const EngineSnapshot.initial().copyWith(
   isRunning: true,
   sampleRate: 48000,
   looperMode: mode,
   masterLengthFrames: loop,
+  loopBeats: beats,
   tempoBpm: bpm,
   tempoSource: bpm == null ? le.TempoSource.none : le.TempoSource.derived,
   tracks: [
@@ -85,13 +88,27 @@ class _SlowDecoder implements AudioDecoder {
   }
 
   @override
+  Future<DecodedAudio> adapt(DecodedAudio audio, {required int frames}) =>
+      inner.adapt(audio, frames: frames);
+
+  @override
   Future<AudioProbe> probe(String path, {int buckets = 512}) =>
       inner.probe(path, buckets: buckets);
+}
+
+/// A decoder that reads every file and has no memory left to stretch one.
+class _FullDecoder extends MockAudioDecoder {
+  new({required super.files});
+
+  @override
+  Future<DecodedAudio> adapt(DecodedAudio audio, {required int frames}) =>
+      throw const EngineException(le.EngineResult.capacity, 'adapt');
 }
 
 void main() {
   const unchanged = UnchangedTiming();
   const oneBar = FileTempoTiming(bars: 1);
+  const adaptOne = AdaptTiming(bars: 1);
 
   group(LooperRepository, () {
     late FakeAudioEngine engine;
@@ -269,6 +286,117 @@ void main() {
         );
       });
 
+      test('adapts a file to its bars at the tempo of an empty rig', () {
+        for (final mode in le.LooperMode.values) {
+          final rig = _rig(mode: mode, bpm: 90);
+
+          expectCheck(rig, _bar, adaptOne, fits(128000));
+          expectCheck(
+            rig,
+            _bar,
+            const AdaptTiming(bars: 2),
+            const .refused(TrackImportRefusal.tooFar),
+          );
+        }
+      });
+
+      test('adapts only between half and twice the length of the file', () {
+        const tooFar = TrackImportCheck.refused(.tooFar);
+        final rig = _rig(bpm: 120);
+
+        expectCheck(rig, _bar * 2, adaptOne, fits(_bar));
+        expectCheck(rig, _bar * 2 + 1, adaptOne, tooFar);
+        expectCheck(rig, _bar ~/ 2, adaptOne, fits(_bar));
+        expectCheck(rig, _bar ~/ 2 - 1, adaptOne, tooFar);
+      });
+
+      test('adapts nothing without a tempo', () {
+        const none = TrackImportCheck.refused(.noTempo);
+
+        expectCheck(_rig(), _bar, adaptOne, none);
+        expectCheck(_rig(lengths: {0: _bar}, loop: _bar), _bar, adaptOne, none);
+      });
+
+      test('adapts nothing while the tempo of a first loop settles', () {
+        expectCheck(
+          _rig(
+            lengths: {0: _bar},
+            loop: _bar,
+            beats: 4,
+            bpm: 120,
+          ).copyWith(tempoSettling: true),
+          _bar,
+          adaptOne,
+          const .refused(TrackImportRefusal.noTempo),
+        );
+      });
+
+      test('counts the bars of an adapted file in the beats of the loop', () {
+        // 120 BPM to a tenth, and a frame off it.
+        const loop = _bar * 2 + 2;
+        EngineSnapshot rig(le.LooperMode mode) => _rig(
+          lengths: {0: loop},
+          loop: loop,
+          beats: 8,
+          bpm: 120,
+          mode: mode,
+        );
+        const two = AdaptTiming(bars: 2);
+
+        for (final mode in [
+          le.LooperMode.multi,
+          le.LooperMode.sync,
+          le.LooperMode.band,
+        ]) {
+          expectCheck(rig(mode), _bar * 2, two, fits(loop));
+        }
+        expectCheck(rig(.multi), _bar, adaptOne, fits(loop));
+        expectCheck(rig(.sync), _bar, adaptOne, fits(loop ~/ 2));
+        expectCheck(
+          rig(.multi),
+          _bar * 2,
+          const AdaptTiming(bars: 3),
+          const .refused(TrackImportRefusal.longerThanLoop),
+        );
+        // Free and Song have no shared loop: the tempo alone counts.
+        expectCheck(rig(.free), _bar * 2, two, fits(_bar * 2));
+      });
+
+      test('counts as many beats in a bar as the time signature', () {
+        for (final (beats, unit) in [(3, 4), (6, 8)]) {
+          final rig = _rig(bpm: 120).copyWith(tsNum: beats, tsDen: unit);
+
+          expectCheck(rig, _bar, adaptOne, fits(beats * 24000));
+        }
+      });
+
+      test('counts bars at the tempo beside a loop that has no beats', () {
+        EngineSnapshot rig(int loop) =>
+            _rig(lengths: {0: loop}, loop: loop, bpm: 120);
+
+        expectCheck(rig(_bar * 2), 80000, adaptOne, fits(_bar * 2));
+        // The bar is a few frames over the loop, and ends with it.
+        expectCheck(rig(_bar - 4), 80000, adaptOne, fits(_bar - 4));
+      });
+
+      test('holds the maximum loop length against the adapted length', () {
+        const second = 48000;
+        final rig = _rig(bpm: 120);
+
+        expectCheck(
+          rig,
+          40 * second,
+          const AdaptTiming(bars: 40),
+          const .refused(TrackImportRefusal.overMaximum),
+        );
+        expectCheck(
+          rig,
+          70 * second,
+          const AdaptTiming(bars: 25),
+          fits(50 * second),
+        );
+      });
+
       test('refuses a take over the maximum loop length', () {
         const over = TrackImportCheck.refused(.overMaximum);
         const minute = 60 * 48000;
@@ -400,6 +528,80 @@ void main() {
         expect(engine.imports.single.bars, isZero);
       });
 
+      test('sends an adapted file at the length of its bars', () async {
+        engine.nextSnapshot = _rig(bpm: 90);
+
+        expect(await load(timing: adaptOne), equals(const TrackImportLanded()));
+        final sent = engine.imports.single;
+        expect(sent.audio.frames, equals(128000));
+        expect(sent.lengthFrames, equals(128000));
+        expect(decoder.live, isZero);
+      });
+
+      test('sets no tempo with an adapted file where the player did', () async {
+        for (final (source, bars) in [
+          (le.TempoSource.manual, 0),
+          (le.TempoSource.tapped, 0),
+          // Nothing but this file holds a derived one.
+          (le.TempoSource.derived, 1),
+        ]) {
+          engine.nextSnapshot = _rig(bpm: 90).copyWith(tempoSource: source);
+
+          await load(timing: adaptOne);
+
+          expect(engine.imports.last.bars, equals(bars), reason: '$source');
+        }
+      });
+
+      test('sends nothing when there is no memory to adapt it', () async {
+        engine.nextSnapshot = _rig(bpm: 90);
+        final full = _FullDecoder(
+          files: {
+            'loop.wav': const MockAudioFile(
+              sourceRate: 48000,
+              sourceFrames: _bar,
+            ),
+          },
+        );
+        final other = LooperRepository(
+          engine: engine,
+          decoder: full,
+          ticker: ticker.stream,
+        )..startEngine(const EngineConfig());
+        addTearDown(other.dispose);
+
+        expect(
+          await other.importIntoTrack(_file(_bar), adaptOne, track: 1),
+          equals(const TrackImportFailed(EngineResult.capacity)),
+        );
+        expect(engine.imports, isEmpty);
+        expect(full.live, isZero);
+      });
+
+      test('ends an adapted file with a loop a few frames shorter', () async {
+        engine.nextSnapshot = _rig(
+          lengths: {0: _bar - 4},
+          loop: _bar - 4,
+          bpm: 120,
+        );
+
+        expect(await load(timing: adaptOne), equals(const TrackImportLanded()));
+        expect(engine.imports.single.audio.frames, equals(_bar - 4));
+      });
+
+      test('fills only its own bars of a longer loop', () async {
+        engine.nextSnapshot = _rig(
+          lengths: {0: _bar * 2},
+          loop: _bar * 2,
+          beats: 8,
+          bpm: 120,
+        );
+
+        expect(await load(timing: adaptOne), equals(const TrackImportLanded()));
+        expect(engine.imports.single.audio.frames, equals(_bar));
+        expect(engine.imports.single.lengthFrames, equals(_bar * 2));
+      });
+
       test('is not listed as a Bounce', () async {
         await load();
 
@@ -487,6 +689,14 @@ void main() {
             track: 1,
           );
           await slow.applySession(const SessionRig());
+
+          await expectStopped(outcome);
+        });
+
+        test('another tempo stops one that adapts', () async {
+          engine.nextSnapshot = _rig(bpm: 90);
+          final outcome = slow.importIntoTrack(_file(_bar), adaptOne, track: 1);
+          engine.nextSnapshot = _rig(bpm: 100);
 
           await expectStopped(outcome);
         });
