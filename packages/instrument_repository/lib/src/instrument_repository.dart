@@ -159,17 +159,12 @@ class InstrumentRepository {
     const [],
   );
 
-  /// What memory had no room for, which the slot is silent or plays without:
-  /// the zones of a device, or the effects (no device), and their bytes. They
-  /// are sent again once there is room ([_retryRefused]).
-  final _refused = <({int slot, InstrumentDevice? device}), int>{};
+  /// What memory had no room for: the zones of a slot's device, or its effects
+  /// (no device). Each is sent again once there is room ([_retryRefused]).
+  final _refused = <({int slot, InstrumentDevice? device}), _Refused>{};
 
-  /// The snapshots since [_refused] was last asked about.
-  int _sinceRefused = 0;
-
-  /// How many snapshots go by between two questions: about a second's. What is
-  /// waited for is a track that is cleared, or another sound that goes.
-  static const _refusedSnapshots = 60;
+  /// Whether one of [_refused] is being sent again.
+  bool _retrying = false;
 
   /// The devices whose pads play samples ([AudioEngine.setPadSamples]).
   static const Set<InstrumentDevice> _padDevices = {
@@ -699,25 +694,23 @@ class InstrumentRepository {
     _reconcile();
   }
 
-  /// Forgets that it sent what memory has room for by now, so that
-  /// [_reconcile] sends it again.
+  /// Sends what memory has room for by now. One at a time: the room is there
+  /// for one, and the engine gives up old Undo steps to make it.
   void _retryRefused() {
-    if (_refused.isEmpty || ++_sinceRefused < _refusedSnapshots) return;
-    _sinceRefused = 0;
-    for (final MapEntry(key: what, value: bytes) in _refused.entries.toList()) {
-      if (!_engine.instrumentSoundFits(bytes)) continue;
+    for (final MapEntry(key: what, value: refused)
+        in _refused.entries.toList()) {
+      if (!refused.isDue() || _retrying) continue;
+      if (!_engine.instrumentSoundFits(refused.bytes)) continue;
       _refused.remove(what);
-      if (what.device case final device?) {
-        _zonesSent[device]![what.slot] = null;
-      } else {
-        _effectsSent[what.slot] = null;
-      }
+      _retrying = true;
+      unawaited(refused.send().whenComplete(() => _retrying = false));
     }
   }
 
-  void _refuse(int slot, InstrumentDevice? device, int bytes) {
-    _refused[(slot: slot, device: device)] = bytes;
-    _sinceRefused = 0;
+  void _refuse(int slot, InstrumentDevice? device, _Refused refused) {
+    // Room there was, and it was refused again: that is no matter of a moment.
+    if (_retrying) refused.wait();
+    _refused[(slot: slot, device: device)] = refused;
   }
 
   /// Sends every slot and the table that differ from what the engine was
@@ -955,7 +948,7 @@ class InstrumentRepository {
     // Reading a file takes a while. What the slot plays now does not wait
     // for it in the effects of the sound before.
     if (!effects.every((e) => e.samples.every(_sampleCache.containsKey))) {
-      _handEffects(slot, effects, values, const {});
+      _engine.setInstrumentEffects(slot: slot, effects: values);
     }
     unawaited(_sendEffectsPlaying(slot, effects, values));
   }
@@ -1006,7 +999,16 @@ class InstrumentRepository {
   ) {
     final result = _engine.setInstrumentEffects(slot: slot, effects: values);
     if (result == le.EngineResult.capacity) {
-      _refuse(slot, null, _engine.instrumentEffectsBytes(values));
+      // The slot has none now.
+      _refuse(
+        slot,
+        null,
+        _Refused(
+          _engine.instrumentEffectsBytes(values),
+          send: () =>
+              _sendEffectsPlaying(slot, effects, engineEffects(effects)!),
+        ),
+      );
     } else if (!result.isOk) {
       _effectsSent[slot] = null;
     }
@@ -1118,22 +1120,36 @@ class InstrumentRepository {
         : await _readZones(sound, missing);
     // Other zones were asked for meanwhile, or the engine started over.
     if (_disposed || !identical(sentTo[slot], zones)) return;
-    le.EngineResult hand(List<_ReadZone> read) => _padDevices.contains(device)
-        ? _engine.setPadSamples(
-            slot: slot,
-            device: device,
-            samples: _padSamplesOf(read),
-          )
-        : _engine.setInstrumentSamples(slot: slot, zones: _zoneSamplesOf(read));
+    final pads = _padDevices.contains(device) ? _padSamplesOf(read) : null;
+    final played = pads == null ? _zoneSamplesOf(read) : null;
+    void handNone() => pads != null
+        ? _engine.setPadSamples(slot: slot, device: device, samples: const [])
+        : _engine.setInstrumentSamples(slot: slot, zones: const []);
     // Asked for as a whole, so that nothing is copied of what does not fit.
-    final bytes = _bytesOf(read);
-    final result = bytes == 0 || _engine.instrumentSoundFits(bytes)
-        ? hand(read)
-        : le.EngineResult.capacity;
+    final bytes = _bytesOf([
+      for (final pad in pads ?? const <PadSample>[]) pad.int16 ?? pad.float32!,
+      for (final zone in played ?? const <InstrumentSampleZone>[])
+        zone.int16 ?? zone.float32!,
+    ]);
+    final fits = bytes == 0 || _engine.instrumentSoundFits(bytes);
+    final result = !fits
+        ? le.EngineResult.capacity
+        : pads != null
+        ? _engine.setPadSamples(slot: slot, device: device, samples: pads)
+        : _engine.setInstrumentSamples(slot: slot, zones: played!);
     if (result == le.EngineResult.capacity) {
-      // None frees what was copied, and the samples before do not play on.
-      hand(const []);
-      _refuse(slot, device, bytes);
+      // Frees what was copied.
+      if (fits) handNone();
+      _refuse(
+        slot,
+        device,
+        _Refused(
+          bytes,
+          send: () => _sendZonesOf(slot, device, sound, zones),
+          // The samples before do not play on in another sound.
+          giveUp: handNone,
+        ),
+      );
     } else if (!result.isOk) {
       sentTo[slot] = null;
     }
@@ -1172,12 +1188,12 @@ class InstrumentRepository {
     return read;
   }
 
-  /// What the engine keeps of [read]: one copy of each sample.
-  static int _bytesOf(List<_ReadZone> read) {
-    final samples = Set<LiveSample>.identity()
-      ..addAll([for (final zone in read) zone.sample]);
-    return samples.fold(0, (sum, sample) => sum + _sizeOf(sample));
-  }
+  /// What the engine keeps of [samples]: each once.
+  static int _bytesOf(List<TypedData> samples) =>
+      (Set<TypedData>.identity()..addAll(samples)).fold(
+        0,
+        (sum, sample) => sum + sample.lengthInBytes,
+      );
 
   static int _sizeOf(LiveSample sample) =>
       sample.int16?.lengthInBytes ?? sample.float32!.lengthInBytes;
@@ -1344,4 +1360,41 @@ bool _listEquals<T>(List<T> a, List<T>? b) {
     if (a[i] != b[i]) return false;
   }
   return true;
+}
+
+/// A sound that memory had no room for.
+class _Refused {
+  new(this.bytes, {required this.send, this.giveUp});
+
+  /// What it takes.
+  final int bytes;
+
+  /// Reads and sends it again.
+  final Future<void> Function() send;
+
+  /// Called once it does not fit for longer than a moment.
+  final void Function()? giveUp;
+
+  /// The snapshots since it was refused.
+  int _snapshots = 0;
+
+  /// For so many snapshots the memory may only be on its way back: the engine
+  /// lets go of a buffer a few blocks after it is replaced.
+  static const _moment = 6;
+
+  /// From then on it waits for a track that is cleared, or for another sound
+  /// that goes: a question about once a second.
+  static const _second = 60;
+
+  /// Has it wait without the moment.
+  void wait() {
+    giveUp?.call();
+    _snapshots = _moment + 1;
+  }
+
+  /// Whether to ask for its room with this snapshot.
+  bool isDue() {
+    if (++_snapshots == _moment + 1) giveUp?.call();
+    return _snapshots <= _moment || _snapshots % _second == 0;
+  }
 }

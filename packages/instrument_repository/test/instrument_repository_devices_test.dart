@@ -29,6 +29,20 @@ class _RefusingEngine extends MockAudioEngine {
     return bytes <= room;
   }
 
+  /// Whether samples are refused although they fit.
+  bool refuseSamples = false;
+
+  @override
+  le.EngineResult setInstrumentSamples({
+    required int slot,
+    required List<InstrumentSampleZone> zones,
+  }) {
+    final result = super.setInstrumentSamples(slot: slot, zones: zones);
+    return refuseSamples && zones.isNotEmpty
+        ? le.EngineResult.capacity
+        : result;
+  }
+
   @override
   le.EngineResult setInstrumentEffects({
     required int slot,
@@ -843,9 +857,15 @@ void main() {
         await seconds(ticks, 2);
         expect(engine.instrumentCalls, isNot(contains('setInstrumentEffects')));
         expect(reads, 0);
+        // They come whole: not without the response first.
         engine.room = 1 << 40;
-        await seconds(ticks, 1);
+        engine.instrumentCalls.clear();
+        await seconds(ticks, 2);
         expect(handed()!.channels, equals(4));
+        expect(
+          engine.instrumentCalls.where((c) => c == 'setInstrumentEffects'),
+          hasLength(1),
+        );
       });
 
       test('that did not fit does not keep other effects from playing while '
@@ -907,12 +927,18 @@ void main() {
       engine.room = (160 << 20) - 1;
       player.apply(copyOf(of(['B', 'C', 'B'])));
       await settle(ticks);
+      // The memory may be on its way back: A stays for a moment.
+      expect(engine.simulatedSampleZones(2), hasLength(1));
+      for (var i = 0; i < 7; i++) {
+        await settle(ticks);
+      }
       expect(engine.simulatedSampleZones(2), isEmpty);
       engine.instrumentCalls.clear();
       engine.asked = reads = 0;
       await seconds(ticks, 2);
       expect(engine.instrumentCalls, isNot(contains('setInstrumentSamples')));
       expect(reads, 0);
+      // Once a second.
       expect(engine.asked, 2);
 
       engine.room = 160 << 20;
@@ -931,6 +957,30 @@ void main() {
       expect(engine.asked, 0);
       expect(engine.simulatedSampleZones(2), hasLength(1));
     });
+
+    test(
+      'a sound that is refused although it fits waits too (SEG-345)',
+      () async {
+        final (player, ticks) = await start(
+          (_) async =>
+              LiveSample(channels: 1, sampleRate: 44100, int16: Int16List(4)),
+        );
+        int handed() => engine.instrumentCalls
+            .where((c) => c == 'setInstrumentSamples')
+            .length;
+        engine.refuseSamples = true;
+        player.apply(copyOf(sound([zone('Samples/A.wav')])));
+        await settle(ticks);
+        await seconds(ticks, 1);
+        engine.instrumentCalls.clear();
+        await seconds(ticks, 3);
+        // Each try, and the empty set that frees what it copied.
+        expect(handed(), lessThanOrEqualTo(9));
+        engine.refuseSamples = false;
+        await seconds(ticks, 1);
+        expect(engine.simulatedSampleZones(2), hasLength(1));
+      },
+    );
 
     test('zones that play one file share its samples, also in a sound that is '
         'larger than the samples kept read (SEG-333)', () async {
