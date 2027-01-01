@@ -418,6 +418,42 @@ int32_t le_engine_release_loops(le_engine* engine) {
   return rc;
 }
 
+/* How long the image of pool slot [slot] of [t] is, as far as its loop and its
+ * steps say. */
+static int32_t le_mem_slot_len(le_track* t, int32_t slot) {
+  int32_t len = 0;
+  if (slot == load_i32(&t->lanes[0].a_live)) {
+    len = load_i32(&t->lanes[0].a_len);
+    if (t->empty_len > len) len = t->empty_len;
+  }
+  for (int32_t i = 0; i < t->undo_count; ++i) {
+    const le_hist_entry* h = &t->undo_stack[i];
+    if (h->slot == slot && h->len > len) len = h->len;
+  }
+  for (int32_t i = 0; i < t->redo_count; ++i) {
+    const le_hist_entry* h = &t->redo_stack[i];
+    if (h->slot == slot && h->len > len) len = h->len;
+  }
+  return len > 0 ? len : load_i32(&t->lanes[0].a_len);
+}
+
+int64_t le_engine_session_room(le_engine* engine) {
+  if (engine == NULL) return 0;
+  le_engine_drain_events(engine);
+  int64_t room = le_mem_free(engine);
+  if (room == INT64_MAX) return room;
+  room = le_mem_sweep(engine, INT64_MAX, room);
+  if (++engine->mem_plans == 0) engine->mem_plans = 1;
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_track* t = &engine->tracks[c];
+    for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
+      room += le_mem_slot_bytes(engine, c, s, le_mem_slot_len(t, s)) +
+              le_mem_image_bytes(engine, c, s, engine->mem_plans);
+    }
+  }
+  return room;
+}
+
 /* ---- the plan ---- */
 
 typedef struct le_mem_plan {

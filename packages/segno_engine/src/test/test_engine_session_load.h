@@ -313,3 +313,72 @@ static void test_session_release_checks(void) {
   CHECK(mem_held(e) == 0);
   le_engine_destroy(e);
 }
+
+/* What a session may take is the same before the loops it replaces are cleared,
+ * once they are, and when they are given back; and an image takes what it was
+ * said to. */
+static void test_session_room(void) {
+  printf("test_session_room\n");
+  enum { LEN = 48000, LONG = 60000, MB64 = 64 << 20 };
+  static float pcm[2 * LONG];
+  for (int32_t i = 0; i < 2 * LONG; ++i) pcm[i] = 0.5f;
+  le_engine* e = heard_engine(48000 * 4);
+  le_engine_drain_events(e);
+  drain(e);
+  CHECK(le_engine_session_room(NULL) == 0);
+  CHECK(le_engine_session_room(e) == INT64_MAX); /* not known: no limit */
+  CHECK(le_engine_import_bytes(NULL, LEN, 0) == 0);
+  CHECK(le_engine_import_bytes(e, 0, 0) == 0);
+  CHECK(le_engine_import_bytes(e, 48000 * 4 + 1, 0) == 0);
+
+  g_mem_rig = e;
+  g_mem_budget = MB64;
+  le_test_mem_available_hook = mem_avail_rig;
+  mem_fill(e);
+  CHECK(le_engine_session_room(e) == MB64);
+  const int32_t lens[] = {LEN, LONG, 48000 * 4, 1};
+  for (int i = 0; i < 4; ++i) {
+    const int64_t before = le_mem_free(e);
+    CHECK(le_engine_import_begin(e, 1, 0, 0, 0, lens[i]) == LE_OK);
+    CHECK(le_engine_import_bytes(e, lens[i], 0) >=
+          (int64_t)lens[i] * (int64_t)sizeof(float));
+    CHECK(le_engine_import_bytes(e, lens[i], 0) ==
+          e->tracks[1].lanes[0].pool_cap[0] * (int64_t)sizeof(float));
+    CHECK(le_engine_import_bytes(e, lens[i], 1) ==
+          2 * le_engine_import_bytes(e, lens[i], 0));
+    CHECK(le_mem_free(e) <= before);
+    CHECK(le_engine_clear(e, 1) == LE_OK);
+    drain(e);
+    int32_t rc = LE_ERR_NOT_READY;
+    for (int n = 0; n < 8 && rc == LE_ERR_NOT_READY; ++n) {
+      drain(e);
+      rc = le_engine_release_loops(e);
+    }
+    CHECK(rc == LE_OK);
+  }
+
+  for (int32_t o = 0; o < 4; ++o) {
+    sl_image(e, 0, o, 0, pcm, LEN, 1000);
+    sl_image(e, 0, o, 1, pcm, LEN, 1000);
+  }
+  CHECK(finalize_layer_history(e, 0, 2, 1, LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  drain(e);
+  mem_fill(e);
+  CHECK(le_mem_free(e) == MB64 - (int64_t)4 * 3 * LEN * (int64_t)sizeof(float));
+  CHECK(le_engine_session_room(e) == MB64);
+  CHECK(e->tracks[0].undo_count == 2 && e->tracks[0].redo_count == 1);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  int32_t rc = LE_ERR_NOT_READY;
+  for (int i = 0; i < 8 && rc != LE_OK; ++i) {
+    drain(e);
+    rc = le_engine_release_loops(e);
+  }
+  CHECK(rc == LE_OK);
+  mem_fill(e);
+  CHECK(le_engine_session_room(e) == MB64);
+  le_test_mem_available_hook = test_mem_unknown;
+  le_engine_destroy(e);
+}

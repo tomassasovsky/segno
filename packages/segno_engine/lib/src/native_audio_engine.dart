@@ -1483,6 +1483,22 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  int? sessionRoom() {
+    _checkAlive();
+    final room = le_engine_session_room(_engine);
+    return room == _unknownRoom ? null : room;
+  }
+
+  /// `INT64_MAX`: the free memory is not known.
+  static const _unknownRoom = 0x7fffffffffffffff;
+
+  @override
+  int importBytes(int frames, {bool heard = false}) {
+    _checkAlive();
+    return le_engine_import_bytes(_engine, frames, heard ? 1 : 0);
+  }
+
+  @override
   List<int> exportImageKeys(int channel) {
     _checkAlive();
     final keys = calloc<Uint32>(TrackHistory.maxImages);

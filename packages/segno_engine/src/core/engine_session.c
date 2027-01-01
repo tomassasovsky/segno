@@ -535,6 +535,22 @@ static int32_t le_import_begin_heard(le_engine* engine, int32_t channel,
   return LE_OK;
 }
 
+/* How long the buffer of an imported image of [frames] is. */
+static int32_t le_import_cap(const le_engine* engine, int32_t frames) {
+  const int32_t cap =
+      ((frames + LE_LAYER_QUANTUM - 1) / LE_LAYER_QUANTUM) * LE_LAYER_QUANTUM;
+  return cap < engine->max_loop_frames ? cap : engine->max_loop_frames;
+}
+
+int64_t le_engine_import_bytes(le_engine* engine, int32_t frames,
+                               int32_t heard) {
+  if (engine == NULL || frames <= 0 || frames > engine->max_loop_frames) {
+    return 0;
+  }
+  return (int64_t)le_import_cap(engine, frames) * (heard ? LE_HEARD_PLANES : 1) *
+         (int64_t)sizeof(float);
+}
+
 int32_t le_engine_import_begin(le_engine* engine, int32_t channel, int32_t lane,
                                int32_t ordinal, int32_t heard, int32_t frames) {
   const int32_t rc = le_import_args(engine, channel, lane, ordinal, frames);
@@ -560,9 +576,7 @@ int32_t le_engine_import_begin(le_engine* engine, int32_t channel, int32_t lane,
    * them); no path record-grows an imported slot, so full max_loop_frames is
    * unnecessary. The final size must be allocated BEFORE the first write — a
    * later ensure_slot to a larger size frees and re-zeroes the buffer. */
-  int32_t want =
-      ((frames + LE_LAYER_QUANTUM - 1) / LE_LAYER_QUANTUM) * LE_LAYER_QUANTUM;
-  if (want > engine->max_loop_frames) want = engine->max_loop_frames;
+  const int32_t want = le_import_cap(engine, frames);
   le_own_drop(engine, channel, ordinal);
   const int got = le_lane_ensure_slot(engine, ln, ordinal, want);
   if (got == LE_SLOT_FAILED) return LE_ERR_INVALID;

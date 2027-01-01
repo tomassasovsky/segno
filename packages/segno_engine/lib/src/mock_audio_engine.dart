@@ -2138,6 +2138,12 @@ class MockAudioEngine
   EngineResult releaseLoops() => _requireRunning();
 
   @override
+  int? sessionRoom() => null;
+
+  @override
+  int importBytes(int frames, {bool heard = false}) => 0;
+
+  @override
   TrackHistory exportHistory(int channel) => TrackHistory.none;
 
   @override

@@ -1657,6 +1657,15 @@ abstract interface class SessionIo {
   /// again in a moment.
   EngineResult releaseLoops();
 
+  /// The bytes a session opened now may take: what is free beside the reserve
+  /// (SEG-300), and what [releaseLoops] would give back. Null when the free
+  /// memory is not known, which means no limit.
+  int? sessionRoom();
+
+  /// The bytes an image of [frames] takes on one lane when it is imported,
+  /// with [heard] those of its heard image.
+  int importBytes(int frames, {bool heard});
+
   /// Publishes a track reconstructed via [beginLayer] with its [history]
   /// ([exportHistory] order): rebuilds the undo/redo stacks with their kinds
   /// and playhead maps and points playback at the live image (ordinal

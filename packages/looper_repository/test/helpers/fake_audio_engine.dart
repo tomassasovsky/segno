@@ -2003,6 +2003,16 @@ class FakeAudioEngine
     return EngineResult.ok;
   }
 
+  /// What [sessionRoom] answers.
+  int? room;
+
+  @override
+  int? sessionRoom() => room;
+
+  /// Four bytes a sample, without the engine's rounding.
+  @override
+  int importBytes(int frames, {bool heard = false}) => frames * (heard ? 8 : 4);
+
   /// If `> 0`, [releaseLoops] returns [EngineResult.notReady] this many times
   /// (decrementing), as while the audio thread still reads a cleared loop.
   int releaseNotReadyCountdown = 0;

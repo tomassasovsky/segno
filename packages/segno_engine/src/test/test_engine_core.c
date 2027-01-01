@@ -43286,6 +43286,7 @@ int main(void) {
   SHARD(test_session_load_torn);
   SHARD(test_session_release_loops);
   SHARD(test_session_release_checks);
+  SHARD(test_session_room);
   SHARD(run_memory_sound_tests);
   SHARD(test_memory_random_presses);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;

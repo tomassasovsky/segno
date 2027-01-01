@@ -46,6 +46,7 @@ import 'package:looper_repository/src/models/transport_state.dart';
 import 'package:looper_repository/src/models/tuner_reading.dart';
 import 'package:looper_repository/src/plugin_catalog.dart';
 import 'package:looper_repository/src/render_job.dart';
+import 'package:looper_repository/src/session_fit.dart';
 import 'package:looper_repository/src/settings_receipt.dart';
 import 'package:meta/meta.dart';
 import 'package:segno_engine/segno_engine.dart'
@@ -6310,6 +6311,14 @@ class LooperRepository {
       ),
     );
     requireCurrent();
+    // Loops the memory cannot hold, from a computer that has more, are refused
+    // while the ones before still play (SEG-300).
+    if (rig.tracks.isNotEmpty) {
+      final room = _engine.sessionRoom();
+      if (room != null && loopBytes(rig.tracks, _engine.importBytes) > room) {
+        throw StateError('the loops of the session do not fit in memory');
+      }
+    }
     final priorLaneKeys = <(int, int)>{
       ..._laneEffects.keys,
       ..._laneChainEnabled.keys,
@@ -6885,8 +6894,12 @@ class LooperRepository {
 
     requireCurrent();
     _importTracks = state.tracks;
+    final room = _engine.sessionRoom();
+    final tracks = room == null
+        ? rig.tracks
+        : fitSteps(rig.tracks, room: room, bytesOf: _engine.importBytes);
     try {
-      for (final track in rig.tracks) {
+      for (final track in tracks) {
         requireCurrent();
         // Stage every layer of every lane, then finalize to rebuild the shared
         // undo/redo stacks.
@@ -6957,7 +6970,7 @@ class LooperRepository {
       if (!finalized) throw StateError('session material reset did not settle');
       requireCurrent();
       final imported = _engine.snapshot();
-      for (final track in rig.tracks) {
+      for (final track in tracks) {
         requireCurrent();
         if (track.channel >= imported.tracks.length) {
           throw StateError('session Fade track is unavailable');
@@ -6979,7 +6992,7 @@ class LooperRepository {
       }
       // Direction is installed on the imported material before the stopped
       // commit, which parks the origin: Play starts at the lap start.
-      for (final track in rig.tracks) {
+      for (final track in tracks) {
         if (!track.reversed) continue;
         requireCurrent();
         final result = await installReverse(
@@ -6992,7 +7005,7 @@ class LooperRepository {
         }
       }
       // So is the pitch (#1179): the track is dry until its render lands.
-      for (final track in rig.tracks) {
+      for (final track in tracks) {
         if (track.transposeSemitones == 0) continue;
         requireCurrent();
         final result = await installTranspose(
@@ -7039,7 +7052,7 @@ class LooperRepository {
           final snapshot = _engine.snapshot();
           final committed =
               snapshot.masterLengthFrames == base &&
-              rig.tracks.every((track) {
+              tracks.every((track) {
                 if (track.channel >= snapshot.tracks.length) return false;
                 final actual = snapshot.tracks[track.channel];
                 final primary = track.lanes.first;
@@ -7064,7 +7077,7 @@ class LooperRepository {
     } catch (_) {
       if (current()) {
         var admitted = true;
-        for (final track in rig.tracks) {
+        for (final track in tracks) {
           if (!_clearDestructive(channel: track.channel).isOk) admitted = false;
         }
         final cleared = admitted && await _awaitCleared(interval, attempts);

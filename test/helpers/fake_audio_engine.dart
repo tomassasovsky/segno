@@ -1839,6 +1839,12 @@ class FakeAudioEngine
   EngineResult releaseLoops() => EngineResult.ok;
 
   @override
+  int? sessionRoom() => null;
+
+  @override
+  int importBytes(int frames, {bool heard = false}) => 0;
+
+  @override
   TrackHistory exportHistory(int channel) => TrackHistory.none;
 
   @override

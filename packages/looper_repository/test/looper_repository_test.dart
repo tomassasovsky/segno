@@ -7679,6 +7679,30 @@ void main() {
       expect(engine.importedLayers[(0, 0, 0)], pcm);
     });
 
+    test('loops the memory cannot hold are refused while the ones before '
+        'still play (SEG-300)', () async {
+      engine
+        ..nextSnapshot = clearedSnapshot()
+        ..room = 31;
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+      final rig = SessionRig(
+        baseLengthFrames: 4,
+        tracks: [rigTrack(0, Float32List(4)), rigTrack(1, Float32List(4))],
+      );
+
+      await expectLater(
+        repo.applySession(rig, clearPollInterval: Duration.zero),
+        throwsStateError,
+      );
+      expect(engine.calls, isNot(contains('clear')));
+      expect(engine.calls, isNot(contains('releaseLoops')));
+
+      engine.room = 32;
+      await repo.applySession(rig, clearPollInterval: Duration.zero);
+      expect(engine.importedLayers, hasLength(2));
+    });
+
     test('a recording that ends early fails the load and leaves no track '
         '(SEG-288)', () async {
       engine.nextSnapshot = clearedSnapshot();
