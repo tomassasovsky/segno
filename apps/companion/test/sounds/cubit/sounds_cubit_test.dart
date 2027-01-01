@@ -650,9 +650,9 @@ void main() {
             ..releaseLevel()
             ..turnPan(1)
             ..releasePan()
-            ..switchMute()
-            ..setMono(mono: true)
-            ..setMono(mono: false);
+            ..switchMute();
+          unawaited(cubit.setMono(mono: true));
+          unawaited(cubit.setMono(mono: false));
         },
         verify: (_) {
           expect(console.holds.map((hold) => (hold.back, hold.turned.single)), [
@@ -671,10 +671,14 @@ void main() {
               to: SetOutputMute(output: 1, muted: true),
               back: SetOutputMute(output: 1, muted: false),
             ),
-            // It is stereo already, and the last one changes nothing.
+            // The second tap comes before the console answered the first.
             (
               to: SetOutputMono(output: 1, mono: true),
               back: SetOutputMono(output: 1, mono: false),
+            ),
+            (
+              to: SetOutputMono(output: 1, mono: false),
+              back: SetOutputMono(output: 1, mono: true),
             ),
           ]);
         },
@@ -730,8 +734,8 @@ void main() {
           ..releasePan()
           ..switchMute()
           ..switchSolo()
-          ..setMono(mono: true)
           ..addPedal('Reverb');
+        await cubit.setMono(mono: true);
       },
       verify: (_) {
         expect(console.shown.last, 'allTracks');

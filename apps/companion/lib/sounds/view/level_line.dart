@@ -78,9 +78,19 @@ class _LevelLineState extends State<LevelLine>
   }
 
   @override
-  Widget build(BuildContext context) => BlocListener<LevelsCubit, LiveLevels>(
-    listenWhen: (previous, current) => _levelIn(previous) != _levelIn(current),
-    listener: (context, levels) => _hear(levels),
+  Widget build(BuildContext context) => MultiBlocListener(
+    listeners: [
+      BlocListener<LevelsCubit, LiveLevels>(
+        listenWhen: (previous, current) =>
+            _levelIn(previous) != _levelIn(current),
+        listener: (context, levels) => _hear(levels),
+      ),
+      // The same levels are others for an output once other tracks play there.
+      if (widget.spot.stage == BoardStage.output)
+        BlocListener<OutputsCubit, OutputsState>(
+          listener: (context, _) => _hear(context.read<LevelsCubit>().state),
+        ),
+    ],
     child: RepaintBoundary(
       child: CustomPaint(
         size: Size(double.infinity, context.scale(4)),

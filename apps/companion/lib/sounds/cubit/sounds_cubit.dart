@@ -63,6 +63,11 @@ class SoundsCubit extends Cubit<SoundsState> {
   /// The fingers on the page's controls, each by what it turns.
   final Map<Object, ControlHold> _holds = {};
 
+  /// What the last tap asked of each output, mono or not, until the console
+  /// answers. A quick second tap turns that around.
+  final Map<int, ({int tap, bool mono})> _askedMono = {};
+  int _lastMonoTap = 0;
+
   /// What there is, in order. One is null until the console says it.
   Map<int, InputInfo?> _inputs = {};
   Map<int, TrackInfo?> _tracks = {};
@@ -451,16 +456,17 @@ class SoundsCubit extends Cubit<SoundsState> {
 
   /// Lets both sides of the chosen output play the same when [mono], or each
   /// its own.
-  void setMono({required bool mono}) {
+  Future<void> setMono({required bool mono}) async {
     if (_spot case BoardPlace(stage: BoardStage.output, :final index)) {
-      final before = _outputMixes[index]?.mono;
+      final before = _askedMono[index]?.mono ?? _outputMixes[index]?.mono;
       if (before == null || before == mono) return;
-      unawaited(
-        _console.edit(
-          SetOutputMono(output: index, mono: mono),
-          back: SetOutputMono(output: index, mono: before),
-        ),
+      final asked = (tap: ++_lastMonoTap, mono: mono);
+      _askedMono[index] = asked;
+      await _console.edit(
+        SetOutputMono(output: index, mono: mono),
+        back: SetOutputMono(output: index, mono: before),
       );
+      if (_askedMono[index] == asked) _askedMono.remove(index);
     }
   }
 

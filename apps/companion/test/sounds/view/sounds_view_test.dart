@@ -127,6 +127,17 @@ void main() {
         expect(levelOf(tester, 'All tracks'), 1);
         expect(levelOf(tester, 'Main'), closeTo(.5, .01));
         expect(levelOf(tester, 'Monitor'), 1);
+
+        console.route(
+          plays: {
+            'track:0': [0],
+            'track:1': [0],
+          },
+        );
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(levelOf(tester, 'Main'), 1);
+        expect(levelOf(tester, 'Monitor'), 0);
       });
 
       testWidgets('scrolls on a tablet too when there are many outputs', (
