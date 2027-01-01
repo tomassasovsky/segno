@@ -294,6 +294,54 @@ static int32_t le_track_settled_len(le_track* t) {
   return load_i32(&t->lanes[0].a_len);
 }
 
+/* Counts every shadow as returned to the pool: the callback drops them. */
+static void le_dub_reclaim(le_track* t) {
+  t->outstanding_count = 0;
+  t->ahead_slot = 0;
+}
+
+/* Counts shadow slot [slot] as the callback's. [ahead]: for a take, before it
+ * is known whether it needs one. */
+static void le_dub_posted(le_track* t, int32_t slot, int ahead) {
+  t->outstanding_slots[t->outstanding_count++] = slot;
+  if (ahead) {
+    t->ahead_slot = slot + 1;
+  } else if (t->ahead_slot == slot + 1) {
+    t->ahead_slot = 0;
+  }
+}
+
+/* Whether the callback still holds the lap that the take was given ahead. Its
+ * memory was asked for with the take's, so that the first overdub starts however
+ * little is free. */
+static int le_dub_holds_ahead(const le_track* t) {
+  for (int k = 0; k < t->outstanding_count; ++k) {
+    if (t->outstanding_slots[k] + 1 == t->ahead_slot) return 1;
+  }
+  return 0;
+}
+
+/* Takes back the shadows that the callback holds for no overdub (SEG-343): they
+ * are buffers that no step uses then, which go before any Undo step
+ * (le_mem_sweep). One that a command still brings stays posted. */
+static void le_dub_collect(le_engine* e, int32_t ch) {
+  le_track* t = &e->tracks[ch];
+  if (t->outstanding_count == 0 || !le_mem_settled(e, ch) ||
+      (le_effective_state(t) != LE_TRACK_EMPTY && le_dub_holds_ahead(t))) {
+    return;
+  }
+  uint32_t idle =
+      atomic_exchange_explicit(&t->a_dub_idle, 0u, memory_order_acquire);
+  for (; idle != 0; idle >>= LE_DUB_IDLE_BITS) {
+    const int32_t slot = (int32_t)(idle & ((1u << LE_DUB_IDLE_BITS) - 1)) - 1;
+    for (int k = 0; k < t->outstanding_count; ++k) {
+      if (t->outstanding_slots[k] != slot) continue;
+      t->outstanding_slots[k] = t->outstanding_slots[--t->outstanding_count];
+      break;
+    }
+  }
+}
+
 /* ---- prefaulting what the audio thread writes (#900, rt_alloc.h) ----
  *
  * Pool slots are allocated without touching a page (#906), so each buffer is
@@ -834,13 +882,12 @@ static int64_t le_shadow_bytes(le_engine* e, int32_t ch, int32_t slot,
  * them if they do not (SEG-300). [redo_count] is how much of the Redo stack
  * still holds its slots. With [immediate] the first of them is the one a new
  * overdub starts on: it takes the standbys, and alone it may cost the newest
- * step. Any other is a spare. The track keeps its last spare when the overdub is
- * over, and nothing takes it back, so a spare leaves the room for sounds, also
- * one whose slot has a buffer already (SEG-330). The first overdub over an image
- * at a rate of its own (SEG-288) also fills the loop's own buffers, which counts
- * with them; [n] is 0 where that is all. Call it before a slot is chosen: making
- * room may free the very buffer the next slot holds, so then it asks for all of
- * it. */
+ * step. Any other is a spare: it may use the room for sounds, since the track
+ * gives it back once the overdub is over (le_dub_collect). The first overdub
+ * over an image at a rate of its own (SEG-288) also fills the loop's own
+ * buffers, which counts with them; [n] is 0 where that is all. Call it before a
+ * slot is chosen: making room may free the very buffer the next slot holds, so
+ * then it asks for all of it. */
 static int le_shadow_room(le_engine* e, int32_t ch, int32_t frames, int n,
                           int redo_count, int immediate) {
   le_track* t = &e->tracks[ch];
@@ -859,9 +906,8 @@ static int le_shadow_room(le_engine* e, int32_t ch, int32_t frames, int n,
     return need == 0 || le_mem_free(e) >= need ||
            le_mem_make_room(e, ch, loop + whole, LE_MEM_OVERDUB);
   }
-  return le_mem_free(e) >= need + LE_MEM_FOR_SOUNDS ||
-         le_mem_ask(e, ch, loop + n * whole, 0, LE_MEM_FOR_SOUNDS,
-                    LE_MEM_LAP) == LE_OK;
+  return le_mem_free(e) >= need ||
+         le_mem_ask(e, ch, loop + n * whole, 0, 0, LE_MEM_LAP) == LE_OK;
 }
 
 /* Tops the track's posted shadow slots up to `target` (control thread):
@@ -925,7 +971,7 @@ static void le_post_dub_shadows(le_engine* engine, int32_t channel,
         LE_OK) {
       return; /* ring full: try again on the next drain/press */
     }
-    t->outstanding_slots[t->outstanding_count++] = slot;
+    le_dub_posted(t, slot, recording || le_track_settled_len(t) == 0);
   }
 }
 
@@ -1912,6 +1958,10 @@ void le_engine_drain_events(le_engine* engine) {
   le_bounce_groups_settle(engine);
   le_release_removed_lanes(engine);
   le_collect_retired(engine, 0);
+  /* Before anything asks for memory. */
+  for (int32_t ch = 0; ch < engine->track_count; ++ch) {
+    le_dub_collect(engine, ch);
+  }
   le_mem_look(engine); /* SEG-300 */
   le_take_follow(engine);
   le_mem_publish(engine);
@@ -2074,7 +2124,7 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
      * to the pool, an undo tap queued behind the in-flight layer is dropped
      * with the pass it waited on, and the punch-out latch has nothing left
      * to guard. */
-    t->outstanding_count = 0;
+    le_dub_reclaim(t);
     t->queued_undo = 0;
     t->dub_punch_out_posted = 0;
     t->depth_republish = 0;
@@ -2345,7 +2395,7 @@ static void le_begin_empty_capture(le_engine* engine, int32_t channel,
     if (!defer_mix) le_push_cmd(engine, (le_command){.code = LE_CMD_SET_LANE_MUTE,
                                      .lanef = {channel, l, 0.0f}});
   }
-  t->outstanding_count = 0; /* reclaim; audio drops its armed slots at start */
+  le_dub_reclaim(t); /* reclaim; audio drops its armed slots at start */
 }
 
 /* How many shadows a punch-in on [t] posts on the press: the armed one, and
@@ -2625,7 +2675,7 @@ static int32_t le_prepare_image_punch_in(le_engine* e, int32_t channel) {
      * mutation. Shadows precede capture, even if the callback drains now. */
     le_prefault_shadow(e, channel, slot, immediate, 0, standby_mask,
                        heard_standby);
-    t->outstanding_slots[t->outstanding_count++] = slot;
+    le_dub_posted(t, slot, 0);
     /* Handed out for new PCM: no key names it any more (a_src_key). */
     atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
     (void)le_push_cmd(e, (le_command){.code = LE_CMD_DUB_SHADOW,
@@ -2914,7 +2964,7 @@ static void le_finish_clear(le_engine* engine, int32_t channel, int freeze,
    * CLEAR applies, and any later re-post travels the command ring behind that
    * CLEAR, so a reclaimed slot can never be armed twice. The generation bump
    * makes any still-in-ring retire event from before the clear stale. */
-  t->outstanding_count = 0;
+  le_dub_reclaim(t);
   t->dub_generation++;
   le_mark_empty_cmd(engine, t);
   t->clear_cmd_ack = t->state_cmds_posted;
@@ -2997,7 +3047,7 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
     if (fresh_shadow >= 0) {
       e->ring.buffer[(tail + count++) & e->ring.mask] = (le_command){
           .code = LE_CMD_DUB_SHADOW, .lanei = {channel, 0, fresh_shadow}};
-      t->outstanding_slots[t->outstanding_count++] = fresh_shadow;
+      le_dub_posted(t, fresh_shadow, 1);
       atomic_store_explicit(&t->a_slot_key[fresh_shadow], 0u,
                             memory_order_relaxed);
     }
@@ -4067,7 +4117,7 @@ static int32_t le_restore_clear(le_engine* engine, int32_t channel) {
    * drops them when the command applies (same reclaim rule as redo-from-empty:
    * an EMPTY track has no layer in flight, so no retire event can be
    * mis-attributed). */
-  t->outstanding_count = 0;
+  le_dub_reclaim(t);
   le_mark_state_cmd(t, e.state);
   t->pending_len = e.len; /* what the restore will publish */
   le_mark_restore_anchor(t, e.anchor);
@@ -4310,7 +4360,7 @@ int32_t le_engine_redo(le_engine* engine, int32_t channel) {
     /* Leftover armed shadows may be sized for a different loop; the audio
      * thread drops them when the command applies. Same no-in-flight argument
      * as the record-from-empty reclaim. */
-    t->outstanding_count = 0;
+    le_dub_reclaim(t);
     le_mark_state_cmd(t, LE_TRACK_PLAYING);
     t->pending_len = len;
     t->pending_master_len = loop;
@@ -4919,7 +4969,7 @@ int32_t le_engine_edit_length(le_engine* e, int32_t channel, int32_t edit,
   const int32_t posted = le_length_post(e, channel, slot, len, start, &fit, 0,
                                         file, audio_rev, request);
   if (posted != LE_OK) return posted;
-  t->outstanding_slots[t->outstanding_count++] = slot; /* pinned until filed */
+  le_dub_posted(t, slot, 0); /* pinned until filed */
   return LE_OK;
 }
 
@@ -5166,7 +5216,7 @@ static void le_length_collect(le_engine* e, le_track* t) {
     }
     return;
   }
-  t->outstanding_count = 0;
+  le_dub_reclaim(t);
   const le_hist_entry f = t->length_file;
   le_slot_released(e, (int32_t)(t - e->tracks), f.slot); /* SEG-300 */
   for (int32_t l = 0; l < le_lanes_active(t); ++l) {
@@ -8001,7 +8051,7 @@ static void le_bounce_file(le_track* t, int32_t op, le_hist_entry e,
    * arrive with the next dub session's replenish. Until the result is filed
    * they stay outstanding, so nothing reuses a slot the callback may still
    * hold. */
-  t->outstanding_count = 0;
+  le_dub_reclaim(t);
   le_publish_undo_depth(t);
   store_i32(&t->a_redo_depth, t->redo_count);
 }

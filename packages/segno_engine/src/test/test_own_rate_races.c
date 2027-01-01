@@ -12,9 +12,7 @@
  * hooks compiled in).
  *
  * It runs in the plain native suite (the functional check) and in the
- * native-tests-tsan job (NATIVE_TESTS_ONLY=races, -fsanitize=thread). On macOS
- * TSAN also reports le_rt_prefault's atomic add of zero, which may meet the
- * callback's writes (rt_alloc.h); Linux has no such store.
+ * native-tests-tsan job (NATIVE_TESTS_ONLY=races, -fsanitize=thread).
  */
 #include <math.h>
 #include <pthread.h>
@@ -28,6 +26,14 @@
 #include "engine_own_rate.h"
 #include "engine_private.h"
 #include "segno_engine_api.h"
+
+/* On macOS le_rt_prefault faults a page in with an atomic add of zero, which
+ * may meet the callback's reads and writes and changes nothing (rt_alloc.h).
+ * Linux 5.14 and later has no such store. */
+const char* __tsan_default_suppressions(void);
+const char* __tsan_default_suppressions(void) {
+  return "race:le_rt_prefault\n";
+}
 
 static int g_failures = 0;
 #define CHECK(c)                                                   \

@@ -811,6 +811,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     tr->dub_slot = -1;
     tr->pending_capture_shadow = 0;
     tr->dub_spare = -1;
+    tr->dub_second_spare = -1;
     tr->dub_retire_slot = -1;
     tr->dub_retire_fade = 0;
     tr->dub_retire_at = 0;
@@ -825,6 +826,8 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     atomic_store_explicit(&tr->a_layer_in_flight, 0, memory_order_relaxed);
     atomic_store_explicit(&tr->a_cache_source_readable, 0, memory_order_relaxed);
     tr->outstanding_count = 0;
+    tr->ahead_slot = 0;
+    atomic_store_explicit(&tr->a_dub_idle, 0u, memory_order_relaxed);
     tr->queued_undo = 0;
     tr->dub_punch_out_posted = 0;
     tr->perf_source_slot = -1;

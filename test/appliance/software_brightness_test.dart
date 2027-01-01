@@ -1,3 +1,5 @@
+import 'dart:ui' show PictureRecorder;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/appliance/display_brightness_levels.dart';
@@ -52,9 +54,22 @@ void main() {
   });
 
   group('softwareBrightnessFilter', () {
-    test('scales RGB by brightness', () {
-      final filter = softwareBrightnessFilter(0.5);
-      expect(filter, isA<ColorFilter>());
+    test('scales RGB by brightness and keeps alpha', () async {
+      final recorder = PictureRecorder();
+      Canvas(recorder).drawRect(
+        const Rect.fromLTWH(0, 0, 1, 1),
+        Paint()
+          ..color = const Color.fromARGB(255, 200, 100, 40)
+          ..colorFilter = softwareBrightnessFilter(0.5),
+      );
+      final picture = recorder.endRecording();
+      addTearDown(picture.dispose);
+      final image = await picture.toImage(1, 1);
+      addTearDown(image.dispose);
+
+      final pixel = (await image.toByteData())!.buffer.asUint8List();
+
+      expect(pixel, [100, 50, 20, 255]);
     });
   });
 
