@@ -55,9 +55,9 @@ class _BounceSide {
   /// The chains and mutes of the take an earlier Clear left under this one.
   final _ClearedChains? clearRestore;
 
-  /// Whether lane 1 is missing, or is the silent one an Undo leaves for its
-  /// Redo ([onLanes]).
-  bool get _oneLane => lanes < 2 || (inputs[1] == -1 && routes[1] == 0);
+  /// Whether lane 1 is missing or records nothing, as the one an Undo leaves
+  /// for its Redo does ([onLanes]).
+  bool get _oneLane => lanes < 2 || inputs[1] == -1;
 
   /// The bounced side of this track: a stereo pair at unity, centred, with
   /// no chains and no mutes. Recording keeps its inputs: a track that had one
@@ -106,16 +106,26 @@ class _BounceSide {
   /// [now]: the track's level, pan, own chain, inputs and outputs. Only the
   /// take comes and goes with an import's Undo and Redo.
   _BounceSide keeping(_BounceSide now) {
-    final shared = _oneLane || now._oneLane ? 1 : math.min(lanes, now.lanes);
-    Map<int, int> merged(Map<int, int> own, Map<int, int> current) => {
-      ...own,
-      for (var l = 0; l < shared; l++) l: ?current[l],
+    // The lane an Undo leaves has no output, also once it has an input.
+    int? route(int lane) => switch (lane < now.lanes ? now.routes[lane] : 0) {
+      0 => now.routes[0] ?? 3,
+      final mask => mask,
     };
     return _copyWith(
       level: now.level ?? 1,
       pan: now.pan ?? 0,
-      inputs: merged(inputs, now.inputs),
-      routes: merged(routes, now.routes),
+      inputs: {
+        ...inputs,
+        for (var l = 0; l < math.min(_oneLane ? 1 : lanes, now.lanes); l++)
+          l: ?now.inputs[l],
+        // Both lanes of the take record the one input, as [bounced] has it.
+        if (!_oneLane && now._oneLane) 1: now.inputs[0] ?? 0,
+      },
+      routes: {
+        ...routes,
+        for (var l = 0; l < lanes; l++)
+          if (l == 0 || !_oneLane || routes[l] != 0) l: ?route(l),
+      },
       trackChain: now.trackChain,
       trackChainOn: now.trackChainOn,
     );

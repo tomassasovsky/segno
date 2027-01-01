@@ -269,5 +269,50 @@ void main() {
       }
       expectTake(bar, bar);
     });
+
+    group('undone, then redone,', () {
+      setUp(() async {
+        await repository.settleMixSettings(); // the start's own
+        await load(bar);
+        expect(repository.undo(channel: 1), equals(EngineResult.ok));
+        await repository.settleBounce();
+      });
+
+      Future<List<(int, int)>> redone() async {
+        await repository.settleMixSettings();
+        expect(repository.redo(channel: 1), equals(EngineResult.ok));
+        await repository.settleBounce();
+        expectTake(bar, bar);
+        return [
+          for (final lane in engine.snapshot().tracks[1].lanes.take(2))
+            (lane.inputChannel, lane.outputMask),
+        ];
+      }
+
+      test('has a new input and output on both sides', () async {
+        final mix = repository.mixSettingsSnapshot;
+        final moved = repository.prepareTrackOutput(mix, channel: 1, mask: 1)!;
+        expect(
+          repository.applyMixSettings(
+            moved.copyWith(laneInputs: {...moved.laneInputs, (1, 0): 1}),
+          ),
+          equals(EngineResult.ok),
+        );
+
+        expect(await redone(), equals([(1, 1), (1, 1)]));
+      });
+
+      test('plays both sides once the track has a second input', () async {
+        final mix = repository.mixSettingsSnapshot;
+        final input = mix.laneInputs[(1, 0)] ?? 0;
+        final output = mix.laneOutputs[(1, 0)] ?? 3;
+        expect(
+          repository.applyMixSettings(mix.withRecordingInput(1, input + 1)!),
+          equals(EngineResult.ok),
+        );
+
+        expect(await redone(), equals([(input, output), (input + 1, output)]));
+      });
+    });
   });
 }
