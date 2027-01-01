@@ -114,6 +114,13 @@ struct le_own_row {
   int32_t first;  /* the first recorded frame of its window */
   int32_t taps;
   float w[LE_OWN_MAX_TAPS];
+  /* The callback's rows: what was converted ahead of the track's play head
+   * (engine_own_ahead.h), and its piece that this row read last. */
+  struct le_ahead_track* ahead;
+  uint32_t ahead_image;
+  int32_t ahead_piece;
+  uint32_t ahead_changes;
+  const float* ahead_pcm; /* NULL: not there */
 };
 
 struct le_own_image {
@@ -129,6 +136,7 @@ struct le_own_image {
   int32_t len;    /* the device frames they stand for */
   int32_t rate;   /* the rate they were recorded at */
   int32_t lanes;  /* the lanes it has audio for are below this */
+  int32_t ahead_places; /* le_own_ahead_places */
   const struct le_rate_table* table;
   /* Each lane's clean take: frames + taps of them, the last `taps` the first
    * ones again. NULL for a silent lane. */
@@ -192,6 +200,7 @@ typedef struct le_own_view {
   const float* pcm;           /* the image's recorded frames, NULL: silence */
   const float* made;          /* the slot's buffer */
   const _Atomic uint8_t* map; /* the pieces it holds, NULL: none */
+  int32_t part;               /* which part of a converted piece [pcm] is */
 } le_own_view;
 
 /* What an image is made from. The audio is copied. */
@@ -309,6 +318,11 @@ int32_t le_own_fill_frames(const le_engine* e, int32_t ch, int32_t slot,
  * worker's half of a copy. */
 void le_own_convert(const struct le_own_image* img, int32_t from, int32_t n,
                     float* out);
+
+/* Piece [piece] of everything [img] holds, as the play head reads it
+ * (engine_own_ahead.h): each part has its place in [out]. */
+void le_own_convert_piece(const struct le_own_image* img, int32_t piece,
+                          float* out);
 
 /* How many of those [img] has. */
 int32_t le_own_parts(const struct le_own_image* img);
@@ -450,7 +464,9 @@ static inline le_own_view le_own_look(const struct le_own_slot* own,
                                       int plane, const float* made) {
   const le_own_view v = {
       img, plane < 0 ? img->pcm[l] : le_own_plane(img, plane, l), made,
-      made != NULL ? own->map : NULL};
+      made != NULL ? own->map : NULL,
+      plane < 0 || img->plane[plane][l] == NULL ? l
+                                                : LE_MAX_LANES * (1 + plane) + l};
   return v;
 }
 

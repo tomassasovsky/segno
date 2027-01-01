@@ -43119,6 +43119,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_own_rate.h"
 #include "test_engine_own_memory.h"
 #include "test_engine_own_copy.h"
+#include "test_engine_own_ahead.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -43281,6 +43282,13 @@ int main(void) {
   SHARD(test_own_copies_bounce_and_capture);
   SHARD(test_own_copies_random_presses);
   SHARD(test_own_copies_random_presses_threaded);
+  SHARD(run_own_ahead_tests);
+  SHARD(test_own_ahead_plays_and_edits);
+  SHARD(test_own_ahead_plays_and_edits_as_jobs);
+  SHARD(test_own_ahead_overdubs);
+  SHARD(test_own_ahead_lanes_and_prints);
+  SHARD(test_own_ahead_random_presses);
+  SHARD(test_own_ahead_random_presses_threaded);
   if (getenv("SEGNO_FX_WORKERS_TESTS_ONLY")) return g_failures ? 1 : 0;
   if (getenv("SEGNO_FADE_STAGING_TESTS_ONLY")) {
     test_fade_restore_staging_and_manifest_capacity();
