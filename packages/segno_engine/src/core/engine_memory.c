@@ -419,8 +419,10 @@ int32_t le_engine_release_loops(le_engine* engine) {
 }
 
 /* How long the image of pool slot [slot] of [t] is, as far as its loop and its
- * steps say. */
+ * steps say: 0 where neither uses it, and a buffer as long as the longest take
+ * then counts as nothing, since it may well be empty. */
 static int32_t le_mem_slot_len(le_track* t, int32_t slot) {
+  if (!le_mem_named(t, slot, 0, 0)) return 0;
   int32_t len = 0;
   if (slot == load_i32(&t->lanes[0].a_live)) {
     len = load_i32(&t->lanes[0].a_len);
@@ -434,7 +436,7 @@ static int32_t le_mem_slot_len(le_track* t, int32_t slot) {
     const le_hist_entry* h = &t->redo_stack[i];
     if (h->slot == slot && h->len > len) len = h->len;
   }
-  return len > 0 ? len : load_i32(&t->lanes[0].a_len);
+  return len > 0 ? len : load_i32(&t->lanes[0].a_len); /* a layer has none */
 }
 
 int64_t le_engine_session_room(le_engine* engine) {
@@ -442,7 +444,9 @@ int64_t le_engine_session_room(le_engine* engine) {
   le_engine_drain_events(engine);
   int64_t room = le_mem_free(engine);
   if (room == INT64_MAX) return room;
-  room = le_mem_sweep(engine, INT64_MAX, room);
+  /* Read again: what the sweep returns is what it expected to free. */
+  (void)le_mem_sweep(engine, INT64_MAX, room);
+  room = le_mem_free(engine);
   if (++engine->mem_plans == 0) engine->mem_plans = 1;
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];

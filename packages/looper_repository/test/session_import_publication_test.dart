@@ -38,6 +38,10 @@ class _ImportEngine extends PumpedNativeEngine {
   EngineSnapshot snapshot() =>
       super.snapshot().copyWith(devicePresent: deviceAvailable);
 
+  /// Whether the oldest Undo step of every track goes as soon as it came in,
+  /// for something that asked for its memory.
+  bool oldestGoes = false;
+
   bool holdFinalization = false;
   bool finalized = false;
   bool holdFade = false;
@@ -57,10 +61,16 @@ class _ImportEngine extends PumpedNativeEngine {
     le.TrackHistory history, {
     required List<int> imageLengths,
   }) {
+    final goes = oldestGoes && history.undoCount > 0;
     final result = super.finalizeHistory(
       channel,
-      history,
-      imageLengths: imageLengths,
+      goes
+          ? le.TrackHistory(
+              history.entries.sublist(1),
+              undoCount: history.undoCount - 1,
+            )
+          : history,
+      imageLengths: goes ? imageLengths.sublist(1) : imageLengths,
     );
     if (result.isOk) finalized = true;
     return result;
@@ -785,6 +795,12 @@ void main() {
       for (final (i, level) in [.3, .4, .5].indexed) {
         expect(engine.exportLayer(0, 0, i), everyElement(closeTo(level, 1e-6)));
       }
+
+      // And one more that goes before the load is done does not fail it.
+      engine.oldestGoes = true;
+      await repository.applySession(rig());
+      expect(repository.state.tracks[0].undoDepth, 0);
+      expect(repository.state.tracks[0].state, TrackState.stopped);
       states.forEach(_coherent);
     });
 

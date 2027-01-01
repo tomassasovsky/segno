@@ -6092,6 +6092,16 @@ class LooperRepository {
     return (result: EngineResult.ok, job: job);
   }
 
+  /// Whether the memory can hold the loops of [rig] once the ones before are
+  /// gone (SEG-300). Those of a session from a computer that has more may not
+  /// fit: ask before [applySession], which replaces the loops that play. The
+  /// Undo and Redo steps do not count, since it leaves out what does not fit.
+  bool loopsFit(SessionRig rig) {
+    if (rig.tracks.isEmpty) return true;
+    final room = _engine.sessionRoom();
+    return room == null || loopBytes(rig.tracks, _engine.importBytes) <= room;
+  }
+
   /// Applies a loaded session [rig] to the engine THROUGH this repository —
   /// the ONE session-apply path (F2). Every write lands in the remembered
   /// caches as well as the engine, so a device restart / reconnect replays the
@@ -6311,14 +6321,6 @@ class LooperRepository {
       ),
     );
     requireCurrent();
-    // Loops the memory cannot hold, from a computer that has more, are refused
-    // while the ones before still play (SEG-300).
-    if (rig.tracks.isNotEmpty) {
-      final room = _engine.sessionRoom();
-      if (room != null && loopBytes(rig.tracks, _engine.importBytes) > room) {
-        throw StateError('the loops of the session do not fit in memory');
-      }
-    }
     final priorLaneKeys = <(int, int)>{
       ..._laneEffects.keys,
       ..._laneChainEnabled.keys,
@@ -7060,8 +7062,9 @@ class LooperRepository {
                     actual.reversed == track.reversed &&
                     actual.transpose.stored == track.transposeSemitones &&
                     actual.lengthFrames == primary.live.frames &&
-                    actual.undoDepth == primary.undoCount &&
-                    actual.redoDepth == primary.redoCount;
+                    // A step can have gone since, for what asked for memory.
+                    actual.undoDepth <= primary.undoCount &&
+                    actual.redoDepth <= primary.redoCount;
               });
           if (!committed) throw StateError('session import commit was refused');
           _importTracks = null;

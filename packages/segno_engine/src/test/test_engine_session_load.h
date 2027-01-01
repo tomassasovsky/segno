@@ -383,6 +383,19 @@ static void test_session_room(void) {
   CHECK(rc == LE_OK);
   mem_fill(e);
   CHECK(le_engine_session_room(e) == MB64);
+
+  /* A loop at a rate of its own counts with its steps, and the empty buffer that
+   * the loop before left does not. */
+  const le_own_source src = {
+      .lanes = 1, .frames = LEN, .rate = 44100, .len = LEN, .pcm = {pcm}};
+  CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+  CHECK(le_engine_import_own(e, 0, 1, &src) == LE_OK);
+  CHECK(finalize_layer_history(e, 0, 1, 0, LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  drain(e);
+  mem_fill(e);
+  CHECK(mem_own_held(e) > LEN * (int64_t)sizeof(float));
+  CHECK(llabs(MB64 - le_engine_session_room(e)) <= pages);
   le_test_mem_available_hook = test_mem_unknown;
   le_engine_destroy(e);
 }
