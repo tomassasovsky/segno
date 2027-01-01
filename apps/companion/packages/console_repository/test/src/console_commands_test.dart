@@ -604,6 +604,7 @@ void main() {
     });
 
     const input = 'input/1';
+    const output = 'output/1';
     for (final (command, back, key, before, after)
         in <(Command, Command, String, StateValue, StateValue)>[
           (_level(0.5), _level(1), _track, trackOf(), trackOf(gain: 0.5)),
@@ -648,6 +649,55 @@ void main() {
             input,
             inputOf(),
             inputOf(muted: true),
+          ),
+          (
+            const SetOutputLevel(output: 1, gain: 0.5),
+            const SetOutputLevel(output: 1, gain: 1),
+            output,
+            outputOf(),
+            outputOf(gain: 0.5),
+          ),
+          (
+            const SetOutputPan(output: 1, pan: -1),
+            const SetOutputPan(output: 1, pan: 0),
+            output,
+            outputOf(),
+            outputOf(pan: -1),
+          ),
+          (
+            const SetOutputMute(output: 1, muted: true),
+            const SetOutputMute(output: 1, muted: false),
+            output,
+            outputOf(),
+            outputOf(muted: true),
+          ),
+          (
+            const SetOutputMono(output: 1, mono: true),
+            const SetOutputMono(output: 1, mono: false),
+            output,
+            outputOf(),
+            outputOf(mono: true),
+          ),
+          (
+            const SetBackingLevel(2),
+            const SetBackingLevel(1),
+            StateKeys.backing,
+            const BackingInfo(gain: 1, pan: 0),
+            const BackingInfo(gain: 2, pan: 0),
+          ),
+          (
+            const SetBackingPan(1),
+            const SetBackingPan(0),
+            StateKeys.backing,
+            const BackingInfo(gain: 1, pan: 0),
+            const BackingInfo(gain: 1, pan: 1),
+          ),
+          (
+            const SetClickPan(1),
+            const SetClickPan(0),
+            StateKeys.clickPan,
+            const ClickPanInfo(pan: 0),
+            const ClickPanInfo(pan: 1),
           ),
           (
             const SetTempo(90),
@@ -717,6 +767,11 @@ void main() {
               SetTrackPan() ||
               SetInputLevel() ||
               SetInputPan() ||
+              SetOutputLevel() ||
+              SetOutputPan() ||
+              SetBackingLevel() ||
+              SetBackingPan() ||
+              SetClickPan() ||
               SetTempo() ||
               SetClickLevel()) {
         test('of ${command.kind}: a finger on it has its value at once', () {

@@ -113,12 +113,32 @@ class ConsoleMirror {
     SetInputLevel(:final input) ||
     SetInputPan(:final input) ||
     SetInputMute(:final input) => StateKeys.input(input),
+    SetOutputLevel(:final output) ||
+    SetOutputPan(:final output) ||
+    SetOutputMute(:final output) ||
+    SetOutputMono(:final output) => StateKeys.output(output),
+    SetBackingLevel() || SetBackingPan() => StateKeys.backing,
+    SetClickPan() => StateKeys.clickPan,
     SetTempo() || SetSignature() => StateKeys.transport,
     SetClickMode() || SetClickLevel() || SetRecordTiming() => StateKeys.click,
     SetKitSound() => StateKeys.instruments,
     SetKnob(:final chain, :final slot) => _knobsOf(chain, slot),
-    // What it changes is no value of its own.
-    _ => null,
+    // What they change is no value of its own. Each by its name, so that a new
+    // command has to say where its value is.
+    SetPlaysIn() ||
+    Play() ||
+    Stop() ||
+    HitPad() ||
+    AddKit() ||
+    SetPedalOn() ||
+    AddPedal() ||
+    RemovePedal() ||
+    MovePedal() ||
+    LoadSound() ||
+    SetEffectsOn() ||
+    UndoEdit() ||
+    OpenSession() ||
+    UnknownCommand() => null,
   };
 
   /// A command names a pedal by its chain, and the settings are kept by the

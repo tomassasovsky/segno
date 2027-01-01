@@ -310,6 +310,13 @@ TransportInfo transportOf({
   signatureLocked: false,
 );
 
+OutputMixInfo outputOf({
+  double gain = 1,
+  double pan = 0,
+  bool muted = false,
+  bool mono = false,
+}) => OutputMixInfo(gain: gain, pan: pan, muted: muted, mono: mono);
+
 ClickInfo clickOf({
   ClickMode mode = ClickMode.off,
   double gain = 1,
