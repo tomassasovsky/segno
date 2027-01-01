@@ -336,26 +336,28 @@ static void test_session_room(void) {
   le_test_mem_available_hook = mem_avail_rig;
   mem_fill(e);
   CHECK(le_engine_session_room(e) == MB64);
+  /* A track's first buffer is as long as the longest take, and only filled as
+   * far as its image goes; the others are as long as they are said to be. */
   const int32_t lens[] = {LEN, LONG, 48000 * 4, 1};
+  CHECK(le_engine_import_layer(e, 1, 0, 0, pcm, 1) == LE_OK);
   for (int i = 0; i < 4; ++i) {
-    const int64_t before = le_mem_free(e);
-    CHECK(le_engine_import_begin(e, 1, 0, 0, 0, lens[i]) == LE_OK);
-    CHECK(le_engine_import_bytes(e, lens[i], 0) >=
-          (int64_t)lens[i] * (int64_t)sizeof(float));
-    CHECK(le_engine_import_bytes(e, lens[i], 0) ==
-          e->tracks[1].lanes[0].pool_cap[0] * (int64_t)sizeof(float));
-    CHECK(le_engine_import_bytes(e, lens[i], 1) ==
-          2 * le_engine_import_bytes(e, lens[i], 0));
-    CHECK(le_mem_free(e) <= before);
-    CHECK(le_engine_clear(e, 1) == LE_OK);
-    drain(e);
-    int32_t rc = LE_ERR_NOT_READY;
-    for (int n = 0; n < 8 && rc == LE_ERR_NOT_READY; ++n) {
-      drain(e);
-      rc = le_engine_release_loops(e);
+    CHECK(le_engine_import_begin(e, 1, 0, i + 1, 0, lens[i]) == LE_OK);
+    const int64_t bytes = le_engine_import_bytes(e, lens[i], 0);
+    CHECK(bytes == e->tracks[1].lanes[0].pool_cap[i + 1] *
+                       (int64_t)sizeof(float));
+    CHECK(le_engine_import_bytes(e, lens[i], 1) == 2 * bytes);
+    for (int32_t at = 0; at < lens[i]; at += LEN) {
+      const int32_t n = lens[i] - at < LEN ? lens[i] - at : LEN;
+      CHECK(le_engine_import_write(e, 1, 0, i + 1, 0, pcm, n) == LE_OK);
     }
-    CHECK(rc == LE_OK);
   }
+  CHECK(le_engine_clear(e, 1) == LE_OK);
+  int32_t rc = LE_ERR_NOT_READY;
+  for (int i = 0; i < 8 && rc != LE_OK; ++i) {
+    drain(e);
+    rc = le_engine_release_loops(e);
+  }
+  CHECK(rc == LE_OK);
 
   for (int32_t o = 0; o < 4; ++o) {
     sl_image(e, 0, o, 0, pcm, LEN, 1000);
@@ -367,11 +369,13 @@ static void test_session_room(void) {
   CHECK(le_engine_play(e, 0) == LE_OK);
   drain(e);
   mem_fill(e);
-  CHECK(le_mem_free(e) == MB64 - (int64_t)4 * 3 * LEN * (int64_t)sizeof(float));
-  CHECK(le_engine_session_room(e) == MB64);
+  const int64_t held = (int64_t)4 * 3 * LEN * (int64_t)sizeof(float);
+  const int64_t pages = 4 * 3 * 4096; /* the last one of each is part filled */
+  CHECK(llabs(MB64 - held - le_mem_free(e)) <= pages);
+  CHECK(llabs(MB64 - le_engine_session_room(e)) <= pages);
   CHECK(e->tracks[0].undo_count == 2 && e->tracks[0].redo_count == 1);
   CHECK(le_engine_clear(e, 0) == LE_OK);
-  int32_t rc = LE_ERR_NOT_READY;
+  rc = LE_ERR_NOT_READY;
   for (int i = 0; i < 8 && rc != LE_OK; ++i) {
     drain(e);
     rc = le_engine_release_loops(e);

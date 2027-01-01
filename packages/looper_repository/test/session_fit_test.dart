@@ -36,12 +36,13 @@ SessionRigTrack _track(
           heard: [
             if (heard.isNotEmpty)
               for (var i = 0; i < history.imageCount; i++)
-                heard.contains(i)
-                    ? RecordedSamples(
-                        Float32List(20)..[0] = i.toDouble(),
-                        channels: 2,
-                      )
-                    : null,
+                if (heard.contains(i))
+                  RecordedSamples(
+                    Float32List(20)..[0] = i.toDouble(),
+                    channels: 2,
+                  )
+                else
+                  null,
           ],
           volume: .8,
           muted: true,
@@ -58,7 +59,7 @@ SessionRigTrack _track(
 
 Future<List<double>> _ordinals(Iterable<RecordedAudio?> images) async => [
   for (final image in images)
-    image == null ? -1 : (await image.blocks().first)[0],
+    if (image == null) -1 else (await image.blocks().first)[0],
 ];
 
 List<(int, int)> _steps(List<SessionRigTrack> tracks) => [

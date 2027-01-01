@@ -40,7 +40,7 @@ void main() {
     }
   });
 
-  test('a file that ends early, or is gone, is a damaged recording', () {
+  test('a file that ends early, or is gone, is a damaged recording', () async {
     final file = write(Float32List.fromList([1, 2, 3]));
     final recording = RecordedFile(
       file.path,
@@ -54,8 +54,31 @@ void main() {
           .having((e) => e.channel, 'channel', 2)
           .having((e) => e.lane, 'lane', 1),
     );
-    expect(recording.blocks().drain<void>(), damaged);
+    await expectLater(recording.blocks().drain<void>(), damaged);
     file.deleteSync();
-    expect(recording.blocks().drain<void>(), damaged);
+    await expectLater(recording.blocks().drain<void>(), damaged);
   });
+
+  // An open file keeps a USB drive from being taken out.
+  test('leaves no file open', () async {
+    int open() => Directory('/dev/fd').listSync().length;
+    final samples = Float32List(HeldImage.blockSamples + 1);
+    RecordedFile recording(int frames) => RecordedFile(
+      write(samples).path,
+      track: 0,
+      lane: 0,
+      offset: 4,
+      frames: frames,
+    );
+    final before = open();
+    for (var i = 0; i < 20; i++) {
+      await recording(samples.length).blocks().drain<void>();
+      await recording(samples.length).blocks().first; // given up half way
+      await expectLater(
+        recording(samples.length + 9).blocks().drain<void>(),
+        throwsA(isA<SessionCorruptLayers>()),
+      );
+    }
+    expect(open(), lessThan(before + 10));
+  }, testOn: '!windows');
 }

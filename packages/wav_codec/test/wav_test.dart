@@ -97,6 +97,19 @@ void main() {
         ));
       });
 
+      test('leaves no file open', () async {
+        int open() => Directory('/dev/fd').listSync().length;
+        final before = open();
+        for (var i = 0; i < 20; i++) {
+          await formatOf(wav);
+          await expectLater(
+            formatOf(wav.sublist(0, 50)),
+            throwsFormatException,
+          );
+        }
+        expect(open(), lessThan(before + 10));
+      }, testOn: '!windows');
+
       test('passes over chunks it does not know', () async {
         final extra = [...'note'.codeUnits, 3, 0, 0, 0, 1, 2, 3, 0];
         final bytes = [...wav.take(36), ...extra, ...wav.skip(36)];
