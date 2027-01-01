@@ -909,6 +909,26 @@ void main() {
         await settle(ticks);
       });
 
+      test('read while a session opens, is sent once it is open '
+          '(SEG-300)', () async {
+        final gate = Completer<void>();
+        final (player, ticks) = await start((place) async {
+          await gate.future;
+          return stereo;
+        });
+        player.apply(copyOf(reverb(['Samples/L.wav'])));
+        await settle(ticks);
+        player.holdSounds();
+        gate.complete();
+        await settle(ticks);
+        await settle(ticks);
+        expect(handed(), isNull);
+
+        player.releaseSounds();
+        await settle(ticks);
+        expect(handed()!.channels, 2);
+      });
+
       test('read too late, the effects asked for since stand', () async {
         final gate = Completer<void>();
         final (player, ticks) = await start((place) async {
@@ -1450,7 +1470,11 @@ void main() {
 
     final reads = <String>[];
 
+    /// What a read waits for, if anything.
+    Completer<void>? gate;
+
     setUp(() {
+      gate = null;
       held
         ..clear()
         ..addAll(['Samples/Kick.wav', 'Samples/Hall.wav']);
@@ -1463,6 +1487,7 @@ void main() {
         midiCaptures: OpenMidiCaptures(),
         samples: (place) async {
           reads.add(place);
+          await gate?.future;
           return sampleAt(place);
         },
         wavetables: (name) async => Float32List(kWavetableFrame),
@@ -1553,6 +1578,22 @@ void main() {
       ],
       effects: [effectOf('Reverb')],
     );
+
+    test('read while a session opens, is sent once it is open '
+        '(SEG-300)', () async {
+      final reading = gate = Completer<void>();
+      player.apply(copyOf(kit()));
+      await settle();
+      player.holdSounds();
+      reading.complete();
+      await settle();
+      await settle();
+      expect(engine.simulatedRack(2), isEmpty);
+
+      player.releaseSounds();
+      await settle();
+      expect(engine.simulatedRack(2), hasLength(5));
+    });
 
     test('is handed over with all it plays, once', () async {
       final sound = kit();
