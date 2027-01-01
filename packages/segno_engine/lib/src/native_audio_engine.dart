@@ -1495,9 +1495,9 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
-  int? sessionRoom() {
+  int? sessionRoom({bool loops = false}) {
     _checkAlive();
-    final room = le_engine_session_room(_engine);
+    final room = le_engine_session_room(_engine, loops ? 1 : 0);
     return room == _unknownRoom ? null : room;
   }
 

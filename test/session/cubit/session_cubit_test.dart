@@ -4297,6 +4297,108 @@ void main() {
       expect(current.backing, saved);
       expect(current.clickPan, -0.5);
     });
+
+    group('and the memory for the loops (SEG-288)', () {
+      late BackingAsset file;
+      late SessionCubit cubit;
+
+      setUp(() async {
+        file = await backing.asset('a.wav');
+        await backing.player.useAsBacking(file);
+        expect(backing.repository.heldBytes, isPositive);
+        when(() => repository.bundlePathOf(any()))
+            .thenAnswer((_) async => '/b/X');
+        when(
+          () =>
+              repository.open(any(), liveSettings: any(named: 'liveSettings')),
+        ).thenAnswer(
+          _opened(
+            (_) async => (
+              session: Session(
+                sampleRate: 48000,
+                channels: 1,
+                baseLengthFrames: 0,
+                tracks: const [],
+              ),
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
+            ),
+          ),
+        );
+        when(() => looper.applySession(any())).thenAnswer((_) async {});
+        when(repository.listSessions).thenAnswer((_) async => const []);
+        cubit = SessionCubit(
+          controls: SessionControls(),
+          log: silentLog,
+          captureSettings: withBacking(),
+          fxPersistence: fxPersistence,
+          settings: settings,
+          repository: repository,
+          looper: looper,
+          performance: performance,
+          mixSettings: mixSettings,
+          mixPersistence: mixPersistence,
+          guards: GuardRegistry(),
+        );
+        addTearDown(cubit.close);
+      });
+
+      void fits(bool Function(int freed) answer) =>
+          when(() => looper.loopsFit(any(), freed: any(named: 'freed')))
+              .thenAnswer(
+                (call) => answer(call.namedArguments[#freed] as int? ?? 0),
+              );
+
+      test('Open gives them that of the loaded backing', () async {
+        final needed = backing.repository.heldBytes;
+        fits((freed) => freed + needed - backing.repository.heldBytes >= needed);
+
+        await cubit.open('X');
+
+        expect(cubit.state.error, isNull);
+        expect(cubit.state.status, SessionStatus.success);
+        expect(backing.repository.heldBytes, 0);
+        verify(() => looper.applySession(any())).called(1);
+      });
+
+      test('the backing is loaded again when the loops do not fit after '
+          'all', () async {
+        fits((freed) => freed > 0);
+
+        await cubit.open('X');
+
+        expect(cubit.state.error, SessionError.notEnoughMemory);
+        expect(backing.repository.state.loaded, file.digest);
+        expect(backing.player.state.loaded?.digest, file.digest);
+        verifyNever(() => looper.applySession(any()));
+      });
+
+      test('the backing stays when the loops would not fit without it '
+          'either', () async {
+        fits((_) => false);
+
+        await cubit.open('X');
+
+        expect(cubit.state.error, SessionError.notEnoughMemory);
+        expect(backing.repository.state.loaded, file.digest);
+      });
+
+      test('stems that are being rendered wait until the session is '
+          'open', () async {
+        var held = false;
+        when(() => performance.holdRender()).thenAnswer((_) => held = true);
+        fits((_) => held);
+
+        await cubit.open('X');
+
+        expect(cubit.state.status, SessionStatus.success);
+        verifyInOrder([
+          () => performance.holdRender(),
+          () => looper.applySession(any()),
+          () => performance.resumeRender(),
+        ]);
+      });
+    });
   });
 
   group('SessionCubit and the controls (part 6b)', () {

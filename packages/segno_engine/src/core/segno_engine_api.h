@@ -5235,8 +5235,13 @@ LE_EXPORT int32_t le_engine_release_loops(le_engine* engine);
 /* The bytes a session opened now may take: what is free beside the reserve
  * (SEG-300), and what le_engine_release_loops would give back. INT64_MAX when
  * the free memory is not known, 0 for NULL. Gives back what no loop and no step
- * uses on the way. Control thread. */
-LE_EXPORT int64_t le_engine_session_room(le_engine* engine);
+ * uses on the way.
+ *
+ * With `loops` it is what the loops alone may take, without their steps: half of
+ * the reserve too. A take leaves all of it, so loops that were recorded on a
+ * device still fit there when something else takes up to that much more than it
+ * did then. Control thread. */
+LE_EXPORT int64_t le_engine_session_room(le_engine* engine, int32_t loops);
 
 /* The bytes one image of `frames` takes on one lane when it is imported, with
  * `heard` those of its heard image: at the device's rate with `rate` 0

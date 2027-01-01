@@ -2379,9 +2379,14 @@ external int le_engine_scale_loop_bars(
 /// The bytes a session opened now may take: what is free beside the reserve
 /// (SEG-300), and what le_engine_release_loops would give back. INT64_MAX when
 /// the free memory is not known, 0 for NULL. Gives back what no loop and no step
-/// uses on the way. Control thread.
-@ffi.Native<ffi.Int64 Function(ffi.Pointer<le_engine>)>()
-external int le_engine_session_room(ffi.Pointer<le_engine> engine);
+/// uses on the way.
+///
+/// With `loops` it is what the loops alone may take, without their steps: half of
+/// the reserve too. A take leaves all of it, so loops that were recorded on a
+/// device still fit there when something else takes up to that much more than it
+/// did then. Control thread.
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_session_room(ffi.Pointer<le_engine> engine, int loops);
 
 /// Sets the wet-cache memory budget in BYTES (stereo entries at 2x frames,
 /// toggled pairs, and in-flight enqueue copies all count against it). 0

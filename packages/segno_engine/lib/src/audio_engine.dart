@@ -1680,7 +1680,11 @@ abstract interface class SessionIo {
   /// (SEG-300), and what [releaseLoops] would give back. Null when the free
   /// memory is not known, which means no limit. Gives back what no loop, step
   /// or instrument uses on the way. Control thread.
-  int? sessionRoom();
+  ///
+  /// With [loops] it is what the loops alone may take, without their steps:
+  /// half of the reserve too, so that loops recorded on a device fit there
+  /// again when something else takes more memory than it did then.
+  int? sessionRoom({bool loops = false});
 
   /// The bytes an image of [frames] takes on one lane when it is imported
   /// ([beginLayer]), with [heard] those of its heard image.

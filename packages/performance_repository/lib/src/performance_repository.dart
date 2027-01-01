@@ -508,8 +508,40 @@ class PerformanceRepository {
   /// them. A pure passthrough poll, the same on-demand convention
   /// `EngineSnapshot`'s own perf fields use. Done at 100 percent, not failed,
   /// when no render has ever been started (or the most recent one already
-  /// finished and nothing new has started since).
-  StemRenderProgress get renderProgress => _engine.renderPoll().toRepo;
+  /// finished and nothing new has started since). Where it was while it is held
+  /// ([holdRender]).
+  StemRenderProgress get renderProgress => switch (_renderHeldAt) {
+    null => _engine.renderPoll().toRepo,
+    final percent => (done: false, progressPercent: percent, failed: false),
+  };
+
+  /// How far the render was when [holdRender] stopped it, in percent; null when
+  /// none is held.
+  int? _renderHeldAt;
+
+  /// Stops the render that runs, if one does, and has it let go of its memory,
+  /// which the loops of a session that opens may need (SEG-288). To everyone
+  /// else it runs on; [resumeRender] does it again from its start.
+  void holdRender() {
+    final progress = renderProgress;
+    if (progress.done || _renderHeldAt != null) return;
+    _engine.renderCancel();
+    _renderHeldAt = progress.progressPercent;
+  }
+
+  /// Begins what [holdRender] stopped again.
+  void resumeRender() {
+    final dir = _renderDir;
+    if (_renderHeldAt == null || dir == null) return;
+    _renderHeldAt = null;
+    final result = _engine.renderBegin(dir);
+    if (!result.isOk) _warn(dir, 'stems not rendered: ${result.name}');
+  }
+
+  void _cancelRender() {
+    _renderHeldAt = null;
+    _engine.renderCancel();
+  }
 
   /// Every track's render outcome discovered so far: all of them once the
   /// stems are written, which the tracks finish together (#1747). `succeeded`
@@ -1390,7 +1422,7 @@ class PerformanceRepository {
   Future<void> _discardNow(String directory) async {
     _remadeSounds.removeOf(directory);
     if (_renderDir == directory && !renderProgress.done) {
-      _engine.renderCancel();
+      _cancelRender();
     }
     // Hidden first, as a delete is: a cut halfway through the delete must
     // not leave a checkpoint that the next start recovers as a take.
@@ -2539,7 +2571,7 @@ class PerformanceRepository {
       final progress = renderProgress;
       if (progress.done) return !progress.failed && stemsRendered(dir);
       if (cancelled?.call() ?? false) {
-        _engine.renderCancel();
+        _cancelRender();
         return false;
       }
       onProgress?.call(progress.progressPercent / 100);
@@ -2841,7 +2873,7 @@ class PerformanceRepository {
   /// Starts the render of the take in [dir]; false when the slot is busy or
   /// its manifest does not read.
   bool _beginRender(String dir) {
-    if (!_engine.renderBegin(dir).isOk) return false;
+    if (_renderHeldAt != null || !_engine.renderBegin(dir).isOk) return false;
     _renderDir = dir;
     _interruptTakeWork();
     unawaited(_watchRender());

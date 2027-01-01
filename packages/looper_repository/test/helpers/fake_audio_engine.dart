@@ -2023,8 +2023,11 @@ class FakeAudioEngine
   /// What [sessionRoom] answers.
   int? room;
 
+  /// What it answers for the loops alone, when that is not [room].
+  int? loopRoom;
+
   @override
-  int? sessionRoom() => room;
+  int? sessionRoom({bool loops = false}) => loops ? loopRoom ?? room : room;
 
   /// Four bytes a sample, without the engine's rounding.
   @override

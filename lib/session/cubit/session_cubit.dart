@@ -1503,7 +1503,7 @@ class SessionCubit({
           // might not come back.
           if (!await _looperHasRoom(
             rig,
-            freed: () => _captureSettings.soundBytes,
+            freed: () => _captureSettings.bytesToLetGo,
           )) {
             await rollBackMix();
             throw const _SessionRefusal.ofTarget(SessionError.notEnoughMemory);
@@ -1635,6 +1635,7 @@ class SessionCubit({
         if (!applied) {
           _fxPersistence.cancelSessionLoad();
           if (restartAudio) _restartAudioAfterFailedApply();
+          await _captureSettings.restoreBacking();
           rethrow;
         }
         _looper.stopEngine();
@@ -1652,31 +1653,35 @@ class SessionCubit({
       }
     } finally {
       _captureSettings.releaseSounds();
+      _performance.resumeRender();
       applying?.release();
     }
   }
 
   /// Whether the memory can hold the loops of [rig], if need be without any
-  /// sound: the sounds then take what the loops leave. They stay when the loops
-  /// would not fit without them either. [soundsGo] says that some are going
-  /// already.
+  /// sound and without the backing: those then take what the loops leave. They
+  /// stay when the loops would not fit without them either. [soundsGo] says
+  /// that some sounds are going already.
   Future<bool> _loopsFit(SessionRig rig, {required bool soundsGo}) async {
     if (soundsGo ? await _looperHasRoom(rig) : _looper.loopsFit(rig)) {
       return true;
     }
-    final freed = _captureSettings.soundBytes;
+    final freed = _captureSettings.bytesToLetGo;
     if (!_looper.loopsFit(rig, freed: freed)) return false;
-    _captureSettings.letSoundsGo();
+    _captureSettings.letMemoryGo();
     return await _looperHasRoom(rig);
   }
 
   /// Whether the loops of [rig] fit, with [freed] bytes more free by then. It
   /// is asked for a while: the engine lets go of an instrument's samples a few
-  /// blocks after they are replaced.
+  /// blocks after they are replaced. Stems that are being rendered hold memory
+  /// for minutes, so they give way to the loops and are begun again once the
+  /// session is open.
   Future<bool> _looperHasRoom(SessionRig rig, {int Function()? freed}) async {
     for (var left = 50; ; left--) {
       if (_looper.loopsFit(rig, freed: freed?.call() ?? 0)) return true;
       if (left == 0) return false;
+      if (left == 25) _performance.holdRender();
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
   }

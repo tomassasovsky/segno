@@ -192,13 +192,13 @@ static void test_session_room_without_replaced_sounds(void) {
   /* A slot without effects holds a few bytes of its own. */
   CHECK(le_engine_set_instrument_effects(e, 0, NULL, 0, NULL, NULL) == LE_OK);
   for (int i = 0; i < 64; ++i) le_engine_process(e, out, in, 256);
-  const int64_t room = le_engine_session_room(e);
+  const int64_t room = le_engine_session_room(e, 0);
   CHECK(snd_effects(e, 0) == LE_OK);
   for (int i = 0; i < 64; ++i) le_engine_process(e, out, in, 256);
-  CHECK(le_engine_session_room(e) <= room - snd_strip_bytes(TAKE_RATE) / 2);
+  CHECK(le_engine_session_room(e, 0) <= room - snd_strip_bytes(TAKE_RATE) / 2);
   CHECK(le_engine_set_instrument_effects(e, 0, NULL, 0, NULL, NULL) == LE_OK);
   for (int i = 0; i < 64; ++i) le_engine_process(e, out, in, 256);
-  CHECK(le_engine_session_room(e) == room);
+  CHECK(le_engine_session_room(e, 0) == room);
   snd_close(e);
 }
 

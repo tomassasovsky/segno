@@ -40,7 +40,7 @@ class _NamedEngine extends PumpedNativeEngine {
   int? room;
 
   @override
-  int? sessionRoom() => room;
+  int? sessionRoom({bool loops = false}) => room;
 
   @override
   le.EngineResult start(le.EngineConfig config) {

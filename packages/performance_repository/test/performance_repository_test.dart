@@ -4621,6 +4621,65 @@ void main() {
       expect(await repo.renderStems(dir, cancelled: () => true), isFalse);
       expect(engine.renderCancelCalls, 1);
     });
+
+    group('held for a session that opens (SEG-288)', () {
+      const running = PerformanceRenderProgress(
+        done: false,
+        progressPercent: 40,
+      );
+
+      test('is stopped and begun again, and runs on for whoever waits for '
+          'it', () async {
+        engine.renderProgressAfterBegin = running;
+        final rendered = repo.renderStems(dir, poll: Duration.zero);
+
+        repo
+          ..holdRender()
+          ..holdRender();
+        expect(engine.renderCancelCalls, 1);
+        expect(engine.renderPoll().done, isTrue);
+        expect(repo.renderProgress, (
+          done: false,
+          progressPercent: 40,
+          failed: false,
+        ));
+        expect(repo.renderingTake, dir);
+        await pumpEventQueue();
+
+        repo.resumeRender();
+        expect(engine.renderBeginCalls, 2);
+        expect(engine.lastRenderCaptureDir, dir);
+        await pumpEventQueue();
+        writeIndex();
+        engine.renderProgress = PerformanceRenderProgress.empty;
+        expect(await rendered, isTrue);
+      });
+
+      test('is not begun again once it was cancelled', () async {
+        engine.renderProgressAfterBegin = running;
+        var cancelled = false;
+        final rendered = repo.renderStems(
+          dir,
+          poll: Duration.zero,
+          cancelled: () => cancelled,
+        );
+        repo.holdRender();
+        cancelled = true;
+        expect(await rendered, isFalse);
+
+        repo.resumeRender();
+        expect(engine.renderBeginCalls, 1);
+        expect(repo.rendering, isFalse);
+      });
+
+      test('does nothing with no render', () {
+        repo
+          ..holdRender()
+          ..resumeRender();
+        expect(engine.renderCancelCalls, 0);
+        expect(engine.renderBeginCalls, 0);
+      });
+    });
   });
 
   group('captureProgress', () {

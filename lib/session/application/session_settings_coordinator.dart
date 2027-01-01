@@ -23,7 +23,7 @@ import 'package:settings_repository/settings_repository.dart';
 /// It borrows those owners; it does not retain a second durable settings cache.
 class SessionSettingsCoordinator {
   /// Uses the same concrete application owners as UI and controller commands.
-  const new({
+  new({
     required this._looper,
     required this._mix,
     required this._fx,
@@ -78,7 +78,33 @@ class SessionSettingsCoordinator {
   /// held scope (#1200 D9): the registry's exclusion, which their owners
   /// join.
   Future<void> installBacking(SessionBacking backing, double clickPan) async {
+    _backingLetGo = null;
     await _backing?.install(backing, clickPan);
+  }
+
+  /// What the backing had loaded when [letMemoryGo] let it go.
+  SessionBacking? _backingLetGo;
+
+  /// The bytes that the sounds and the backing in the engine take.
+  int get bytesToLetGo =>
+      (_instruments?.repository.soundBytes ?? 0) + (_backing?.bytes ?? 0);
+
+  /// Lets go of the sounds that stay as well, and of the backing, when the
+  /// loops of a Session need their memory (SEG-300).
+  void letMemoryGo() {
+    _instruments?.repository.letSoundsGo();
+    final backing = _backing;
+    if (backing == null || backing.bytes == 0) return;
+    _backingLetGo = backing.backing;
+    backing.letGo();
+  }
+
+  /// Loads the backing that [letMemoryGo] let go again, when the Session did
+  /// not open after all.
+  Future<void> restoreBacking() async {
+    final before = _backingLetGo;
+    _backingLetGo = null;
+    if (before != null) await _backing?.recall(before);
   }
 
   /// The instruments as they stand (#1197 D7): what a Save writes, and what
@@ -102,13 +128,7 @@ class SessionSettingsCoordinator {
   /// (SEG-300).
   void holdSounds() => _instruments?.repository.holdSounds();
 
-  /// The bytes that the sounds the engine holds take.
-  int get soundBytes => _instruments?.repository.soundBytes ?? 0;
-
-  /// Lets go of the sounds that stay as well, when the loops need their memory.
-  void letSoundsGo() => _instruments?.repository.letSoundsGo();
-
-  /// Sends the engine the sounds [holdSounds] and [letSoundsGo] kept back.
+  /// Sends the engine the sounds [holdSounds] and [letMemoryGo] kept back.
   void releaseSounds() => _instruments?.repository.releaseSounds();
 
   /// Has the keyboard play the first instrument of the Session just opened

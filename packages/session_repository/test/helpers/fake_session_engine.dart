@@ -509,7 +509,7 @@ class FakeSessionEngine
   EngineResult releaseLoops() => EngineResult.ok;
 
   @override
-  int? sessionRoom() => null;
+  int? sessionRoom({bool loops = false}) => null;
 
   @override
   int importBytes(int frames, {RecordedRate? recordedAt, bool heard = false}) =>

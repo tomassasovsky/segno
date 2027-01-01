@@ -170,7 +170,7 @@ class _ImportEngine extends PumpedNativeEngine {
   int? room;
 
   @override
-  int? sessionRoom() => room;
+  int? sessionRoom({bool loops = false}) => room;
 
   @override
   le.EngineResult writeLayer(

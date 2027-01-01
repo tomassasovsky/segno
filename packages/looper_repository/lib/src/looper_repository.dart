@@ -6099,7 +6099,7 @@ class LooperRepository {
   /// [freed] bytes more are free by then.
   bool loopsFit(SessionRig rig, {int freed = 0}) {
     if (rig.tracks.isEmpty) return true;
-    final room = _engine.sessionRoom();
+    final room = _engine.sessionRoom(loops: true);
     return room == null ||
         loopBytes(rig.tracks, _importBytesAt(_engine.snapshot().sampleRate)) <=
             room + freed;

@@ -445,7 +445,7 @@ static int32_t le_mem_slot_len(le_track* t, int32_t slot) {
   return len > 0 ? len : load_i32(&t->lanes[0].a_len); /* a layer has none */
 }
 
-int64_t le_engine_session_room(le_engine* engine) {
+int64_t le_engine_session_room(le_engine* engine, int32_t loops) {
   if (engine == NULL) return 0;
   le_engine_drain_events(engine);
   le_instruments_collect(engine);
@@ -462,7 +462,7 @@ int64_t le_engine_session_room(le_engine* engine) {
               le_mem_image_bytes(engine, c, s, engine->mem_plans);
     }
   }
-  return room;
+  return loops ? room + LE_MEM_RESERVE_BYTES / 2 : room;
 }
 
 /* ---- the plan ---- */

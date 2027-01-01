@@ -7701,7 +7701,11 @@ void main() {
       engine.room = 31;
       expect(repo.loopsFit(rig), isFalse);
       expect(repo.loopsFit(rig, freed: 1), isTrue);
-      engine.room = -1; // the reserve is in use
+      engine.loopRoom = 32; // the loops may take part of the reserve
+      expect(repo.loopsFit(rig), isTrue);
+      engine
+        ..loopRoom = null
+        ..room = -1; // the reserve is in use
       expect(repo.loopsFit(const SessionRig()), isTrue);
     });
 

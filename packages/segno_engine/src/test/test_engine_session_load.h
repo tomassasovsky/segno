@@ -512,8 +512,9 @@ static void test_session_room(void) {
   le_engine* e = heard_engine(48000 * 4);
   le_engine_drain_events(e);
   drain(e);
-  CHECK(le_engine_session_room(NULL) == 0);
-  CHECK(le_engine_session_room(e) == INT64_MAX); /* not known: no limit */
+  CHECK(le_engine_session_room(NULL, 0) == 0);
+  CHECK(le_engine_session_room(e, 0) == INT64_MAX); /* not known: no limit */
+  CHECK(le_engine_session_room(e, 1) == INT64_MAX);
   CHECK(le_engine_import_bytes(NULL, LEN, 48000, LEN, 0) == 0);
   CHECK(le_engine_import_bytes(e, 0, 48000, LEN, 0) == 0);
   CHECK(le_engine_import_bytes(e, LEN, -1, LEN, 0) == 0);
@@ -523,7 +524,8 @@ static void test_session_room(void) {
   g_mem_budget = MB64;
   le_test_mem_available_hook = mem_avail_rig;
   mem_fill(e);
-  CHECK(le_engine_session_room(e) == MB64);
+  CHECK(le_engine_session_room(e, 0) == MB64);
+  CHECK(le_engine_session_room(e, 1) == MB64 + LE_MEM_RESERVE_BYTES / 2);
   /* A track's first buffer is as long as the longest take, and only filled as
    * far as its image goes; the others are as long as they are said to be. */
   const int32_t lens[] = {LEN, LONG, 48000 * 4, 1};
@@ -560,7 +562,7 @@ static void test_session_room(void) {
   const int64_t held = (int64_t)4 * 3 * LEN * (int64_t)sizeof(float);
   const int64_t pages = 4 * 3 * 4096; /* the last one of each is part filled */
   CHECK(llabs(MB64 - held - le_mem_free(e)) <= pages);
-  CHECK(llabs(MB64 - le_engine_session_room(e)) <= pages);
+  CHECK(llabs(MB64 - le_engine_session_room(e, 0)) <= pages);
   CHECK(e->tracks[0].undo_count == 2 && e->tracks[0].redo_count == 1);
   CHECK(le_engine_clear(e, 0) == LE_OK);
   rc = LE_ERR_NOT_READY;
@@ -570,7 +572,7 @@ static void test_session_room(void) {
   }
   CHECK(rc == LE_OK);
   mem_fill(e);
-  CHECK(le_engine_session_room(e) == MB64);
+  CHECK(le_engine_session_room(e, 0) == MB64);
 
   /* A loop at a rate of its own counts with its steps, and the empty buffer that
    * the loop before left does not. */
@@ -583,7 +585,7 @@ static void test_session_room(void) {
   drain(e);
   mem_fill(e);
   CHECK(mem_own_held(e) > LEN * (int64_t)sizeof(float));
-  CHECK(llabs(MB64 - le_engine_session_room(e)) <= pages);
+  CHECK(llabs(MB64 - le_engine_session_room(e, 0)) <= pages);
   le_test_mem_available_hook = test_mem_unknown;
   le_engine_destroy(e);
 }

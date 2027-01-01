@@ -2140,7 +2140,7 @@ class MockAudioEngine
   EngineResult releaseLoops() => _requireRunning();
 
   @override
-  int? sessionRoom() => null;
+  int? sessionRoom({bool loops = false}) => null;
 
   @override
   int importBytes(int frames, {RecordedRate? recordedAt, bool heard = false}) =>
