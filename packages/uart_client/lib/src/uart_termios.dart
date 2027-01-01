@@ -33,23 +33,32 @@ void configureRawUart(String device, int baud) {
   }
   final speed = _speedIsRate ? baud : code;
   final path = device.toNativeUtf8();
-  final fd = _open(path, _oRdonly | _oNoctty | _oNonblock | _oCloexec);
-  malloc.free(path);
-  if (fd < 0) _fail('open', device);
+  const flags = _oRdonly | _oNoctty | _oNonblock | _oCloexec;
+  int fd;
+  try {
+    fd = _open(path, flags);
+    if (fd < 0) fd = _again('open', device, () => _openLeaf(path, flags));
+  } finally {
+    malloc.free(path);
+  }
   final wanted = calloc<_Termios>();
   final applied = calloc<_Termios>();
   try {
-    final flags = _fcntl(fd, _fGetfl, 0);
-    if (flags < 0 || _fcntl(fd, _fSetfl, flags & ~_oNonblock) < 0) {
-      _fail('fcntl', device);
+    int clearNonblock() {
+      final status = _fcntl(fd, _fGetfl, 0);
+      return status < 0 ? status : _fcntl(fd, _fSetfl, status & ~_oNonblock);
     }
-    if (_tcgetattr(fd, wanted) != 0) _fail('tcgetattr', device);
+
+    if (clearNonblock() < 0) _again('fcntl', device, clearNonblock);
+    if (_tcgetattr(fd, wanted) < 0) {
+      _again('tcgetattr', device, () => _tcgetattrLeaf(fd, wanted));
+    }
     final mode = wanted.ref;
 
     // The stty arguments in order. <baud>:
-    if (_cfsetispeed(wanted, speed) != 0 || _cfsetospeed(wanted, speed) != 0) {
-      _fail('cfsetspeed', device);
-    }
+    int setSpeed() => _cfsetispeed(wanted, speed) | _cfsetospeed(wanted, speed);
+
+    if (setSpeed() < 0) _again('cfsetspeed', device, setSpeed);
     mode
       // cs8 -parenb -cstopb
       ..cCflag = (mode.cCflag & ~_csize) | _cs8
@@ -69,8 +78,12 @@ void configureRawUart(String device, int baud) {
       ..cCc[_vmin] = 0
       ..cCc[_vtime] = 1;
 
-    if (_tcsetattr(fd, _tcsanow, wanted) != 0) _fail('tcsetattr', device);
-    if (_tcgetattr(fd, applied) != 0) _fail('tcgetattr', device);
+    if (_tcsetattr(fd, _tcsanow, wanted) < 0) {
+      _again('tcsetattr', device, () => _tcsetattrLeaf(fd, _tcsanow, wanted));
+    }
+    if (_tcgetattr(fd, applied) < 0) {
+      _again('tcgetattr', device, () => _tcgetattrLeaf(fd, applied));
+    }
     if (!_same(wanted, applied)) {
       throw FileSystemException(
         'the serial driver did not take every termios setting',
@@ -104,8 +117,23 @@ bool _same(Pointer<_Termios> a, Pointer<_Termios> b) {
   return true;
 }
 
-Never _fail(String call, String device) {
-  final error = _errnoLocation().value;
+/// Makes a call that failed once more as [leaf], and returns its result, or
+/// throws what `errno` says of it.
+///
+/// Only after a leaf call (`isLeaf: true`) is `errno` the call's own: after any
+/// other, the VM may make system calls of its own before Dart code reads it
+/// (SEG-355). But a leaf call that waits in the kernel stops every isolate at
+/// the next garbage collection, so the first try is not one where it can wait.
+int _again(String call, String device, int Function() leaf) {
+  final errno = _errnoLocation();
+  var error = 0;
+  // The VM may compile what the first round runs, between the call and the
+  // read. The second round finds it compiled.
+  for (var round = 0; round < 2; round++) {
+    final result = leaf();
+    error = errno.value;
+    if (result >= 0) return result;
+  }
   throw FileSystemException(
     '$call failed',
     device,
@@ -199,6 +227,12 @@ final int Function(Pointer<Utf8>, int) _open = _libc
       int Function(Pointer<Utf8>, int)
     >('open');
 
+final int Function(Pointer<Utf8>, int) _openLeaf = _libc
+    .lookupFunction<
+      Int32 Function(Pointer<Utf8>, Int32),
+      int Function(Pointer<Utf8>, int)
+    >('open', isLeaf: true);
+
 final int Function(int) _close = _libc
     .lookupFunction<Int32 Function(Int32), int Function(int)>('close');
 
@@ -207,7 +241,7 @@ final int Function(int, int, int) _fcntl = _libc
     .lookupFunction<
       Int32 Function(Int32, Int32, VarArgs<(Int32,)>),
       int Function(int, int, int)
-    >('fcntl');
+    >('fcntl', isLeaf: true);
 
 final int Function(int, Pointer<_Termios>) _tcgetattr = _libc
     .lookupFunction<
@@ -215,23 +249,35 @@ final int Function(int, Pointer<_Termios>) _tcgetattr = _libc
       int Function(int, Pointer<_Termios>)
     >('tcgetattr');
 
+final int Function(int, Pointer<_Termios>) _tcgetattrLeaf = _libc
+    .lookupFunction<
+      Int32 Function(Int32, Pointer<_Termios>),
+      int Function(int, Pointer<_Termios>)
+    >('tcgetattr', isLeaf: true);
+
 final int Function(int, int, Pointer<_Termios>) _tcsetattr = _libc
     .lookupFunction<
       Int32 Function(Int32, Int32, Pointer<_Termios>),
       int Function(int, int, Pointer<_Termios>)
     >('tcsetattr');
 
+final int Function(int, int, Pointer<_Termios>) _tcsetattrLeaf = _libc
+    .lookupFunction<
+      Int32 Function(Int32, Int32, Pointer<_Termios>),
+      int Function(int, int, Pointer<_Termios>)
+    >('tcsetattr', isLeaf: true);
+
 final int Function(Pointer<_Termios>, int) _cfsetispeed = _libc
     .lookupFunction<
       Int32 Function(Pointer<_Termios>, Uint32),
       int Function(Pointer<_Termios>, int)
-    >('cfsetispeed');
+    >('cfsetispeed', isLeaf: true);
 
 final int Function(Pointer<_Termios>, int) _cfsetospeed = _libc
     .lookupFunction<
       Int32 Function(Pointer<_Termios>, Uint32),
       int Function(Pointer<_Termios>, int)
-    >('cfsetospeed');
+    >('cfsetospeed', isLeaf: true);
 
 final int Function(Pointer<_Termios>) _cfgetispeed = _libc
     .lookupFunction<
@@ -248,6 +294,7 @@ final int Function(Pointer<_Termios>) _cfgetospeed = _libc
 final Pointer<Int32> Function() _errnoLocation = _libc
     .lookupFunction<Pointer<Int32> Function(), Pointer<Int32> Function()>(
       '__errno_location',
+      isLeaf: true,
     );
 
 final Pointer<Utf8> Function(int) _strerror = _libc
