@@ -50,6 +50,7 @@ typedef struct le_stretch le_stretch;
 #define LE_STRETCH_OK 0
 #define LE_STRETCH_ERR_INVALID (-1)
 #define LE_STRETCH_ERR_ALLOC (-2)
+#define LE_STRETCH_ERR_STOPPED (-3)
 
 /* `cheaper` selects presetCheaper (block 0.1 s, interval 0.04 s) over
  * presetDefault (0.12 s / 0.03 s). `seed` fixes the phase-randomization RNG:
@@ -112,6 +113,19 @@ int32_t le_stretch_render_offline(const float* const* in, int32_t in_frames,
                                   uint32_t seed, int32_t cyclic,
                                   float* const* out,
                                   int32_t out_frames) LE_STRETCH_NOEXCEPT;
+
+/* Called between two chunks of a render with how many of its `total` steps are
+ * done. Returning 0 stops the render. */
+typedef int32_t (*le_stretch_step)(void* ctx, int64_t done, int64_t total);
+
+/* le_stretch_render_offline that tells `step` (may be NULL) how far it is, and
+ * returns LE_STRETCH_ERR_STOPPED when that stops it. The samples are the
+ * same. */
+int32_t le_stretch_render_offline_steps(
+    const float* const* in, int32_t in_frames, int32_t channels,
+    int32_t sample_rate, double ratio, float semitones, float tonality_limit,
+    int32_t cheaper, uint32_t seed, int32_t cyclic, float* const* out,
+    int32_t out_frames, le_stretch_step step, void* ctx) LE_STRETCH_NOEXCEPT;
 
 /* A pitch-shifted, time-stretched LOOP of one mono lap (Transpose, #1179
  * Part 3a; the stretch, Part 4a-ii): the `frames`-frame lap rendered

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -12,7 +13,7 @@ import 'package:segno_engine/src/generated/segno_engine_bindings.dart';
 typedef DecodeRunner = Future<R> Function<R>(R Function() work);
 
 /// The [AudioDecoder] backed by the native engine library
-/// (`le_backing_decode_file`, `le_backing_probe_file`,
+/// (`le_backing_decode_watched`, `le_backing_probe_file`,
 /// `le_backing_buffer_adapt`).
 ///
 /// Each call works in a background isolate, so the calling isolate never
@@ -22,9 +23,14 @@ typedef DecodeRunner = Future<R> Function<R>(R Function() work);
 class NativeAudioDecoder implements AudioDecoder {
   /// Creates a [NativeAudioDecoder]. [runner] is where the work runs (a test
   /// seam: it defaults to [Isolate.run]).
-  new({DecodeRunner? runner}) : _runner = runner ?? _isolateRun;
+  new({DecodeRunner? runner, this._poll = const Duration(milliseconds: 50)})
+    : _runner = runner ?? _isolateRun;
 
   final DecodeRunner _runner;
+
+  /// How often a load that is watched says how far it is.
+  final Duration _poll;
+
   static Future<R> _isolateRun<R>(R Function() work) => Isolate.run(work);
 
   @override
@@ -33,11 +39,16 @@ class NativeAudioDecoder implements AudioDecoder {
     required int sampleRate,
     int startFrame = 0,
     int maxFrames = 0,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
   }) async {
-    final r = await _runner(
-      () => _decodeHere(path, sampleRate, startFrame, maxFrames),
+    final r = await _watched(
+      (job) => _decodeHere(path, sampleRate, startFrame, maxFrames, job),
+      cancelled: cancelled,
+      onProgress: onProgress,
     );
     final result = EngineResult.fromCode(r.code);
+    if (result == EngineResult.notReady) throw const AudioLoadCancelled();
     if (!result.isOk) throw EngineException(result, 'decode $path');
     return DecodedAudio(
       frames: r.frames,
@@ -55,14 +66,24 @@ class NativeAudioDecoder implements AudioDecoder {
   }
 
   @override
-  Future<DecodedAudio> adapt(DecodedAudio audio, {required int frames}) async {
+  Future<DecodedAudio> adapt(
+    DecodedAudio audio, {
+    required int frames,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
+  }) async {
     final source = audio.payload;
     if (!audio.isOwned || source is! NativeDecodedAudioPayload) {
       throw const EngineException(EngineResult.invalid, 'adapt');
     }
     final address = source.buffer.address;
-    final r = await _runner(() => _adaptHere(address, frames));
+    final r = await _watched(
+      (job) => _adaptHere(address, frames, job),
+      cancelled: cancelled,
+      onProgress: onProgress,
+    );
     final result = EngineResult.fromCode(r.code);
+    if (result == EngineResult.notReady) throw const AudioLoadCancelled();
     if (!result.isOk) throw EngineException(result, 'adapt');
     return DecodedAudio(
       frames: frames,
@@ -73,6 +94,34 @@ class NativeAudioDecoder implements AudioDecoder {
       ),
     );
   }
+
+  /// Runs [work] with the address of a native job (0 when nothing watches it)
+  /// and looks at that job until the work ends.
+  Future<R> _watched<R>(
+    R Function(int job) work, {
+    required bool Function()? cancelled,
+    required void Function(double fraction)? onProgress,
+  }) async {
+    if (cancelled == null && onProgress == null) {
+      return await _runner(_bound(work, 0));
+    }
+    final job = le_load_job_create();
+    if (cancelled?.call() ?? false) le_load_job_cancel(job);
+    final timer = Timer.periodic(_poll, (_) {
+      if (cancelled?.call() ?? false) le_load_job_cancel(job);
+      onProgress?.call(le_load_job_fraction(job));
+    });
+    try {
+      return await _runner(_bound(work, job.address));
+    } finally {
+      timer.cancel();
+      le_load_job_free(job);
+    }
+  }
+
+  /// [work] on [job] alone, so that the isolate is sent nothing else.
+  static R Function() _bound<R>(R Function(int job) work, int job) =>
+      () => work(job);
 
   @override
   Future<AudioProbe> probe(String path, {int buckets = 512}) async {
@@ -109,16 +158,17 @@ typedef _Probed = ({
 });
 
 /// The decode, in whatever isolate calls it (a background one).
-_Decoded _decodeHere(String path, int rate, int start, int max) {
+_Decoded _decodeHere(String path, int rate, int start, int max, int job) {
   final pathPtr = path.toNativeUtf8();
   final out = calloc<Pointer<le_backing_buffer>>();
   final info = calloc<le_backing_decode_info>();
   try {
-    final code = le_backing_decode_file(
+    final code = le_backing_decode_watched(
       pathPtr.cast(),
       rate,
       start,
       max,
+      Pointer<le_load_job>.fromAddress(job),
       out,
       info,
     );
@@ -140,12 +190,13 @@ _Decoded _decodeHere(String path, int rate, int start, int max) {
 }
 
 /// The stretch of the buffer at [source], in whatever isolate calls it.
-({int code, int address}) _adaptHere(int source, int frames) {
+({int code, int address}) _adaptHere(int source, int frames, int job) {
   final out = calloc<Pointer<le_backing_buffer>>();
   try {
     final code = le_backing_buffer_adapt(
       Pointer<le_backing_buffer>.fromAddress(source),
       frames,
+      Pointer<le_load_job>.fromAddress(job),
       out,
     );
     return (code: code, address: out.value.address);

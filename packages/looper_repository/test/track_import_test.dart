@@ -84,6 +84,8 @@ class _SlowDecoder implements AudioDecoder {
     required int sampleRate,
     int startFrame = 0,
     int maxFrames = 0,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
   }) async {
     await ready;
     return await inner.decode(
@@ -91,12 +93,23 @@ class _SlowDecoder implements AudioDecoder {
       sampleRate: sampleRate,
       startFrame: startFrame,
       maxFrames: maxFrames,
+      cancelled: cancelled,
+      onProgress: onProgress,
     );
   }
 
   @override
-  Future<DecodedAudio> adapt(DecodedAudio audio, {required int frames}) =>
-      inner.adapt(audio, frames: frames);
+  Future<DecodedAudio> adapt(
+    DecodedAudio audio, {
+    required int frames,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
+  }) => inner.adapt(
+    audio,
+    frames: frames,
+    cancelled: cancelled,
+    onProgress: onProgress,
+  );
 
   @override
   Future<AudioProbe> probe(String path, {int buckets = 512}) =>
@@ -108,8 +121,12 @@ class _FullDecoder extends MockAudioDecoder {
   new({required super.files});
 
   @override
-  Future<DecodedAudio> adapt(DecodedAudio audio, {required int frames}) =>
-      throw const EngineException(le.EngineResult.capacity, 'adapt');
+  Future<DecodedAudio> adapt(
+    DecodedAudio audio, {
+    required int frames,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
+  }) => throw const EngineException(le.EngineResult.capacity, 'adapt');
 }
 
 void main() {
@@ -617,6 +634,59 @@ void main() {
         expect(full.live, isZero);
       });
 
+      test('says how far it is, the stretch included', () async {
+        engine.nextSnapshot = _rig(bpm: 90);
+        final heard = <double>[];
+
+        await repo.importIntoTrack(
+          _file(_bar),
+          adaptOne,
+          track: 1,
+          onProgress: heard.add,
+        );
+
+        expect(heard, equals([0.125, 0.25, 0.625, 1]));
+      });
+
+      test('frees the file when a Cancel stops its stretch', () async {
+        engine.nextSnapshot = _rig(bpm: 90);
+        var at = 0.0;
+
+        expect(
+          await repo.importIntoTrack(
+            _file(_bar),
+            adaptOne,
+            track: 1,
+            cancelled: () => at > 0.5,
+            onProgress: (fraction) => at = fraction,
+          ),
+          equals(const TrackImportCancelled()),
+        );
+        expect(engine.imports, isEmpty);
+        expect(decoder.live, isZero);
+      });
+
+      test('stops at a Cancel that comes once the file is read', () async {
+        var at = 0.0;
+
+        expect(
+          await repo.importIntoTrack(
+            _file(_bar),
+            unchanged,
+            track: 1,
+            cancelled: () => at == 1,
+            onProgress: (fraction) => at = fraction,
+          ),
+          equals(const TrackImportCancelled()),
+        );
+        expect(engine.imports, isEmpty);
+        expect(decoder.live, isZero);
+        expect(
+          await repo.importIntoTrack(_file(_bar), unchanged, track: 1),
+          equals(const TrackImportLanded()),
+        );
+      });
+
       test('ends an adapted file with a loop a few frames shorter', () async {
         engine.nextSnapshot = _rig(
           lengths: {0: _bar - 4},
@@ -798,6 +868,22 @@ void main() {
           engine.nextSnapshot = loop(127957, 90.03);
 
           await expectStopped(outcome);
+        });
+
+        test('a Cancel leaves the track empty', () async {
+          var cancelled = false;
+          final outcome = slow.importIntoTrack(
+            _file(_bar),
+            unchanged,
+            track: 1,
+            cancelled: () => cancelled,
+          );
+          cancelled = true;
+          decoding.complete();
+
+          expect(await outcome, equals(const TrackImportCancelled()));
+          expect(engine.imports, isEmpty);
+          expect(decoder.live, isZero);
         });
 
         test('another sample rate stops it', () async {

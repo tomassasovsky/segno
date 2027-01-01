@@ -12,7 +12,8 @@ import 'dart:ffi' as ffi;
 
 /// Stretches [in] to exactly [frames] frames in a new buffer, its pitch
 /// unchanged (SEG-225: a file made to fit the loop's tempo). [in] stays the
-/// caller's. Any thread but the audio thread; no engine handle.
+/// caller's, and [job] (may be NULL) watches it. Any thread but the audio
+/// thread; no engine handle.
 ///
 /// LE_ERR_INVALID on NULL, an empty buffer, or a length more than 16 times
 /// longer or shorter. LE_ERR_CAPACITY when the copies it works on would leave
@@ -21,12 +22,14 @@ import 'dart:ffi' as ffi;
   ffi.Int32 Function(
     ffi.Pointer<le_backing_buffer>,
     ffi.Int32,
+    ffi.Pointer<le_load_job>,
     ffi.Pointer<ffi.Pointer<le_backing_buffer>>,
   )
 >()
 external int le_backing_buffer_adapt(
   ffi.Pointer<le_backing_buffer> in$,
   int frames,
+  ffi.Pointer<le_load_job> job,
   ffi.Pointer<ffi.Pointer<le_backing_buffer>> out,
 );
 
@@ -123,6 +126,29 @@ external int le_backing_decode_file(
   int sample_rate,
   int start_frame,
   int max_frames,
+  ffi.Pointer<ffi.Pointer<le_backing_buffer>> out,
+  ffi.Pointer<le_backing_decode_info> info,
+);
+
+/// le_backing_decode_file that [job] (may be NULL) watches. The samples are the
+/// same.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ffi.Char>,
+    ffi.Int32,
+    ffi.Int64,
+    ffi.Int32,
+    ffi.Pointer<le_load_job>,
+    ffi.Pointer<ffi.Pointer<le_backing_buffer>>,
+    ffi.Pointer<le_backing_decode_info>,
+  )
+>()
+external int le_backing_decode_watched(
+  ffi.Pointer<ffi.Char> path,
+  int sample_rate,
+  int start_frame,
+  int max_frames,
+  ffi.Pointer<le_load_job> job,
   ffi.Pointer<ffi.Pointer<le_backing_buffer>> out,
   ffi.Pointer<le_backing_decode_info> info,
 );
@@ -4614,6 +4640,22 @@ external int le_interface_inputs_read(
   ffi.Pointer<ffi.Char> uid,
   ffi.Pointer<le_interface_inputs> out,
 );
+
+/// Stops the call that watches [job], and each one begun later, at its next
+/// chunk: it returns LE_ERR_NOT_READY and no buffer. Any thread.
+@ffi.Native<ffi.Void Function(ffi.Pointer<le_load_job>)>()
+external void le_load_job_cancel(ffi.Pointer<le_load_job> job);
+
+@ffi.Native<ffi.Pointer<le_load_job> Function()>()
+external ffi.Pointer<le_load_job> le_load_job_create();
+
+/// The share done of the call that watches [job], 0 to 1. Any thread.
+@ffi.Native<ffi.Float Function(ffi.Pointer<le_load_job>)>()
+external double le_load_job_fraction(ffi.Pointer<le_load_job> job);
+
+/// Frees [job], which no call may still watch. NULL is a no-op.
+@ffi.Native<ffi.Void Function(ffi.Pointer<le_load_job>)>()
+external void le_load_job_free(ffi.Pointer<le_load_job> job);
 
 /// Stops capture and closes the open port. Idempotent (a no-op when nothing is
 /// open). After it returns the callback registered by le_midi_open is guaranteed
@@ -13199,6 +13241,11 @@ enum le_latency_state {
     _ => throw ArgumentError('Unknown value for le_latency_state: $value'),
   };
 }
+
+/// How far a decode or a stretch is, and the way to stop it, for the thread that
+/// waits for it (SEG-225: an import shows its progress and has a Cancel). One
+/// job watches one call at a time.
+final class le_load_job extends ffi.Opaque {}
 
 /// Result of loopback detection. `device_name` is the capture device to open for
 /// an auto-measurement (empty for the backend's built-in loopback, which the
