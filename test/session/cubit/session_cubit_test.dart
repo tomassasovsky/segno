@@ -4301,8 +4301,10 @@ void main() {
     group('and the memory for the loops (SEG-288)', () {
       late BackingAsset file;
       late SessionCubit cubit;
+      late SessionBacking own;
 
       setUp(() async {
+        own = const SessionBacking();
         file = await backing.asset('a.wav');
         await backing.player.useAsBacking(file);
         expect(backing.repository.heldBytes, isPositive);
@@ -4319,6 +4321,7 @@ void main() {
                 channels: 1,
                 baseLengthFrames: 0,
                 tracks: const [],
+                backing: own,
               ),
               heardStems: const <(int, int), List<RecordedAudio>>{},
               laneStems: <(int, int), List<RecordedAudio>>{},
@@ -4356,6 +4359,19 @@ void main() {
         expect(cubit.state.status, SessionStatus.success);
         expect(backing.repository.heldBytes, 0);
         verify(() => looper.applySession(any())).called(1);
+      });
+
+      test('and its own backing is loaded once they are in', () async {
+        final b = await backing.asset('b.wav');
+        final item = SessionBackingItem(digest: b.digest, name: 'b.wav');
+        own = SessionBacking(prepared: [item], loaded: item);
+        fits((freed) => freed >= backing.repository.heldBytes);
+
+        await cubit.open('X');
+
+        expect(cubit.state.status, SessionStatus.success);
+        expect(backing.repository.state.loaded, b.digest);
+        expect(backing.player.state.loaded?.digest, b.digest);
       });
 
       test('the backing is loaded again when the loops do not fit after '
