@@ -268,6 +268,33 @@ void main() {
       await pump();
     });
 
+    test('a synth, which takes no memory, plays on when the sounds go '
+        '(SEG-300)', () async {
+      repository.apply(two);
+      await pump();
+      engine.instrumentCalls.clear();
+      repository
+        ..holdSounds()
+        ..letSoundsGo();
+      await pump();
+      repository.releaseSounds();
+      await pump();
+      expect(engine.instrumentCalls, isEmpty);
+    });
+
+    test('a note that finds no sound while a session opens is no audio '
+        'failure (SEG-300)', () async {
+      repository.apply(two);
+      await pump();
+      engine.noteResult = le.EngineResult.noInstrument;
+      repository.holdSounds();
+      repository.notes.press('b', [60]);
+      expect(repository.state.audioFailed, isEmpty);
+      repository.releaseSounds();
+      repository.notes.press('b', [62]);
+      expect(repository.state.audioFailed, {'b'});
+    });
+
     test('marks a refused note as an audio failure until one starts, or '
         'until Retry', () async {
       repository.apply(two);

@@ -187,9 +187,10 @@ app undoes it by sending the old value.
 
 - **Status:** Not started
 - **Scope:** "Connect to Segno", "Scan the code" and "Type the code" as drawn. The list of consoles, the typed address, Forget, the try-out console and the license page stay reachable.
-- **Files touched:** `apps/companion/packages/{code_scanner_client,code_scanner_repository}/`, `apps/companion/lib/connect/`, `apps/companion/android/app/src/main/AndroidManifest.xml`, `apps/companion/ios/Runner/Info.plist`
+- **Decided while building:** The camera's picture is a widget, so one widget of the app, `CodeCamera`, holds `flutter_zxing`. There is no scanner package of our own. A scan always pairs, also on a device that is paired already: the console keeps one entry for each device.
+- **Files touched:** `apps/companion/packages/console_repository/`, `apps/companion/lib/connect/`, `apps/companion/android/app/src/main/AndroidManifest.xml`, `apps/companion/ios/Runner/Info.plist`
 - **Acceptance criteria:** Scanning pairs and connects with no typing. A code of another console at that address, an old code, no answer, no permission and no camera each say what to do. The camera is off on every other page.
-- **Validation:** apps/companion tests in test/connect, code_scanner_client suite; manual: scan the console with the tablet; `dart analyze` and `dart run tool/check_no_widget_methods.dart` are clean
+- **Validation:** apps/companion tests in test/connect; manual: scan the console with the tablet; `dart analyze` and `dart run tool/check_no_widget_methods.dart` are clean
 
 ### Phase 5: Outputs, backing and click on the link
 
@@ -330,7 +331,7 @@ VERIFICATION COMMAND: bash tool/run_companion_tests.sh && dart analyze && dart r
 - **Changing where something plays is heard on stage.** Phase 1 has the same
   order as the console: the output first, then whether it is heard.
 - **The camera library** is the only new native code in the app. It sits behind
-  one package, `code_scanner_client`. Its first use needs a real phone: a simulator
+  one widget, `CodeCamera`. Its first use needs a real phone: a simulator
   has no camera.
 - **The console and the tablet are shared with other sessions.** Ask the session
   that started this one before installing anything on either.
