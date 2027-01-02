@@ -3,10 +3,12 @@ library;
 
 import 'package:companion/app/app.dart';
 import 'package:companion/app/app_tab.dart';
+import 'package:companion/common/dialog_scroll.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/outputs.dart';
 import 'package:companion/sounds/board/sound_board.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
+import 'package:companion/sounds/dialogs/footswitch_row.dart';
 import 'package:companion/sounds/dialogs/more_dialog.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -241,6 +243,26 @@ void main() {
         tester,
         find.bySemanticsLabel(l10n.soundsEveryKnob(reverb.name)),
       );
+    },
+  );
+  shows(
+    'knobs-footswitch',
+    sizes: const [Size(390, 844), Size(844, 390)],
+    act: (tester, _) async {
+      cubit(tester).choose(const BoardPlace.input(0));
+      await tap(tester, allKnobs);
+      final row = find.byType(FootswitchRow);
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(DialogScroll),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpASecond();
     },
   );
   shows(

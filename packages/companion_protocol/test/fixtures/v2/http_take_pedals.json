@@ -56,7 +56,8 @@
               1.0,
               "Plate"
             ]
-          }
+          },
+          "onBeat": false
         }
       },
       "presses": [

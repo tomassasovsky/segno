@@ -97,20 +97,16 @@ class BoardCloseUp extends StatelessWidget {
       ways.time: entry.params[ways.time],
       ways.choice: entry.params[ways.choice],
     });
-    if (time) {
-      final tempo = context.read<TempoCubit>().state;
-      // The time first, as long as the note is now: the change is not heard.
-      onSet(
-        ways.time,
-        ways.settingOfNote(
+    final tempo = context.read<TempoCubit>().state;
+    ways
+        .settingsFor(
           entry,
+          onTime: time,
           bpm: context.read<LooperBloc>().state.loopBpm ?? tempo.bpm,
           tsNum: tempo.tsNum,
           tsDen: tempo.tsDen,
-        ),
-      );
-    }
-    onSet(ways.choice, time ? 1 : 0);
+        )
+        .forEach(onSet);
   }
 
   @override
