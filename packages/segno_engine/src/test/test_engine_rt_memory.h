@@ -741,9 +741,12 @@ static void test_late_take_is_walked_from_the_playhead(void) {
    * the block of margin the press takes), wherever the playhead is */
   CHECK(rt_resident_pages(b + p + head, chunk / 2) ==
         rt_pages(b + p + head, chunk / 2));
-  /* The old live slot is retired, not unmapped, until a block publishes. */
+  /* The old live slot is retired, not unmapped, until a block that began after
+   * a poll has ended. */
   CHECK(e->retired_count > 0);
   rt_run_paced(&a, 3 * sec_blocks, 0.25f, rate); /* the real thread only */
+  le_engine_get_snapshot(e, &s); /* asks for a block that begins from here on */
+  rt_run(&a, 1, 0.25f);
   le_engine_get_snapshot(e, &s);
   CHECK(e->retired_count == 0);
   CHECK(le_engine_record(e, 1) == LE_OK);
