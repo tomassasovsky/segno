@@ -504,9 +504,9 @@ extension _Bounce on LooperRepository {
       return EngineResult.notReady;
     }
     _bounceTracks = tracks;
-    // A Record press the engine refused as busy is owed one retry: on a track
-    // this clears, that would record over the cleared take unasked.
-    if (tracks.contains(_recordRetry?.channel)) _recordRetry = null;
+    // On a track this clears, a waiting Record press would record over the
+    // cleared take unasked.
+    _callOffRecord(tracks);
     final generation = _mixGeneration;
     await _mix.settle();
     final chains = await settleFxRecipes();
