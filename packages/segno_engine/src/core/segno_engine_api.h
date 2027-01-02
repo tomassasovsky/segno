@@ -5259,6 +5259,25 @@ LE_EXPORT int32_t le_engine_import_write(le_engine* engine, int32_t channel,
  * thread. */
 LE_EXPORT int32_t le_engine_release_loops(le_engine* engine);
 
+/* The bytes a session opened now may take: what is free beside the reserve
+ * (SEG-300), and what le_engine_release_loops would give back. INT64_MAX when
+ * the free memory is not known, 0 for NULL. Gives back what no loop and no step
+ * uses on the way.
+ *
+ * With `loops` it is what the loops alone may take, without their steps: half of
+ * the reserve too. A take leaves all of it, so loops that were recorded on a
+ * device still fit there when something else takes up to that much more than it
+ * did then. Control thread. */
+LE_EXPORT int64_t le_engine_session_room(le_engine* engine, int32_t loops);
+
+/* The bytes one image of `frames` takes on one lane when it is imported, with
+ * `heard` those of its heard image: at the device's rate with `rate` 0
+ * (le_engine_import_begin), else as le_engine_import_begin_own has it. 0 for an
+ * invalid length. */
+LE_EXPORT int64_t le_engine_import_bytes(le_engine* engine, int32_t frames,
+                                         int32_t rate, int32_t len,
+                                         int32_t heard);
+
 /* Loads `frames` mono frames into track `channel`'s lane `lane` at image
  * `ordinal` (which becomes the pool slot index), staging a reconstruction into
  * an EMPTY track. Call once per (lane, ordinal) — ordinals contiguous from 0 —

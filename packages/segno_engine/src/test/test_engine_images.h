@@ -2,6 +2,8 @@
  * of their own (SEG-327): whatever the player does while one is being written,
  * and however far the writer is behind, the files hold what they would have. */
 
+#include "engine_own_ahead.h"
+
 #define IMG_LEN 10000 /* five blocks of the writer, on two lanes */
 
 static uint32_t g_img_rand;
@@ -209,6 +211,121 @@ static void test_images_are_the_same_however_slow_the_writer(void) {
   }
   free(want);
   free(got);
+}
+
+/* What plays a loop at a rate of its own ahead of its play head and from copies
+ * of it is not what its files are written from: they are the same with either,
+ * and with both as they run in the app. */
+static void test_images_beside_converted_copies(void) {
+  printf("test_images_beside_converted_copies\n");
+  enum { CAP = 32 << 20 };
+  static const int how[][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}, {2, 2}};
+  unsigned char* want = malloc(CAP);
+  unsigned char* got = malloc(CAP);
+  size_t bytes = 0;
+  int files = 0;
+  for (int k = 0; k < 5; ++k) {
+    for (int held = 0; held < (k == 0 ? 1 : 3); ++held) {
+      image_gate gate = {.pass = held == 1 ? 3 : 13};
+      char dir[700];
+      snprintf(dir, sizeof(dir), "%s", render_test_dir("images-converted"));
+      le_test_own_ahead = how[k][0];
+      le_test_own_copies = how[k][1];
+      img_play(IMG_OWN, dir, held ? &gate : NULL);
+      le_test_own_ahead = le_test_own_copies = 0;
+      int n = 0;
+      const size_t size = img_files(dir, k == 0 ? want : got, CAP, &n);
+      if (k == 0) {
+        bytes = size;
+        files = n;
+        continue;
+      }
+      CHECK(size == bytes && n == files);
+      CHECK(memcmp(want, got, bytes) == 0);
+    }
+  }
+  free(want);
+  free(got);
+}
+
+/* Track 0's loop as its file has it: the clean take, then the heard image. */
+static int32_t img_loop_file(le_engine* e, int heard, float* out) {
+  const int32_t slot = omem_live(e);
+  CHECK(le_slot_read(e, 0, 0, slot, -1, 0, OMEM_LEN, out, 1));
+  for (int p = 0; heard && p < LE_HEARD_PLANES; ++p) {
+    CHECK(le_slot_read(e, 0, 0, slot, p, 0, OMEM_LEN, out + OMEM_LEN + p,
+                       LE_HEARD_PLANES));
+  }
+  return OMEM_LEN * (heard ? 1 + LE_HEARD_PLANES : 1);
+}
+
+/* The copy of a loop at a rate of its own goes back for memory, or is completed
+ * so that the track lets go of the image, while the writer stands still in the
+ * loop; then a press. The file is as long as the loop is here, and holds it. */
+static void test_image_outlives_the_converted_copy(void) {
+  printf("test_image_outlives_the_converted_copy\n");
+  enum { GIVEN_BACK, COMPLETED, WAYS };
+  enum { NOTHING, UNDO, RECORD, CLEAR, PRESSES };
+  static float want[3 * OMEM_LEN], got[3 * OMEM_LEN + 1];
+  for (int at = 0; at < WAYS * PRESSES * 2; ++at) {
+    const int way = at % WAYS, press = at / WAYS % PRESSES;
+    const int heard = at / WAYS / PRESSES;
+    const int how = heard ? OMEM_HEARD : OMEM_IMAGE;
+    le_engine* e = omem_rig(LE_LOOPER_MODE_FREE, 2, heard);
+    g_mem_budget = COPY_ROOM;
+    le_test_own_ahead = 1;
+    if (way == COMPLETED) { /* Undo brings a loop that is partly converted */
+      omem_pass(e, how, 8192);
+      omem_pass(e, how, 8192);
+    }
+    const char* dir = render_test_dir("images-copy");
+    CHECK(perf_arm_dir(e, dir) == LE_OK);
+    mem_rig_run(e, 0.0f, 1024, NULL);
+    image_gate gate = {.pass = 2};
+    le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, 1024, NULL);
+    CHECK(image_wait_held(&gate));
+    const le_staged_layer* y = e->perf.images;
+    CHECK(y != NULL && y->kind == 1 && y->frame_count == OMEM_LEN);
+    const uint32_t id = y->restore_id;
+    const int32_t samples = img_loop_file(e, heard, want);
+
+    le_test_own_copies = 1;
+    mem_rig_run(e, 0.0f, 2 * OMEM_LEN, NULL);
+    if (way == GIVEN_BACK) {
+      CHECK(copy_plays(e));
+      g_mem_budget = mem_held(e) + LE_OWN_COPY_GIVE_BYTES - 1;
+      mem_rig_run(e, 0.0f, OMEM_LEN, NULL);
+      CHECK(le_own_copy_lent(e) == 0 && !copy_own(e)->resident);
+      g_mem_budget = COPY_ROOM;
+    } else {
+      CHECK(copy_own(e) == NULL);
+    }
+    if (press == UNDO) CHECK(le_engine_undo(e, 0) == LE_OK);
+    if (press == RECORD) omem_pass(e, how, 8192);
+    if (press == CLEAR) {
+      CHECK(le_engine_clear(e, 0) == LE_OK);
+      mem_rig_run(e, 0.0f, 1024, NULL);
+      CHECK(omem_press(e, how) == LE_OK);
+      mem_rig_run(e, .1f, 8192, NULL);
+      CHECK(omem_press(e, how) == LE_OK);
+    }
+    mem_rig_run(e, 0.0f, OMEM_LEN, NULL);
+    CHECK(!atomic_load(&gate.release));
+    img_disarm(e, &gate);
+    CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+    char path[800];
+    snprintf(path, sizeof(path), "%s/restore-0-%u.pcm", dir, id);
+    const int n =
+        read_binary_file_for_test(path, (unsigned char*)got, sizeof(got));
+    CHECK(n == samples * (int)sizeof(float));
+    const int same = memcmp(want, got, (size_t)samples * sizeof(float)) == 0;
+    if (!same) printf("  way %d, press %d, heard %d\n", way, press, heard);
+    CHECK(same);
+    le_test_own_ahead = 0;
+    copy_rig_close(e);
+  }
 }
 
 /* The take goes on for longer than the rings hold while an image stands still:
@@ -431,8 +548,11 @@ static void test_image_is_read_through_an_overdub(void) {
       const int places = take == IMG_HEARD ? 5 : 4;
       const int all = after == OVER_RUNNING && take != IMG_OWN;
       const int block = after == OVER_BLOCK;
-      for (int k = 0; k < (all ? places : take == IMG_HEARD && !block ? 2 : 1);
-           ++k) {
+      /* A loop at its own rate once more with its converted copies. */
+      const int runs = all                          ? places
+                       : take != IMG_PLAIN && !block ? 2
+                                                     : 1;
+      for (int k = 0; k < runs; ++k) {
         /* What an undone overdub left missing is read from the loop's own rate. */
         const int at = take == IMG_OWN ? 3
                        : block         ? 4
@@ -440,7 +560,9 @@ static void test_image_is_read_through_an_overdub(void) {
                                        : (after + 4 * k) % places;
         image_gate gate = {.pass = passes[at]};
         snprintf(dir, sizeof(dir), "%s", render_test_dir("images-over-held"));
+        le_test_own_ahead = le_test_own_copies = take == IMG_OWN && k == 1;
         img_over(take, after, dir, &gate);
+        le_test_own_ahead = le_test_own_copies = 0;
         int held_files = 0;
         const size_t held = img_files(dir, got, CAP, &held_files);
         CHECK(held == bytes);

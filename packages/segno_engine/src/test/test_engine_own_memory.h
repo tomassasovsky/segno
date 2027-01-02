@@ -108,6 +108,7 @@ static void test_own_memory_of_a_pass(void) {
       CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING);
       CHECK(peak <= g_mem_budget);
       CHECK(t->undo_count == (room && layer));
+      if (room) take_opens_again(e); /* now as long as the device has it */
       omem_export(e, now);
       int32_t added = 0, wrong = 0;
       for (int32_t f = 0; f < OMEM_LEN; ++f) {

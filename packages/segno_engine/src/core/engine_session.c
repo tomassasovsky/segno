@@ -536,11 +536,32 @@ static int32_t le_import_begin_heard(le_engine* engine, int32_t channel,
   return LE_OK;
 }
 
+/* How long the buffer of an imported image of [frames] is. */
+static int32_t le_import_cap(const le_engine* engine, int32_t frames) {
+  const int32_t cap =
+      ((frames + LE_LAYER_QUANTUM - 1) / LE_LAYER_QUANTUM) * LE_LAYER_QUANTUM;
+  return cap < engine->max_loop_frames ? cap : engine->max_loop_frames;
+}
+
 /* Whether an image is one the device could have recorded: le_engine_import_begin
  * takes it, and not le_engine_import_begin_own. */
 static int le_import_plain(const le_engine* engine, int32_t frames,
                            int32_t rate, int32_t len) {
   return rate == engine->sample_rate && frames == len;
+}
+
+int64_t le_engine_import_bytes(le_engine* engine, int32_t frames, int32_t rate,
+                               int32_t len, int32_t heard) {
+  const int32_t stands = rate == 0 ? frames : len;
+  if (engine == NULL || frames <= 0 || rate < 0 || stands <= 0 ||
+      stands > engine->max_loop_frames) {
+    return 0;
+  }
+  const int64_t held =
+      rate == 0 || le_import_plain(engine, frames, rate, len)
+          ? le_import_cap(engine, frames)
+          : (int64_t)frames + LE_OWN_MAX_TAPS;
+  return held * (heard ? LE_HEARD_PLANES : 1) * (int64_t)sizeof(float);
 }
 
 int32_t le_engine_import_begin(le_engine* engine, int32_t channel, int32_t lane,
@@ -568,9 +589,7 @@ int32_t le_engine_import_begin(le_engine* engine, int32_t channel, int32_t lane,
    * them); no path record-grows an imported slot, so full max_loop_frames is
    * unnecessary. The final size must be allocated BEFORE the first write — a
    * later ensure_slot to a larger size frees and re-zeroes the buffer. */
-  int32_t want =
-      ((frames + LE_LAYER_QUANTUM - 1) / LE_LAYER_QUANTUM) * LE_LAYER_QUANTUM;
-  if (want > engine->max_loop_frames) want = engine->max_loop_frames;
+  const int32_t want = le_import_cap(engine, frames);
   le_own_drop(engine, channel, ordinal);
   le_image_before_write(engine, channel, ordinal); /* it may be used again */
   const int got = le_lane_ensure_slot(engine, ln, ordinal, want);

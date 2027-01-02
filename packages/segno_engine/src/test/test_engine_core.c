@@ -43144,6 +43144,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_own_memory.h"
 #include "test_engine_own_copy.h"
 #include "test_engine_images.h"
+#include "test_engine_own_ahead.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -43296,6 +43297,8 @@ int main(void) {
   SHARD(test_own_rate_random_presses);
   SHARD(run_own_memory_tests);
   SHARD(test_images_are_the_same_however_slow_the_writer);
+  SHARD(test_images_beside_converted_copies);
+  SHARD(test_image_outlives_the_converted_copy);
   SHARD(test_images_do_not_hold_the_take_back);
   SHARD(test_images_outnumber_the_slots);
   SHARD(test_image_is_read_through_an_overdub);
@@ -43320,6 +43323,13 @@ int main(void) {
   SHARD(test_own_copies_bounce_and_capture);
   SHARD(test_own_copies_random_presses);
   SHARD(test_own_copies_random_presses_threaded);
+  SHARD(run_own_ahead_tests);
+  SHARD(test_own_ahead_plays_and_edits);
+  SHARD(test_own_ahead_plays_and_edits_as_jobs);
+  SHARD(test_own_ahead_overdubs);
+  SHARD(test_own_ahead_lanes_and_prints);
+  SHARD(test_own_ahead_random_presses);
+  SHARD(test_own_ahead_random_presses_threaded);
   if (getenv("SEGNO_FX_WORKERS_TESTS_ONLY")) return g_failures ? 1 : 0;
   if (getenv("SEGNO_FADE_STAGING_TESTS_ONLY")) {
     test_fade_restore_staging_and_manifest_capacity();
@@ -43536,6 +43546,7 @@ int main(void) {
   SHARD(test_session_load_own_rate_refusals);
   SHARD(test_session_release_loops);
   SHARD(test_session_release_checks);
+  SHARD(test_session_room);
   SHARD(run_memory_sound_tests);
   SHARD(test_memory_random_presses);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -44192,6 +44203,8 @@ int main(void) {
   SHARD(test_perf_render_progress_and_cancel);
   SHARD(test_perf_render_memory_is_bounded);
   SHARD(test_perf_render_cancel_leaves_no_partial_stem);
+  SHARD(test_perf_render_cancel_ends_loading_and_sealing);
+  SHARD(test_perf_render_cut_while_sealing_is_completed_later);
   SHARD(test_perf_longest_take_fits_one_fat32_file);
   SHARD(test_perf_raw_tap_is_the_clean_input);
   SHARD(test_perf_raw_ring_overflow_counts);

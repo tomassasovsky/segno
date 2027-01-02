@@ -46,6 +46,7 @@ import 'package:looper_repository/src/models/transport_state.dart';
 import 'package:looper_repository/src/models/tuner_reading.dart';
 import 'package:looper_repository/src/plugin_catalog.dart';
 import 'package:looper_repository/src/render_job.dart';
+import 'package:looper_repository/src/session_fit.dart';
 import 'package:looper_repository/src/settings_receipt.dart';
 import 'package:meta/meta.dart';
 import 'package:segno_engine/segno_engine.dart'
@@ -4634,7 +4635,10 @@ class LooperRepository {
       return _mixFailure(EngineResult.notReady);
     }
     if (_recordStart.live.soundStart && state == engine.TrackState.empty) {
-      if (!_engine.commandsSettled) return EngineResult.notReady;
+      if (!_engine.commandsSettled) {
+        _oweRecordRetry(channel);
+        return EngineResult.notReady;
+      }
       final applied = _engine.snapshot();
       final usable = applied.tracks[channel].lanes.any(
         (lane) => _routable(lane.inputChannel, applied),
@@ -4861,7 +4865,7 @@ class LooperRepository {
         if (attached == engine.EngineResult.notReady) {
           // Owed one retry, as a fresh capture's refusal is; a retry that
           // is still refused says so on the track.
-          if (!_retryingRecord) _recordRetry = _RecordRetry(channel);
+          _oweRecordRetry(channel);
           return attached.toRepo;
         }
         // Nor while there is no memory for it: the loops fill it all.
@@ -4900,14 +4904,24 @@ class LooperRepository {
     } else {
       detached.forEach(_engine.discardPreparedPlugin);
       // The engine's own fresh-capture refusal (#1146): the callback may
-      // still hold this track's buffers for one block. Owed one retry.
+      // still hold this track's buffers for one block. Owed one retry. Until
+      // that block has run the track reads as it was before the Clear or the
+      // Undo that empties it; the retry finds out whether it was emptied.
       if (result == engine.EngineResult.notReady &&
-          state == engine.TrackState.empty &&
-          !_retryingRecord) {
-        _recordRetry = _RecordRetry(channel);
+          (state == engine.TrackState.empty || !_engine.commandsSettled)) {
+        _oweRecordRetry(channel);
       }
     }
     return result.toRepo;
+  }
+
+  void _oweRecordRetry(int channel) {
+    if (!_retryingRecord) _recordRetry = _RecordRetry(channel);
+  }
+
+  /// A Clear or an Undo after the press: the take is not wanted any more.
+  void _dropRecordRetry(int channel) {
+    if (recordRetryPending(channel)) _recordRetry = null;
   }
 
   /// What the takes that have not landed yet will run live once they do, by
@@ -5157,6 +5171,7 @@ class LooperRepository {
   EngineResult _clearTrack(int channel) {
     final result = _engine.clearUndoable(channel: channel);
     if (!result.isOk) return result.toRepo;
+    _dropRecordRetry(channel);
     _pendingClearUndo.remove(channel);
     _restoreFxStaged.remove(channel);
     _snapshotForClearRestore(channel);
@@ -5601,6 +5616,7 @@ class LooperRepository {
     if (_bounceTracks.contains(channel)) {
       return _reportRecoveryResult(EngineResult.notReady, redo: false);
     }
+    _dropRecordRetry(channel);
     _settlePendingClearUndos();
     // A grouped clear comes back as one operation, whichever member is asked.
     final group = _intactClearGroup();
@@ -6108,6 +6124,28 @@ class LooperRepository {
     _renderJob = job;
     return (result: EngineResult.ok, job: job);
   }
+
+  /// Whether the memory can hold the loops of [rig] once the ones before are
+  /// gone (SEG-300). Those of a session from a computer that has more may not
+  /// fit: ask before [applySession], which replaces the loops that play. The
+  /// Undo and Redo steps do not count, since it leaves out what does not fit.
+  /// [freed] bytes more are free by then.
+  bool loopsFit(SessionRig rig, {int freed = 0}) {
+    if (rig.tracks.isEmpty) return true;
+    final room = _engine.sessionRoom(loops: true);
+    return room == null ||
+        loopBytes(rig.tracks, _importBytesAt(_engine.snapshot().sampleRate)) <=
+            room + freed;
+  }
+
+  /// What an image takes on a device that runs at [deviceRate]. It is asked of
+  /// every image, often more than once, so the rate is read before.
+  ImageBytes _importBytesAt(int deviceRate) =>
+      (audio, {heard = false}) => _engine.importBytes(
+        audio.frames,
+        recordedAt: _recordedAt(audio, deviceRate),
+        heard: heard,
+      );
 
   /// How [audio] stands in its loop when a device at [deviceRate] would have
   /// recorded it otherwise (SEG-288); null for what it could have recorded as
@@ -6916,8 +6954,12 @@ class LooperRepository {
     requireCurrent();
     _importTracks = state.tracks;
     final deviceRate = _engine.snapshot().sampleRate;
+    final room = _engine.sessionRoom();
+    final tracks = room == null
+        ? rig.tracks
+        : fitSteps(rig.tracks, room: room, bytesOf: _importBytesAt(deviceRate));
     try {
-      for (final track in rig.tracks) {
+      for (final track in tracks) {
         requireCurrent();
         // Stage every layer of every lane, then finalize to rebuild the shared
         // undo/redo stacks.
@@ -6991,7 +7033,7 @@ class LooperRepository {
       if (!finalized) throw StateError('session material reset did not settle');
       requireCurrent();
       final imported = _engine.snapshot();
-      for (final track in rig.tracks) {
+      for (final track in tracks) {
         requireCurrent();
         if (track.channel >= imported.tracks.length) {
           throw StateError('session Fade track is unavailable');
@@ -7013,7 +7055,7 @@ class LooperRepository {
       }
       // Direction is installed on the imported material before the stopped
       // commit, which parks the origin: Play starts at the lap start.
-      for (final track in rig.tracks) {
+      for (final track in tracks) {
         if (!track.reversed) continue;
         requireCurrent();
         final result = await installReverse(
@@ -7026,7 +7068,7 @@ class LooperRepository {
         }
       }
       // So is the pitch (#1179): the track is dry until its render lands.
-      for (final track in rig.tracks) {
+      for (final track in tracks) {
         if (track.transposeSemitones == 0) continue;
         requireCurrent();
         final result = await installTranspose(
@@ -7073,7 +7115,7 @@ class LooperRepository {
           final snapshot = _engine.snapshot();
           final committed =
               snapshot.masterLengthFrames == base &&
-              rig.tracks.every((track) {
+              tracks.every((track) {
                 if (track.channel >= snapshot.tracks.length) return false;
                 final actual = snapshot.tracks[track.channel];
                 final primary = track.lanes.first;
@@ -7081,8 +7123,9 @@ class LooperRepository {
                     actual.reversed == track.reversed &&
                     actual.transpose.stored == track.transposeSemitones &&
                     actual.lengthFrames == primary.live.lengthFrames &&
-                    actual.undoDepth == primary.undoCount &&
-                    actual.redoDepth == primary.redoCount;
+                    // A step can have gone since, for what asked for memory.
+                    actual.undoDepth <= primary.undoCount &&
+                    actual.redoDepth <= primary.redoCount;
               });
           if (!committed) throw StateError('session import commit was refused');
           _importTracks = null;
@@ -7098,7 +7141,7 @@ class LooperRepository {
     } catch (_) {
       if (current()) {
         var admitted = true;
-        for (final track in rig.tracks) {
+        for (final track in tracks) {
           if (!_clearDestructive(channel: track.channel).isOk) admitted = false;
         }
         final cleared = admitted && await _awaitCleared(interval, attempts);
