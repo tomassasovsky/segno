@@ -197,6 +197,7 @@ class PretendConsole {
         valid: _rig.tracks.elementAtOrNull(channel)?.recorded ?? false,
       ),
       SetFootswitch() => _setFootswitch(command),
+      SetTempo(bpm: 0) when _rig.hasLoops => const .refused(.locked),
       SetTempo(:final bpm) => _change(() {
         // The loops go on from where they are, at another speed.
         _moveTo(positionAt(now), now);
@@ -209,6 +210,8 @@ class PretendConsole {
             (denominator == 4 && numerator >= 2 && numerator <= 7) ||
             (denominator == 8 && numerator >= 5 && numerator <= 15),
       ),
+      // Its tempo is none that a loop gave.
+      ScaleLoopBars() => const .refused(.notReady),
       SetClickMode(:final mode) => _setClick(mode: mode),
       SetClickLevel(:final gain) => _setClick(gain: gain),
       SetRecordTiming(:final timing) => _setClick(timing: timing),

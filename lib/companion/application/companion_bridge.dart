@@ -368,6 +368,7 @@ class CompanionBridge implements CompanionConsole {
         Play() => _mix.play(),
         Stop() => _mix.stop(),
         SetSignature() => _beat.setSignature(command),
+        ScaleLoopBars() => _mix.scaleLoopBars(command),
         SetClickMode() => _beat.setClickMode(command),
         SetClickLevel() => _beat.setClickLevel(command),
         SetRecordTiming() => _beat.setRecordTiming(command),

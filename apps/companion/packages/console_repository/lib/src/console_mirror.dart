@@ -135,6 +135,7 @@ class ConsoleMirror {
     // What they change is no value of its own. Each by its name, so that a new
     // command has to say where its value is.
     SetPlaysIn() ||
+    ScaleLoopBars() ||
     RenameSpot() ||
     SetTrails() ||
     SetFootswitch() ||

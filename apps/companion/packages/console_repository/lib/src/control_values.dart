@@ -115,6 +115,8 @@ StateValue withSetting(Command command, StateValue value) => switch ((
     tempoLocked: transport.tempoLocked,
     externalClock: transport.externalClock,
     signatureLocked: transport.signatureLocked,
+    canHalve: transport.canHalve,
+    canDouble: transport.canDouble,
   ),
   (SetClickLevel(:final gain), ClickInfo(:final mode, :final timing)) =>
     ClickInfo(mode: mode, gain: gain, timing: timing),

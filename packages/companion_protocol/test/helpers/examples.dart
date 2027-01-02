@@ -45,6 +45,7 @@ const List<Command> commandExamples = [
   SetFootswitch(chain: 'loop:0:1', slot: 's3', to: 'console:4'),
   SetTempo(92.5),
   SetSignature(numerator: 6, denominator: 8),
+  ScaleLoopBars(twice: true),
   SetClickMode(ClickMode.recFirst),
   SetClickLevel(1.5),
   SetRecordTiming(RecordTiming.loopStart),
@@ -150,6 +151,8 @@ final Map<String, StateValue> stateExamples = {
     tempoLocked: true,
     externalClock: false,
     signatureLocked: true,
+    canHalve: true,
+    canDouble: true,
   ),
   StateKeys.click: const ClickInfo(
     mode: ClickMode.rec,

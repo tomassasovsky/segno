@@ -77,6 +77,8 @@ final class TransportInfo extends StateValue {
     required this.externalClock,
     required this.signatureLocked,
     this.loopBpm,
+    this.canHalve = false,
+    this.canDouble = false,
   });
 
   /// Reads a [TransportInfo].
@@ -93,6 +95,8 @@ final class TransportInfo extends StateValue {
     tempoLocked: json.read('tempoLocked'),
     externalClock: json.read('externalClock'),
     signatureLocked: json.read('signatureLocked'),
+    canHalve: json.readOrNull('canHalve') ?? false,
+    canDouble: json.readOrNull('canDouble') ?? false,
   );
 
   /// Whether any track runs or records, or a count-in or a launch waits.
@@ -131,6 +135,12 @@ final class TransportInfo extends StateValue {
   /// Whether the time signature cannot change now.
   final bool signatureLocked;
 
+  /// Whether the loop can be read as half its bars.
+  final bool canHalve;
+
+  /// Whether the loop can be read as twice its bars.
+  final bool canDouble;
+
   @override
   Map<String, Object?> toJson() => {
     'playing': playing,
@@ -145,6 +155,8 @@ final class TransportInfo extends StateValue {
     'tempoLocked': tempoLocked,
     'externalClock': externalClock,
     'signatureLocked': signatureLocked,
+    'canHalve': canHalve,
+    'canDouble': canDouble,
   };
 
   @override
@@ -161,6 +173,8 @@ final class TransportInfo extends StateValue {
     tempoLocked,
     externalClock,
     signatureLocked,
+    canHalve,
+    canDouble,
   ];
 }
 
