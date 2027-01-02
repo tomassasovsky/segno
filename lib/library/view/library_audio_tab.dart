@@ -11,6 +11,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
+import 'package:segno/library/cubit/library_loop_cubit.dart';
 import 'package:segno/library/model/library_audio_item.dart';
 import 'package:segno/library/view/library_audio_sheets.dart';
 import 'package:segno/library/view/library_eject.dart';
@@ -18,6 +19,8 @@ import 'package:segno/library/view/library_list.dart';
 import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
+import 'package:segno/library/view/use_in_loop_sheet.dart';
+import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
@@ -62,6 +65,7 @@ class _LibraryAudioTabState extends State<LibraryAudioTab> {
             previous.selectedKey != current.selectedKey,
         listener: (context, state) {
           context.read<LibraryBackingCubit>().dismiss(_shown);
+          context.read<LibraryLoopCubit>().dismiss(_shown);
           _shown = state.selectedKey;
         },
       ),
@@ -729,6 +733,15 @@ class LibraryWavePainter extends CustomPainter {
       oldDelegate.libraryPalette != libraryPalette;
 }
 
+/// Why Listen did not start.
+String listenRefusal(AppLocalizations l10n, LibraryListenRefusal refusal) =>
+    switch (refusal) {
+      LibraryListenRefusal.unplayable => l10n.libraryListenFailed,
+      LibraryListenRefusal.noDevice => l10n.libraryListenNoDevice,
+      LibraryListenRefusal.performanceArmed => l10n.libraryListenRecording,
+      LibraryListenRefusal.busy => l10n.libraryListenBusy,
+    };
+
 /// Why Listen did not start, or that it plays only the first minutes.
 class LibraryAudioListenLine extends StatelessWidget {
   /// Creates the line.
@@ -741,13 +754,7 @@ class LibraryAudioListenLine extends StatelessWidget {
         .select<LibraryAudioCubit, (LibraryListenRefusal?, bool)>(
           (c) => (c.state.previewRefusal, c.state.preview?.truncated ?? false),
         );
-    final failure = switch (refusal) {
-      LibraryListenRefusal.unplayable => l10n.libraryListenFailed,
-      LibraryListenRefusal.noDevice => l10n.libraryListenNoDevice,
-      LibraryListenRefusal.performanceArmed => l10n.libraryListenRecording,
-      LibraryListenRefusal.busy => l10n.libraryListenBusy,
-      null => null,
-    };
+    final failure = refusal == null ? null : listenRefusal(l10n, refusal);
     final text = failure ?? (truncated ? l10n.libraryListenTruncated : null);
     if (text == null) return const SizedBox.shrink();
     return Semantics(
@@ -765,7 +772,8 @@ class LibraryAudioListenLine extends StatelessWidget {
 
 /// The foot of the selected file: its actions; while it is copied, the
 /// progress and Cancel (`LibAudioCopying`); then where the copy is, Done and
-/// Eject (`LibAudioCopied`).
+/// Eject (`LibAudioCopied`). A load into a track shows the same way
+/// (`LibUseLoading`, `LibUseLoaded`).
 ///
 /// `Copy to USB`, `Cancel` and `Done` are one button that turns into the
 /// next. What stands over it and beside it fades out and in around that,
@@ -794,8 +802,36 @@ class LibraryAudioFoot extends StatelessWidget {
     final adding = context.select<LibraryBackingCubit, bool>(
       (c) => c.state.holds(item.key),
     );
-    final (key, status, side) = switch (export) {
-      LibraryExportRunning() => (
+    final loop = context.watch<LibraryLoopCubit>().state;
+    final trackNames = context.select<TracksCubit, List<String>>(
+      (c) => c.state.names,
+    );
+    final (key, status, side) = switch ((export, loop)) {
+      (_, LibraryLoopLoading(:final track, :final fraction))
+          when loop.holds(item.key) =>
+        (
+          'loading',
+          LibraryCopyProgress(
+            text: l10n.useInLoopLoading(l10n.trackName(trackNames, track)),
+            fraction: fraction,
+          ),
+          const SizedBox.shrink(),
+        ),
+      (_, LibraryLoopLoaded(:final key, :final track)) when key == item.key => (
+        'loaded',
+        LibraryDoneLine(
+          key: const Key('library_loop_loaded'),
+          child: Semantics(
+            liveRegion: true,
+            child: AppText(
+              l10n.useInLoopLoaded(l10n.trackName(trackNames, track)),
+              style: _status(context),
+            ),
+          ),
+        ),
+        const SizedBox.shrink(),
+      ),
+      (final LibraryExportRunning export, _) => (
         'copying',
         LibraryCopyProgress(
           text: switch (export.drive) {
@@ -808,7 +844,7 @@ class LibraryAudioFoot extends StatelessWidget {
         ),
         const SizedBox.shrink(),
       ),
-      LibraryExportDone() => (
+      (final LibraryExportDone export, _) => (
         'copied',
         LibraryCopyDone(export: export),
         Align(
@@ -823,6 +859,7 @@ class LibraryAudioFoot extends StatelessWidget {
           children: [
             LibraryAudioLine(item: item),
             LibraryBackingLine(item: item),
+            LibraryLoopLine(item: item),
             LibraryAudioUseActions(item: item),
           ],
         ),
@@ -845,13 +882,29 @@ class LibraryAudioFoot extends StatelessWidget {
         ),
         Row(
           children: [
-            switch (export) {
-              LibraryExportRunning(:final cancelling) => SetupMorphButton(
+            switch ((export, loop)) {
+              (_, LibraryLoopLoading(:final cancelling))
+                  when loop.holds(item.key) =>
+                SetupMorphButton(
+                  key: const Key('library_audio_main'),
+                  label: l10n.cancel,
+                  onTap: cancelling
+                      ? null
+                      : context.read<LibraryLoopCubit>().cancel,
+                ),
+              (_, LibraryLoopLoaded(:final key)) when key == item.key =>
+                SetupMorphButton(
+                  key: const Key('library_audio_main'),
+                  primary: true,
+                  label: l10n.libraryAudioDone,
+                  onTap: () => context.read<LibraryLoopCubit>().dismiss(key),
+                ),
+              (LibraryExportRunning(:final cancelling), _) => SetupMorphButton(
                 key: const Key('library_audio_main'),
                 label: l10n.cancel,
                 onTap: cancelling ? null : cubit.cancelExport,
               ),
-              LibraryExportDone() => SetupMorphButton(
+              (LibraryExportDone(), _) => SetupMorphButton(
                 key: const Key('library_audio_main'),
                 primary: true,
                 label: l10n.libraryAudioDone,
@@ -917,7 +970,8 @@ class LibraryFootSwitcher extends StatelessWidget {
   );
 }
 
-/// The row over `Copy to USB`: `Use as backing`, and a recording's `Rename`.
+/// The row over `Copy to USB`: `Use as backing`, `Use in loop`, and a
+/// recording's `Rename`.
 class LibraryAudioUseActions extends StatelessWidget {
   /// Creates the row of [item].
   const new({required this.item, super.key});
@@ -955,6 +1009,9 @@ class LibraryAudioUseActions extends StatelessWidget {
     final adding = context.select<LibraryBackingCubit, bool>(
       (c) => c.state.holds(item.key),
     );
+    final loading = context.select<LibraryLoopCubit, bool>(
+      (c) => c.state is LibraryLoopLoading,
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -966,6 +1023,14 @@ class LibraryAudioUseActions extends StatelessWidget {
             onTap: held || running
                 ? null
                 : () => unawaited(_useAsBacking(context)),
+          ),
+          SetupButton(
+            key: const Key('library_audio_use_in_loop'),
+            label: l10n.useInLoop,
+            // A take whose manifest gives no sample rate has no known length.
+            onTap: held || loading || adding || item.sampleRate <= 0
+                ? null
+                : () => unawaited(useInLoop(context, item)),
           ),
           if (item is LibraryRecording)
             SetupButton(
@@ -1032,6 +1097,54 @@ class LibraryBackingLine extends StatelessWidget {
         child: AppText(
           text,
           key: const Key('library_backing_line'),
+          style: failed
+              ? _line(context).copyWith(color: context.libraryPalette.failure)
+              : _line(context),
+        ),
+      ),
+    );
+  }
+}
+
+/// The line over the actions about `Use in loop`: that this file did not load
+/// (`LibUseFailed`), or that another one is being loaded.
+class LibraryLoopLine extends StatelessWidget {
+  /// Creates the line for [item].
+  const new({required this.item, super.key});
+
+  /// The selected file.
+  final LibraryAudioItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final state = context.watch<LibraryLoopCubit>().state;
+    final names = context.select<TracksCubit, List<String>>(
+      (c) => c.state.names,
+    );
+    final (text, failed) = switch (state) {
+      // This file's own load shows in the foot, which fades in over this.
+      LibraryLoopLoading(:final key, :final name, :final track)
+          when key != item.key =>
+        (l10n.useInLoopOtherLoading(name, l10n.trackName(names, track)), false),
+      LibraryLoopFailed(:final key, :final track, :final trackTaken)
+          when key == item.key =>
+        (
+          trackTaken
+              ? l10n.useInLoopTaken(l10n.trackName(names, track))
+              : l10n.useInLoopFailed(l10n.trackName(names, track)),
+          true,
+        ),
+      _ => (null, false),
+    };
+    if (text == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Semantics(
+        liveRegion: true,
+        child: AppText(
+          text,
+          key: const Key('library_loop_line'),
           style: failed
               ? _line(context).copyWith(color: context.libraryPalette.failure)
               : _line(context),
@@ -1287,25 +1400,37 @@ class LibraryCopyDone extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return Padding(
+    return LibraryDoneLine(
       key: const Key('library_export_done'),
-      padding: const EdgeInsets.only(bottom: 18),
-      child: Row(
-        children: [
-          const LibraryTickDisc(),
-          const SizedBox(width: 14),
-          Expanded(
-            child: LibraryEjectLine(
-              generation: export.generation,
-              done: l10n.libraryAudioCopied(
-                libraryDriveName(l10n, export.drive),
-                export.folder,
-              ),
-              style: _status(context),
-            ),
-          ),
-        ],
+      child: LibraryEjectLine(
+        generation: export.generation,
+        done: l10n.libraryAudioCopied(
+          libraryDriveName(l10n, export.drive),
+          export.folder,
+        ),
+        style: _status(context),
       ),
     );
   }
+}
+
+/// The tick and what is done, over the foot's `Done`.
+class LibraryDoneLine extends StatelessWidget {
+  /// Creates the line around [child], its words.
+  const new({required this.child, super.key});
+
+  /// What is done.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 18),
+    child: Row(
+      children: [
+        const LibraryTickDisc(),
+        const SizedBox(width: 14),
+        Expanded(child: child),
+      ],
+    ),
+  );
 }
