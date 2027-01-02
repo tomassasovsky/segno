@@ -12,6 +12,8 @@ import 'package:daw_export/daw_export.dart'
         DawTrack,
         EventLogReader,
         FxChainsWriter,
+        TakePedalsReader,
+        TakeSourcePedals,
         buildAls,
         liveProjectInfoFolder;
 import 'package:meta/meta.dart';
@@ -19,6 +21,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/src/drive_take.dart';
 import 'package:performance_repository/src/engine_contract.dart';
 import 'package:performance_repository/src/legacy_capture.dart';
+import 'package:performance_repository/src/listening_copies.dart';
 import 'package:performance_repository/src/models/arm_refusal.dart';
 import 'package:performance_repository/src/models/capture_readings.dart';
 import 'package:performance_repository/src/models/capture_summary.dart';
@@ -27,11 +30,14 @@ import 'package:performance_repository/src/models/performance_chains.dart';
 import 'package:performance_repository/src/models/performance_manifest.dart';
 import 'package:performance_repository/src/models/performance_names.dart';
 import 'package:performance_repository/src/models/recording_format.dart';
+import 'package:performance_repository/src/models/remade_sound.dart';
 import 'package:performance_repository/src/models/saved_audio.dart';
+import 'package:performance_repository/src/models/track_remake.dart';
 import 'package:performance_repository/src/models/unfinalized_capture.dart';
 import 'package:performance_repository/src/performance_capture_status.dart';
 import 'package:performance_repository/src/performance_exception.dart';
 import 'package:performance_repository/src/performance_slug.dart';
+import 'package:performance_repository/src/remade_sounds.dart';
 import 'package:performance_repository/src/take_recovery.dart';
 import 'package:segno_engine/segno_engine.dart'
     hide AuditionStart, EngineResult, PerfStopReason, TrackState;
@@ -59,6 +65,8 @@ class PerformanceRepository {
   /// [_bootRecoveryRenderTimeout] bounds that wait (default
   /// [defaultBootRecoveryRenderTimeout]) so a wedged render can never park
   /// boot recovery — and [arm]'s render-poll refusal — forever.
+  /// [_owedRenderInterval] is the first wait before a render that gave way to
+  /// an opening session is tried again ([resumeRender]).
   ///
   /// [_storageIo] makes the engine's digest and directory sync, without an
   /// engine; it is called on a background isolate too, so it must be a
@@ -69,7 +77,9 @@ class PerformanceRepository {
   /// trusts a take's files. The composition root supplies it. An empty id
   /// trusts only the checkpoint. [_log] receives one line for each
   /// finalize or salvage that does not finish, saying why (#1842), and for
-  /// each arm snapshot a start puts back (#1853).
+  /// each arm snapshot a start puts back (#1853). [_cacheRoot] resolves the
+  /// app's cache folder on internal storage, where [remadeSound] keeps its
+  /// files; without one every remade sound fails.
   new({
     required this._engine,
     required this._exportsRoot,
@@ -79,9 +89,11 @@ class PerformanceRepository {
     this._now = DateTime.now,
     this._bootRecoveryPollInterval = const Duration(milliseconds: 200),
     this._bootRecoveryRenderTimeout = defaultBootRecoveryRenderTimeout,
+    this._owedRenderInterval = const Duration(seconds: 5),
     this._reserveBytes,
     this._partBytes = RecordedPartWriter.defaultPartBytes,
     this._log,
+    this._cacheRoot = _noCacheRoot,
   });
 
   final AudioEngine _engine;
@@ -89,11 +101,16 @@ class PerformanceRepository {
   final DateTime Function() _now;
   final Duration _bootRecoveryPollInterval;
   final Duration _bootRecoveryRenderTimeout;
+  final Duration _owedRenderInterval;
   final StorageIo Function() _storageIo;
   late final StorageIo _io = _storageIo();
   final int _partBytes;
   final String Function() _bootId;
   final void Function(String message)? _log;
+  final Future<String> Function() _cacheRoot;
+
+  static Future<String> _noCacheRoot() async =>
+      throw const FileSystemException('no cache folder');
 
   /// How long a take runs with nothing happening (no press, no transport
   /// change, no edit, no input above the playing level) before it stops on
@@ -134,7 +151,7 @@ class PerformanceRepository {
         _status == PerformanceCaptureStatus.finalizing) {
       return PerformanceArmBusy.finalizing;
     }
-    if (!renderProgress.done) return PerformanceArmBusy.rendering;
+    if (_rendersAsked) return PerformanceArmBusy.rendering;
     if (_armHolds > 0) return PerformanceArmBusy.finalizing;
     return null;
   }
@@ -203,6 +220,119 @@ class PerformanceRepository {
   @visibleForTesting
   static void Function(String doomed)? debugBeforeDeleting;
 
+  /// Fires when [listCaptures] would answer something else: a take was
+  /// finalized, recovered, renamed, deleted or discarded, its stems began to
+  /// render again or ended, or it got or lost its DAW project. Nobody has to
+  /// read the list on a timer.
+  ///
+  /// The engine does not say when a render ends, so it is polled.
+  Stream<void> get capturesChanged => _capturesChanged.stream;
+
+  final StreamController<void> _capturesChanged =
+      StreamController<void>.broadcast();
+
+  void _notifyCapturesChanged() {
+    if (!_capturesChanged.isClosed) _capturesChanged.add(null);
+    _wakeTakeWork();
+  }
+
+  /// Whether nothing is recorded, finalized or rendered now, so that the
+  /// listening copies and the remade sounds may be made.
+  bool _mayWorkOnTakes() =>
+      _armedDir == null &&
+      !_armInFlight &&
+      _finalizesInFlight == 0 &&
+      !_held &&
+      renderProgress.done;
+
+  /// Whether [bytes] can be written at [path] and leave what a new take needs.
+  bool _hasRoomBesideTake(String path, int bytes) {
+    final free = volumeSpace(path)?.freeBytes;
+    // A platform that cannot answer must not be read as "no space".
+    return free == null ||
+        free - bytes >= minimumFreeBytesToArm + lowDiskThresholdBytes;
+  }
+
+  void _wakeTakeWork() {
+    _listeningCopies.wake();
+    _remadeSounds.wake();
+  }
+
+  void _interruptTakeWork() {
+    _listeningCopies.interrupt();
+    _remadeSounds.interrupt();
+  }
+
+  late final ListeningCopies _listeningCopies = ListeningCopies(
+    engine: _engine,
+    takes: listCaptures,
+    folder: listeningDirName,
+    hasCopy: (take) => _listeningCopyOf(take.path, take.parts).isNotEmpty,
+    mayWork: _mayWorkOnTakes,
+    hasRoom: _hasRoomBesideTake,
+    onMade: () {
+      if (!_capturesChanged.isClosed) _capturesChanged.add(null);
+    },
+    onFailed: (take, why) =>
+        _warn(take.path, 'has no listening copy: ${why.name}'),
+    poll: _bootRecoveryPollInterval,
+  );
+
+  /// From now on, gives every finished take without a listening copy (SEG-350)
+  /// one, the newest first: the main output at the loudness of other songs,
+  /// which [listeningParts] then answers. The takes stay as they were played.
+  ///
+  /// It works while nothing is recorded, finalized or rendered, also while
+  /// loops play. An [arm] stops it and never waits for it, and it takes no
+  /// space that a new take needs. To call once, after [runBootRecovery].
+  void makeListeningCopies() => _listeningCopies.start();
+
+  late final RemadeSounds _remadeSounds = RemadeSounds(
+    engine: _engine,
+    folder: () async => '${await _cacheRoot()}/$remadeDirName',
+    mayWork: _mayWorkOnTakes,
+    hasRoom: _hasRoomBesideTake,
+    now: _now,
+    onFailed: (dir, why) =>
+        _warn(dir, 'has no remade sound of a track: ${why.name}'),
+    poll: _bootRecoveryPollInterval,
+  );
+
+  /// The folder in the app's cache folder that holds the remade sounds. The
+  /// app empties it when it starts.
+  static const String remadeDirName = 'remade';
+
+  /// A track of [take] as it was heard, but through the pedals of [remake]
+  /// (SEG-349): puts the sound in the queue when it is not there, and says how
+  /// far it is. The take stays as it was played, and asking for the same sound
+  /// again never begins it again.
+  ///
+  /// [owner] is whoever waits for it. Another sound of the track that only
+  /// that owner waits for is given up, so one that wants two at once asks as
+  /// two owners. No other sound is ever stopped.
+  ///
+  /// One is made at a time, while nothing is recorded, finalized or rendered,
+  /// also while loops play. An [arm] stops it and never waits for it, and it
+  /// takes no space that a new take needs. One that failed or had no room is
+  /// tried again when it is asked for a few seconds later, or once a take was
+  /// recorded, rendered, renamed or deleted. The sounds asked for longest ago
+  /// are removed when all take more than 2 GB, and a take's when it is deleted.
+  RemadeSound remadeSound(
+    CaptureSummary take,
+    TrackRemake remake, {
+    required String owner,
+  }) => _remadeSounds.ask(take, remake, owner: owner);
+
+  /// Tells [capturesChanged] once the render in the slot has ended, or has
+  /// left the slot to another take's.
+  Future<void> _watchRender() async {
+    final dir = _renderDir;
+    while (!_disposed && _renderDir == dir && rendering) {
+      await Future<void>.delayed(_bootRecoveryPollInterval);
+    }
+    _notifyCapturesChanged();
+  }
+
   /// What a guard refusal names a recording's delete by.
   static const String deletePurpose = 'deleting a recording';
 
@@ -228,6 +358,9 @@ class PerformanceRepository {
   /// The current capture directory, or `null` when not armed.
   String? _armedDir;
   PerformanceArmSnapshot? _armSnapshot;
+
+  /// Reads the pedals as they are now, for the take that is armed.
+  PerformanceChains Function() _chains = PerformanceChains.new;
 
   /// When the current capture was armed, or `null` when not armed. Backs
   /// [disarm]'s double-press guard (D-PEDAL/D-GUARD).
@@ -380,8 +513,112 @@ class PerformanceRepository {
   /// them. A pure passthrough poll, the same on-demand convention
   /// `EngineSnapshot`'s own perf fields use. Done at 100 percent, not failed,
   /// when no render has ever been started (or the most recent one already
-  /// finished and nothing new has started since).
-  StemRenderProgress get renderProgress => _engine.renderPoll().toRepo;
+  /// finished and nothing new has started since). Where it was while it is held
+  /// ([holdRender]).
+  StemRenderProgress get renderProgress => switch (_renderHeldAt) {
+    null => _engine.renderPoll().toRepo,
+    final percent => (done: false, progressPercent: percent, failed: false),
+  };
+
+  /// Whether a session opens ([holdRender]): nothing is rendered meanwhile.
+  bool _held = false;
+
+  /// How far the render that waits for [resumeRender] was, in percent; null
+  /// when none does.
+  int? _renderHeldAt;
+
+  /// The takes whose held render is owed until they have their stems.
+  final Set<String> _owed = {};
+
+  /// Whether the render that runs is a later try for an owed take. It gives way
+  /// to a new take and to any other render, and is tried again after them.
+  bool _retrying = false;
+
+  /// Whether a render runs that is not such a later try: one to wait for.
+  bool get _rendersAsked => !renderProgress.done && !_retrying;
+
+  /// Stops the render that runs, if one does, and the work on finished takes,
+  /// and lets none begin: they give back the memory that the loops of a session
+  /// that opens may need (SEG-288). To everyone else the render runs on;
+  /// [resumeRender] does it again from its start.
+  void holdRender() {
+    if (_held) return;
+    final progress = renderProgress;
+    _held = true;
+    _interruptTakeWork();
+    if (progress.done) return;
+    _engine.renderCancel();
+    _renderHeldAt = progress.progressPercent;
+  }
+
+  /// Ends [holdRender]. Begins what it stopped again, until the take has its
+  /// stems: with the session open there may still be too little memory for
+  /// them. Nothing is begun when the render had ended before it was stopped.
+  void resumeRender() {
+    if (!_held) return;
+    _held = false;
+    final dir = _renderDir;
+    final waits = _renderHeldAt != null;
+    _renderHeldAt = null;
+    if (waits && dir != null && !stemsRendered(dir)) {
+      final retried = _retrying;
+      _retrying = false;
+      _retrying = _beginRender(dir) && retried;
+      _owe(dir);
+    }
+    _wakeTakeWork();
+  }
+
+  void _stopRetry() {
+    if (!_retrying) return;
+    _retrying = false;
+    _engine.renderCancel();
+  }
+
+  void _owe(String dir) {
+    if (_owed.add(dir)) unawaited(_renderOwed(dir));
+  }
+
+  /// The take in [dir] is in [target] now, and so is what it is owed.
+  void _owedMoved(String dir, String target) {
+    if (_owed.remove(dir)) _owe(target);
+  }
+
+  /// Renders the take in [dir] again, each time after a longer wait, until it
+  /// has its stems or is gone, or its render is cancelled.
+  Future<void> _renderOwed(String dir) async {
+    var wait = _owedRenderInterval;
+    while (true) {
+      while (!_disposed && _renderDir == dir && rendering) {
+        await Future<void>.delayed(_bootRecoveryPollInterval);
+      }
+      if (_disposed || !_owed.contains(dir)) return;
+      if (!_isDirectory(dir) || stemsRendered(dir)) break;
+      _warn(dir, 'stems not rendered yet: tried again in ${wait.inSeconds} s');
+      await Future<void>.delayed(wait);
+      if (wait < _owedRenderLongest) wait *= 2;
+      if (!_disposed &&
+          _owed.contains(dir) &&
+          !_held &&
+          _armedDir == null &&
+          !_armInFlight &&
+          armBusy == null &&
+          !rendering &&
+          !stemsRendered(dir)) {
+        _retrying = _beginRender(dir);
+      }
+    }
+    _owed.remove(dir);
+  }
+
+  static const Duration _owedRenderLongest = Duration(minutes: 5);
+
+  void _cancelRender() {
+    _renderHeldAt = null;
+    _retrying = false;
+    _owed.remove(_renderDir);
+    _engine.renderCancel();
+  }
 
   /// Every track's render outcome discovered so far: all of them once the
   /// stems are written, which the tracks finish together (#1747). `succeeded`
@@ -433,6 +670,7 @@ class PerformanceRepository {
     if (status == PerformanceCaptureStatus.armed) _lastTake = _armedDir;
     _status = status;
     if (!_statusController.isClosed) _statusController.add(status);
+    _wakeTakeWork();
   }
 
   /// Sets the capture policy the next [arm] freezes for its take (accepted
@@ -496,6 +734,8 @@ class PerformanceRepository {
     final busy = armBusy;
     if (busy != null) return _refuseArm(PerformanceArmBusyRefusal(busy));
     _armInFlight = true;
+    _interruptTakeWork();
+    _stopRetry();
     final finished = Completer<void>();
     _armFinished = finished;
     try {
@@ -510,6 +750,7 @@ class PerformanceRepository {
       _armInFlight = false;
       _armFinished = null;
       finished.complete();
+      _wakeTakeWork();
     }
   }
 
@@ -701,6 +942,7 @@ class PerformanceRepository {
         outputChainEnabled: outputChain.chainEnabled,
       );
       _armSnapshot = finalArm;
+      _chains = currentChains;
       // A pre-arm snapshot cannot truthfully name the callback-selected output
       // or policy. Write only the settled facts, then atomically publish them;
       // a crash or failed write leaves no misleading salvage snapshot. Keep
@@ -860,8 +1102,25 @@ class PerformanceRepository {
       // session's.
       tempoBpm: snapshot.tempoBpm,
       tracks: _describeLanes(snapshot, written),
+      chains: _endChains(_chains()),
     );
   }
+
+  /// [chains] as the end of a take records them. An empty one that says nothing
+  /// else is left out.
+  static List<PerformanceEndChain> _endChains(PerformanceChains chains) => [
+    for (final chain in chains.laneChains)
+      if (chain.effects.isNotEmpty || chain.input != null)
+        PerformanceEndChain(
+          channel: chain.channel,
+          lane: chain.lane,
+          input: chain.input,
+          effects: chain.effects,
+        ),
+    for (final chain in chains.trackChains)
+      if (chain.effects.isNotEmpty)
+        PerformanceEndChain(channel: chain.channel, effects: chain.effects),
+  ];
 
   /// The stop in flight. A second one that comes meanwhile (the drive pulled
   /// while the player stops the take) shares it: the engine stops once and
@@ -1205,7 +1464,7 @@ class PerformanceRepository {
   /// it did not.
   Future<bool> _renderEnded() async {
     var waited = Duration.zero;
-    while (!renderProgress.done) {
+    while (_rendersAsked) {
       if (_disposed || waited >= _bootRecoveryRenderTimeout) return false;
       await Future<void>.delayed(_bootRecoveryPollInterval);
       waited += _bootRecoveryPollInterval;
@@ -1235,9 +1494,13 @@ class PerformanceRepository {
   /// discarded right after its finalize started one) is cancelled first, so
   /// the render slot is free and Capture is not refused for a take that no
   /// longer exists (#1638).
-  Future<void> discardUnfinalized(String directory) async {
+  Future<void> discardUnfinalized(String directory) =>
+      _withFreeFiles(directory, () => _discardNow(directory));
+
+  Future<void> _discardNow(String directory) async {
+    _remadeSounds.removeOf(directory);
     if (_renderDir == directory && !renderProgress.done) {
-      _engine.renderCancel();
+      _cancelRender();
     }
     // Hidden first, as a delete is: a cut halfway through the delete must
     // not leave a checkpoint that the next start recovers as a take.
@@ -1260,6 +1523,7 @@ class PerformanceRepository {
         }
       }
     }
+    _notifyCapturesChanged();
   }
 
   /// Boot-time crash salvage, run silently (D-SALVAGE, #679): salvages —
@@ -1296,7 +1560,12 @@ class PerformanceRepository {
   /// from the take's own later disarm. Armed state is re-checked before
   /// every capture and again before each move; whatever is skipped waits
   /// for the next boot.
-  Future<void> runBootRecovery() => _sweep(const {});
+  ///
+  /// It also removes the remade sounds of the last start ([remadeSound]).
+  Future<void> runBootRecovery() {
+    _remadeSounds.start();
+    return _sweep(const {});
+  }
 
   /// [runBootRecovery], salvaging the bundles in [retry] even though they
   /// are marked failed ([retryUnrecovered]).
@@ -1342,10 +1611,11 @@ class PerformanceRepository {
       // renderBegin would be refused, its wait would watch the WRONG
       // render, and the bundle would land in the recovered area stemless
       // with its marker gone. Stop; the remainder waits for the next boot.
-      if (_armedDir != null || _armInFlight || !renderProgress.done) {
+      // A later try for another take gives way instead.
+      if (_armedDir != null || _armInFlight || _rendersAsked) {
         final why = [
           if (_armedDir != null || _armInFlight) 'a take is armed',
-          if (!renderProgress.done) 'a render is running',
+          if (_rendersAsked) 'a render is running',
         ].join(' and ');
         _log?.call(
           'performance: recovery leaves ${pending.length - i} take(s) for '
@@ -1565,7 +1835,7 @@ class PerformanceRepository {
         await recoverCapture(dir);
       }
       var waited = Duration.zero;
-      while (!renderProgress.done) {
+      while (_rendersAsked) {
         if (waited >= _bootRecoveryRenderTimeout) {
           _warn(
             dir,
@@ -1605,7 +1875,7 @@ class PerformanceRepository {
       // The bundle (and its marker) stay for the next boot; a failure the
       // app survived is no reason not to try again then.
       _warn(dir, 'not recovered: $error');
-      if (renderProgress.done) _endAttempt(dir);
+      if (!_rendersAsked) _endAttempt(dir);
       return;
     }
   }
@@ -1658,10 +1928,12 @@ class PerformanceRepository {
       suffix++;
     }
     Directory(dir).renameSync(target);
+    _owedMoved(dir, target);
     _syncRenamedDirectory(target);
     _syncRenamedDirectory(recoveredRoot);
     final marker = File('$target/$recoveryMarkerName');
     if (marker.existsSync()) marker.deleteSync();
+    _notifyCapturesChanged();
   }
 
   /// Bundles a previous boot finalized but never moved: still carrying
@@ -1753,6 +2025,10 @@ class PerformanceRepository {
     if (slug == null) {
       throw ArgumentError.value(to, 'to', 'not a valid capture name');
     }
+    return await _withFreeFiles(capture.path, () => _renameNow(capture, slug));
+  }
+
+  Future<CaptureSummary> _renameNow(CaptureSummary capture, String slug) async {
     final root = await _exportsRoot();
     final dir = capture.path;
     _checkFinishedAndIdle(root, dir);
@@ -1773,10 +2049,13 @@ class PerformanceRepository {
     final target = '${_dirname(dir)}/$slug';
     try {
       Directory(dir).renameSync(target);
+      _remadeSounds.moved(dir, target);
+      _owedMoved(dir, target);
       _syncRenamedDirectory(target);
     } finally {
       guard.release();
     }
+    _notifyCapturesChanged();
     return capture.movedTo(target, name: slug);
   }
 
@@ -1860,6 +2139,7 @@ class PerformanceRepository {
       for (final part in parts)
         if (part.isMaster) part.frames,
     ];
+    final files = _companionFiles(dir, parts);
     return CaptureSummary(
       path: dir,
       name: _basename(dir),
@@ -1870,8 +2150,59 @@ class PerformanceRepository {
       sampleRate: manifest.sampleRate,
       recovered: recovered,
       hasDawProject: File('$dir/${dawProjectFiles.first}').existsSync(),
+      takeId: _takeIdOf(dir, manifest),
+      stemsReady: files.any((file) => file.name == _stemIndex),
+      bytes: files.fold(0, (sum, file) => sum + file.bytes),
       parts: parts,
     );
+  }
+
+  /// The folder of a take that holds its listening copy (SEG-350): a file for
+  /// each part of the main output, under the same name. The engine writes it
+  /// beside the take and gives it this name when every file is complete.
+  static const String listeningDirName = 'listening';
+
+  /// What is heard, exported and shared as [capture], in order: its listening
+  /// copy, each file under [listeningDirName] with the frames of the part it is
+  /// of, or the [CaptureSummary.masterParts] of a take without one.
+  ///
+  /// Read from the disk each time: a copy is made while the take is listed.
+  List<CapturePart> listeningParts(CaptureSummary capture) {
+    final copy = _listeningCopyOf(capture.path, capture.parts);
+    return copy.isEmpty ? capture.masterParts : copy;
+  }
+
+  /// The listening copy of the take in [dir], or nothing when it has none or
+  /// a file of it is missing.
+  List<CapturePart> _listeningCopyOf(String dir, List<CapturePart> parts) {
+    if (!_isDirectory('$dir/$listeningDirName')) return const [];
+    final copy = <CapturePart>[];
+    for (final part in parts) {
+      if (!part.isMaster) continue;
+      final file = '$listeningDirName/${part.file}';
+      final bytes = _fileBytes('$dir/$file');
+      if (bytes == null) return const [];
+      copy.add(
+        CapturePart(
+          stream: part.stream,
+          index: part.index,
+          file: file,
+          frames: part.frames,
+          bytes: bytes,
+        ),
+      );
+    }
+    return copy;
+  }
+
+  /// The take's id: the sidecar's, or for a take from before ids one made
+  /// from the slug it was armed under. That slug was its folder's name, and a
+  /// rename changes only the folder.
+  String _takeIdOf(String dir, PerformanceManifest manifest) {
+    final id = manifest.native['take_id'];
+    if (id is String && _takeIdHex.hasMatch(id)) return id;
+    final slug = manifest.slug.isEmpty ? _basename(dir) : manifest.slug;
+    return _io.digestBytes(utf8.encode(slug)).substring(0, 32);
   }
 
   /// The take's audio parts in order: the sidecar's `parts` list (#1198's
@@ -1960,6 +2291,100 @@ class PerformanceRepository {
     ];
   }
 
+  /// The files of [capture] a phone or tablet may read, each under the
+  /// `name` it is known by there and the `path` it is at, both relative to the
+  /// take's directory: the sidecar, the event log, the main output and each
+  /// input as it was heard, and once they are all rendered the stems with
+  /// their index. Everything else in a take is the console's own. The app runs
+  /// as root, so a link is never listed.
+  ///
+  /// The two differ for the main output of a take with a listening copy
+  /// ([listeningParts]): that is what the phone plays and shares, under the
+  /// name of the part it is of.
+  List<({String name, String path})> companionFiles(CaptureSummary capture) {
+    final files = _companionFiles(capture.path, capture.parts);
+    return [for (final file in files) (name: file.name, path: file.path)];
+  }
+
+  List<({String name, String path, int bytes})> _companionFiles(
+    String dir,
+    List<CapturePart> parts,
+  ) {
+    final copies = {
+      for (final copy in _listeningCopyOf(dir, parts)) copy.index: copy.file,
+    };
+    final files = [
+      for (final name in const [manifestName, 'events.log'])
+        (name: name, path: name),
+      for (final part in parts)
+        if (part.stream < PerfTarget.rawStreamBase)
+          (
+            name: part.file,
+            path: (part.isMaster ? copies[part.index] : null) ?? part.file,
+          ),
+      if (_hasEveryStem(dir)) ...[
+        (name: _stemIndex, path: _stemIndex),
+        for (final folder in const ['stems/wet', 'stems/heard', 'stems/dry'])
+          for (final name in _wavsIn(dir, folder)) (name: name, path: name),
+      ],
+    ];
+    return [
+      for (final (:name, :path) in files)
+        if (_fileBytes('$dir/$path') case final bytes?)
+          (name: name, path: path, bytes: bytes),
+    ];
+  }
+
+  static const String _stemIndex = 'stems/stems.json';
+
+  /// Whether the take in [dir] has every stem. A render that lost some still
+  /// writes its index, with what there is.
+  bool _hasEveryStem(String dir) =>
+      _isDirectory('$dir/stems') &&
+      _fileBytes('$dir/$_stemIndex') != null &&
+      _stemsIn(dir) == _Stems.all;
+
+  /// What the render's index in [dir] says of the take's stems.
+  _Stems _stemsIn(String dir) {
+    try {
+      return switch (jsonDecode(File('$dir/$_stemIndex').readAsStringSync())) {
+        {'partial': true, 'final': true} => _Stems.allThereCanBe,
+        {'partial': true} => _Stems.some,
+        _ => _Stems.all,
+      };
+    } on FormatException {
+      return _Stems.all;
+    } on FileSystemException {
+      return _Stems.none;
+    }
+  }
+
+  List<String> _wavsIn(String dir, String folder) {
+    if (!_isDirectory('$dir/$folder')) return const [];
+    try {
+      return [
+        for (final e in Directory('$dir/$folder').listSync(followLinks: false))
+          if (e.path.endsWith('.wav')) '$folder/${_basename(e.path)}',
+      ]..sort();
+    } on FileSystemException {
+      return const [];
+    }
+  }
+
+  static bool _isDirectory(String path) =>
+      FileSystemEntity.typeSync(path, followLinks: false) ==
+      FileSystemEntityType.directory;
+
+  /// The size of the regular file at [path]; null for anything else.
+  static int? _fileBytes(String path) {
+    if (FileSystemEntity.typeSync(path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      return null;
+    }
+    final stat = FileStat.statSync(path);
+    return stat.type == FileSystemEntityType.file ? stat.size : null;
+  }
+
   /// Deletes the finished recording [capture] from internal storage (the
   /// Library's confirmed Delete, #1178 Part 7).
   ///
@@ -1968,7 +2393,22 @@ class PerformanceRepository {
   /// and with [GuardRefused] when the guard table forbids a bundle write
   /// (a shutdown in flight). Refuses a path that is not a finished take
   /// in the exports root or its recovered area with [ArgumentError].
-  Future<void> deleteCapture(CaptureSummary capture) async {
+  Future<void> deleteCapture(CaptureSummary capture) =>
+      _withFreeFiles(capture.path, () => _deleteNow(capture));
+
+  /// Runs [change] on the take in [dir] once no listening copy is written
+  /// into it and no remade sound is read from it.
+  Future<T> _withFreeFiles<T>(String dir, Future<T> Function() change) async {
+    await Future.wait([_listeningCopies.hold(dir), _remadeSounds.hold(dir)]);
+    try {
+      return await change();
+    } finally {
+      _listeningCopies.release();
+      _remadeSounds.release();
+    }
+  }
+
+  Future<void> _deleteNow(CaptureSummary capture) async {
     final root = await _exportsRoot();
     final dir = capture.path;
     _checkFinishedAndIdle(root, dir);
@@ -1986,6 +2426,7 @@ class PerformanceRepository {
         Directory(doomed).deleteSync(recursive: true);
       }
       Directory(dir).renameSync(doomed);
+      _remadeSounds.removeOf(dir);
       debugBeforeDeleting?.call(doomed);
       try {
         Directory(doomed).deleteSync(recursive: true);
@@ -1995,6 +2436,7 @@ class PerformanceRepository {
     } finally {
       guard.release();
     }
+    _notifyCapturesChanged();
   }
 
   /// Removes the takes a delete hid but could not finish ([deletingSuffix]),
@@ -2022,10 +2464,10 @@ class PerformanceRepository {
     }
   }
 
-  /// Plays [capture]'s first main-output part on the engine's audition voice
-  /// (the Library's `Preview`), decoded by the engine's one decoder off the
-  /// UI isolate. A take with no main-output part is refused with
-  /// [EngineResult.invalid] before the engine.
+  /// Plays the first of [capture]'s [listeningParts] on the
+  /// engine's audition voice (the Library's `Preview`), decoded by the engine's
+  /// one decoder off the UI isolate. A take with no main-output part is refused
+  /// with [EngineResult.invalid] before the engine.
   ///
   /// [stillWanted] is handed to the engine: a start the caller withdrew
   /// while it decoded never reaches the voice ([AuditionStart.cancelled]).
@@ -2033,7 +2475,7 @@ class PerformanceRepository {
     CaptureSummary capture, {
     bool Function()? stillWanted,
   }) async {
-    final first = capture.masterParts.firstOrNull;
+    final first = listeningParts(capture).firstOrNull;
     final path = first == null ? null : '${capture.path}/${first.file}';
     if (path == null || !File(path).existsSync()) {
       return const AuditionStart(result: EngineResult.invalid);
@@ -2176,10 +2618,20 @@ class PerformanceRepository {
   /// finding 4); the take's own parts are final and may go.
   bool get rendering => !renderProgress.done;
 
-  /// Whether the take in [dir] has rendered stems: the render's index,
-  /// `stems/stems.json`, is there (#1824). A take rendered before the lanes
-  /// had their own stems has none, and renders again ([renderStems]).
-  bool stemsRendered(String dir) => File('$dir/stems/stems.json').existsSync();
+  /// The directory of the take whose stems are being rendered, or null. Tells
+  /// a take whose stems are coming from one that has none.
+  String? get renderingTake => rendering ? _renderDir : null;
+
+  /// Whether the take in [dir] has the stems a render can give it (#1824).
+  ///
+  /// A take rendered before the lanes had their own stems has none, and one
+  /// whose render lost some, as on a full drive, can still get them (SEG-327):
+  /// both render again ([renderStems]). A take that lost a track's sound in a
+  /// crash never has that track's stems, and is not rendered for them again.
+  bool stemsRendered(String dir) => switch (_stemsIn(dir)) {
+    _Stems.all || _Stems.allThereCanBe => true,
+    _Stems.some || _Stems.none => false,
+  };
 
   /// Renders the stems of the finished take in [dir] in the engine's render
   /// slot, as its finalize does, and waits for the render: polled every
@@ -2187,20 +2639,20 @@ class PerformanceRepository {
   /// cancelled, removing what it had begun) as soon as [cancelled] says so.
   /// Returns whether the take has its stems afterwards: false when the
   /// render could not start (the slot is busy), read no manifest, was
-  /// cancelled, or wrote no index.
+  /// cancelled, wrote no index, or lost a stem it could have written.
   Future<bool> renderStems(
     String dir, {
     bool Function()? cancelled,
     void Function(double fraction)? onProgress,
     Duration poll = const Duration(milliseconds: 50),
   }) async {
-    if (!_engine.renderBegin(dir).isOk) return false;
-    _renderDir = dir;
+    if (!_beginRender(dir)) return false;
+    _notifyCapturesChanged();
     while (true) {
       final progress = renderProgress;
       if (progress.done) return !progress.failed && stemsRendered(dir);
       if (cancelled?.call() ?? false) {
-        _engine.renderCancel();
+        _cancelRender();
         return false;
       }
       onProgress?.call(progress.progressPercent / 100);
@@ -2208,14 +2660,18 @@ class PerformanceRepository {
     }
   }
 
-  /// [buckets] absolute peaks over [capture]'s main output, streamed off the
-  /// UI isolate through the engine's one decoder, the parts concatenated in
-  /// proportion to their lengths; null when no part reads.
-  Future<Float32List?> readPeaks(
-    CaptureSummary capture, {
-    int buckets = 256,
-  }) async {
-    final parts = capture.masterParts;
+  /// [buckets] absolute peaks over [capture]'s main output as it is heard
+  /// ([listeningParts]), streamed off the UI isolate through
+  /// the engine's one decoder, the parts concatenated in proportion to their
+  /// lengths; null when no part reads.
+  Future<Float32List?> readPeaks(CaptureSummary capture, {int buckets = 256}) =>
+      _readPeaks(capture.path, listeningParts(capture), buckets);
+
+  Future<Float32List?> _readPeaks(
+    String dir,
+    List<CapturePart> parts,
+    int buckets,
+  ) async {
     final total = parts.fold<int>(0, (sum, p) => sum + p.frames);
     if (parts.isEmpty || total <= 0) return null;
     final out = Float32List(buckets);
@@ -2228,7 +2684,7 @@ class PerformanceRepository {
           : (framesBefore * buckets / total).round();
       final share = end - filled;
       if (share <= 0) continue;
-      final path = '${capture.path}/${part.file}';
+      final path = '$dir/${part.file}';
       final peaks = File(path).existsSync()
           ? await _engine.filePeaks(path, buckets: share)
           : null;
@@ -2237,6 +2693,88 @@ class PerformanceRepository {
       filled = end;
     }
     return out;
+  }
+
+  /// Which pedals the tracks and the live inputs of [take] had and what was
+  /// done to them, read off
+  /// the main isolate. None when the take does not read.
+  Future<List<TakeSourcePedals>> readPedals(CaptureSummary take) =>
+      _pedalsIn(take.path);
+
+  // Static, so the isolate's closure captures nothing else.
+  static Future<List<TakeSourcePedals>> _pedalsIn(String dir) =>
+      Isolate.run(() => TakePedalsReader.read(dir));
+
+  /// How many columns [takePicture] has.
+  static const int pictureColumns = 512;
+
+  /// The file a take's picture is kept in, one byte a column. The console's
+  /// own: in no export and not in [companionFiles]. The picture of a
+  /// listening copy is kept beside it, so it comes and goes with the copy it
+  /// shows.
+  static const String pictureName = 'picture.bin';
+
+  /// Ends when the last picture asked for is done, however it went; null
+  /// when none is under way.
+  Future<void>? _lastPicture;
+
+  /// The main output of [capture] as [pictureColumns] peaks, 0 to 255; null
+  /// when no part reads.
+  ///
+  /// [readPeaks] goes through the whole recording, over a gigabyte for an
+  /// hour, so the picture is kept in the take, and one is made at a time.
+  /// [mayRead] is asked when its turn comes: false answers null and reads
+  /// nothing. A picture already kept is given either way.
+  Future<Uint8List?> takePicture(
+    CaptureSummary capture, {
+    bool Function()? mayRead,
+  }) async {
+    final kept = _keptPicture(capture);
+    if (kept != null) return kept;
+    final previous = _lastPicture;
+    final done = Completer<void>();
+    _lastPicture = done.future;
+    if (previous != null) await previous;
+    try {
+      // The one before may have been this take's.
+      return _keptPicture(capture) ??
+          ((mayRead?.call() ?? true) ? await _makePicture(capture) : null);
+    } finally {
+      if (_lastPicture == done.future) _lastPicture = null;
+      done.complete();
+    }
+  }
+
+  /// Where the picture of [parts] is kept: beside them.
+  String _pictureFolder(CaptureSummary capture, List<CapturePart> parts) =>
+      _dirname('${capture.path}/${parts.firstOrNull?.file ?? ''}');
+
+  Uint8List? _keptPicture(CaptureSummary capture) {
+    try {
+      final folder = _pictureFolder(capture, listeningParts(capture));
+      final bytes = File('$folder/$pictureName').readAsBytesSync();
+      return bytes.length == pictureColumns ? bytes : null;
+    } on FileSystemException {
+      return null; // none yet
+    }
+  }
+
+  Future<Uint8List?> _makePicture(CaptureSummary capture) async {
+    // Once: a copy can be made while the audio is read.
+    final parts = listeningParts(capture);
+    final peaks = await _readPeaks(capture.path, parts, pictureColumns);
+    if (peaks == null) return null;
+    final picture = Uint8List.fromList([
+      // A take as played is recorded ahead of the limiter: a peak can pass 1.
+      for (final peak in peaks) (peak.clamp(0, 1) * 255).round(),
+    ]);
+    try {
+      await writeTakeFile(_pictureFolder(capture, parts), pictureName, picture);
+    } on FileSystemException {
+      // The drive is full, or the take was renamed or deleted meanwhile: the
+      // picture is good, and made again the next time.
+    }
+    return picture;
   }
 
   /// Finalizes the take in [dir]. False when nothing readable says what it
@@ -2335,6 +2873,7 @@ class PerformanceRepository {
       // Decremented only after renderBegin: the render poll takes over
       // [arm]'s refusal from here with no uncovered gap between the two.
       _finalizesInFlight--;
+      _wakeTakeWork();
     }
   }
 
@@ -2401,6 +2940,7 @@ class PerformanceRepository {
     // bundle itself is already complete and valid without its stems, which
     // is exactly the umbrella's partial-success posture applied one level up.
     _beginRender(dir);
+    _notifyCapturesChanged();
     return durable;
   }
 
@@ -2411,8 +2951,23 @@ class PerformanceRepository {
   /// Set by [dispose]: background waits stop.
   bool _disposed = false;
 
-  void _beginRender(String dir) {
-    if (_engine.renderBegin(dir).isOk) _renderDir = dir;
+  /// Starts the render of the take in [dir]; false when the slot is busy or
+  /// its manifest does not read.
+  bool _beginRender(String dir) {
+    if (_held) {
+      if (_renderHeldAt != null && !_retrying) return false;
+      _renderHeldAt = 0;
+      _retrying = false;
+      _renderDir = dir;
+      return true;
+    }
+    // A later try for another take gives way to a render that was asked for.
+    _stopRetry();
+    if (!_engine.renderBegin(dir).isOk) return false;
+    _renderDir = dir;
+    _interruptTakeWork();
+    unawaited(_watchRender());
+    return true;
   }
 
   /// Logs [why] about the take in [dir]: why it was not finalized or
@@ -2704,9 +3259,11 @@ class PerformanceRepository {
   /// stream holds, so a render or an export never lays out more than the
   /// audio (#727). A take with no part keeps its `capture_frames`.
   /// [native] is null when the sidecar was lost: the fields the checkpoint
-  /// cannot give (overruns, gaps, layer details) are then empty, and its
-  /// layer files are counted as dropped. When only the checkpoint was
-  /// trusted, a layer it does not list is dropped too.
+  /// cannot give (capture overruns and gaps) are then empty. When only the
+  /// checkpoint was trusted, as it always is without a sidecar, the layers
+  /// and the lost log entries are those it lists: nothing syncs the sidecar
+  /// while a take runs, so it can be older or newer than the files. A layer
+  /// only the sidecar lists is counted as dropped.
   Map<String, dynamic> _reconciledFields(
     Map<String, dynamic>? native,
     ReconciledTake reconciled,
@@ -2736,9 +3293,6 @@ class PerformanceRepository {
             'overrun_count': 0,
             'zero_filled_frames': 0,
             'overrun_gaps': const <dynamic>[],
-            'layers': const <dynamic>[],
-            if (checkpoint != null && checkpoint.layers.isNotEmpty)
-              'layers_dropped': checkpoint.layers.length,
           },
       // With no part on disk the stems still render to the captured
       // length, so it is kept.
@@ -2748,21 +3302,23 @@ class PerformanceRepository {
       'overs': reconciled.parts.fold<int>(0, (sum, p) => sum + p.overs),
       'parts': [for (final p in reconciled.parts) p.toJson()],
     };
-    final layers = fields['layers'];
-    if (native != null &&
-        checkpoint != null &&
-        !reconciled.trustedFiles &&
-        layers is List<dynamic>) {
-      final durable = checkpoint.layers.toSet();
-      final kept = [
-        for (final l in layers)
-          if (l is Map<String, dynamic> && durable.contains(l['filename'])) l,
-      ];
-      final dropped = layers.length - kept.length;
+    if (checkpoint != null && !reconciled.trustedFiles) {
+      final durable = {for (final l in checkpoint.layers) l['filename']};
+      final listed = fields['layers'];
+      final dropped = [
+        if (listed is List<dynamic>)
+          for (final l in listed)
+            if (l is! Map || !durable.contains(l['filename'])) l,
+      ].length;
+      fields['layers'] = checkpoint.layers;
       if (dropped > 0) {
-        fields['layers'] = kept;
         final before = fields['layers_dropped'];
         fields['layers_dropped'] = (before is int ? before : 0) + dropped;
+      }
+      // The renderer fails every stem of a log with a hole.
+      fields.remove('log_overruns');
+      if (checkpoint.logOverruns > 0) {
+        fields['log_overruns'] = checkpoint.logOverruns;
       }
     }
     return fields;
@@ -3069,15 +3625,17 @@ class PerformanceRepository {
     // Live cannot open a set with no tracks, so a take with nothing recorded
     // gets no project, and one an earlier version wrote for it is removed.
     final info = Directory('$dir/$liveProjectInfoFolder');
+    final set = File('$dir/project.als');
+    final had = set.existsSync();
     if (project != null && project.tracks.isNotEmpty) {
       // The folder first: a create that fails leaves the project as it was.
       await info.create();
       await writeTakeFile(dir, 'project.als', buildAls(project));
     } else if (project != null) {
-      final stale = File('$dir/project.als');
-      if (stale.existsSync()) await stale.delete();
+      if (had) await set.delete();
       if (info.existsSync()) await info.delete(recursive: true);
     }
+    if (set.existsSync() != had) _notifyCapturesChanged();
     final chains = FxChainsWriter.render(dir);
     if (chains != null) {
       await writeTakeFile(dir, 'fx-chains.txt', utf8.encode(chains));
@@ -3199,8 +3757,11 @@ class PerformanceRepository {
   /// engine lifecycle are responsible for disarming before disposal.
   void dispose() {
     _disposed = true;
+    _listeningCopies.dispose();
+    _remadeSounds.dispose();
     unawaited(_statusController.close());
     unawaited(_armRefusals.close());
+    unawaited(_capturesChanged.close());
   }
 }
 
@@ -3232,4 +3793,19 @@ class _WrittenLoops {
 
   /// The length of each lane's loop, and whether its heard image is there too.
   final Map<int, ({int frames, bool heard})> lanes;
+}
+
+/// What a take has of its stems.
+enum _Stems {
+  /// None: it was not rendered, or its render wrote no index.
+  none,
+
+  /// Some. A render lost the others, and the next one can write them.
+  some,
+
+  /// Some, and no render can give it the others.
+  allThereCanBe,
+
+  /// Every one.
+  all,
 }

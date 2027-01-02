@@ -2,6 +2,7 @@
 library;
 
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -13,10 +14,35 @@ import 'package:segno_engine/src/generated/segno_engine_bindings.dart'
         LE_MAX_GAIN,
         LE_MAX_LANES;
 
+/// Gives lane 0 of track 0 its image at [ordinal] in two blocks.
+EngineResult importLayer(
+  AudioEngine engine,
+  int ordinal,
+  Float32List pcm, {
+  bool heard = false,
+}) {
+  final begun = engine.beginLayer(
+    0,
+    0,
+    ordinal,
+    frames: heard ? pcm.length ~/ 2 : pcm.length,
+    heard: heard,
+  );
+  if (!begun.isOk) return begun;
+  final half = pcm.length ~/ 4 * 2;
+  for (final block in [
+    Float32List.sublistView(pcm, 0, half),
+    Float32List.sublistView(pcm, half),
+  ]) {
+    final written = engine.writeLayer(0, 0, ordinal, block, heard: heard);
+    if (!written.isOk) return written;
+  }
+  return EngineResult.ok;
+}
+
 /// Drives the REAL native engine through the device-free pump: configure (no
 /// device), record a loop by pumping blocks, and read the snapshot back —
 /// the foundation the app-level sequence fuzzer builds on.
-///
 void main() {
   test(
     'atomic FX recipe crosses FFI with power channels and application identity',
@@ -695,11 +721,17 @@ void main() {
     expect(history.imageCount, 3);
 
     // Rebuild the track from the exported layers and commit.
+    expect(engine.releaseLoops(), EngineResult.invalid); // a take is there
     expect(engine.clear(), EngineResult.ok);
-    engine.pump(frames: 0);
-    expect(engine.importLayer(0, 0, 0, l0), EngineResult.ok);
-    expect(engine.importLayer(0, 0, 1, l1), EngineResult.ok);
-    expect(engine.importLayer(0, 0, 2, l2), EngineResult.ok);
+    var released = EngineResult.notReady;
+    for (var i = 0; i < 8 && !released.isOk; i++) {
+      engine.pump(frames: 0);
+      released = engine.releaseLoops();
+    }
+    expect(released, EngineResult.ok);
+    expect(importLayer(engine, 0, l0), EngineResult.ok);
+    expect(importLayer(engine, 1, l1), EngineResult.ok);
+    expect(importLayer(engine, 2, l2), EngineResult.ok);
     expect(
       engine.finalizeHistory(
         0,
@@ -784,13 +816,13 @@ void main() {
     final history = engine.exportHistory(0);
     expect(engine.clear(), EngineResult.ok);
     engine.pump(frames: 0);
-    expect(engine.importLayer(0, 0, 0, clean), EngineResult.ok);
+    expect(importLayer(engine, 0, clean), EngineResult.ok);
     // A heard image must be exactly the clean image's length.
     expect(
-      engine.importLayerHeard(0, 0, 0, Float32List(2 * clean.length - 2)),
+      engine.beginLayer(0, 0, 0, frames: clean.length - 1, heard: true),
       EngineResult.invalid,
     );
-    expect(engine.importLayerHeard(0, 0, 0, heard), EngineResult.ok);
+    expect(importLayer(engine, 0, heard, heard: true), EngineResult.ok);
     expect(
       engine.finalizeHistory(0, history, imageLengths: [clean.length]),
       EngineResult.ok,
@@ -802,6 +834,71 @@ void main() {
     expect(lane.heard, isTrue);
     expect(engine.exportLayerHeard(0, 0, 0), heard);
     expect(engine.exportTrackLaneHeard(0, 0), heard);
+  });
+
+  test('a recording at another rate goes in and comes back unconverted, and '
+      'plays at the rate of the device (SEG-288)', () async {
+    final engine = PumpedNativeEngine();
+    addTearDown(engine.dispose);
+    engine.start(const EngineConfig(maxLoopFrames: 48000));
+    const at = RecordedRate(44100, length: 4800);
+    final clean = Float32List.fromList([
+      for (var i = 0; i < 4410; i++) math.sin(i / 20),
+    ]);
+    final heard = Float32List.fromList([
+      for (final sample in clean) ...[sample / 2, -sample],
+    ]);
+    for (final pcm in [clean, heard]) {
+      final isHeard = pcm == heard;
+      expect(
+        engine.beginLayer(
+          0,
+          0,
+          0,
+          frames: clean.length,
+          recordedAt: at,
+          heard: isHeard,
+        ),
+        EngineResult.ok,
+      );
+      expect(engine.writeLayer(0, 0, 0, pcm, heard: isHeard), EngineResult.ok);
+    }
+    final bytes = engine.importBytes(clean.length, recordedAt: at);
+    expect(bytes, greaterThanOrEqualTo(clean.length * 4));
+    expect(bytes, lessThan(4800 * 4));
+    expect(
+      engine.importBytes(clean.length, recordedAt: at, heard: true),
+      2 * bytes,
+    );
+    expect(engine.importBytes(4800), greaterThanOrEqualTo(4800 * 4));
+    expect(
+      engine.finalizeHistory(0, TrackHistory.none, imageLengths: [at.length]),
+      EngineResult.ok,
+    );
+    expect(engine.commitSession(at.length, loopBeats: 0), EngineResult.ok);
+    engine.pump(frames: 0);
+
+    final played = engine.exportLayer(0, 0, 0);
+    expect(played, hasLength(at.length));
+    expect(played[2400], closeTo(math.sin(2205 / 20), 1e-3));
+
+    final hold = engine.holdImage(0, 0);
+    expect(engine.heldRecording(hold), (frames: clean.length, hz: at.hz));
+    for (final pcm in [clean, heard]) {
+      final image = HeldImage(
+        engine,
+        hold,
+        lane: 0,
+        heard: pcm == heard,
+        recorded: true,
+      );
+      expect(image.frames, clean.length);
+      const io = NativeStorageIo();
+      expect(await image.read(io), io.digestBytes(Uint8List.sublistView(pcm)));
+    }
+    expect(HeldImage(engine, hold, lane: 0).frames, at.length);
+    engine.releaseHold(hold);
+    expect(() => engine.heldRecording(hold), throwsStateError);
   });
 
   test(

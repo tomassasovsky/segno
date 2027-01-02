@@ -17,7 +17,8 @@ import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/session/session_mapping.dart';
-import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart'
+    show HeldImage, NativeAudioDecoder, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -49,15 +50,19 @@ void main() {
       sync: true,
       onListen: pollingStarted.complete,
     );
-    looper = LooperRepository(engine: engine, ticker: ticker.stream)
-      ..startEngine(
-        const EngineConfig(
-          sampleRate: 48000,
-          inputChannels: 1,
-          outputChannels: 1,
-          maxLoopFrames: 48000,
-        ),
-      );
+    looper =
+        LooperRepository(
+          engine: engine,
+          decoder: NativeAudioDecoder(),
+          ticker: ticker.stream,
+        )..startEngine(
+          const EngineConfig(
+            sampleRate: 48000,
+            inputChannels: 1,
+            outputChannels: 1,
+            maxLoopFrames: 200000,
+          ),
+        );
     subscription = looper.looperState.listen((_) {});
     // looperState yields its cached state before attaching the live stream.
     await pollingStarted.future;
@@ -227,6 +232,28 @@ void main() {
       expect(engine.snapshot().tracks.first.undoDepth, 1);
     },
   );
+
+  test('a take longer than one block of its file comes back whole '
+      '(SEG-288)', () async {
+    expect(looper.record(), EngineResult.ok);
+    // Another level in each part, so that a block out of place shows.
+    for (final level in [0.1, 0.2, 0.3, 0.4, 0.5]) {
+      engine.pump(frames: 30001, input: level);
+    }
+    expect(looper.record(), EngineResult.ok);
+    // A take this long ends on a beat, a moment after the press.
+    for (var k = 0; k < 200; k++) {
+      if (engine.snapshot().masterLengthFrames > 0) break;
+      engine.pump(frames: loopFrames, input: 0.6);
+    }
+    ticker.add(null);
+    final before = captureLayers();
+    expect(before.single, hasLength(greaterThan(2 * HeldImage.blockSamples)));
+
+    await saveThenLoad('${tempDir.path}/blocks');
+
+    expect(captureLayers(), before);
+  });
 
   test("a lane added partway through a track's history survives save and "
       'load, silent in the images before it (SEG-96)', () async {
@@ -414,4 +441,46 @@ void main() {
       expect(fingerprint(), isNot(overdubbed), reason: 'an undo is a write');
     },
   );
+
+  test('an imported file survives save and load (SEG-225)', () async {
+    // Mono, 16 bits, 48 kHz: a header and a ramp.
+    final wav = ByteData(44 + 2 * 24000)
+      ..setUint32(0, 0x52494646) // RIFF
+      ..setUint32(4, 36 + 2 * 24000, Endian.little)
+      ..setUint32(8, 0x57415645) // WAVE
+      ..setUint32(12, 0x666d7420) // fmt
+      ..setUint32(16, 16, Endian.little)
+      ..setUint16(20, 1, Endian.little)
+      ..setUint16(22, 1, Endian.little)
+      ..setUint32(24, 48000, Endian.little)
+      ..setUint32(28, 96000, Endian.little)
+      ..setUint16(32, 2, Endian.little)
+      ..setUint16(34, 16, Endian.little)
+      ..setUint32(36, 0x64617461) // data
+      ..setUint32(40, 2 * 24000, Endian.little);
+    for (var f = 0; f < 24000; f++) {
+      wav.setInt16(44 + 2 * f, f, Endian.little);
+    }
+    final path = '${tempDir.path}/loop.wav';
+    File(path).writeAsBytesSync(wav.buffer.asUint8List());
+    final source = (await looper.probeImport(path)).file!;
+    // One bar in half a second is 480 BPM, so the take has no tempo.
+    expect(
+      await looper.importIntoTrack(source, const UnchangedTiming(), track: 0),
+      const TrackImportLanded(),
+    );
+    ticker.add(null);
+    final before = [
+      for (var lane = 0; lane < 2; lane++) engine.exportTrackLane(0, lane),
+    ];
+    expect(before.first, hasLength(24000));
+    expect(before.first[12000], isNot(0));
+
+    await saveThenLoad('${tempDir.path}/import');
+
+    expect(looper.laneCount(0), 2);
+    for (var lane = 0; lane < 2; lane++) {
+      expect(engine.exportTrackLane(0, lane), before[lane]);
+    }
+  });
 }

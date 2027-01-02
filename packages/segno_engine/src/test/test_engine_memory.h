@@ -42,7 +42,8 @@ static int32_t mem_filled(const float* buf, int32_t cap) {
 
 /* What the images at a rate of their own hold (SEG-288), each once however many
  * steps have it, less the buffers a loop was given that nobody filled: those
- * count with the lanes' buffers. */
+ * count with the lanes' buffers. A copy in the making, or on its way back, still
+ * has its own (engine_own_copy.h). */
 static int64_t mem_own_held(le_engine* e) {
   int64_t bytes = 0;
   for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) {
@@ -51,7 +52,13 @@ static int64_t mem_own_held(le_engine* e) {
     for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
       const struct le_own_slot* own = le_own_at(e, c, s);
       if (own == NULL) continue;
-      bytes -= le_own_unfilled_bytes(e, c, s);
+      const uint32_t none = le_own_unfilled(own) & ~own->lent;
+      for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+        const int32_t n = (int32_t)(none >> l & 1u) +
+                          (none >> (LE_MAX_LANES + l) & 1u ? 2 : 0);
+        bytes -= (int64_t)n * e->tracks[c].lanes[l].pool_cap[s] *
+                 (int64_t)sizeof(float);
+      }
       const struct le_own_image* img = le_own_image_of(own);
       int32_t k = 0;
       while (k < n && seen[k] != img) ++k;
@@ -501,6 +508,27 @@ static int mem_give_up(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who,
   return (int)(e->steps_dropped - before);
 }
 
+/* Frees what no step uses: the spare laps of overdubs, which the callback has
+ * given back with the next block (SEG-343). */
+static void mem_free_spares(le_engine* e) {
+  float out[128];
+  const float in[64] = {0};
+  for (int i = 0; i < 3; ++i) {
+    le_engine_drain_events(e);
+    le_engine_process(e, out, in, 64);
+  }
+  le_engine_drain_events(e);
+  CHECK(mem_give_up(e, -1, 1024 * MEM_MB, LE_MEM_LAP, NULL) == 0);
+}
+
+/* The buffers of [t] that no step uses: what a loop of one lane has beside the
+ * live one and its steps. */
+static int mem_spare_laps(le_track* t) {
+  int n = -1 - t->undo_count - t->redo_count;
+  for (int s = 0; s < LE_POOL_SLOTS; ++s) n += t->lanes[0].pool[s] != NULL;
+  return n;
+}
+
 static int mem_count_peels(const le_track* t) {
   int n = 0;
   for (int i = 0; i < t->undo_count; ++i) n += t->undo_stack[i].kind == LE_HIST_PEEL;
@@ -582,6 +610,8 @@ static void test_memory_oldest_step_first(void) {
   for (int i = 0; i < 8; ++i) mem_dub(&p, order[i]);
   const int64_t one = MEM_STEP;
   int left[3] = {2, 3, 3};
+  mem_poll(&p);
+  mem_sweep(&p); /* the spare laps go first (SEG-343) */
   for (int i = 0; i < 8; ++i) {
     for (int32_t c = 0; c < 3; ++c) CHECK(p.b->tracks[c].undo_count == left[c]);
     int fits = 0;
@@ -612,6 +642,8 @@ static void test_memory_all_or_nothing(void) {
   mem_take(&p, 0, 1024);
   for (int i = 0; i < 4; ++i) mem_dub(&p, 0);
   const int64_t one = MEM_STEP;
+  mem_poll(&p);
+  mem_sweep(&p); /* the spare laps go first (SEG-343) */
   int fits = 1;
   CHECK(mem_drop(&p, 0, 4 * one, LE_MEM_LAP, &fits) == 0 && !fits);
   CHECK(mem_drop(&p, 0, 5 * one, LE_MEM_OVERDUB, &fits) == 0 && !fits);
@@ -790,6 +822,8 @@ static void test_memory_peel_on_redo_goes_with_its_overdub(void) {
   le_track* t = &p.b->tracks[0];
   CHECK(t->undo_count == 1 && t->redo_count == 1);
   CHECK(t->redo_stack[0].kind == LE_HIST_PEEL && t->redo_stack[0].slot == -1);
+  mem_poll(&p);
+  mem_sweep(&p); /* the spare laps go first (SEG-343) */
   CHECK(mem_drop(&p, -1, 1, LE_MEM_LAP, NULL) == 2);
   CHECK(t->undo_count == 0 && t->redo_count == 0);
   le_snapshot s;
@@ -1037,6 +1071,7 @@ static void test_memory_opened_session(void) {
   }
   const int32_t undo0 = t[0].undo_count;
   CHECK(undo0 >= 3);
+  mem_free_spares(e);
   const int want[][3] = {{undo0, 4, 3}, {undo0, 3, 3}, {undo0, 2, 3}, {undo0, 2, 2}};
   for (int i = 0; i < 4; ++i) {
     CHECK(mem_give_up(e, -1, 1, LE_MEM_LOOK, NULL) == 1);
@@ -1075,8 +1110,13 @@ static void test_memory_while_a_performance_records(void) {
   static float live[1024];
   int at = history_process(e, live, 0, 37, 1);
   CHECK(le_engine_undo(e, 0) == LE_OK); /* A+2B+C */
-  at = history_process(e, live, at, 50, 16);
+  for (int i = 0; i < 3; ++i) {
+    le_engine_drain_events(e);
+    at = history_process(e, live, at, 50, 16);
+  }
   le_engine_drain_events(e);
+  /* The spare laps first (SEG-343). */
+  CHECK(mem_give_up(e, -1, 1024 * MEM_MB, LE_MEM_LAP, NULL) == 0);
   CHECK(mem_give_up(e, -1, 1, LE_MEM_LOOK, NULL) == 1); /* A */
   CHECK(mem_give_up(e, -1, 1, LE_MEM_LOOK, NULL) == 1); /* A+B */
   CHECK(t->undo_count == 1 && t->redo_count == 1);
@@ -1135,8 +1175,9 @@ static void mem_rig_run(le_engine* e, float level, int frames, int64_t* peak) {
   for (; frames > 0; frames -= 256) {
     le_engine_process(e, out, in, (uint32_t)(frames < 256 ? frames : 256));
     le_engine_drain_events(e);
+    if (peak == NULL) continue;
     const int64_t held = mem_held(e) - le_prefault_unfilled_bytes(e);
-    if (peak != NULL && held > *peak) *peak = held;
+    if (held > *peak) *peak = held;
   }
 }
 
@@ -1348,7 +1389,8 @@ static void test_memory_counts_a_cleared_takes_spare_layer(void) {
   g_mem_budget = 0;
   g_mem_budget = -le_mem_free(e); /* nothing is free */
   const uint64_t before = e->steps_dropped;
-  CHECK(le_mem_make_room(e, 0, 2 * step, LE_MEM_LAP));
+  const int spares = mem_spare_laps(&e->tracks[0]); /* these go too */
+  CHECK(le_mem_make_room(e, 0, (2 + spares) * step, LE_MEM_LAP));
   CHECK(t->lanes[0].pool[spare] == NULL);
   CHECK(e->steps_dropped == before && e->tracks[0].undo_count == undo);
   mem_rig_close(e);
@@ -1420,20 +1462,21 @@ static void test_memory_look(void) {
   CHECK(le_engine_record(e, 0) == LE_OK);
   mem_rig_run(e, 0.0f, 2 * LEN, NULL);
   le_track* t = &e->tracks[0];
-  CHECK(t->undo_count == 7);
+  CHECK(t->undo_count == 6);
   mem_fill(e);
   g_mem_budget = mem_held(e) - 2 * step - step / 2;
   mem_rig_run(e, 0.0f, LEN, NULL);
-  CHECK(t->undo_count == 7);
+  CHECK(t->undo_count == 6);
   /* A take on another track, with room for all of it. */
   g_mem_budget = 64 * step;
   CHECK(le_engine_record(e, 1) == LE_OK);
   mem_rig_run(e, .1f, 2048, NULL);
   CHECK(load_i32(&e->a_take_cap[1]) == LEN);
-  CHECK(t->undo_count == 7);
+  CHECK(t->undo_count == 6);
   g_mem_budget = 0;
-  g_mem_budget = -le_mem_free(e) - 2 * step - step / 2;
+  g_mem_budget = -le_mem_free(e) - (1 + mem_spare_laps(t)) * step - step / 2;
   mem_rig_run(e, .1f, MEM_RATE / 4 + 512, NULL);
+  CHECK(mem_spare_laps(t) == 0);
   CHECK(t->undo_count == 4);
   CHECK(le_mem_free(e) >= 0);
   mem_rig_close(e);
@@ -1519,20 +1562,6 @@ static void mem_end_way_back(mem_pair* p) {
   }
 }
 
-/* Whether the take that will set the loop length still records, on a track
- * other than [ch]. */
-static int mem_first_loop_records(mem_pair* p, int32_t ch) {
-  if (p->a->clock.length > 0) return 0;
-  for (int32_t c = 0; c < p->a->track_count; ++c) {
-    le_track* t = &p->a->tracks[c];
-    if (c != ch && (le_effective_state(t) == LE_TRACK_RECORDING ||
-                    load_i32(&t->a_state) == LE_TRACK_RECORDING)) {
-      return 1;
-    }
-  }
-  return 0;
-}
-
 /* A press that needs no step b gave up, or a step or three given up. */
 static void mem_random_op(mem_pair* p, int heard) {
   const int32_t ch = (int32_t)(mem_rand(p) % 3u);
@@ -1550,10 +1579,6 @@ static void mem_random_op(mem_pair* p, int heard) {
     case 0: case 1: case 2: case 3: case 4: case 5: case 6: {
       le_track* t = &p->a->tracks[ch];
       const int starts = le_effective_state(t) == LE_TRACK_EMPTY;
-      /* A press that also ends the first loop is left out: what its take does
-       * not fill plays on from the take erased before it (SEG-307), and b may
-       * have given that one's buffer back. */
-      if (starts && mem_first_loop_records(p, ch)) break;
       /* While a press that can have emptied the track is still on its way, a
        * new take is taken or not by which buffer happens to be free: the app
        * asks again when it is not. */

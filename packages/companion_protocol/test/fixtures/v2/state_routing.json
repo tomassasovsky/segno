@@ -1,0 +1,30 @@
+{
+  "key": "routing",
+  "value": {
+    "outputs": [
+      {
+        "id": 0,
+        "name": "Front",
+        "jacks": "Outputs 1–2"
+      },
+      {
+        "id": 1,
+        "name": "Output 3",
+        "jacks": "Output 3"
+      }
+    ],
+    "plays": {
+      "input:32": [],
+      "track:0": [
+        0,
+        1
+      ],
+      "backing": [
+        0
+      ],
+      "click": [
+        1
+      ]
+    }
+  }
+}

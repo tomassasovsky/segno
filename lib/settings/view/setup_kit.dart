@@ -4,7 +4,9 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/common/explain.dart';
+import 'package:segno/common/focus_ring.dart';
 import 'package:segno/common/svg_path.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -327,10 +329,10 @@ class _LeadingButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
-      child: GestureDetector(
+      child: SetupFocusable(
         key: const Key('setup_leading'),
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
+        ringGap: FocusRing.inside,
+        onActivate: onTap,
         child: SizedBox.square(
           dimension: 64,
           child: Center(
@@ -349,8 +351,7 @@ class _LeadingButton extends StatelessWidget {
 }
 
 /// One focus stop on a Setup page: the encoder lands here and Enter or
-/// Space activates it. It draws nothing of its own; the [SetupBlock] around
-/// it shows the focus.
+/// Space activates it. While the encoder is on it, a [FocusRing] marks it.
 ///
 /// A finger on it dims its content to 40 % at once, as an iOS button does,
 /// and the content eases back over [pressRelease] when the finger lifts or
@@ -362,16 +363,28 @@ class SetupFocusable extends StatefulWidget {
     required this.onActivate,
     this.autofocus = false,
     this.focusNode,
+    this.radius = 12,
+    this.ringGap = const EdgeInsets.all(4),
     super.key,
   });
 
   /// The node the encoder lands on, when the page moves focus itself.
   final FocusNode? focusNode;
 
+  /// The control's corner radius, which the ring follows.
+  final double radius;
+
+  /// The space between the control and the ring.
+  final EdgeInsets ringGap;
+
+  /// The ring's gap for a row of words, which has no edge of its own.
+  static const EdgeInsets rowGap = EdgeInsets.symmetric(horizontal: 9);
+
   /// The control.
   final Widget child;
 
-  /// What Enter, Space or a tap does; null leaves the stop out of focus.
+  /// What the encoder's press, Enter, Space or a tap does; null leaves the
+  /// stop out of focus.
   final VoidCallback? onActivate;
 
   /// Whether this stop takes focus when its page opens.
@@ -412,40 +425,55 @@ class _SetupFocusableState extends State<SetupFocusable>
   @override
   Widget build(BuildContext context) {
     final activate = widget.onActivate;
-    return Focus(
-      focusNode: widget.focusNode,
-      canRequestFocus: activate != null,
-      skipTraversal: activate == null,
-      autofocus: widget.autofocus,
-      onKeyEvent: (_, event) {
-        if (activate == null || event is! KeyDownEvent) {
-          return KeyEventResult.ignored;
-        }
-        if (event.logicalKey == LogicalKeyboardKey.enter ||
-            event.logicalKey == LogicalKeyboardKey.numpadEnter ||
-            event.logicalKey == LogicalKeyboardKey.space) {
-          activate();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
+    return Actions(
+      actions: {
+        // The encoder's press.
+        if (activate != null)
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              activate();
+              return null;
+            },
+          ),
       },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: activate == null ? null : (_) => _down(),
-        onTapUp: activate == null ? null : (_) => _up(),
-        onTapCancel: activate == null ? null : _up,
-        onTap: activate,
-        child: FadeTransition(opacity: _opacity, child: widget.child),
+      child: Focus(
+        focusNode: widget.focusNode,
+        canRequestFocus: activate != null,
+        skipTraversal: activate == null,
+        autofocus: widget.autofocus,
+        onKeyEvent: (_, event) {
+          if (activate == null ||
+              event is KeyUpEvent ||
+              (event.logicalKey != LogicalKeyboardKey.enter &&
+                  event.logicalKey != LogicalKeyboardKey.numpadEnter &&
+                  event.logicalKey != LogicalKeyboardKey.space)) {
+            return KeyEventResult.ignored;
+          }
+          // A held key activates once. Its repeats stop here, or the app's
+          // shortcuts would send them on as presses.
+          if (event is KeyDownEvent) activate();
+          return KeyEventResult.handled;
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: activate == null ? null : (_) => _down(),
+          onTapUp: activate == null ? null : (_) => _up(),
+          onTapCancel: activate == null ? null : _up,
+          onTap: activate,
+          child: FocusRing(
+            radius: widget.radius,
+            gap: widget.ringGap,
+            child: FadeTransition(opacity: _opacity, child: widget.child),
+          ),
+        ),
       ),
     );
   }
 }
 
 /// A Setup block: the rounded card every setting sits in, its title (and
-/// help) at the top, then [children] a [gap] apart. While a control inside
-/// it has the encoder's focus its edge turns sky, with a ring outside, as the
-/// boards draw the focused block.
-class SetupBlock extends StatefulWidget {
+/// help) at the top, then [children] a [gap] apart.
+class SetupBlock extends StatelessWidget {
   /// Creates a [SetupBlock].
   const new({
     required this.title,
@@ -481,78 +509,63 @@ class SetupBlock extends StatefulWidget {
   final double gap;
 
   @override
-  State<SetupBlock> createState() => _SetupBlockState();
-}
-
-class _SetupBlockState extends State<SetupBlock> {
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
-    final help = widget.help;
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onFocusChange: (focused) => setState(() => _focused = focused),
-      child: Explained(
-        title: widget.title,
-        text: widget.explain,
-        child: SetupCard(
-          focused: _focused,
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ExplainMark(
-                          title: Text(
-                            widget.title,
-                            style: SetupText.blockTitle(context),
-                          ),
+    final help = this.help;
+    return Explained(
+      title: title,
+      text: explain,
+      child: SetupCard(
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ExplainMark(
+                        title: Text(
+                          title,
+                          style: SetupText.blockTitle(context),
                         ),
-                        if (help != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            help,
-                            style: SetupText.help(context)
-                                .copyWith(color: widget.helpColor),
-                          ),
-                        ],
+                      ),
+                      if (help != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          help,
+                          style: SetupText.help(context)
+                              .copyWith(color: helpColor),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                  if (widget.headRight case final right?) ...[
-                    const SizedBox(width: 12),
-                    right,
-                  ],
+                ),
+                if (headRight case final right?) ...[
+                  const SizedBox(width: 12),
+                  right,
                 ],
-              ),
-              for (final child in widget.children) ...[
-                if (child is! Spacer && child is! Expanded)
-                  SizedBox(height: widget.gap),
-                child,
               ],
+            ),
+            for (final child in children) ...[
+              if (child is! Spacer && child is! Expanded) SizedBox(height: gap),
+              child,
             ],
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// The card a [SetupBlock] draws: radius 18 on the block ground, a 2 px
-/// edge, or the 3 px sky edge with its ring while [focused].
+/// The card a [SetupBlock] draws: radius 18 on the block ground, with a 2 px
+/// edge.
 class SetupCard extends StatelessWidget {
   /// Creates a [SetupCard].
   const new({
     required this.child,
-    required this.focused,
     this.padding = EdgeInsets.zero,
     this.ground,
     this.edge,
@@ -562,33 +575,23 @@ class SetupCard extends StatelessWidget {
   /// The card's content.
   final Widget child;
 
-  /// Whether the encoder's focus is inside.
-  final bool focused;
-
   /// The content's inset inside the edge.
   final EdgeInsets padding;
 
   /// A gradient ground instead of the block ground.
   final Gradient? ground;
 
-  /// The edge colour when not focused, or null for the usual one.
+  /// The edge colour, or null for the usual one.
   final Color? edge;
 
   @override
-  Widget build(BuildContext context) => AnimatedContainer(
-    duration: const Duration(milliseconds: 120),
-    curve: Curves.easeOut,
+  Widget build(BuildContext context) => Container(
     padding: padding,
     decoration: BoxDecoration(
       color: ground == null ? context.setupPalette.block : null,
       gradient: ground,
       borderRadius: BorderRadius.circular(18),
-      border: focused
-          ? Border.all(color: context.setupPalette.focus, width: 3)
-          : Border.all(color: edge ?? context.setupPalette.rule, width: 2),
-      boxShadow: focused
-          ? [BoxShadow(color: context.setupPalette.focusRing, spreadRadius: 3)]
-          : null,
+      border: Border.all(color: edge ?? context.setupPalette.rule, width: 2),
     ),
     child: child,
   );
@@ -671,6 +674,7 @@ class SetupOption extends StatelessWidget {
       excludeSemantics: true,
       child: SetupFocusable(
         autofocus: autofocus,
+        radius: 14,
         onActivate: onTap,
         child: Opacity(
           opacity: onTap == null && (dimChosen || !selected) ? 0.4 : 1,
@@ -1273,6 +1277,7 @@ class SetupLinkRow extends StatelessWidget {
         label: [label, ?value, ?sub].join(', '),
         excludeSemantics: true,
         child: SetupFocusable(
+          ringGap: SetupFocusable.rowGap,
           onActivate: onTap,
           child: Container(
             // The board's min-height is the content's; the rule adds to it.
@@ -1446,7 +1451,11 @@ class SetupFactRow extends StatelessWidget {
       button: true,
       label: [label, ?value, ?sub].join(', '),
       excludeSemantics: true,
-      child: SetupFocusable(onActivate: onTap, child: row),
+      child: SetupFocusable(
+        ringGap: SetupFocusable.rowGap,
+        onActivate: onTap,
+        child: row,
+      ),
     );
   }
 }
@@ -1508,6 +1517,7 @@ class SetupPickRow extends StatelessWidget {
       excludeSemantics: true,
       child: SetupFocusable(
         autofocus: autofocus,
+        radius: 14,
         onActivate: onTap,
         child: Opacity(
           opacity: onTap == null ? 0.4 : 1,
@@ -1601,7 +1611,9 @@ class SetupTag extends StatelessWidget {
 /// A Setup slider: a 56 high track filled to [value] with a white line at
 /// the edge, the value's words beside it, and the ends' names under it.
 ///
-/// Drag or tap sets it; the encoder's left and right step it by [step].
+/// Drag or tap sets it, and the arrow keys step it by [step]. The encoder's
+/// press takes hold of it: turns step it until another press, or the focus
+/// leaving, ends the change there.
 /// A drag that never ends, because the gesture was cancelled or the slider
 /// went away under the finger, tells [onChangeCancel] instead of
 /// [onChangeEnd], so a caller can drop the value it was previewing.
@@ -1688,12 +1700,65 @@ class _SetupSliderState extends State<SetupSlider> {
   /// in pixels.
   ({double at, double width}) _dragStart = (at: 0, width: 1);
 
+  /// Where the encoder has it, from the press that took hold of it to the one
+  /// that lets go; null while it does not hold it. Turns can come faster than
+  /// the new [SetupSlider.value] does.
+  double? _held;
+
+  /// Whether a turn moved it since the encoder took hold.
+  bool _turned = false;
+
+  bool get _enabled => widget.onChanged != null || widget.onDragBy != null;
+
+  void _onPress() {
+    if (_held != null) return _letGo();
+    if (_enabled) _held = widget.value;
+  }
+
+  void _onTurn(int delta) {
+    final held = _held;
+    if (held == null || !_enabled) return;
+    if (widget.onStep case final onStep?) {
+      for (var step = 0; step < delta.abs(); step++) {
+        onStep(delta.sign);
+      }
+      return;
+    }
+    _turned = true;
+    final to = (held + delta * widget.step).clamp(0.0, 1.0);
+    _held = to;
+    widget.onChanged?.call(to);
+  }
+
+  /// Ends the encoder's change where it is.
+  void _letGo() {
+    final held = _held;
+    final turned = _turned;
+    _drop();
+    if (held == null || !turned) return;
+    // Turned off under the hand otherwise.
+    _enabled ? widget.onChangeEnd?.call(held) : widget.onChangeCancel?.call();
+  }
+
+  /// The finger, the keyboard or something else sets it now.
+  void _drop() {
+    _held = null;
+    _turned = false;
+  }
+
+  @override
+  void didUpdateWidget(SetupSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Set elsewhere before the first turn: the turns start from there.
+    if (_held != null && !_turned) _held = widget.value;
+  }
+
   @override
   void dispose() {
     final cancel = widget.onChangeCancel;
     // Told after the frame, since the tree is being taken down now and the
     // caller may change state others are listening to.
-    if (_dragging && cancel != null) scheduleMicrotask(cancel);
+    if ((_dragging || _turned) && cancel != null) scheduleMicrotask(cancel);
     super.dispose();
   }
 
@@ -1705,14 +1770,19 @@ class _SetupSliderState extends State<SetupSlider> {
     final labelOf = widget.labelOf;
     final onChanged = widget.onChanged;
     final onDragBy = widget.onDragBy;
-    final enabled = onChanged != null || onDragBy != null;
+    final enabled = _enabled;
     // A readout ends no change either.
     final onChangeEnd = enabled ? widget.onChangeEnd : null;
-    void set(double to) => onChanged?.call(to.clamp(0, 1));
+    void set(double to) {
+      _drop();
+      onChanged?.call(to.clamp(0, 1));
+    }
+
     final low = widget.low;
     final high = widget.high;
     final stepped = enabled ? labelOf : null;
     void step(int by) {
+      _drop();
       final onStep = widget.onStep;
       if (onStep != null) {
         if (enabled) onStep(by);
@@ -1762,71 +1832,98 @@ class _SetupSliderState extends State<SetupSlider> {
           Row(
             children: [
               Expanded(
-                child: Focus(
-                  canRequestFocus: enabled,
-                  skipTraversal: !enabled,
-                  onKeyEvent: (_, event) {
-                    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-                      return KeyEventResult.ignored;
-                    }
-                    if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                      step(-1);
-                      return KeyEventResult.handled;
-                    }
-                    if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                      step(1);
-                      return KeyEventResult.handled;
-                    }
-                    return KeyEventResult.ignored;
+                child: Actions(
+                  actions: {
+                    ActivateIntent: CallbackAction<ActivateIntent>(
+                      onInvoke: (_) {
+                        _onPress();
+                        return null;
+                      },
+                    ),
+                    EncoderTurnIntent: EncoderDraftAction(
+                      isDrafting: () => _held != null,
+                      onTurn: _onTurn,
+                    ),
                   },
-                  // Measured at the gesture, not in a LayoutBuilder, so a
-                  // block can size itself to the slider's intrinsic height.
-                  child: Builder(
-                    builder: (context) {
-                      double at(Offset local) => local.dx / context.size!.width;
-                      return GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onDoubleTap: enabled ? onDoubleTap : null,
-                        onTapUp: onDragBy == null
-                            ? (details) {
-                                set(at(details.localPosition));
-                                onChangeEnd?.call(
-                                  at(details.localPosition).clamp(0, 1),
-                                );
-                              }
-                            : null,
-                        onHorizontalDragStart: (details) {
-                          _dragging = true;
-                          _dragStart = (
-                            at: details.localPosition.dx,
-                            width: context.size!.width,
-                          );
-                          if (onDragBy == null) {
-                            set(at(details.localPosition));
-                          }
-                        },
-                        onHorizontalDragUpdate: (details) => onDragBy == null
-                            ? set(at(details.localPosition))
-                            : onDragBy(
-                                (details.localPosition.dx - _dragStart.at) /
-                                    _dragStart.width,
-                              ),
-                        onHorizontalDragEnd: (_) {
-                          _dragging = false;
-                          if (!enabled) {
-                            // Turned off under the finger.
-                            widget.onChangeCancel?.call();
-                          } else {
-                            onChangeEnd?.call(widget.value.clamp(0, 1));
-                          }
-                        },
-                        onHorizontalDragCancel: () {
-                          _dragging = false;
-                          widget.onChangeCancel?.call();
-                        },
-                        child: SetupSliderTrack(value: value),
-                      );
+                  child: Focus(
+                    canRequestFocus: enabled,
+                    skipTraversal: !enabled,
+                    onFocusChange: (focused) {
+                      if (!focused) _letGo();
                     },
+                    onKeyEvent: (_, event) {
+                      if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                        return KeyEventResult.ignored;
+                      }
+                      if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                        step(-1);
+                        return KeyEventResult.handled;
+                      }
+                      if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                        step(1);
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    // Measured at the gesture, not in a LayoutBuilder, so a
+                    // block can size itself to the slider's intrinsic height.
+                    child: Builder(
+                      builder: (context) {
+                        double at(Offset local) =>
+                            local.dx / context.size!.width;
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onDoubleTap: !enabled || onDoubleTap == null
+                              ? null
+                              : () {
+                                  _drop();
+                                  onDoubleTap();
+                                },
+                          onTapUp: onDragBy == null
+                              ? (details) {
+                                  set(at(details.localPosition));
+                                  onChangeEnd?.call(
+                                    at(details.localPosition).clamp(0, 1),
+                                  );
+                                }
+                              : null,
+                          onHorizontalDragStart: (details) {
+                            _drop();
+                            _dragging = true;
+                            _dragStart = (
+                              at: details.localPosition.dx,
+                              width: context.size!.width,
+                            );
+                            if (onDragBy == null) {
+                              set(at(details.localPosition));
+                            }
+                          },
+                          onHorizontalDragUpdate: (details) => onDragBy == null
+                              ? set(at(details.localPosition))
+                              : onDragBy(
+                                  (details.localPosition.dx - _dragStart.at) /
+                                      _dragStart.width,
+                                ),
+                          onHorizontalDragEnd: (_) {
+                            _dragging = false;
+                            if (!enabled) {
+                              // Turned off under the finger.
+                              widget.onChangeCancel?.call();
+                            } else {
+                              onChangeEnd?.call(widget.value.clamp(0, 1));
+                            }
+                          },
+                          onHorizontalDragCancel: () {
+                            _drop();
+                            _dragging = false;
+                            widget.onChangeCancel?.call();
+                          },
+                          child: FocusRing(
+                            child: SetupSliderTrack(value: value),
+                          ),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -1945,6 +2042,7 @@ class SetupSwitch extends StatelessWidget {
       excludeSemantics: true,
       child: SetupFocusable(
         autofocus: autofocus,
+        radius: 26,
         onActivate: onChanged == null ? null : () => onChanged(!on),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),

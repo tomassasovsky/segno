@@ -352,6 +352,16 @@ class DecodedAudio {
   }
 }
 
+/// A decode or a stretch stopped because its caller asked; nothing is left of
+/// it.
+class AudioLoadCancelled implements Exception {
+  /// Creates the exception.
+  const new();
+
+  @override
+  String toString() => 'AudioLoadCancelled';
+}
+
 /// The app's one reader of audio samples (#1200 Part 2): WAV (16/24/32-bit
 /// PCM or 32-bit float) and MP3 (MPEG Layer III), mono or stereo, 8 to
 /// 192 kHz, converted to the engine rate.
@@ -371,14 +381,45 @@ abstract interface class AudioDecoder {
   /// frames) and keeps at most [maxFrames] output frames, setting
   /// [AudioFileInfo.truncated] when the file goes on: a preview, or a
   /// recording part.
+  ///
+  /// [onProgress] hears the share done, 0 to 1, now and then. Once [cancelled]
+  /// says so the decode stops, and throws an [AudioLoadCancelled].
   Future<DecodedAudio> decode(
     String path, {
     required int sampleRate,
     int startFrame = 0,
     int maxFrames = 0,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
+  });
+
+  /// [audio] stretched to exactly [frames] frames, its pitch unchanged: what
+  /// an import does to fit a file to the loop's tempo. Both belong to the
+  /// caller, and [audio] must stay owned until this completes. [cancelled] and
+  /// [onProgress] are as for [decode].
+  ///
+  /// Throws [EngineResult.invalid] for audio that is no longer owned and for
+  /// a length of zero or over 16 times away, and [EngineResult.capacity] when
+  /// there is too little memory.
+  Future<DecodedAudio> adapt(
+    DecodedAudio audio, {
+    required int frames,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
   });
 
   /// Decodes all of [path] in small chunks, keeping no samples, to prove it
   /// plays and to measure it: what an import runs before it keeps a file.
-  Future<AudioProbe> probe(String path, {int buckets = 512});
+  /// [cancelled] is as for [decode].
+  Future<AudioProbe> probe(
+    String path, {
+    int buckets = 512,
+    bool Function()? cancelled,
+  });
+
+  /// How long [path] is, for a list of files: from the header of a WAV, and
+  /// by reading an MP3 through, as an MP3 states no length. The same refusals
+  /// as [probe], except that damage past the header is not seen. [cancelled] is
+  /// as for [decode].
+  Future<AudioFileInfo> measure(String path, {bool Function()? cancelled});
 }

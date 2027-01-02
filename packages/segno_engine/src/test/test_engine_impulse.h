@@ -113,6 +113,8 @@ static void test_impulse_solo_and_mute(void) {
   const double z0[LE_PAD_SAMPLE_SETTINGS] = {0.0, 0.0, (double)IMP_FRAMES};
   CHECK(le_pad_samples_add(&g_imp.samples, z0, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
   CHECK(le_pad_samples_add(&g_imp.samples, z, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
+  /* in a mapping of its own, which the system has back once it is freed */
+  CHECK(le_rt_size(g_imp.samples.building->samples[0].samples) >= IMP_FRAMES * sizeof(float));
   CHECK(le_pad_samples_commit(&g_imp.samples) == 0);
   imp_set(&g_imp, LE_IMP_PAD_INDEX(2, LE_IMP_SOLO), 1.0f);
   CHECK(le_impulse_note_on(&g_imp, 1, 60, 100, 1) == 0);
@@ -415,7 +417,44 @@ static void test_engine_impulse_slot_matches_offline(void) {
   le_pad_samples_free(&g_imp.samples);
 }
 
+/* Pads of one file share its samples (SEG-333), also once the pad they were
+ * copied for plays another. */
+static void test_pads_share_a_sample(void) {
+  printf("test_pads_share_a_sample\n");
+  imp_fixture();
+  static le_pad_samples d;
+  double z[LE_PAD_SAMPLE_SETTINGS] = {2.0, 100.0, 500.0};
+  CHECK(le_pad_samples_share(&d, z, 2, NULL, 0) == -1);
+  CHECK(le_pad_samples_begin(&d) == 0);
+  CHECK(le_pad_samples_share(&d, z, 2, NULL, 0) == -1);
+  CHECK(le_pad_samples_add(&d, z, g_imp_i, NULL, IMP_FRAMES, 2, 44100, kImpMarkers, 3) == 0);
+  for (int pad = 3; pad < 5; ++pad) {
+    z[LE_PAD_SAMPLE_PAD] = pad;
+    CHECK(le_pad_samples_share(&d, z, pad - 1, kImpMarkers, 2) == 0);
+  }
+  /* the pad's own sample again, then another for it */
+  z[LE_PAD_SAMPLE_PAD] = 2.0;
+  CHECK(le_pad_samples_share(&d, z, 2, kImpMarkers, 1) == 0);
+  CHECK(d.building->samples[0].marker_count == 1);
+  CHECK(d.building->samples[0].samples == d.building->samples[1].samples);
+  CHECK(le_pad_samples_add(&d, z, NULL, g_imp_f, IMP_FRAMES, 1, 44100, NULL, 0) == 0);
+  CHECK(le_pad_samples_commit(&d) == 0);
+  CHECK(le_pad_samples_take(&d, 0) == 1);
+  CHECK(d.live->count == 3);
+  const le_pad_sample* three = le_pad_samples_of(&d, 3);
+  const le_pad_sample* four = le_pad_samples_of(&d, 4);
+  CHECK(three != NULL && four != NULL && three->samples == four->samples);
+  CHECK(four != NULL && four->marker_count == 2 && four->markers[1] == kImpMarkers[1]);
+  for (int32_t f = 0; four != NULL && f < IMP_FRAMES; ++f) {
+    if (four->i16[1][f] == g_imp_i[2 * f + 1]) continue;
+    CHECK(!"the shared sample is as it was given");
+    break;
+  }
+  le_pad_samples_free(&d);
+}
+
 static void run_impulse_tests(void) {
+  test_pads_share_a_sample();
   test_impulse_plays_the_sample();
   test_impulse_keys();
   test_impulse_solo_and_mute();

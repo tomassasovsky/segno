@@ -117,6 +117,77 @@ void main() {
       audio.dispose();
     });
 
+    test('adapts to an exact length off the calling isolate', () async {
+      var runs = 0;
+      final decoder = NativeAudioDecoder(
+        runner: <R>(R Function() work) {
+          runs++;
+          return Isolate.run(work);
+        },
+      );
+      final source = await decoder.decode(
+        writeWav('adapt.wav', 48000),
+        sampleRate: 48000,
+      );
+
+      final adapted = await decoder.adapt(source, frames: 40001);
+
+      expect(runs, 2);
+      expect(adapted.frames, 40001);
+      expect(adapted.sampleRate, 48000);
+      expect(adapted.copySamples(), hasLength(80002));
+      expect(source.isOwned, isTrue);
+      expect(source.copySamples()[0], left(0));
+      adapted.dispose();
+      await expectLater(
+        decoder.adapt(source, frames: 0),
+        throwsA(
+          isA<EngineException>().having(
+            (e) => e.result,
+            'result',
+            EngineResult.invalid,
+          ),
+        ),
+      );
+      source.dispose();
+      await expectLater(
+        decoder.adapt(source, frames: 100),
+        throwsA(isA<EngineException>()),
+      );
+    });
+
+    test('says how far a load is, and stops it when asked', () async {
+      // Sixty seconds, so that the load outlives a few looks at it.
+      final path = writeWav('long.wav', 60 * 44100, rate: 44100);
+      final decoder = NativeAudioDecoder(poll: const Duration(milliseconds: 1));
+      final heard = <double>[];
+
+      final audio = await decoder.decode(
+        path,
+        sampleRate: 48000,
+        onProgress: heard.add,
+      );
+
+      expect(heard.last, greaterThan(0));
+      expect(heard, orderedEquals([...heard]..sort()));
+      await expectLater(
+        decoder.decode(path, sampleRate: 48000, cancelled: () => true),
+        throwsA(isA<AudioLoadCancelled>()),
+      );
+      var at = 0.0;
+      await expectLater(
+        decoder.adapt(
+          audio,
+          frames: audio.frames + 48000,
+          cancelled: () => at > 0,
+          onProgress: (fraction) => at = fraction,
+        ),
+        throwsA(isA<AudioLoadCancelled>()),
+      );
+      expect(audio.isOwned, isTrue);
+      audio.dispose();
+    });
+
     test('probes without keeping samples', () async {
       final probe = await NativeAudioDecoder().probe(
         writeWav('d.wav', 1000),
@@ -124,6 +195,25 @@ void main() {
       );
       expect(probe.info.sourceFrames, 1000);
       expect(probe.peaks, [left(499), left(999)]);
+    });
+
+    test('measures a file without decoding it', () async {
+      final info = await NativeAudioDecoder().measure(writeWav('m.wav', 1000));
+      expect(info.sourceFrames, 1000);
+      await expectLater(
+        NativeAudioDecoder().measure('${dir.path}/absent.wav'),
+        throwsA(isA<EngineException>()),
+      );
+    });
+
+    test('a cancelled probe throws $AudioLoadCancelled', () async {
+      await expectLater(
+        NativeAudioDecoder().probe(
+          writeWav('c.wav', 1000),
+          cancelled: () => true,
+        ),
+        throwsA(isA<AudioLoadCancelled>()),
+      );
     });
 
     test('refusals throw their reason', () async {

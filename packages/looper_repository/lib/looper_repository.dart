@@ -15,6 +15,8 @@ export 'package:audio_values/audio_values.dart'
         MonitorThrough,
         PitchMode,
         RecordTiming,
+        RecordedAudio,
+        RecordedSamples,
         SpeedFactor,
         TempoSource,
         TrackHistory,
@@ -106,6 +108,7 @@ export 'src/models/track_effect.dart'
         fxPreCount,
         partitionByPlacement,
         trackEffectsSnapshot;
+export 'src/models/track_import.dart';
 export 'src/models/transport_state.dart';
 export 'src/models/tuner_reading.dart';
 // Plugin discovery: the async scan driver + its cache. PluginDescriptor itself

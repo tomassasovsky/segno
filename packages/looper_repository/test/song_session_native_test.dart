@@ -49,7 +49,7 @@ void main() {
   SessionRigLane lane(int index, Float32List pcm, {bool muted = false}) =>
       SessionRigLane(
         lane: index,
-        layers: [pcm],
+        layers: [RecordedSamples(pcm)],
         volume: 1,
         muted: muted,
         outputMask: 1,
@@ -79,6 +79,49 @@ void main() {
       ),
     ],
   );
+
+  test('a session opens over one that had more lanes on its track '
+      '(SEG-288)', () async {
+    await repository.applySession(rig(LooperMode.free));
+    expect(engine.snapshot().tracks[0].lanes, hasLength(2));
+
+    // Longer, and with more Undo steps, than what the second lane held.
+    final layers = [
+      for (final level in [.1, .2, .3]) take(900, level),
+    ];
+    await repository.applySession(
+      SessionRig(
+        looperMode: LooperMode.free,
+        primaryTrack: 0,
+        tracks: [
+          SessionRigTrack(
+            fadeAmount: 1,
+            reversed: false,
+            channel: 0,
+            lanes: [
+              SessionRigLane(
+                lane: 0,
+                layers: [for (final pcm in layers) RecordedSamples(pcm)],
+                volume: 1,
+                muted: false,
+                outputMask: 1,
+                inputChannel: 0,
+                history: const TrackHistory([
+                  HistoryEntry(HistoryKind.layer),
+                  HistoryEntry(HistoryKind.layer),
+                ], undoCount: 2),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    final track = engine.snapshot().tracks[0];
+    expect(track.lanes, hasLength(1));
+    expect((track.lengthFrames, track.undoDepth), (900, 2));
+    expect([for (var o = 0; o < 3; o++) engine.exportLayer(0, 0, o)], layers);
+  });
 
   test('a Song session that kept a recorded tempo pair from before a mode '
       'switch opens on its own clocks, not on that pair', () async {

@@ -79,6 +79,33 @@ typedef struct take_case {
                   * the take is on the second, 2: on the first again */
 } take_case;
 
+/* What the loops of [e] take when a session brings them back. */
+static int64_t take_loops_opened(le_engine* e) {
+  int64_t bytes = 0;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    const int32_t len = load_i32(&t->lanes[0].a_len);
+    const int32_t live = load_i32(&t->lanes[0].a_live);
+    for (int32_t l = 0; len > 0 && l < le_lanes_active(t); ++l) {
+      bytes += le_engine_import_bytes(e, len, 0, len, 0);
+      if (le_slot_heard(e, c, l, live)) {
+        bytes += le_engine_import_bytes(e, len, 0, len, 1);
+      }
+    }
+  }
+  return bytes;
+}
+
+/* What a device could record it can open, also when something else has taken half
+ * of the reserve since (SEG-288). The sounds count as gone: they give way. */
+static void take_opens_again(le_engine* e) {
+  const int64_t budget = g_mem_budget;
+  g_mem_budget -= LE_MEM_RESERVE_BYTES / 2;
+  CHECK(take_loops_opened(e) > 0);
+  CHECK(take_loops_opened(e) <= le_engine_session_room(e, 1));
+  g_mem_budget = budget;
+}
+
 /* Runs [c] with room for [seconds] of one buffer. Returns how many frames the
  * take kept, 0 when it did not start. */
 static int32_t take_meets_the_end(const take_case* c, double seconds) {
@@ -221,6 +248,7 @@ static int32_t take_meets_the_end(const take_case* c, double seconds) {
     CHECK(le_engine_export_track(e, ch, after, len) == len);
     CHECK(memcmp(pcm, after, sizeof(float) * (size_t)len) == 0);
     kept = len;
+    take_opens_again(e);
   }
   if (base > 0) {
     CHECK(e->clock.position == clock % base);
@@ -407,10 +435,10 @@ static void test_take_keeps_its_memory_from_other_threads(void) {
   take_run(e, 0, 1024, -1);
   const int64_t claimed = le_take_claimed(e);
   CHECK(claimed >= (int64_t)20 * TAKE_RATE * 4);
-  CHECK(!le_mem_wait(over - claimed / 2));
-  CHECK(le_mem_wait(over / 2));
+  CHECK(!le_mem_wait(over - claimed / 2, 0));
+  CHECK(le_mem_wait(over / 2, 0));
   le_engine_destroy(e);
-  CHECK(le_mem_wait(over)); /* nothing is promised any more */
+  CHECK(le_mem_wait(over, 0)); /* nothing is promised any more */
   le_test_mem_available_hook = test_mem_unknown;
 }
 

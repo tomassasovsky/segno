@@ -1,3 +1,5 @@
+import 'package:audio_values/audio_values.dart'
+    show mixerGainAt, mixerTravelFor;
 import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,7 +10,6 @@ import 'package:segno/control/binding/control_availability.dart';
 import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/expression_catalogue.dart';
-import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/binding/owned_value_control.dart';
 import 'package:segno/control/view/control_value_readout.dart';
 import 'package:segno/l10n/l10n.dart';

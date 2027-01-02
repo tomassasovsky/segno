@@ -254,6 +254,7 @@ class PerformanceRecorderCubit({
       // permanently-disabled record button must not be the second casualty.
       _clearRecoveringWhenRenderSettles(_performance.unrecoveredTakes.length);
       _salvaging = false;
+      _performance.makeListeningCopies();
       unawaited(_recoverDriveTakes());
     }
   }
@@ -373,8 +374,8 @@ class PerformanceRecorderCubit({
   }
 
   /// Clears the [PerformanceRecorderIdle.recovering] flag this cubit's
-  /// [load] set — but only once [PerformanceRepository.renderProgress]
-  /// actually reads done. A timed-out salvage render outlives
+  /// [load] set — but only once no render keeps
+  /// [PerformanceRepository.armBusy] busy. A timed-out salvage render outlives
   /// `runBootRecovery` and keeps holding [PerformanceRepository.arm]'s
   /// render gate, so clearing the flag on return would make the button read
   /// ready while every press is refused. While the render is still live
@@ -399,7 +400,7 @@ class PerformanceRecorderCubit({
       }
       return;
     }
-    if (_performance.renderProgress.done) {
+    if (_performance.armBusy != PerformanceArmBusy.rendering) {
       _emit(settled);
       return;
     }
@@ -409,7 +410,7 @@ class PerformanceRecorderCubit({
         timer.cancel();
         return;
       }
-      if (!_performance.renderProgress.done) return;
+      if (_performance.armBusy == PerformanceArmBusy.rendering) return;
       timer.cancel();
       _emit(settled);
     });

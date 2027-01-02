@@ -286,6 +286,54 @@ static void test_perf_render_cancel_leaves_no_partial_stem(void) {
   render_memory_clean(dir);
 }
 
+static _Atomic int render_stop_asked = 0;
+
+/* No memory is free, and the first loop's question takes a second. */
+static int64_t render_stop_available(void) {
+  if (atomic_fetch_add(&render_stop_asked, 1) == 0) test_sleep_ms(1000);
+  return 0;
+}
+
+/* SEG-288: a take that is armed cancels the later try of an owed render, on
+ * the thread that draws the screen. It waits for the loop being loaded, or
+ * the stem being sealed, and for no other. */
+static void test_perf_render_cancel_ends_loading_and_sealing(void) {
+  printf("test_perf_render_cancel_ends_loading_and_sealing\n");
+  const char* dir = render_memory_fixture("memory-cancel-ends", 48000);
+  le_engine* e = le_engine_create();
+  atomic_store(&render_stop_asked, 0);
+  le_test_mem_available_hook = render_stop_available;
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  for (int i = 0; i < 60000 && atomic_load(&render_stop_asked) == 0; ++i) {
+    test_sleep_ms(1);
+  }
+  CHECK(le_perf_render_cancel(e) == LE_OK);
+  le_test_mem_available_hook = NULL;
+  CHECK(atomic_load(&render_stop_asked) == 1);
+  CHECK(!render_memory_exists(dir, "stems/stems.json"));
+
+  le_perf_render_hold_for_test(2);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  for (int i = 0; i < 60000 && !le_perf_render_held_for_test(); ++i) {
+    test_sleep_ms(1);
+  }
+  CHECK(le_perf_render_held_for_test());
+  CHECK(le_perf_render_cancel(e) == LE_OK);
+  le_perf_render_hold_for_test(0);
+  CHECK(!render_memory_exists(dir, "stems/dry/track0-lane0.wav"));
+  CHECK(!render_memory_exists(dir, "stems/dry/track0-lane0.wav.part"));
+  CHECK(!render_memory_exists(dir, "stems/wet/master.wav"));
+  CHECK(!render_memory_exists(dir, "stems/stems.json"));
+
+  /* The next one is whole. */
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 60000);
+  render_memory_check_stems(dir, 48000);
+  CHECK(render_memory_exists(dir, "stems/stems.json"));
+  le_engine_destroy(e);
+  render_memory_clean(dir);
+}
+
 /* A device reconfigure while a render runs (the console's audio warm-up
  * switches the device seconds after start, while boot recovery renders)
  * returns at once and the render goes on to whole stems. It used to cancel
@@ -319,32 +367,232 @@ static void test_perf_render_runs_through_reconfigure(void) {
   render_memory_clean(dir);
 }
 
-/* A re-render leaves only its own stems: one it could not write takes the
- * earlier render's away, so a bundle never mixes two renders' stems. */
-static void test_perf_render_rerender_leaves_only_its_own_stems(void) {
-  printf("test_perf_render_rerender_leaves_only_its_own_stems\n");
-  enum { FRAMES = 200000 };
-  const char* dir = render_memory_fixture("memory-rerender", FRAMES);
-  le_engine* e = le_engine_create();
-  CHECK(le_perf_render_begin(e, dir) == LE_OK);
-  test_wait_for_render(e, 60000);
-  render_memory_check_stems(dir, FRAMES);
+/* Writes 0.9 into channel 0 at the last of [frames] of the stem at [rel], to
+ * see whether a later render writes the stem again. */
+static void render_memory_mark(const char* dir, const char* rel,
+                               uint64_t frames, int channels) {
+  char path[760];
+  snprintf(path, sizeof(path), "%s/%s", dir, rel);
+  const float mark = 0.9f;
+  FILE* f = fopen(path, "r+b");
+  CHECK(f != NULL);
+  if (f == NULL) return;
+  CHECK(fseek(f, (long)(44 + (frames - 1) * sizeof(float) * (uint64_t)channels),
+              SEEK_SET) == 0);
+  CHECK(fwrite(&mark, sizeof(mark), 1, f) == 1);
+  CHECK(fclose(f) == 0);
+}
 
-  le_perf_render_force_dry_write_failure_for_test(0);
+static void render_memory_index(const char* dir, char* index, size_t size) {
+  char path[700];
+  snprintf(path, sizeof(path), "%s/stems/stems.json", dir);
+  index[read_file_for_test(path, index, size - 1)] = '\0';
+}
+
+/* Renders [dir] again with the writes of channel [failing]'s dry stem failing,
+ * as on a full drive (-1: none does). */
+static void render_memory_again(le_engine* e, const char* dir, int failing) {
+  le_perf_render_force_dry_write_failure_for_test(failing);
   CHECK(le_perf_render_begin(e, dir) == LE_OK);
   test_wait_for_render(e, 60000);
   le_perf_render_force_dry_write_failure_for_test(-1);
+}
 
-  CHECK(!render_memory_exists(dir, "stems/dry/track0-lane0.wav")); /* the old one */
-  float v = 0.0f;
-  CHECK(render_memory_stem(dir, "stems/wet/track0-lane0.wav", FRAMES - 1, 1, &v) ==
-        (int64_t)FRAMES);
-  CHECK(render_memory_stem(dir, "stems/dry/track1-lane0.wav", FRAMES - 1, 1, &v) ==
-        (int64_t)FRAMES);
-  /* The master is this render's: track 1 alone, track 0 failed. */
+/* A re-render that cannot write a stem leaves the earlier render's where it was
+ * (SEG-327), with the index and the master that go with it. */
+static void test_perf_render_rerender_keeps_what_it_cannot_write(void) {
+  printf("test_perf_render_rerender_keeps_what_it_cannot_write\n");
+  enum { FRAMES = 200000 };
+  const char* dir = render_memory_fixture("memory-rerender", FRAMES);
+  static char whole[2048], index[2048];
+  float v = 0.0f, master = 0.0f;
+  le_engine* e = le_engine_create();
+  /* The first render loses a stem: the index says so, and that another render
+   * may bring it. */
+  render_memory_again(e, dir, 0);
+  CHECK(!render_memory_exists(dir, "stems/dry/track0-lane0.wav"));
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strstr(index, "\"partial\":true}") != NULL);
+  /* The next one does. */
+  render_memory_again(e, dir, -1);
+  render_memory_check_stems(dir, FRAMES);
+  render_memory_index(dir, whole, sizeof(whole));
+  CHECK(strstr(whole, "partial") == NULL);
+  CHECK(render_memory_stem(dir, "stems/wet/master.wav", FRAMES - 1, 1,
+                           &master) == (int64_t)FRAMES);
+  /* One more, which loses it again, takes nothing away. */
+  render_memory_again(e, dir, 0);
+  render_memory_check_stems(dir, FRAMES);
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strcmp(index, whole) == 0);
   CHECK(render_memory_stem(dir, "stems/wet/master.wav", FRAMES - 1, 1, &v) ==
         (int64_t)FRAMES);
-  CHECK(fabsf(v - 0.25f) < 1e-6f);
+  CHECK(v == master);
+  /* An index that cannot be written leaves the earlier one. */
+  char part[700];
+  snprintf(part, sizeof(part), "%s/stems/stems.json.part", dir);
+  test_render_mkdir(part);
+  render_memory_again(e, dir, 0);
+  render_memory_check_stems(dir, FRAMES);
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strcmp(index, whole) == 0);
+  CHECK(rmdir(part) == 0);
+  /* A file that is no stem of the take is not taken for one. */
+  char stem[700];
+  snprintf(stem, sizeof(stem), "%s/stems/dry/track0-lane0.wav", dir);
+  const float other[4] = {0};
+  test_write_wav_mono(stem, other, 4, 48000);
+  render_memory_again(e, dir, 0);
+  CHECK(!render_memory_exists(dir, "stems/dry/track0-lane0.wav"));
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strstr(index, "\"partial\":true}") != NULL);
+  /* An older renderer's stem stays until this one can write its own. */
+  render_memory_again(e, dir, -1);
+  render_memory_index(dir, index, sizeof(index));
+  char* const renderer = strstr(index, "\"renderer\":1");
+  CHECK(renderer != NULL);
+  if (renderer != NULL) renderer[strlen("\"renderer\":")] = '0';
+  char path[700];
+  snprintf(path, sizeof(path), "%s/stems/stems.json", dir);
+  FILE* f = fopen(path, "wb");
+  CHECK(f != NULL);
+  if (f != NULL) {
+    fputs(index, f);
+    fclose(f);
+  }
+  render_memory_again(e, dir, 0);
+  render_memory_check_stems(dir, FRAMES);
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strstr(index, "\"renderer\":0,\"partial\":true}") != NULL);
+  render_memory_again(e, dir, -1);
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strcmp(index, whole) == 0);
   le_engine_destroy(e);
   render_memory_clean(dir);
+}
+
+/* Cancels a render of [dir] before it seals the files of its second lane. */
+static void render_memory_cut_sealing(le_engine* e, const char* dir) {
+  le_perf_render_hold_for_test(3);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  for (int i = 0; i < 60000 && !le_perf_render_held_for_test(); ++i) {
+    test_sleep_ms(1);
+  }
+  CHECK(le_perf_render_held_for_test());
+  CHECK(le_perf_render_cancel(e) == LE_OK);
+  le_perf_render_hold_for_test(0);
+}
+
+/* A render cancelled between two lanes' seals (SEG-288) leaves the first's
+ * files, whole, and the index as it was: none, or one that still says a stem
+ * is missing. A later render brings the rest, and the take is complete. */
+static void test_perf_render_cut_while_sealing_is_completed_later(void) {
+  printf("test_perf_render_cut_while_sealing_is_completed_later\n");
+  enum { FRAMES = 2 * RM_LOOP };
+  const char* dir = render_memory_fixture("memory-cut-sealing", FRAMES);
+  static char index[2048], before[2048];
+  float v = 0.0f;
+  le_engine* e = le_engine_create();
+  render_memory_cut_sealing(e, dir);
+  CHECK(render_memory_stem(dir, "stems/dry/track0-lane0.wav", FRAMES - 1, 1,
+                           &v) == (int64_t)FRAMES);
+  CHECK(!render_memory_exists(dir, "stems/dry/track1-lane0.wav"));
+  CHECK(!render_memory_exists(dir, "stems/dry/track1-lane0.wav.part"));
+  CHECK(!render_memory_exists(dir, "stems/wet/master.wav"));
+  CHECK(!render_memory_exists(dir, "stems/stems.json"));
+  render_memory_again(e, dir, -1);
+  render_memory_check_stems(dir, FRAMES);
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strstr(index, "track1-lane0.wav") != NULL);
+  CHECK(strstr(index, "partial") == NULL);
+
+  /* The same for a take that lost a stem to a full drive. */
+  char path[700];
+  snprintf(path, sizeof(path), "%s/stems/dry/track0-lane0.wav", dir);
+  CHECK(remove(path) == 0);
+  render_memory_again(e, dir, 0);
+  render_memory_index(dir, before, sizeof(before));
+  CHECK(strstr(before, "\"partial\":true}") != NULL);
+  render_memory_cut_sealing(e, dir);
+  CHECK(render_memory_exists(dir, "stems/dry/track0-lane0.wav"));
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strcmp(index, before) == 0);
+  render_memory_again(e, dir, -1);
+  render_memory_check_stems(dir, FRAMES);
+  render_memory_index(dir, index, sizeof(index));
+  CHECK(strstr(index, "partial") == NULL);
+  le_engine_destroy(e);
+  render_memory_clean(dir);
+}
+
+/* A render leaves a stem as it is only when the index says that the take is
+ * partial and that this renderer wrote it. */
+static void test_perf_render_rerender_writes_again(void) {
+  printf("test_perf_render_rerender_writes_again\n");
+  enum { FRAMES = 2 * RM_LOOP };
+  const char* const wet = "stems/wet/track0-lane0.wav";
+  const char* dir = render_memory_fixture("memory-again", FRAMES);
+  static char index[2048];
+  float v = 0.0f;
+  le_engine* e = le_engine_create();
+  render_memory_again(e, dir, -1);
+  /* A whole take is rendered whole. */
+  render_memory_mark(dir, wet, FRAMES, 1);
+  render_memory_again(e, dir, -1);
+  render_memory_check_stems(dir, FRAMES);
+  /* A partial one of this renderer keeps the stems it has... */
+  char path[700];
+  snprintf(path, sizeof(path), "%s/stems/dry/track0-lane0.wav", dir);
+  CHECK(remove(path) == 0);
+  render_memory_again(e, dir, 0);
+  render_memory_mark(dir, wet, FRAMES, 1);
+  render_memory_again(e, dir, 0);
+  CHECK(render_memory_stem(dir, wet, FRAMES - 1, 1, &v) == (int64_t)FRAMES);
+  CHECK(v == 0.9f);
+  /* ...and one of another renderer does not. */
+  render_memory_index(dir, index, sizeof(index));
+  char* const renderer = strstr(index, "\"renderer\":1,\"partial\":true}");
+  CHECK(renderer != NULL);
+  if (renderer != NULL) renderer[strlen("\"renderer\":")] = '0';
+  snprintf(path, sizeof(path), "%s/stems/stems.json", dir);
+  FILE* f = fopen(path, "wb");
+  CHECK(f != NULL);
+  if (f != NULL) {
+    fputs(index, f);
+    fclose(f);
+  }
+  render_memory_again(e, dir, -1);
+  render_memory_check_stems(dir, FRAMES);
+  le_engine_destroy(e);
+  render_memory_clean(dir);
+}
+
+/* A render that brings a lane's missing stem leaves the heard stem of the track
+ * as it is, and the track succeeds. */
+static void test_perf_render_kept_heard_stem_stands(void) {
+  printf("test_perf_render_kept_heard_stem_stands\n");
+  const char* const heard = "stems/heard/track0.wav";
+  rmk_take t = rmk_play("rmk-kept", rmk_first_pedals(), 0);
+  CHECK(t.succeeded == 1);
+  char path[700];
+  snprintf(path, sizeof(path), "%s/stems/dry/track0-lane0.wav", t.dir);
+  CHECK(remove(path) == 0);
+  le_engine* e = le_engine_create();
+  render_memory_again(e, t.dir, 0);
+  CHECK(!rmk_exists(path));
+  render_memory_mark(t.dir, heard, t.frames, 2);
+  render_memory_again(e, t.dir, -1);
+  CHECK(rmk_exists(path));
+  int32_t channel = -1, succeeded = -1;
+  CHECK(le_perf_render_track_status(e, 0, &channel, &succeeded) == LE_OK);
+  CHECK(channel == 0 && succeeded == 1);
+  float v = 0.0f;
+  CHECK(render_memory_stem(t.dir, heard, t.frames - 1, 2, &v) ==
+        (int64_t)t.frames);
+  CHECK(v == 0.9f);
+  static char index[4096];
+  render_memory_index(t.dir, index, sizeof(index));
+  CHECK(strstr(index, heard) != NULL && strstr(index, "partial") == NULL);
+  le_engine_destroy(e);
+  free(t.live);
 }

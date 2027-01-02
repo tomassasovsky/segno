@@ -22,6 +22,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/owned_value_port.dart';
+import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/segno_navigator.dart';
@@ -34,13 +35,17 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/common/edge_fade_mask.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/knob_pointer.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/common/system_sheet.dart';
+import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
@@ -78,6 +83,7 @@ import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/test_log.dart';
+import '../../helpers/text_fit.dart';
 import 'foot_alignment.dart';
 
 class _MockTempoSettings extends Mock implements TempoSettings;
@@ -394,6 +400,13 @@ void main() {
         RepositoryProvider<PedalRepository>.value(value: pedalRepo),
         RepositoryProvider(create: (_) => SavedNoticeHold()),
         RepositoryProvider<FxChainPersistence>.value(value: fxPersistence),
+        RepositoryProvider(
+          create: (_) => FxEdits(
+            looper: repository,
+            settings: settings,
+            persistence: fxPersistence,
+          ),
+        ),
         // Not the console: Settings shows no Power.
         RepositoryProvider.value(value: const ApplianceHost(isConsole: false)),
         // The catalogue the Effects route waits for.
@@ -8034,6 +8047,17 @@ void main() {
       ]);
       Actions.invoke(focused(), const StageEncoderTurnIntent(-2));
       await tester.pump();
+      // After a touch, a press only shows the mark again.
+      KnobPointer.touched();
+      final finger = await tester.startGesture(
+        tester.getTopLeft(key('stage_session_menu')) + const Offset(20, 6),
+      );
+      await finger.cancel();
+      await tester.pump();
+      Actions.invoke(focused(), const StageEncoderPressIntent());
+      await tester.pump();
+      verifyNever(session.save);
+      expect(within(), 'stage_session_save');
       Actions.invoke(focused(), const StageEncoderPressIntent());
       await tester.pumpAndSettle();
       verify(session.save).called(1);
@@ -8093,6 +8117,249 @@ void main() {
       await tester.tap(key('stage_keyboard_done'));
       await tester.pumpAndSettle();
       expect(key('stage_keyboard_panel'), findsNothing);
+    });
+
+    group('after an external press', () {
+      late StreamController<ExternalFeedback> feedback;
+
+      // Whether the name fits is measured, so in the faces the console uses.
+      setUpAll(loadBundledFonts);
+
+      setUp(() {
+        instruments = stageMenuInstruments([
+          played('Bass', 0),
+          played('Lead', 1),
+          played('Pads', 2),
+        ]);
+      });
+
+      // Listens in the test's own zone, so that a pump delivers the feedback.
+      Future<void> pumpListening(WidgetTester tester) async {
+        feedback = StreamController<ExternalFeedback>();
+        final said = ExternalFeedbackNotices(
+          feedback: feedback.stream,
+          notices: notices,
+          trackNames: () => const ['Drums'],
+          rig: () => const ControlRig(),
+          fadeUnit: () => FadeUnit.loops,
+        );
+        addTearDown(() async {
+          await said.close();
+          await feedback.close();
+        });
+        await pump(tester);
+      }
+
+      Future<void> report(WidgetTester tester, ExternalFeedback event) async {
+        feedback.add(event);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      Future<void> press(
+        WidgetTester tester, {
+        ControlCommand command = ControlCommand.instrumentNext,
+        String chooses = 'Lead',
+      }) {
+        instruments.choose(chooses);
+        return report(
+          tester,
+          ExternalFeedback(
+            actions: [ExternalActionResult(CommandAction(command), const [])],
+          ),
+        );
+      }
+
+      double shown(WidgetTester tester) => tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: key('stage_keyboard_button'),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity;
+
+      const countIn = LooperState(
+        transport: TransportState(
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+          countingIn: true,
+          countInBeatsLeft: 3,
+        ),
+        tracks: [Track()],
+      );
+
+      const recording = PerformanceRecorderArmed(
+        elapsed: Duration(minutes: 3, seconds: 42),
+        overrun: false,
+      );
+
+      // The backing pill and the REC timer beside the centre: with a count-in
+      // too, the instrument's button has no room.
+      void fillBand() {
+        whenListen(
+          performanceRecorder,
+          const Stream<PerformanceRecorderState>.empty(),
+          initialState: recording,
+        );
+        backing = stageBacking(
+          const BackingCubitState(
+            backing: BackingState(
+              loaded: BackingItem(digest: 'a', name: 'Backing'),
+              player: BackingPlayerState(
+                transport: BackingTransport.playing,
+                position: 42 * 48000,
+                frames: 190 * 48000,
+                sampleRate: 48000,
+              ),
+            ),
+          ),
+        );
+      }
+
+      // The words are up and can be seen: text is found at opacity 0 too.
+      Future<void> expectWords(WidgetTester tester) async {
+        // What stood there fades out before they fade in.
+        for (var frame = 0; frame < 10; frame++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        final words = find.text('Next instrument');
+        expect(words, findsOneWidget);
+        final fades = tester.widgetList<FadeTransition>(
+          find.ancestor(of: words, matching: find.byType(FadeTransition)),
+        );
+        expect(fades, isNotEmpty);
+        expect(fades.map((fade) => fade.opacity.value), everyElement(1));
+      }
+
+      for (final (command, first, name, place) in [
+        (ControlCommand.instrumentNext, 'Bass', 'Lead', '2 of 3 · Next: Pads'),
+        (
+          ControlCommand.instrumentPrevious,
+          'Lead',
+          'Bass',
+          '1 of 3 · Next: Lead',
+        ),
+      ]) {
+        testWidgets('of ${command.name} is on the band at once, in place of '
+            'what a control said before', (tester) async {
+          instruments.choose(first);
+          await pumpListening(tester);
+          await report(
+            tester,
+            ExternalFeedback(values: {const MasterGainTarget(): 0.5}),
+          );
+          expect(key('notice_bar_text'), findsOneWidget);
+          expect(shown(tester), 0);
+
+          await press(tester, command: command, chooses: name);
+          expect(key('notice_bar_text'), findsNothing);
+          expect(shown(tester), 1);
+          expect(text(tester, 'stage_keyboard_name'), name);
+          expect(text(tester, 'stage_keyboard_place'), place);
+          await tester.pump(const Duration(seconds: 5));
+        });
+      }
+
+      testWidgets("is on the band at once, in place of a track's older "
+          'message', (tester) async {
+        await pumpListening(tester);
+        notices.showOnTrack(
+          5,
+          const Notice(id: 'said', tone: NoticeTone.warning, title: _said),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(shown(tester), 0);
+
+        await press(tester);
+        expect(key('notice_bar_text'), findsNothing);
+        expect(shown(tester), 1);
+        await tester.pump(const Duration(seconds: 10));
+      });
+
+      testWidgets('gives way to the words while a must-act message covers its '
+          'name', (tester) async {
+        await pumpListening(tester);
+        notices.raise(
+          const Notice(id: 'lost', tone: NoticeTone.critical, title: _said),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        await press(tester);
+        await expectWords(tester);
+        await tester.pump(const Duration(seconds: 5));
+        notices.clear('lost');
+        await tester.pump(const Duration(seconds: 1));
+      });
+
+      testWidgets("gives way to the words while a foot mode's reason covers "
+          'its name', (tester) async {
+        seed(
+          const LooperState(
+            transport: TransportState(looperMode: LooperMode.free),
+            tracks: [Track()],
+          ),
+        );
+        await pumpListening(tester);
+        control.setMode(InteractionMode.quantize);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(shown(tester), 0);
+
+        await press(tester);
+        await expectWords(tester);
+        await tester.pump(const Duration(seconds: 5));
+      });
+
+      testWidgets('gives way to the words where the band has no room for its '
+          'name', (tester) async {
+        fillBand();
+        seed(countIn);
+        await pumpListening(tester);
+        expect(key('stage_keyboard_button'), findsNothing);
+
+        await press(tester);
+        await expectWords(tester);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text('Next instrument'), findsNothing);
+      });
+
+      testWidgets('gives way to the words where the band filled up during an '
+          'earlier message', (tester) async {
+        fillBand();
+        seed(const LooperState(tracks: [Track()]));
+        final states = StreamController<LooperState>();
+        addTearDown(states.close);
+        whenListen(bloc, states.stream, initialState: bloc.state);
+        final takes = StreamController<PerformanceRecorderState>();
+        addTearDown(takes.close);
+        whenListen(
+          performanceRecorder,
+          takes.stream,
+          initialState: const PerformanceRecorderIdle(),
+        );
+        await pumpListening(tester);
+        expect(key('stage_keyboard_button'), findsOneWidget);
+        await report(
+          tester,
+          ExternalFeedback(values: {const MasterGainTarget(): 0.5}),
+        );
+        takes.add(recording);
+        states.add(countIn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        await press(tester);
+        await expectWords(tester);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text('Next instrument'), findsNothing);
+      });
     });
 
     testWidgets('a message leaves the open panel its keys', (tester) async {

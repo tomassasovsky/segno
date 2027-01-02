@@ -31,7 +31,7 @@ typedef struct lst_signal {
  * advances, so each take hears the same signals at the same frames. */
 static void lst_pump(le_engine* e, lst_signal* sig, int only, int frames) {
   float in[LST_BLOCK * LST_INPUTS];
-  float out[LST_BLOCK];
+  float out[LST_BLOCK * 2]; /* an engine of up to two outputs */
   while (frames > 0) {
     const int n = frames > LST_BLOCK ? LST_BLOCK : frames;
     for (int i = 0; i < n; ++i) {
@@ -334,7 +334,7 @@ static void test_lane_stems_match_live(void) {
                "\"wet\":\"stems/wet/track0-lane1.wav\"},"
                "{\"channel\":0,\"lane\":2,"
                "\"dry\":\"stems/dry/track0-lane2.wav\","
-               "\"wet\":\"stems/wet/track0-lane2.wav\"}]}\n") == 0);
+               "\"wet\":\"stems/wet/track0-lane2.wav\"}],\"tracks\":[],\"renderer\":1}\n") == 0);
 
 done:
   for (int c = 0; c < LST_INPUTS; ++c) free(alone[c]);
@@ -492,7 +492,7 @@ static void test_lane_stems_index_without_tracks(void) {
   static char index[256];
   const size_t n = read_file_for_test(path, index, sizeof(index) - 1);
   index[n] = '\0';
-  CHECK(strcmp(index, "{\"version\":1,\"lanes\":[]}\n") == 0);
+  CHECK(strcmp(index, "{\"version\":1,\"lanes\":[],\"tracks\":[],\"renderer\":1}\n") == 0);
   le_engine_destroy(e);
 }
 

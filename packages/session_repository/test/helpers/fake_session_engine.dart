@@ -69,7 +69,12 @@ class _FakeTrack {
 /// and per-track PCM closely enough to exercise the session repository's
 /// save/load without the native engine.
 class FakeSessionEngine
-    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
+    with
+        SimulatedInstruments,
+        SimulatedClockSync,
+        SimulatedListeningCopy,
+        SimulatedRemake,
+        CopiedHolds
     implements AudioEngine {
   new({this.channels = 1, this.sampleRate = 48000});
 
@@ -448,14 +453,6 @@ class FakeSessionEngine
       exportLayerHeard(channel, lane, _tracks[channel].liveIndex);
 
   @override
-  EngineResult importLayerHeard(
-    int channel,
-    int lane,
-    int ordinal,
-    Float32List pcm,
-  ) => EngineResult.ok;
-
-  @override
   EngineResult importTrack(int channel, Float32List pcm) =>
       importTrackLane(channel, 0, pcm);
 
@@ -490,16 +487,33 @@ class FakeSessionEngine
   }
 
   @override
-  EngineResult importLayer(
+  EngineResult beginLayer(
+    int channel,
+    int lane,
+    int ordinal, {
+    required int frames,
+    RecordedRate? recordedAt,
+    bool heard = false,
+  }) => EngineResult.ok;
+
+  @override
+  EngineResult writeLayer(
     int channel,
     int lane,
     int ordinal,
-    Float32List pcm,
-  ) {
-    // Not exercised by the session repository (importing is the looper's job);
-    // an inert success keeps the interface satisfied.
-    return EngineResult.ok;
-  }
+    Float32List pcm, {
+    bool heard = false,
+  }) => EngineResult.ok;
+
+  @override
+  EngineResult releaseLoops() => EngineResult.ok;
+
+  @override
+  int? sessionRoom({bool loops = false}) => null;
+
+  @override
+  int importBytes(int frames, {RecordedRate? recordedAt, bool heard = false}) =>
+      0;
 
   /// Each seeded image is its own content: the key is the PCM's identity.
   @override
@@ -570,6 +584,9 @@ class FakeSessionEngine
 
   @override
   bool clearRestorePending({int channel = 0}) => false;
+
+  @override
+  bool emptyPending({int channel = 0}) => false;
 
   @override
   EngineResult historyModeGate({required int channels, required bool redo}) =>
@@ -1277,6 +1294,10 @@ class FakeSessionEngine
 
   @override
   RequestAdmission bounce(BounceRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
+  RequestAdmission importAudio(ImportRequest request) =>
       (result: EngineResult.unsupported, request: 0);
 
   @override

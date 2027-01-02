@@ -142,8 +142,6 @@ class SetupTile extends StatefulWidget {
 }
 
 class _SetupTileState extends State<SetupTile> {
-  bool _focused = false;
-
   /// Opens the page. The network can be another one when it closes.
   Future<void> _open(Future<void> Function() open) async {
     await open();
@@ -162,67 +160,62 @@ class _SetupTileState extends State<SetupTile> {
       child: Semantics(
         button: true,
         enabled: open != null,
-        child: Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onFocusChange: (focused) => setState(() => _focused = focused),
-          child: SetupFocusable(
-            autofocus: widget.autofocus && open != null,
-            onActivate: open == null ? null : () => unawaited(_open(open)),
-            child: SetupCard(
-              focused: _focused,
-              edge: context.setupPalette.tileEdge,
-              ground: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: context.setupPalette.tileGround,
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    // Centred in the space over the name, as the board
-                    // centres it; scaled down only on a screen smaller than
-                    // the console's, where the tile is narrower than the art.
-                    child: Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: ExcludeSemantics(
-                          child: SetupTileArt(
-                            destination: destination,
-                            lines: _artLines(context, destination),
-                          ),
+        child: SetupFocusable(
+          radius: 18,
+          autofocus: widget.autofocus && open != null,
+          onActivate: open == null ? null : () => unawaited(_open(open)),
+          child: SetupCard(
+            edge: context.setupPalette.tileEdge,
+            ground: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: context.setupPalette.tileGround,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  // Centred in the space over the name, as the board
+                  // centres it; scaled down only on a screen smaller than
+                  // the console's, where the tile is narrower than the art.
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: ExcludeSemantics(
+                        child: SetupTileArt(
+                          destination: destination,
+                          lines: _artLines(context, destination),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w700,
-                      color: context.setupPalette.ink,
-                      height: 1.1,
-                    ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w700,
+                    color: context.setupPalette.ink,
+                    height: 1.1,
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    summary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 21,
-                      color: context.setupPalette.muted,
-                      // The board's normal line height: 25 px.
-                      height: 25 / 21,
-                    ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  summary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 21,
+                    color: context.setupPalette.muted,
+                    // The board's normal line height: 25 px.
+                    height: 25 / 21,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

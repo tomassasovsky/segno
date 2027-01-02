@@ -100,6 +100,7 @@ class _FxPedalAssignmentsPageState extends State<FxPedalAssignmentsPage>
       },
       child: Focus(
         autofocus: true,
+        skipTraversal: true,
         // A page of its own route: the Material gives its text the theme's
         // typeface.
         child: Material(
@@ -527,13 +528,14 @@ class _TargetSheet extends StatelessWidget {
     );
     final binding = _bindingOf(state, button, bank);
     final current = binding?.decodeTarget();
-    final editing = state.bindings;
 
     // A binding whose effects would not fit the budget is refused, and the
     // notice says why (#1723).
-    Future<void> write(PedalBindingSet next) async {
+    Future<void> write(
+      PedalBindingSet Function(PedalBindingSet current) change,
+    ) async {
       try {
-        await cubit.setGlobalBindings(next);
+        await cubit.changeGlobalBindings(change);
       } on FxReachOverBudget {
         if (!context.mounted) return;
         context.read<NoticesCubit>().show(
@@ -543,6 +545,8 @@ class _TargetSheet extends StatelessWidget {
             title: (l10n) => l10n.fxBindOverBudget,
           ),
         );
+      } on Object {
+        if (context.mounted) showStorageFailed(context, AppNoticeId.fx);
       }
     }
 
@@ -627,7 +631,8 @@ class _TargetSheet extends StatelessWidget {
                     indented: false,
                     chosen: current == null,
                     last: targets.isEmpty,
-                    onTap: () => unawaited(write(editing.without(key))),
+                    onTap: () =>
+                        unawaited(write((current) => current.without(key))),
                   ),
                   for (final (i, target) in targets.indexed)
                     _ListedTarget(
@@ -638,9 +643,9 @@ class _TargetSheet extends StatelessWidget {
                       onTap: () => unawaited(
                         write(
                           // Tapping what the switch already holds clears it.
-                          target == current
-                              ? editing.without(key)
-                              : editing.withBinding(
+                          (bindings) => target == current
+                              ? bindings.without(key)
+                              : bindings.withBinding(
                                   binding?.copyWith(
                                         target: target.canonicalString(),
                                       ) ??

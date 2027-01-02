@@ -113,6 +113,10 @@ void main() {
       await step();
       expect(engine.snapshot().masterLengthFrames, 21333);
       expect(repository.state.tracks[0].pitchEffectiveCents, -498);
+      // At 90 BPM a take of 120 BPM is read at three quarters of its rate,
+      // with Speed still Normal.
+      expect(repository.state.speed, SpeedFactor.normal);
+      expect(repository.state.tracks[0].headRate, closeTo(0.75, 0.001));
       // Unchanged: the pitch bridge (#1675) and then the stretch render keep
       // the take's own pitch.
       expect(
@@ -168,7 +172,7 @@ void main() {
               lanes: [
                 SessionRigLane(
                   lane: 0,
-                  layers: [late],
+                  layers: [RecordedSamples(late)],
                   volume: 1,
                   muted: false,
                   outputMask: 1,
@@ -217,10 +221,12 @@ void main() {
             SessionRigLane(
               lane: 0,
               layers: [
-                Float32List.fromList(
-                  List.generate(
-                    frames,
-                    (i) => 0.25 * math.sin(2 * math.pi * 220 * i / _rate),
+                RecordedSamples(
+                  Float32List.fromList(
+                    List.generate(
+                      frames,
+                      (i) => 0.25 * math.sin(2 * math.pi * 220 * i / _rate),
+                    ),
                   ),
                 ),
               ],

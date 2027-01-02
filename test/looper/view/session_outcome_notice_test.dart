@@ -281,10 +281,10 @@ void main() {
 
   group('a session that did not load is a warning that says why', () {
     for (final (error, body) in [
-      (SessionError.sampleRateMismatch, l10n.sessionLoadSampleRate),
       (SessionError.unsupportedVersion, l10n.sessionLoadNewer),
       (SessionError.unconvertible, l10n.sessionLoadUnconvertible),
       (SessionError.modeMismatch, l10n.sessionLoadModeMismatch),
+      (SessionError.notEnoughMemory, null),
     ]) {
       test(error.name, () {
         expect(
@@ -310,16 +310,6 @@ void main() {
           tone: NoticeTone.warning,
         ),
       );
-    });
-
-    test('a sample-rate mismatch offers Open setup', () {
-      final notice = sessionOutcomeNotice(
-        const SessionState(
-          status: SessionStatus.failure,
-          error: SessionError.sampleRateMismatch,
-        ),
-      );
-      expect(notice?.action?.label(l10n), l10n.deviceLostBannerAction);
     });
   });
 

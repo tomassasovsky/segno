@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/focus_ring.dart';
+import 'package:segno/common/knob_target.dart';
 import 'package:segno/common/svg_path.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
@@ -214,25 +216,29 @@ class _CancelTextState extends State<_CancelText> {
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => _press(true),
-      onTapUp: (_) => _press(false),
-      onTapCancel: () => _press(false),
-      onTap: widget.onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: AnimatedOpacity(
-          opacity: _pressed ? 0.4 : 1,
-          duration: _pressed
-              ? Duration.zero
-              : const Duration(milliseconds: 150),
-          child: Text(
-            context.l10n.cancel,
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w600,
-              color: context.setupPalette.muted,
+    child: KnobTarget(
+      gap: const EdgeInsets.symmetric(horizontal: 9),
+      onPress: widget.onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => _press(true),
+        onTapUp: (_) => _press(false),
+        onTapCancel: () => _press(false),
+        onTap: widget.onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: AnimatedOpacity(
+            opacity: _pressed ? 0.4 : 1,
+            duration: _pressed
+                ? Duration.zero
+                : const Duration(milliseconds: 150),
+            child: Text(
+              context.l10n.cancel,
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w600,
+                color: context.setupPalette.muted,
+              ),
             ),
           ),
         ),
@@ -349,6 +355,12 @@ class KeyboardField extends StatelessWidget {
                 key: const Key('keyboard_clear'),
                 semanticLabel: context.l10n.keyboardClear,
                 onTap: onClear,
+                // The button goes with the text, so the knob moves on to the
+                // keys first.
+                onPress: () {
+                  FocusManager.instance.primaryFocus?.nextFocus();
+                  onClear();
+                },
                 child: Container(
                   width: 44,
                   height: 44,
@@ -385,11 +397,15 @@ class _FieldButton extends StatefulWidget {
     required this.semanticLabel,
     required this.onTap,
     required this.child,
+    this.onPress,
     super.key,
   });
 
   final String semanticLabel;
   final VoidCallback onTap;
+
+  /// What a press of the knob does; [onTap] when null.
+  final VoidCallback? onPress;
   final Widget child;
 
   @override
@@ -408,21 +424,25 @@ class _FieldButtonState extends State<_FieldButton> {
     button: true,
     label: widget.semanticLabel,
     excludeSemantics: true,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => _press(true),
-      onTapUp: (_) => _press(false),
-      onTapCancel: () => _press(false),
-      onTap: widget.onTap,
-      child: SizedBox.square(
-        dimension: 64,
-        child: Center(
-          child: AnimatedOpacity(
-            opacity: _pressed ? 0.4 : 1,
-            duration: _pressed
-                ? Duration.zero
-                : const Duration(milliseconds: 150),
-            child: widget.child,
+    child: KnobTarget(
+      gap: FocusRing.inside,
+      onPress: widget.onPress ?? widget.onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => _press(true),
+        onTapUp: (_) => _press(false),
+        onTapCancel: () => _press(false),
+        onTap: widget.onTap,
+        child: SizedBox.square(
+          dimension: 64,
+          child: Center(
+            child: AnimatedOpacity(
+              opacity: _pressed ? 0.4 : 1,
+              duration: _pressed
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              child: widget.child,
+            ),
           ),
         ),
       ),

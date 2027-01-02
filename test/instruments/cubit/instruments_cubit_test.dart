@@ -6,8 +6,6 @@ import 'package:looper_repository/looper_repository.dart'
     show MonitorMode, kInstrumentSourceBase;
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
-import 'package:segno_engine/segno_engine.dart'
-    show CallbackTelemetry, CallbackWindowStats;
 
 import '../helpers/ableton_presets.dart';
 import '../helpers/instruments_rig.dart';
@@ -419,21 +417,6 @@ void main() {
     expect(cubit.state.dialog!.listening, isFalse);
     await cubit.confirmDialog(name: 'x');
     expect(cubit.state.dialog, isNotNull);
-  });
-
-  test('Restore returns a lowered voice limit', () async {
-    await addKeys();
-    rig.engine.nextCallbackTelemetry = CallbackTelemetry.empty;
-    cubit.press(1, 60);
-    await rig.tick();
-    rig.engine.nextCallbackTelemetry = const CallbackTelemetry(
-      session: CallbackWindowStats(latePeriods: 3),
-    );
-    await rig.tick();
-    expect(cubit.state.runtime.voiceLimitReduced, isTrue);
-    cubit.restoreVoiceLimit();
-    await settle();
-    expect(cubit.state.runtime.voiceLimitReduced, isFalse);
   });
 
   test(

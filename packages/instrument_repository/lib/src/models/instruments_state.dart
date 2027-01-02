@@ -18,8 +18,6 @@ class InstrumentsState extends Equatable {
     this.deviceDrafts = const {},
     this.problems = const [],
     this.disconnected = const {},
-    this.voiceLimit = 32,
-    this.voiceLimitReduced = false,
     this.audioFailed = const {},
     this.sustained = const {},
   });
@@ -80,13 +78,6 @@ class InstrumentsState extends Equatable {
   /// it is back.
   final Set<String> disconnected;
 
-  /// The sounding-voice limit asked of the engine.
-  final int voiceLimit;
-
-  /// Whether late periods lowered [voiceLimit] below its default; the page
-  /// offers Restore.
-  final bool voiceLimitReduced;
-
   /// Instruments whose last note the engine could not start (audio not
   /// running, or its event ring full) while their sound is available. A
   /// note that starts, or the repository's `retryAudio`, clears it.
@@ -107,8 +98,6 @@ class InstrumentsState extends Equatable {
     Map<String, AbletonSound>? deviceDrafts,
     List<RouteProblem>? problems,
     Set<String>? disconnected,
-    int? voiceLimit,
-    bool? voiceLimitReduced,
     Set<String>? audioFailed,
     Set<String>? sustained,
   }) => InstrumentsState(
@@ -121,8 +110,6 @@ class InstrumentsState extends Equatable {
     deviceDrafts: deviceDrafts ?? this.deviceDrafts,
     problems: problems ?? this.problems,
     disconnected: disconnected ?? this.disconnected,
-    voiceLimit: voiceLimit ?? this.voiceLimit,
-    voiceLimitReduced: voiceLimitReduced ?? this.voiceLimitReduced,
     audioFailed: audioFailed ?? this.audioFailed,
     sustained: sustained ?? this.sustained,
   );
@@ -138,8 +125,6 @@ class InstrumentsState extends Equatable {
     deviceDrafts,
     problems,
     disconnected,
-    voiceLimit,
-    voiceLimitReduced,
     audioFailed,
     sustained,
   ];

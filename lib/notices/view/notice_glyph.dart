@@ -60,6 +60,7 @@ Object? _markOf(Notice notice) {
   if (notice.brief) return StageGlyph.pedal;
   final icon = notice.icon ?? notice.action?.icon;
   return switch (icon) {
+    NoticeIcon.check => StageGlyph.check,
     NoticeIcon.undo => StageGlyph.undo,
     NoticeIcon.pedal => StageGlyph.pedal,
     NoticeIcon.plugZap => StageGlyph.plug,

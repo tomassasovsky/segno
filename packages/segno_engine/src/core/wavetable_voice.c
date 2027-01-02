@@ -700,11 +700,9 @@ static void unison_layout(int32_t n, int32_t k, float* detune, float* pan) {
   *pan = (k & 1) ? -fabsf(x) : fabsf(x);
 }
 
-/* Builds a unison voice's wave from the table at `pos` with harmonics
- * 1..harmonics, into its next lane, and starts the crossfade to it. */
-static void build_wave(const le_wt_table* t, le_wt_uvoice* u, float pos, int32_t harmonics,
-                       int32_t fade) {
-  float re[LE_WT_BINS], im[LE_WT_BINS], y[LE_WT_FRAME];
+/* The wave of the table at `pos` with harmonics 1..harmonics. */
+static void table_wave(const le_wt_table* t, float pos, int32_t harmonics, float* y) {
+  float re[LE_WT_BINS], im[LE_WT_BINS];
   /* no table handed over: the built-in one */
   const float(*spec)[2 * LE_WT_BINS] = t->frames > 0 ? t->spec : g_default_spec;
   const int32_t n = t->frames > 0 ? t->frames : DEFAULT_FRAMES;
@@ -728,13 +726,46 @@ static void build_wave(const le_wt_table* t, le_wt_uvoice* u, float pos, int32_t
     }
   }
   le_rfft_inv(&g_plan, re, im, y);
+}
+
+#ifdef LE_NATIVE_TESTS
+int le_wavetable_test_no_copy;
+_Atomic int le_wavetable_test_copies;
+#endif
+
+/* Copies the wave from a unison voice of the oscillator that has built the
+ * same one; 0 when none has. The table, the position and the harmonic limit
+ * are all that shape a wave, and a new table clears `built` (take_tables). */
+static int copy_wave(const le_wt_osc* s, float pos, int32_t harmonics, float* y) {
+#ifdef LE_NATIVE_TESTS
+  if (le_wavetable_test_no_copy) return 0;
+#endif
+  for (int32_t k = 0; k < LE_WT_UNISON_MAX; ++k) {
+    const le_wt_uvoice* u = &s->u[k];
+    if (!u->built || u->pos != pos || u->harmonics != harmonics) continue;
+    const int32_t lane = 1 - u->lane; /* the one built last */
+    for (int32_t i = 0; i < LE_WT_FRAME; ++i) y[i] = u->wave[i][lane];
+#ifdef LE_NATIVE_TESTS
+    atomic_fetch_add_explicit(&le_wavetable_test_copies, 1, memory_order_relaxed);
+#endif
+    return 1;
+  }
+  return 0;
+}
+
+/* Puts the wave for `pos` and `harmonics` into the next lane of `u`, a unison
+ * voice of `s`, and starts the crossfade to it. */
+static void build_wave(const le_wt_table* t, const le_wt_osc* s, le_wt_uvoice* u, float pos,
+                       int32_t harmonics, int32_t fade) {
+  float y[LE_WT_FRAME];
+  if (!copy_wave(s, pos, harmonics, y)) table_wave(t, pos, harmonics, y);
   const int32_t lane = u->built ? u->lane : 0;
-  for (int32_t s = 0; s < LE_WT_FRAME; ++s) u->wave[s][lane] = y[s];
+  for (int32_t i = 0; i < LE_WT_FRAME; ++i) u->wave[i][lane] = y[i];
   u->pos = pos;
   u->harmonics = harmonics;
   if (!u->built || fade < 2) {
     if (!u->built) {
-      for (int32_t s = 0; s < LE_WT_FRAME; ++s) u->wave[s][1 - lane] = y[s];
+      for (int32_t i = 0; i < LE_WT_FRAME; ++i) u->wave[i][1 - lane] = y[i];
     }
     u->x = (float)lane;
     u->x_left = 0;
@@ -863,7 +894,7 @@ static void osc_tick(le_wavetable* d, le_wt_voice* v, int32_t o, float pitch, fl
       upos = clamp01(pos + det * amount * 0.5f);
     }
     if (!u->built || upos != u->pos || harmonics != u->harmonics) {
-      build_wave(tab, u, upos, harmonics, (int32_t)(0.007f * sr));
+      build_wave(tab, s, u, upos, harmonics, (int32_t)(0.007f * sr));
     }
     s->rebuild_slot = k + 1 < count ? k + 1 : 0;
   }
@@ -883,7 +914,7 @@ static void osc_tick(le_wavetable* d, le_wt_voice* v, int32_t o, float pitch, fl
   float l = 0.0f, r = 0.0f;
   for (int32_t k = 0; k < count; ++k) {
     le_wt_uvoice* u = &s->u[k];
-    if (!u->built) build_wave(tab, u, pos, harmonics, 0);
+    if (!u->built) build_wave(tab, s, u, pos, harmonics, 0);
     const double p = u->phase;
     double q = p;
     if (fx_mode == 2) {
@@ -1365,6 +1396,17 @@ int32_t le_wavetable_fading(const le_wavetable* d) {
     n += d->voices[i].state != V_FREE && d->voices[i].fade_left > 0;
   }
   return n;
+}
+
+int32_t le_wavetable_voices_added(const le_wavetable* d, int32_t more, int32_t note, float velocity) {
+  (void)velocity;
+  /* at its own limit a note plays beside the one it takes over from, which
+   * fades */
+  return vi(d, LE_WT_MONO_POLY) == 0 ? le_voices_added(sounding_count(d) + more, 1, 1) : 1;
+}
+
+int32_t le_wavetable_voices_kept(const le_wavetable* d) {
+  return le_wavetable_active(d);
 }
 
 /* One voice, one sample, into l and r. */

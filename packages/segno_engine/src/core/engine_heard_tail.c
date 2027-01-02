@@ -177,13 +177,18 @@ void le_heard_tail_post(le_engine* e, const le_fx_par* par, const float* in,
   }
 }
 
+/* Another pass, or none: a tail of an earlier one is no longer added. */
+static void le_heard_tail_next_gen(le_heard_pass* p) {
+  ++p->gen;
+  if (p->gen == 0u) p->gen = 1u; /* 0 is the sequence lock's "writing" */
+}
+
 /* The end of track [t]'s pass: what control needs, then the event. */
 static void le_heard_tail_end(le_engine* e, int t) {
   le_heard_pass* p = &e->heard_pass[t];
   le_track* tr = &e->tracks[t];
   p->capturing = 0;
-  ++p->gen;
-  if (p->gen == 0u) p->gen = 1u; /* 0 is the sequence lock's "writing" */
+  le_heard_tail_next_gen(p);
   le_heard_end* d = &e->heard_end[t];
   atomic_store_explicit(&d->a_gen, 0u, memory_order_relaxed);
   atomic_thread_fence(memory_order_release);
@@ -291,6 +296,11 @@ void le_heard_tail_block(le_engine* e, int tc, uint32_t frames) {
   for (int t = 0; t < tc; ++t) {
     if (e->heard_pass[t].capturing && !le_heard_track_may_write(e, t)) {
       le_heard_tail_end(e, t);
+    } else if (e->heard_pass[t].gen != 0u &&
+               load_i32(&e->tracks[t].a_state) == LE_TRACK_EMPTY) {
+      /* The loop is gone. Its tail may still be rendering, and the next one can
+       * have its slot and its length: a session that is opened. */
+      le_heard_tail_next_gen(&e->heard_pass[t]);
     }
     le_heard_tail* j =
         atomic_load_explicit(&e->heard_tail[t], memory_order_acquire);

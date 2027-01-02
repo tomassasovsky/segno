@@ -22,8 +22,8 @@ committed, so the site keeps serving plain files.
     python3 site/build_log.py           write the output
     python3 site/build_log.py --check   exit 1 if the output is out of date (CI)
 
-Asset references in the output carry ?v=<hash> from stamp.py. The header's
-links and the footer are copied from index.html.
+Asset references in the output carry ?v=<hash> from stamp.py. The logo and the
+footer's text are copied from index.html.
 """
 
 import datetime
@@ -238,13 +238,6 @@ def from_index(pattern: str) -> str:
     return m[0]
 
 
-def nav() -> str:
-    # The home page's links are relative to /; make them work from any path.
-    links = from_index(r'<nav class="nav".*?</nav>\s*<a class="nav-source".*?</a>')
-    links = re.sub(r'href="(?!https?:|/)', 'href="/', links)
-    return links.replace('href="/log/"', 'href="/log/" aria-current="page"')
-
-
 def human(date: datetime.date) -> str:
     return f"{date.day} {date:%B %Y}"
 
@@ -259,9 +252,8 @@ def page(*, title: str, description: str, path: str, og_type: str, main: str, ex
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{t}</title>
 <meta name="description" content="{d}">
-<meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000006">
 <link rel="canonical" href="{url}">
 <link rel="alternate" type="application/rss+xml" title="{FEED_TITLE}" href="/feed.xml">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -273,10 +265,9 @@ def page(*, title: str, description: str, path: str, og_type: str, main: str, ex
 <meta property="og:image" content="{BASE}/img/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Render of the Segno floor console.">
+<meta property="og:image:alt" content="Computer-rendered picture of the Segno console, playing four loops.">
 <meta name="twitter:card" content="summary_large_image">
-{extra_head}<link rel="preload" href="/fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+{extra_head}<link rel="preload" href="/fonts/InstrumentSans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -287,9 +278,13 @@ def page(*, title: str, description: str, path: str, og_type: str, main: str, ex
   <div class="wrap bar-inner">
     <a class="brand" href="/" aria-label="Segno home page">
       <svg class="brand-glyph" aria-hidden="true"><use href="#glyph"/></svg>
-      <span class="brand-word">segno</span>
     </a>
-    {nav()}
+    <nav class="nav" aria-label="Sections">
+      <a href="/#connect">Ports</a>
+      <a href="/#app">App</a>
+      <a href="/log/" aria-current="page">Devlog</a>
+      <a href="https://github.com/tomassasovsky/segno">GitHub</a>
+    </nav>
   </div>
 </header>
 
@@ -297,7 +292,11 @@ def page(*, title: str, description: str, path: str, og_type: str, main: str, ex
 {main}
 </main>
 
-{from_index(r'<footer class="foot">.*?</footer>')}
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <p>Segno is made by <a href="https://aquiles.dev">Tomás Sasovsky</a>.</p>{from_index(r'(?<=<footer>).*?(?=</footer>)')}
+  </div>
+</footer>
 </body>
 </html>
 """

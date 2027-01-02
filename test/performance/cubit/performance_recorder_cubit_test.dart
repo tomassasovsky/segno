@@ -139,6 +139,7 @@ void main() {
       engine: engine,
       exportsRoot: () async => '${tempDir.path}/exports',
       now: () => clock,
+      owedRenderInterval: const Duration(milliseconds: 2),
     );
   });
 
@@ -244,6 +245,22 @@ void main() {
       act: (cubit) => cubit.load(),
       expect: () => <PerformanceRecorderState>[],
     );
+
+    test('has the listening copies of finished takes made once nothing is '
+        'left to recover', () async {
+      final dir = Directory('${tempDir.path}/exports/perf-kept')
+        ..createSync(recursive: true);
+      writeManifest(dir.path);
+      File('${dir.path}/master.wav').writeAsBytesSync([1, 2, 3, 4]);
+      final cubit = build();
+      addTearDown(cubit.close);
+      expect(engine.listeningCopies, isEmpty);
+
+      await cubit.load();
+      await pumpEventQueue();
+
+      expect(engine.listeningCopies, [dir.path]);
+    });
 
     test('keeps the recovering flag up past load() while a timed-out salvage '
         "render still holds arm's gate, and clears it once the render "
@@ -2323,6 +2340,41 @@ void main() {
       expect(cubit.state, const PerformanceRecorderIdle(notRecovered: 1));
     });
 
+    test('a later try of stems that gave way to a session does not hold the '
+        'recovering flag (SEG-288)', () async {
+      final crashed = Directory('${tempDir.path}/exports/perf-crashed')
+        ..createSync(recursive: true);
+      File('${crashed.path}/performance.json').writeAsStringSync('{not json');
+      final owed = Directory('${tempDir.path}/exports/perf-owed')..createSync();
+      writeManifest(owed.path);
+      const running = PerformanceRenderProgress(
+        done: false,
+        progressPercent: 10,
+      );
+      unawaited(performance.renderStems(owed.path));
+      engine.renderProgress = running;
+      performance.holdRender();
+      engine
+        ..renderBeginResult = le.EngineResult.device
+        ..renderProgress = PerformanceRenderProgress.empty;
+      performance.resumeRender();
+      engine
+        ..renderBeginResult = le.EngineResult.ok
+        ..lastRenderCaptureDir = null;
+      while (engine.lastRenderCaptureDir == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      engine.renderProgress = running;
+      expect(performance.renderProgress.done, isFalse);
+
+      final cubit = build();
+      addTearDown(cubit.close);
+      await cubit.load();
+
+      expect(cubit.state, const PerformanceRecorderIdle(notRecovered: 1));
+      expect(await performance.arm(), EngineResult.ok);
+    });
+
     test('a salvage the app did not survive is not run again at load but '
         'reported, and retryRecovery salvages it (#1747)', () async {
       final dir = Directory('${tempDir.path}/exports/perf-20261110-155051')
@@ -3015,6 +3067,48 @@ void main() {
       await _until(() => storage.leases.isEmpty);
       await _until(() => again.state == const PerformanceRecorderIdle());
       expect(states, contains(const PerformanceRecorderIdle(recovering: true)));
+    });
+
+    test('a take on a drive that comes back while another take is still being '
+        'saved is recovered once that has ended', () async {
+      final notes = Directory('${tempDir.path}/exports/.takes');
+      final cubit = buildUsb();
+      addTearDown(cubit.close);
+      await cubit.load();
+      await cubit.toggleArm();
+      await pumpEventQueue();
+      final takeId = notes.listSync().single.path.split('/').last;
+      final dir = performance.armedDirectory!;
+      final away = '${tempDir.path}/away';
+      Directory(mount).renameSync(away);
+      client.detach(1);
+      await _until(() => cubit.state == driveLost);
+      writeManifest(
+        dir.replaceFirst(mount, away),
+        finalized: false,
+        takeId: takeId,
+      );
+
+      final saving = performance.holdArm();
+      Directory(away).renameSync(mount);
+      client.attach(usb(2));
+      await pumpEventQueue();
+      expect(performance.readManifest(dir)?.finalized, isFalse);
+      expect(storage.leases, isEmpty);
+
+      // Nothing tells the recorder that the save ended: it asks again itself,
+      // after five seconds.
+      saving.release();
+      await pumpEventQueue();
+      expect(performance.readManifest(dir)?.finalized, isFalse);
+      await cubit.stream
+          .firstWhere(
+            (s) => s == const PerformanceRecorderIdle(recovering: true),
+          )
+          .timeout(const Duration(seconds: 15));
+      await _until(() => notes.listSync().isEmpty);
+      expect(performance.readManifest(dir)?.finalized, isTrue);
+      await _until(() => cubit.state == const PerformanceRecorderIdle());
     });
 
     test('a chosen drive that is gone at the press refuses the arm and says '

@@ -2148,8 +2148,8 @@ static void test_undo_layer_slot_regrows_for_longer_loop(void) {
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
   CHECK(s.tracks[0].length_frames == len);
 
-  /* One full dub pass; at this loop size the punch fade is engaged, so the
-   * post-punch-out tail commits a second sliver layer after the drain. */
+  /* One full dub pass; at this loop size the punch fade is engaged, and its
+   * tail runs on past the top without a step of its own (SEG-344). */
   CHECK(le_engine_record(e, 0) == LE_OK);
   pump_frames(e, 0.5f, len);
   le_engine_record(e, 0); /* punch out */
@@ -2158,7 +2158,7 @@ static void test_undo_layer_slot_regrows_for_longer_loop(void) {
   drain(e);
   drain(e);
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[0].undo_depth == 2); /* the pass + the punch-tail sliver */
+  CHECK(s.tracks[0].undo_depth == 1);
   CHECK(le_engine_undo(e, 0) == LE_OK);
   CHECK(le_engine_lane_slot_cap_for_test(e, 0, 0, -1) ==
         2 * LE_LAYER_QUANTUM);
@@ -9168,6 +9168,154 @@ static void test_quantize_div_record_end_min_one_unit(void) {
   le_engine_destroy(e);
 }
 
+/* pump_frames, with the control side's poll after every block, as the app has
+ * it. */
+static void pump_polled(le_engine* e, float value, int frames) {
+  for (; frames > 0; frames -= 64) {
+    pump_frames(e, value, frames < 64 ? frames : 64);
+    le_engine_drain_events(e);
+  }
+}
+
+/* An overdub that ends at the loop's top leaves one Undo step a lap (SEG-344):
+ * its fade-out, which runs on into the next lap, is no step of its own, and one
+ * Undo brings back exactly the loop from before the lap. */
+static void test_overdub_ending_at_the_top_leaves_one_step_a_lap(void) {
+  printf("test_overdub_ending_at_the_top_leaves_one_step_a_lap\n");
+  enum { LEN = 4800, FADE = 480 };
+  static float laps[3][LEN], now[LEN];
+  for (int quantized = 0; quantized < 2; ++quantized) {
+    for (int count = 1; count <= 2; ++count) {
+      for (int early = 0; early < 2; ++early) { /* Undo within the fade */
+        le_engine* e = le_engine_create();
+        CHECK(le_engine_configure(e, 48000, 1, 1, 4 * LEN) == LE_OK);
+        drain(e);
+        for (int i = 0; i < LEN; ++i) laps[0][i] = .1f + (float)i * 1e-5f;
+        CHECK(le_engine_import_track(e, 0, laps[0], LEN) == LE_OK);
+        CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+        if (quantized) timing_gate(e, 1);
+        CHECK(le_engine_play(e, 0) == LE_OK);
+        pump_polled(e, 0.0f, quantized ? LEN - 64 : LEN);
+        le_track* t = &e->tracks[0];
+        CHECK(le_engine_record(e, 0) == LE_OK);
+        if (quantized) pump_polled(e, 0.0f, 64);
+        CHECK(e->clock.position == 0);
+        for (int lap = 1; lap <= count; ++lap) {
+          pump_polled(e, .2f, LEN - 64);
+          if (quantized && lap == count) CHECK(le_engine_record(e, 0) == LE_OK);
+          pump_polled(e, .2f, 64);
+          le_engine_drain_events(e);
+          if (lap < count) {
+            /* What the next lap starts from, read before it writes. */
+            memcpy(laps[lap], t->lanes[0].pool[load_i32(&t->lanes[0].a_live)],
+                   sizeof(laps[lap]));
+          }
+        }
+        if (!quantized) CHECK(le_engine_record(e, 0) == LE_OK);
+        pump_polled(e, .2f, FADE / 2);
+        if (early) CHECK(le_engine_undo(e, 0) == LE_OK);
+        pump_polled(e, .2f, LEN);
+        drain(e);
+        le_engine_drain_events(e);
+        CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING);
+        CHECK(t->undo_count == count - early);
+        for (int left = count - 1; left >= 0; --left) {
+          if (!(early && left == count - 1)) {
+            CHECK(le_engine_undo(e, 0) == LE_OK);
+          }
+          pump_polled(e, 0.0f, 256);
+          le_engine_drain_events(e);
+          CHECK(t->undo_count == left);
+          CHECK(le_engine_export_track(e, 0, now, LEN) == LEN);
+          CHECK(memcmp(now, laps[left], sizeof(now)) == 0);
+        }
+        le_engine_destroy(e);
+      }
+    }
+  }
+}
+
+/* A Record within that fade goes on with the overdub: the lap it starts is a
+ * step, with the fade in it. */
+static void test_record_within_a_fade_at_the_top_is_a_step(void) {
+  printf("test_record_within_a_fade_at_the_top_is_a_step\n");
+  enum { LEN = 4800 };
+  static float laps[2][LEN], now[LEN];
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, 4 * LEN) == LE_OK);
+  drain(e);
+  for (int i = 0; i < LEN; ++i) laps[0][i] = .1f + (float)i * 1e-5f;
+  CHECK(le_engine_import_track(e, 0, laps[0], LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  pump_polled(e, 0.0f, LEN);
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, LEN);
+  CHECK(e->clock.position == 0);
+  le_engine_drain_events(e);
+  memcpy(laps[1], t->lanes[0].pool[load_i32(&t->lanes[0].a_live)],
+         sizeof(laps[1]));
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, 100);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, 1000);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_OVERDUBBING);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, LEN);
+  drain(e);
+  le_engine_drain_events(e);
+  CHECK(t->undo_count == 2);
+  for (int left = 1; left >= 0; --left) {
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    pump_polled(e, 0.0f, 256);
+    CHECK(le_engine_export_track(e, 0, now, LEN) == LEN);
+    CHECK(memcmp(now, laps[left], sizeof(now)) == 0);
+  }
+  le_engine_destroy(e);
+}
+
+/* The device goes just after that fade and another Record, while the fade's
+ * layer is still being filled: the lap is the one step, as it is with the device
+ * open. */
+static void test_reopen_after_a_fade_at_the_top_adds_no_step(void) {
+  printf("test_reopen_after_a_fade_at_the_top_adds_no_step\n");
+  enum { LEN = 3 * LE_DRAIN_CHUNK_MAX, MAX = LEN + 60000 };
+  static float base[LEN], now[LEN];
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, MAX) == LE_OK);
+  drain(e);
+  for (int i = 0; i < LEN; ++i) base[i] = .1f + (float)i * 1e-6f;
+  CHECK(le_engine_import_track(e, 0, base, LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  pump_polled(e, 0.0f, LEN);
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, LEN);
+  CHECK(e->clock.position == 0);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, 576); /* the fade, 480, and into its layer's filling */
+  CHECK(t->undo_count == 1);
+  CHECK(layer_filling(t));
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_polled(e, .2f, 64);
+  CHECK(layer_filling(t) && le_dub_written(t));
+
+  int32_t outcome = -1;
+  CHECK(le_engine_reopen_configured(e, 48000, 1, 1, MAX, &outcome, NULL) ==
+        LE_OK);
+  CHECK(outcome == LE_REOPEN_RETAINED);
+  CHECK(t->undo_count == 1);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  drain(e);
+  CHECK(t->undo_count == 0);
+  CHECK(le_engine_export_track(e, 0, now, LEN) == LEN);
+  CHECK(memcmp(now, base, sizeof(now)) == 0);
+  le_engine_destroy(e);
+}
+
 /* D8 overdub rows: the START is subdivision-quantized like a record start;
  * the END stays at the layer boundary (the loop top) exactly as today — a
  * punch-out never fires on a mid-loop subdivision boundary. */
@@ -12029,7 +12177,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 29
+#define LE_TEST_EVENTS_VERSION 31
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -14951,6 +15099,8 @@ static void test_perf_checkpoint_on_its_interval(void) {
   le_engine_destroy(e);
 }
 
+#include "test_engine_checkpoint_layers.h"
+
 /* THE STEADY-STATE DRAIN CYCLE IS ALLOCATION-FREE (#722).
  *
  * An invariant, not a bug fix: the drain used to malloc + free a 512 KB
@@ -15505,14 +15655,22 @@ static void test_perf_events_log_table_round_trip_and_frame_accuracy(void) {
   CHECK(find_log_entry(buf, count, 0, LE_CMD_SET_MONITOR_INPUT, &entry) >= 0);
   CHECK(entry.frame == expected_frame);
 
-  CHECK(find_log_entry(buf, count, 0, LE_CMD_SET_MONITOR_INPUT_FX, &entry) >= 0);
+  const int input_fx = find_log_entry(buf, count, 0, LE_CMD_SET_LANE_FX, &entry);
+  CHECK(find_log_entry(buf, count, input_fx + 1, LE_CMD_SET_LANE_FX, &entry) >=
+        0);
   CHECK(entry.frame == expected_frame);
-  CHECK(entry.cmd.fx.type == LE_FX_DELAY);
+  CHECK(entry.cmd.fx.channel == 0 &&
+        entry.cmd.fx.lane == LE_PLOG_LANE_INPUT &&
+        entry.cmd.fx.type == LE_FX_DELAY);
 
-  CHECK(find_log_entry(buf, count, 0, LE_CMD_SET_MONITOR_INPUT_FX_COUNT,
+  const int input_count =
+      find_log_entry(buf, count, 0, LE_CMD_SET_LANE_FX_COUNT, &entry);
+  CHECK(find_log_entry(buf, count, input_count + 1, LE_CMD_SET_LANE_FX_COUNT,
                        &entry) >= 0);
   CHECK(entry.frame == expected_frame);
-  CHECK(entry.cmd.fxcount.channel == 0 && entry.cmd.fxcount.count == 1);
+  CHECK(entry.cmd.fxcount.channel == 0 &&
+        entry.cmd.fxcount.lane == LE_PLOG_LANE_INPUT &&
+        entry.cmd.fxcount.count == 1);
 
   CHECK(find_log_entry(buf, count, 0, LE_CMD_SET_MONITOR_INPUT_OUTPUT,
                        &entry) >= 0);
@@ -15899,9 +16057,9 @@ static void test_perf_events_log_command_storm_no_loss(void) {
 }
 
 /* Acceptance criterion: FX param sweeps are logged with monotonic frames.
- * A lane parameter is logged by the callback at the frame it first applies
- * it (#887 part 4): a value set before a block is that block's first frame,
- * exactly. Monitor parameters are still logged by their setter. */
+ * A lane's or an input's parameter is logged by the callback at the frame it
+ * first applies it (#887 part 4): a value set before a block is that block's
+ * first frame, exactly. */
 static void test_perf_events_log_fx_param_sweep_monotonic_frames(void) {
   printf("test_perf_events_log_fx_param_sweep_monotonic_frames\n");
   le_engine* e = make_configured_engine();
@@ -15912,6 +16070,7 @@ static void test_perf_events_log_fx_param_sweep_monotonic_frames(void) {
   CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE) == LE_OK);
   CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
   CHECK(le_engine_set_monitor_input_fx(e, 0, 0, LE_FX_DELAY) == LE_OK);
+  CHECK(le_engine_set_monitor_input_fx_count(e, 0, 1) == LE_OK);
   drain(e);
 
   const int sweeps = 10;
@@ -15945,7 +16104,10 @@ static void test_perf_events_log_fx_param_sweep_monotonic_frames(void) {
   le_perf_log_entry entry;
   for (size_t i = 0; i < count; ++i) {
     decode_log_entry_at(buf, i, &entry);
-    if (entry.cmd.code != LE_PLOG_SET_LANE_FX_PARAM) continue;
+    if (entry.cmd.code != LE_PLOG_SET_LANE_FX_PARAM ||
+        entry.cmd.fx.lane == LE_PLOG_LANE_INPUT) {
+      continue;
+    }
     if (seen > 0) CHECK(entry.frame >= last_frame);
     CHECK(entry.frame == (uint64_t)seen * LOOP_N); /* the block it applied in */
     last_frame = entry.frame;
@@ -15958,17 +16120,20 @@ static void test_perf_events_log_fx_param_sweep_monotonic_frames(void) {
   }
   CHECK(seen == sweeps);
 
-  /* Monitor FX param sibling: same packing, distinct param value, lane == -1
-   * sentinel (input effects have no lane) — proves the low-byte packing
-   * doesn't collide between the two independently-chosen param indices. */
+  /* The input's sibling: the same code and packing with the input's lane and
+   * another setting. */
   uint64_t last_mon_frame = 0;
   int seen_mon = 0;
   for (size_t i = 0; i < count; ++i) {
     decode_log_entry_at(buf, i, &entry);
-    if (entry.cmd.code != LE_PLOG_SET_MONITOR_FX_PARAM) continue;
+    if (entry.cmd.code != LE_PLOG_SET_LANE_FX_PARAM ||
+        entry.cmd.fx.lane != LE_PLOG_LANE_INPUT) {
+      continue;
+    }
     if (seen_mon > 0) CHECK(entry.frame >= last_mon_frame);
+    CHECK(entry.frame == (uint64_t)seen_mon * LOOP_N);
     last_mon_frame = entry.frame;
-    CHECK(entry.cmd.fx.channel == 0 && entry.cmd.fx.lane == -1);
+    CHECK(entry.cmd.fx.channel == 0);
     CHECK(LE_PLOG_FX_PARAM_INDEX(entry.cmd.fx.index) == 0);
     CHECK(LE_PLOG_FX_PARAM_PARAM(entry.cmd.fx.index) == monitor_param);
     const float value = bits_to_f32((uint32_t)entry.cmd.fx.type);
@@ -26770,6 +26935,9 @@ static void test_perf_render_concurrent_with_live_engine(void) {
 /* Acceptance: a per-stem failure (an unreadable pcmRef) yields partial
  * success — the render still completes, reporting that one track failed
  * while the other succeeded, rather than aborting the whole render. */
+static int32_t test_read_master_stem(const char* dir, float* out,
+                                     int32_t max_frames);
+
 static void test_perf_render_partial_success(void) {
   printf("test_perf_render_partial_success\n");
   const char* dir = render_test_dir("partial");
@@ -26841,6 +27009,29 @@ static void test_perf_render_partial_success(void) {
   CHECK(good == 1);
   CHECK(bad == 1);
   CHECK(test_read_stem(dir, 0, (float[4]){0}, 4) == loop_len);
+  /* Its sound is gone, so the master is the mix without it, and another
+   * render is no use (SEG-327). */
+  CHECK(test_read_master_stem(dir, (float[4]){0}, 4) == loop_len);
+  char index_path[700];
+  char index[512];
+  snprintf(index_path, sizeof(index_path), "%s/stems/stems.json", dir);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "\"partial\":true,\"final\":true}") != NULL);
+
+  /* One that is there and does not open is not gone. */
+  snprintf(wav_path, sizeof(wav_path), "%s/track1-lane0.wav", loops_dir);
+  test_write_wav_mono(wav_path, content, loop_len, sr);
+  CHECK(chmod(wav_path, 0) == 0);
+  FILE* readable = fopen(wav_path, "rb"); /* root reads it all the same */
+  if (readable == NULL) {
+    CHECK(le_perf_render_begin(e, dir) == LE_OK);
+    test_wait_for_render(e, 2000);
+    index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+    CHECK(strstr(index, "\"partial\":true}") != NULL);
+  } else {
+    fclose(readable);
+  }
+  CHECK(chmod(wav_path, 0600) == 0);
 
   le_engine_destroy(e);
 }
@@ -27273,19 +27464,14 @@ static void test_perf_render_arm_disabled_slot_is_silent(void) {
   le_engine_destroy(e);
 }
 
-/* Regression: a dry-stem write failure must exclude that channel's wet
- * content from master.wav even when the wet write for the SAME channel
- * succeeds. Before this fix, the master-accumulation gate in
- * le_pr_worker_main checked `wet_ok` alone, so a dry-write failure paired
- * with a wet-write success still baked that channel's audio into
- * master.wav despite le_perf_render_track_status correctly reporting the
- * channel as failed — violating the "check every track's status before
- * trusting master.wav" contract the surrounding code documents. Forcing
- * only the dry write to fail (le_perf_render_force_dry_write_failure_for_test)
- * leaves the wet write's real filesystem I/O untouched, reproducing that
- * exact scenario deterministically. */
-static void test_perf_render_dry_write_fail_excludes_from_master(void) {
-  printf("test_perf_render_dry_write_fail_excludes_from_master\n");
+/* A dry stem that cannot be written leaves no master.wav, even when the wet
+ * write of the same channel succeeds: le_perf_render_track_status reports the
+ * channel as failed, and nothing tells a master without it from a whole one
+ * (SEG-327). Forcing only the dry write to fail
+ * (le_perf_render_force_dry_write_failure_for_test) leaves the wet write's
+ * real filesystem I/O untouched. */
+static void test_perf_render_dry_write_fail_leaves_no_master(void) {
+  printf("test_perf_render_dry_write_fail_leaves_no_master\n");
   const char* dir = render_test_dir("dry-fail-master");
   const int32_t sr = 4800;
   const int32_t loop_len = 4;
@@ -27347,29 +27533,18 @@ static void test_perf_render_dry_write_fail_excludes_from_master(void) {
     CHECK(fabsf(wet[i] - 0.5f) < 1e-5f);
   }
 
-  /* ...but master.wav must NOT contain it: this channel's `ok` is 0 (the
-   * dry write failed), so the fixed gate (`if (ok && ...)`) must exclude it
-   * from the master sum even though wet_ok was 1. Before the fix (gating on
-   * `wet_ok` alone) this would have been 0.5f, not 0.0f. */
+  /* ...but there is no master.wav: the next render can bring the dry stem,
+   * and the whole mix with it (SEG-327). */
   float master[4];
-  const int32_t master_got =
-      test_read_master_stem(dir, master, (int32_t)capture_frames);
-  CHECK(master_got == (int32_t)capture_frames);
-  for (int32_t i = 0; i < master_got; ++i) {
-    CHECK(master[i] == 0.0f);
-  }
+  CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) <= 0);
 
   le_engine_destroy(e);
 }
 
 /* Regression (isolation): in a MULTI-channel render, forcing one channel's
- * dry write to fail must exclude only that channel from master.wav — a
- * second, healthy channel rendered in the same pass must still succeed and
- * still land correctly in master.wav. This is the channel-selective
- * counterpart to test_perf_render_dry_write_fail_excludes_from_master (which
- * only proves the single-channel case): the earlier single-channel test
- * cannot distinguish a per-channel gate from a process-wide one, since
- * failing "every channel" and failing "the only channel" look identical. */
+ * dry write to fail must fail only that channel: a second, healthy channel
+ * rendered in the same pass must still succeed. The next render brings the
+ * missing stem and the master, and leaves the others where they are. */
 static void test_perf_render_multi_channel_dry_fail_isolated(void) {
   printf("test_perf_render_multi_channel_dry_fail_isolated\n");
   const char* dir = render_test_dir("dry-fail-multi");
@@ -27445,6 +27620,20 @@ static void test_perf_render_multi_channel_dry_fail_isolated(void) {
   CHECK(good == 1);
   CHECK(bad == 1);
 
+  /* The index names what is there, and that it is not all of it. */
+  char index_path[700];
+  snprintf(index_path, sizeof(index_path), "%s/stems/stems.json", dir);
+  char index[512];
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strcmp(index,
+               "{\"version\":1,\"lanes\":["
+               "{\"channel\":0,\"lane\":0,"
+               "\"dry\":\"stems/dry/track0-lane0.wav\","
+               "\"wet\":\"stems/wet/track0-lane0.wav\"},"
+               "{\"channel\":1,\"lane\":0,"
+               "\"wet\":\"stems/wet/track1-lane0.wav\"}],\"tracks\":[],"
+               "\"renderer\":1,\"partial\":true}\n") == 0);
+
   /* Both channels' wet stems land on disk with real content regardless of
    * status — the forced failure only ever touches channel 1's dry write. */
   float wet0[4];
@@ -27458,17 +27647,65 @@ static void test_perf_render_multi_channel_dry_fail_isolated(void) {
     CHECK(fabsf(wet1[i] - failing_value) < 1e-5f);
   }
 
-  /* master.wav must contain channel 0's healthy content and nothing from
-   * channel 1: if it were 0.7f (healthy_value + failing_value), the gate
-   * would be leaking the failed channel in; if it were 0.0f, the gate would
-   * be over-excluding the healthy channel too (e.g. a process-wide flag
-   * instead of a per-channel one). */
   float master[4];
+  CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) <= 0);
+
+  /* Marked, to see that the next render does not write it again. */
+  char stem_path[700];
+  snprintf(stem_path, sizeof(stem_path), "%s/stems/wet/track0-lane0.wav", dir);
+  const float mark[4] = {0.9f, 0.9f, 0.9f, 0.9f};
+  test_write_wav_mono(stem_path, mark, 4, sr);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "partial") == NULL);
+  CHECK(strstr(index, "stems/dry/track1-lane0.wav") != NULL);
+  CHECK(test_read_wet_stem(dir, 0, wet0, 4) == (int32_t)capture_frames);
+  CHECK(wet0[0] == 0.9f);
   CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) ==
        (int32_t)capture_frames);
   for (int32_t i = 0; i < (int32_t)capture_frames; ++i) {
-    CHECK(fabsf(master[i] - healthy_value) < 1e-5f);
+    CHECK(fabsf(master[i] - (healthy_value + failing_value)) < 1e-5f);
   }
+
+  /* A track whose sound is gone by now keeps its stems and the master that
+   * holds it, and no further render is asked for. */
+  CHECK(remove(wav_path0) == 0);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "stems/wet/track0-lane0.wav") != NULL);
+  CHECK(strstr(index, "\"partial\":true,\"final\":true}") != NULL);
+  CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) ==
+       (int32_t)capture_frames);
+  CHECK(fabsf(master[0] - (healthy_value + failing_value)) < 1e-5f);
+  /* Nor does one go that cannot be read for a while. */
+  char dry_path[700];
+  snprintf(dry_path, sizeof(dry_path), "%s/stems/dry/track0-lane0.wav", dir);
+  CHECK(chmod(dry_path, 0) == 0);
+  FILE* readable = fopen(dry_path, "rb"); /* root reads it all the same */
+  const int shut = readable == NULL;
+  if (readable != NULL) fclose(readable);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(!shut || strstr(index, "\"partial\":true}") != NULL);
+  CHECK(chmod(dry_path, 0600) == 0);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "stems/dry/track0-lane0.wav") != NULL);
+  /* Without that master, the new one is the mix of what is left. */
+  char master_path[700];
+  snprintf(master_path, sizeof(master_path), "%s/stems/wet/master.wav", dir);
+  CHECK(remove(master_path) == 0);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 2000);
+  CHECK(test_read_master_stem(dir, master, (int32_t)capture_frames) ==
+       (int32_t)capture_frames);
+  CHECK(fabsf(master[0] - failing_value) < 1e-5f);
+  index[read_file_for_test(index_path, index, sizeof(index) - 1)] = '\0';
+  CHECK(strstr(index, "\"partial\":true,\"final\":true}") != NULL);
 
   le_engine_destroy(e);
 }
@@ -36864,8 +37101,9 @@ static void test_fx_enable_fingerprint(void) {
 }
 
 /* Plog emission [R3]: all four enable setters push their pinned payloads
- * (codes 310-313) through the control-side ring into events.log during an
- * armed capture, tagged with the current capture frame. */
+ * (codes 310 and 311, an input's with its own lane) through the control-side
+ * ring into events.log during an armed capture, tagged with the current
+ * capture frame. */
 static void test_fx_enable_plog_events(void) {
   printf("test_fx_enable_plog_events\n");
   le_engine* e = make_configured_engine();
@@ -36905,16 +37143,21 @@ static void test_fx_enable_plog_events(void) {
   CHECK(entry.cmd.lanef.channel == 0 && entry.cmd.lanef.lane == 0 &&
         entry.cmd.lanef.value == 0.0f);
 
-  CHECK(find_log_entry(buf, count, 0, LE_PLOG_SET_MONITOR_FX_ENABLED,
+  int next = find_log_entry(buf, count, 0, LE_PLOG_SET_LANE_FX_ENABLED, &entry);
+  CHECK(find_log_entry(buf, count, next + 1, LE_PLOG_SET_LANE_FX_ENABLED,
                        &entry) >= 0);
   CHECK(entry.frame == expected_frame);
-  CHECK(entry.cmd.fx.channel == 3 && entry.cmd.fx.lane == -1 &&
+  CHECK(entry.cmd.fx.channel == 3 && entry.cmd.fx.lane == LE_PLOG_LANE_INPUT &&
         entry.cmd.fx.index == 1 && entry.cmd.fx.type == 0);
 
-  CHECK(find_log_entry(buf, count, 0, LE_PLOG_SET_MONITOR_FX_CHAIN_ENABLED,
+  next = find_log_entry(buf, count, 0, LE_PLOG_SET_LANE_FX_CHAIN_ENABLED,
+                        &entry);
+  CHECK(find_log_entry(buf, count, next + 1, LE_PLOG_SET_LANE_FX_CHAIN_ENABLED,
                        &entry) >= 0);
   CHECK(entry.frame == expected_frame);
-  CHECK(entry.cmd.arg_i == 3 && entry.cmd.arg_f == 1.0f);
+  CHECK(entry.cmd.lanef.channel == 3 &&
+        entry.cmd.lanef.lane == LE_PLOG_LANE_INPUT &&
+        entry.cmd.lanef.value == 1.0f);
 
   le_engine_destroy(e);
 }
@@ -39196,10 +39439,11 @@ static void test_track_output_fx_prepare_entry_reuse(void) {
   le_engine_destroy(e);
 }
 
-/* Track-stage setters remain manifest-only. Every output-chain edit is a
- * replay fact, with exactly one entry and its addressed primitive payload. */
-static void test_output_fx_logs_exact_edits_track_fx_stays_manifest_only(void) {
-  printf("test_output_fx_logs_exact_edits_track_fx_stays_manifest_only\n");
+/* Every edit of an output chain is a replay fact, with exactly one entry and
+ * its addressed primitive payload, and so is every edit of a track's own
+ * chain, under a lane's codes with lane -1 (SEG-362). */
+static void test_output_fx_logs_exact_edits_track_fx_logs_as_its_lane(void) {
+  printf("test_output_fx_logs_exact_edits_track_fx_logs_as_its_lane\n");
   /* Four outputs, so output bus 1 exists: its parameter is logged by the
    * callback when it applies it, and a bus the device lacks applies none. */
   le_engine* e = le_engine_create();
@@ -39211,7 +39455,7 @@ static void test_output_fx_logs_exact_edits_track_fx_stays_manifest_only(void) {
 
   CHECK(le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE) == LE_OK);
   CHECK(le_engine_set_track_fx_count(e, 0, 1, 0) == LE_OK);
-  CHECK(le_engine_set_track_fx_param(e, 0, 0, 0, 0.5f) == LE_OK);
+  CHECK(le_engine_set_track_fx_param(e, 0, 0, 0, 0.25f) == LE_OK);
   CHECK(le_engine_set_track_fx_enabled(e, 0, 0, 0) == LE_OK);
   CHECK(le_engine_set_track_fx_chain_enabled(e, 0, 0) == LE_OK);
   CHECK(le_engine_set_output_fx(e, 1, 2, LE_FX_DRIVE) == LE_OK);
@@ -39230,14 +39474,16 @@ static void test_output_fx_logs_exact_edits_track_fx_stays_manifest_only(void) {
   const size_t n = read_binary_file_for_test(path, buf, sizeof(buf));
   CHECK(n >= LE_TEST_EVENTS_HEADER_BYTES);
   /* Arm + the chains' musical time + complete Fade images and lane counts
-   * (#1824) + five output facts: no track FX setter leaks. */
+   * (#1824) + five output facts + the track's five. */
   const size_t entries = log_entry_count(n);
-  CHECK(entries == 7 + 2 * LE_MAX_TRACKS);
+  CHECK(entries == 12 + 2 * LE_MAX_TRACKS);
   const int codes[] = {LE_PLOG_PERF_ARMED, LE_CMD_SET_OUTPUT_FX,
     LE_CMD_SET_OUTPUT_FX_COUNT, LE_PLOG_SET_OUTPUT_FX_PARAM,
-    LE_PLOG_SET_OUTPUT_FX_ENABLED, LE_PLOG_SET_OUTPUT_FX_CHAIN_ENABLED};
-  le_perf_log_entry facts[6];
-  for (int i = 0; i < 6; ++i) {
+    LE_PLOG_SET_OUTPUT_FX_ENABLED, LE_PLOG_SET_OUTPUT_FX_CHAIN_ENABLED,
+    LE_CMD_SET_LANE_FX, LE_CMD_SET_LANE_FX_COUNT, LE_PLOG_SET_LANE_FX_PARAM,
+    LE_PLOG_SET_LANE_FX_ENABLED, LE_PLOG_SET_LANE_FX_CHAIN_ENABLED};
+  le_perf_log_entry facts[11];
+  for (int i = 0; i < 11; ++i) {
     const int at = find_log_entry(buf, entries, 0, codes[i], &facts[i]);
     CHECK(at >= 0);
     if (at < 0) { le_engine_destroy(e); return; }
@@ -39254,6 +39500,17 @@ static void test_output_fx_logs_exact_edits_track_fx_stays_manifest_only(void) {
   CHECK(facts[4].cmd.fx.channel == 1 && facts[4].cmd.fx.lane == 0);
   CHECK(facts[4].cmd.fx.index == 2 && facts[4].cmd.fx.type == 0);
   CHECK(facts[5].cmd.arg_i == 1 && facts[5].cmd.arg_f == 0.0f);
+  CHECK(facts[6].cmd.fx.channel == 0 && facts[6].cmd.fx.lane == -1);
+  CHECK(facts[6].cmd.fx.index == 0 && facts[6].cmd.fx.type == LE_FX_DRIVE);
+  CHECK(facts[7].cmd.fxcount.channel == 0 && facts[7].cmd.fxcount.lane == -1);
+  CHECK(facts[7].cmd.fxcount.count == 1);
+  CHECK(facts[8].cmd.fx.channel == 0 && facts[8].cmd.fx.lane == -1);
+  CHECK(facts[8].cmd.fx.index == 0);
+  CHECK((uint32_t)facts[8].cmd.fx.type == UINT32_C(0x3e800000)); /* .25 */
+  CHECK(facts[9].cmd.fx.channel == 0 && facts[9].cmd.fx.lane == -1);
+  CHECK(facts[9].cmd.fx.index == 0 && facts[9].cmd.fx.type == 0);
+  CHECK(facts[10].cmd.lanef.channel == 0 && facts[10].cmd.lanef.lane == -1);
+  CHECK(facts[10].cmd.lanef.value == 0.0f);
 
   le_engine_destroy(e);
 }
@@ -41902,13 +42159,10 @@ static void test_plog_codes_are_distinct(void) {
       LE_PLOG_UNDO,
       LE_PLOG_REDO,
       LE_PLOG_SET_LANE_FX_PARAM,
-      LE_PLOG_SET_MONITOR_FX_PARAM,
       LE_PLOG_SET_LIMITER,
       LE_PLOG_SET_OVERDUB_FEEDBACK,
       LE_PLOG_SET_LANE_FX_ENABLED,
       LE_PLOG_SET_LANE_FX_CHAIN_ENABLED,
-      LE_PLOG_SET_MONITOR_FX_ENABLED,
-      LE_PLOG_SET_MONITOR_FX_CHAIN_ENABLED,
       LE_PLOG_SET_TRACK_OVERDUB_FEEDBACK,
       LE_PLOG_RECORD_ABORT,
       LE_PLOG_PERF_ARMED,
@@ -41917,6 +42171,8 @@ static void test_plog_codes_are_distinct(void) {
       LE_PLOG_FX_TEMPO,
       LE_PLOG_HEARD_SOURCE,
       LE_PLOG_FX_CHORDS,
+      LE_PLOG_LIVE_TRACK,
+      LE_PLOG_INPUT_HEARD,
       LE_PLOG_CLOCK_TRANSPORT,
       LE_PLOG_CLOCK_SLIP,
       LE_PLOG_CLOCK_LOST,
@@ -42968,6 +43224,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_clock_send.h"
 #include "test_engine_take.h"
 #include "test_engine_memory_ask.h"
+#include "test_engine_session_load.h"
 #include "test_engine_take_extra.h"
 #include "test_engine_punch_out.h"
 #include "test_engine_repunch.h"
@@ -42981,6 +43238,8 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_heard_perf.h"
 #include "test_engine_lane_stems.h"
 #include "test_engine_recipe_stems.h"
+#include "test_engine_remake.h"
+#include "test_engine_input_remake.h"
 #include "test_engine_stop_tail_stems.h"
 #include "test_engine_first_take_stems.h"
 #include "test_engine_perf_autostop.h"
@@ -43005,6 +43264,10 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_drum_sampler.h"
 #include "test_engine_instrument_fx.h"
 #include "test_engine_rack.h"
+#include "test_engine_note_voices.h"
+#include "test_engine_instrument_budget.h"
+#include "test_engine_instrument_budget_changes.h"
+#include "test_engine_memory_sounds.h"
 #include "test_engine_note_timed.h"
 #include "test_engine_device_ranges.h"
 #include "test_engine_le_math.h"
@@ -43019,6 +43282,8 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_beat_close.h"
 #include "test_engine_own_rate.h"
 #include "test_engine_own_memory.h"
+#include "test_engine_own_copy.h"
+#include "test_engine_own_ahead.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -43141,6 +43406,7 @@ int main(void) {
   SHARD(test_own_rate_kept_coefficients);
   SHARD(test_own_rate_short_loops);
   SHARD(test_own_rate_import_checks);
+  SHARD(test_own_rate_import_ends_blocks);
   SHARD(test_own_rate_plays_and_edits);
   SHARD(test_own_rate_plays_and_edits_heard);
   SHARD(test_own_rate_plays_and_edits_as_jobs);
@@ -43159,6 +43425,7 @@ int main(void) {
   SHARD(test_own_rate_overtaken_press);
   SHARD(test_own_rate_heard_attach);
   SHARD(test_own_rate_prints);
+  SHARD(test_own_rate_renders_fit_at_any_rate);
   SHARD(test_own_rate_pitch_step_during_a_print);
   SHARD(test_own_rate_print_of_finished_prints);
   SHARD(test_own_rate_tempo);
@@ -43168,6 +43435,24 @@ int main(void) {
   SHARD(test_own_rate_closed_during_capture);
   SHARD(test_own_rate_random_presses);
   SHARD(run_own_memory_tests);
+  SHARD(run_own_copy_tests);
+  SHARD(test_own_copies_play_and_edit);
+  SHARD(test_own_copies_play_and_edit_as_jobs);
+  SHARD(test_own_copies_overdub);
+  SHARD(test_own_copies_overdub_heard);
+  SHARD(test_own_copies_overdub_as_jobs);
+  SHARD(test_own_copies_lanes);
+  SHARD(test_own_copies_prints);
+  SHARD(test_own_copies_bounce_and_capture);
+  SHARD(test_own_copies_random_presses);
+  SHARD(test_own_copies_random_presses_threaded);
+  SHARD(run_own_ahead_tests);
+  SHARD(test_own_ahead_plays_and_edits);
+  SHARD(test_own_ahead_plays_and_edits_as_jobs);
+  SHARD(test_own_ahead_overdubs);
+  SHARD(test_own_ahead_lanes_and_prints);
+  SHARD(test_own_ahead_random_presses);
+  SHARD(test_own_ahead_random_presses_threaded);
   if (getenv("SEGNO_FX_WORKERS_TESTS_ONLY")) return g_failures ? 1 : 0;
   if (getenv("SEGNO_FADE_STAGING_TESTS_ONLY")) {
     test_fade_restore_staging_and_manifest_capacity();
@@ -43214,6 +43499,8 @@ int main(void) {
   SHARD(test_clock_sync_drops_backlog);
   SHARD(test_clock_sync_no_tempo_write_during_refit);
   SHARD(test_clock_lock_slips_drift);
+  SHARD(test_clock_import_sets_the_loop);
+  SHARD(test_clock_import_redone_at_another_tempo);
   SHARD(test_clock_lock_defers_during_overdub);
   SHARD(test_clock_lock_auto_take_whole_bars);
   SHARD(test_clock_lock_render_matches_live);
@@ -43333,6 +43620,8 @@ int main(void) {
   SHARD(run_stem_staging_tests);
   SHARD(run_lane_stems_tests);
   SHARD(run_recipe_stems_tests);
+  SHARD(run_remake_tests);
+  SHARD(run_input_remake_tests);
   SHARD(run_stop_tail_stems_tests);
   SHARD(run_first_take_stems_tests);
   if (getenv("SEGNO_HISTORY_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -43373,6 +43662,15 @@ int main(void) {
   SHARD(test_take_first_one_meets_the_end);
   SHARD(test_take_over_a_loop_meets_the_end);
   SHARD(run_memory_ask_tests);
+  SHARD(test_session_load_in_blocks);
+  SHARD(test_session_load_refusals);
+  SHARD(test_session_load_torn);
+  SHARD(test_session_load_own_rate_in_blocks);
+  SHARD(test_session_load_own_rate_refusals);
+  SHARD(test_session_release_loops);
+  SHARD(test_session_release_checks);
+  SHARD(test_session_room);
+  SHARD(run_memory_sound_tests);
   SHARD(test_memory_random_presses);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_length_tests);
@@ -43616,6 +43914,7 @@ int main(void) {
   SHARD(test_perf_autostop_playing_never_stops);
   SHARD(test_perf_autostop_hum_does_not_count);
   SHARD(test_perf_autostop_event_restarts_the_period);
+  SHARD(test_perf_autostop_input_heard_is_no_event);
   SHARD(test_perf_autostop_length_limit);
   SHARD(test_perf_autostop_unattended_loop_stops);
   SHARD(test_perf_autostop_refuses_negative_times);
@@ -43635,6 +43934,9 @@ int main(void) {
   SHARD(test_perf_checkpoint_failure_keeps_the_other_slot);
   SHARD(test_perf_checkpoint_on_every_stop);
   SHARD(test_perf_checkpoint_on_its_interval);
+  SHARD(test_checkpoint_describes_each_layer);
+  SHARD(test_checkpoint_names_no_layer_before_it_is_safe);
+  SHARD(test_checkpoint_holds_the_most_layers);
   SHARD(test_perf_drain_steady_state_cycle_is_allocation_free);
   SHARD(test_perf_drain_disk_full_stops_cleanly);
   SHARD(test_perf_drain_files_are_crash_consistent_mid_capture);
@@ -43881,6 +44183,9 @@ int main(void) {
   SHARD(test_quantize_div_record_end_rounds_down);
   SHARD(test_quantize_div_record_end_rounds_up);
   SHARD(test_quantize_div_record_end_min_one_unit);
+  SHARD(test_overdub_ending_at_the_top_leaves_one_step_a_lap);
+  SHARD(test_record_within_a_fade_at_the_top_is_a_step);
+  SHARD(test_reopen_after_a_fade_at_the_top_adds_no_step);
   SHARD(test_quantize_div_overdub_start_quantized_end_layer);
   SHARD(test_quantize_div_granularity_change_reevaluates);
   SHARD(test_quantize_div_off_reverts_pending_to_loop_top);
@@ -44024,6 +44329,8 @@ int main(void) {
   SHARD(test_perf_render_progress_and_cancel);
   SHARD(test_perf_render_memory_is_bounded);
   SHARD(test_perf_render_cancel_leaves_no_partial_stem);
+  SHARD(test_perf_render_cancel_ends_loading_and_sealing);
+  SHARD(test_perf_render_cut_while_sealing_is_completed_later);
   SHARD(test_perf_longest_take_fits_one_fat32_file);
   SHARD(test_perf_raw_tap_is_the_clean_input);
   SHARD(test_perf_raw_ring_overflow_counts);
@@ -44032,7 +44339,9 @@ int main(void) {
   SHARD(test_perf_master_holds_the_monitor_chain);
   SHARD(test_perf_arm_skips_loopback_inputs);
   SHARD(test_perf_render_runs_through_reconfigure);
-  SHARD(test_perf_render_rerender_leaves_only_its_own_stems);
+  SHARD(test_perf_render_rerender_keeps_what_it_cannot_write);
+  SHARD(test_perf_render_rerender_writes_again);
+  SHARD(test_perf_render_kept_heard_stem_stands);
   SHARD(test_perf_render_concurrent_with_live_engine);
   SHARD(test_perf_render_partial_success);
   SHARD(test_perf_render_missing_or_corrupt_manifest);
@@ -44040,7 +44349,7 @@ int main(void) {
   SHARD(test_perf_render_wet_fx_sweep);
   SHARD(test_perf_render_wet_octaver_matches_lane_hop_phase);
   SHARD(test_perf_render_arm_disabled_slot_is_silent);
-  SHARD(test_perf_render_dry_write_fail_excludes_from_master);
+  SHARD(test_perf_render_dry_write_fail_leaves_no_master);
   SHARD(test_perf_render_multi_channel_dry_fail_isolated);
   SHARD(test_perf_render_wet_multi_slot_and_count_shrink);
   SHARD(test_perf_render_wet_plugin_passthrough);
@@ -44228,6 +44537,9 @@ int main(void) {
   SHARD(test_sync_long_fold_stays_ahead_of_playback);
   SHARD(run_take_extra_tests);
   SHARD(run_punch_out_tests);
+  SHARD(run_note_voices_tests);
+  SHARD(run_instrument_budget_tests);
+  SHARD(test_budget_line_when_the_sound_goes);
   SHARD(test_repunch_after_stop_at_every_gap);
   SHARD(test_repunch_while_the_layer_is_filled);
   SHARD(test_repunch_rows_of_presses);
@@ -44325,7 +44637,7 @@ int main(void) {
   SHARD(test_track_output_fx_setters_reject_invalid);
   SHARD(test_track_output_fx_enable_works_while_stopped);
   SHARD(test_track_output_fx_prepare_entry_reuse);
-  SHARD(test_output_fx_logs_exact_edits_track_fx_stays_manifest_only);
+  SHARD(test_output_fx_logs_exact_edits_track_fx_logs_as_its_lane);
   SHARD(test_track_output_fx_lifecycle);
 
   SHARD(test_only_a_pre_chain_is_printed);

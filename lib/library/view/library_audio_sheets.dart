@@ -4,6 +4,7 @@ import 'package:segno/common/question_sheet.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
+import 'package:segno/library/model/library_audio_item.dart';
 import 'package:segno/library/view/library_backup_view.dart';
 import 'package:segno/library/view/library_drive_sheet.dart';
 import 'package:segno/library/view/library_glyphs.dart';
@@ -78,19 +79,27 @@ Future<void> askLibraryExport(
 String libraryDriveName(AppLocalizations l10n, String label) =>
     label.isEmpty ? l10n.libraryUsbDrive : label;
 
-/// The copy sheet's frame (`LibAudioCopy`): 1100 wide, its [title] in 44,
-/// what it asks, then its [foot], 28 apart.
+/// The copy sheet's frame (`LibAudioCopy`): [width] wide, its [title] in 44
+/// over its [subtitle], what it asks, then its [foot], 28 apart.
 class LibraryAudioSheet extends StatelessWidget {
   /// Creates the sheet.
   const new({
     required this.title,
     required this.foot,
     required this.child,
+    this.subtitle,
+    this.width = 1100,
     super.key,
   });
 
   /// The question.
   final String title;
+
+  /// What it is about, such as the file; or null.
+  final String? subtitle;
+
+  /// The sheet's width.
+  final double width;
 
   /// What stands between the title and the foot.
   final Widget child;
@@ -102,7 +111,7 @@ class LibraryAudioSheet extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     type: MaterialType.transparency,
     child: Container(
-      width: 1100,
+      width: width,
       padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
       decoration: BoxDecoration(
         color: context.libraryPalette.sheet,
@@ -121,17 +130,36 @@ class LibraryAudioSheet extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 28,
         children: [
-          AppText(
-            title,
-            style: TextStyle(
-              color: context.stagePalette.ink,
-              fontSize: 44,
-              fontWeight: FontWeight.w700,
-              height: 1.1,
-              leadingDistribution: TextLeadingDistribution.even,
-            ),
-            // The board's line box, its leading over the first line too.
-            textHeightBehavior: const TextHeightBehavior(),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              AppText(
+                title,
+                style: TextStyle(
+                  color: context.stagePalette.ink,
+                  fontSize: 44,
+                  fontWeight: FontWeight.w700,
+                  height: 1.1,
+                  leadingDistribution: TextLeadingDistribution.even,
+                ),
+                // The board's line box, its leading over the first line too.
+                textHeightBehavior: const TextHeightBehavior(),
+              ),
+              if (subtitle case final subtitle?)
+                AppText(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.stagePalette.muted,
+                    fontSize: 24,
+                    height: 1.4,
+                    leadingDistribution: TextLeadingDistribution.even,
+                  ),
+                  textHeightBehavior: const TextHeightBehavior(),
+                ),
+            ],
           ),
           child,
           Row(children: foot),
@@ -313,15 +341,18 @@ class LibraryCopyOption extends StatelessWidget {
   }
 }
 
-/// The boards' 36 px tick disc: a chosen option, a finished copy.
+/// The boards' tick disc: a chosen option, a finished copy.
 class LibraryTickDisc extends StatelessWidget {
   /// Creates the disc.
-  const new({super.key});
+  const new({this.size = 36, super.key});
+
+  /// Its width; the tick in it is the same in each.
+  final double size;
 
   @override
   Widget build(BuildContext context) => Container(
-    width: 36,
-    height: 36,
+    width: size,
+    height: size,
     alignment: Alignment.center,
     decoration: BoxDecoration(
       color: context.stagePalette.ink,

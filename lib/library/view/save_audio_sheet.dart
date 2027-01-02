@@ -446,6 +446,7 @@ class SaveAudioName extends StatelessWidget {
             label: '${l10n.librarySaveAudioName}, $name.wav',
             excludeSemantics: true,
             child: SetupFocusable(
+              radius: 14,
               onActivate: saving ? null : () => unawaited(_rename(context)),
               child: Container(
                 key: const Key('save_audio_name'),

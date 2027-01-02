@@ -48,7 +48,7 @@ class MockAudioDecoder implements AudioDecoder {
   /// The known files, by path.
   final Map<String, MockAudioFile> files;
 
-  /// Decodes handed out so far.
+  /// Decodes handed out so far, stretched ones included.
   int decoded = 0;
 
   /// Of those, how many have been freed (by [DecodedAudio.dispose] or by the
@@ -58,7 +58,7 @@ class MockAudioDecoder implements AudioDecoder {
   /// Decodes still holding samples.
   int get live => decoded - freed;
 
-  /// Every path passed to [decode] or [probe], in order.
+  /// Every path passed to [decode], [probe] or [measure], in order.
   final List<String> requests = [];
 
   @override
@@ -67,6 +67,8 @@ class MockAudioDecoder implements AudioDecoder {
     required int sampleRate,
     int startFrame = 0,
     int maxFrames = 0,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
   }) async {
     requests.add(path);
     final file = _file(path);
@@ -87,6 +89,7 @@ class MockAudioDecoder implements AudioDecoder {
       frames = maxFrames;
       truncated = true;
     }
+    _watch(cancelled, onProgress);
     decoded++;
     return DecodedAudio(
       frames: frames,
@@ -102,20 +105,64 @@ class MockAudioDecoder implements AudioDecoder {
   }
 
   @override
-  Future<AudioProbe> probe(String path, {int buckets = 512}) async {
+  Future<DecodedAudio> adapt(
+    DecodedAudio audio, {
+    required int frames,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
+  }) async {
+    if (!audio.isOwned || frames <= 0) {
+      throw const EngineException(EngineResult.invalid, 'adapt');
+    }
+    _watch(cancelled, onProgress);
+    decoded++;
+    return DecodedAudio(
+      frames: frames,
+      sampleRate: audio.sampleRate,
+      info: audio.info,
+      payload: _MockPayload(this, frames),
+    );
+  }
+
+  @override
+  Future<AudioProbe> probe(
+    String path, {
+    int buckets = 512,
+    bool Function()? cancelled,
+  }) async {
+    final info = await measure(path, cancelled: cancelled);
+    return AudioProbe(
+      info: info,
+      peaks: _rampPeaks(info.sourceFrames, buckets),
+    );
+  }
+
+  @override
+  Future<AudioFileInfo> measure(
+    String path, {
+    bool Function()? cancelled,
+  }) async {
     requests.add(path);
     final file = _file(path);
     if (file.sourceFrames > 900 * file.sourceRate) {
-      throw EngineException(EngineResult.tooLong, 'probe $path');
+      throw EngineException(EngineResult.tooLong, 'measure $path');
     }
-    return AudioProbe(
-      info: AudioFileInfo(
-        sourceRate: file.sourceRate,
-        sourceChannels: file.channels,
-        sourceFrames: file.sourceFrames,
-      ),
-      peaks: _rampPeaks(file.sourceFrames, buckets),
+    if (cancelled?.call() ?? false) throw const AudioLoadCancelled();
+    return AudioFileInfo(
+      sourceRate: file.sourceRate,
+      sourceChannels: file.channels,
+      sourceFrames: file.sourceFrames,
     );
+  }
+
+  /// Half way, then done, unless it is cancelled there.
+  static void _watch(
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
+  ) {
+    onProgress?.call(0.5);
+    if (cancelled?.call() ?? false) throw const AudioLoadCancelled();
+    onProgress?.call(1);
   }
 
   MockAudioFile _file(String path) {

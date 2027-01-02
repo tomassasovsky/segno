@@ -1,0 +1,38 @@
+name: edit_repository
+description: >-
+  Repository for the edits of a take: the model of loops by tracks, its
+  playback and its mixdown.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ^3.50.0
+
+dependencies:
+  daw_export:
+    path: ../../../../packages/daw_export
+  document_store_client:
+    path: ../document_store_client
+  equatable: ^3.0.0
+  take_player_client:
+    path: ../take_player_client
+  wav_codec:
+    path: ../../../../packages/wav_codec
+
+dev_dependencies:
+  console_link_client:
+    path: ../console_link_client
+  flutter_test:
+    sdk: flutter
+  mocktail: ^1.0.5
+  very_good_analysis: ^11.0.0
+
+# Read from the package that is tested or built only, so each one that reaches
+# the player says it too.
+hooks:
+  user_defines:
+    flutter_soloud:
+      # Takes are WAV: without the other codecs, nothing is downloaded to
+      # build it.
+      no_xiph_libs: true

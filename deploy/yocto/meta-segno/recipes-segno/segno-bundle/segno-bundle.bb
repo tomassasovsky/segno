@@ -9,7 +9,7 @@ LICENSE = "CLOSED"
 
 # Path to the prebuilt bundle dir (build/appliance/bundle from deploy/rpi/build:
 # data/flutter_assets, lib/libapp.so, lib/libsegno_engine.so,
-# flutter-version.json). Defaults to deploy/yocto/prebuilt/bundle relative to
+# lib/libbssl_dart.so, flutter-version.json). Defaults to deploy/yocto/prebuilt/bundle relative to
 # this recipe (resolves inside the build container regardless of mount point);
 # override via SEGNO_BUNDLE_DIR in kas/local.conf to point elsewhere.
 SEGNO_BUNDLE_DIR ?= "${THISDIR}/../../../prebuilt/bundle"
@@ -34,6 +34,7 @@ SRC_URI = "file://segno.service \
            file://segno-kiosk-launch \
            file://homescreen.toml \
            file://segno-runtime.conf \
+           file://segno-memory-sysctl.conf \
            file://segno-rtirq.service \
            file://segno-rtirq \
            file://segno-data-grow.service \
@@ -49,6 +50,7 @@ SRC_URI = "file://segno.service \
            file://var-lib-NetworkManager.mount \
            file://segno-ssh-persist \
            file://segno-ssh-persist.service \
+           file://segno-ssh-approve \
            file://segno-mark-good \
            file://segno-mark-good.service \
            file://dropbear-segno.conf \
@@ -169,6 +171,7 @@ FILES:${PN} += "/opt/segno ${bindir}/segno-kiosk-launch ${bindir}/segno-rtirq \
                 ${bindir}/segno-wifi-ctl \
                 ${bindir}/segno-wifi-retry \
                 ${bindir}/segno-ssh-persist \
+                ${bindir}/segno-ssh-approve \
                 ${bindir}/segno-mark-good \
                 ${bindir}/segno-log-check \
                 ${bindir}/segno-eeprom-check \
@@ -219,7 +222,8 @@ FILES:${PN} += "/opt/segno ${bindir}/segno-kiosk-launch ${bindir}/segno-rtirq \
                 ${sysconfdir}/tmpfiles.d/10-segno-pstore.conf \
                 ${sysconfdir}/systemd/system/serial-getty@ttyS0.service \
                 ${sysconfdir}/systemd/system/serial-getty@ttyAMA0.service \
-                ${sysconfdir}/tmpfiles.d/segno-runtime.conf"
+                ${sysconfdir}/tmpfiles.d/segno-runtime.conf \
+                ${sysconfdir}/sysctl.d/60-segno-memory.conf"
 
 python do_fetch:prepend() {
     if not d.getVar('SEGNO_BUNDLE_DIR'):
@@ -230,12 +234,13 @@ python do_fetch:prepend() {
 do_install() {
     bundle="${SEGNO_BUNDLE_DIR}"
     segno_check_bundle_engine "${bundle}"
-    # What ivi-homescreen runs: the assets, the AOT snapshot and the audio
-    # engine. Its icudtl.dat comes from flutter-engine-prebuilt, matching the
+    # What ivi-homescreen runs: the assets, the AOT snapshot, the audio
+    # engine and BoringSSL. Its icudtl.dat comes from flutter-engine-prebuilt, matching the
     # engine, and the config that names the two views from homescreen.toml.
     install -d ${D}/opt/segno/data ${D}/opt/segno/lib
     cp -R "${bundle}/data/flutter_assets" ${D}/opt/segno/data/
     install -m 0755 "${bundle}/lib/libapp.so" "${bundle}/lib/libsegno_engine.so" \
+        "${bundle}/lib/libbssl_dart.so" \
         ${D}/opt/segno/lib/
     # cp -R keeps the host uid/gid; staged files must not carry the build
     # user's uid (do_package fails with "host contamination").
@@ -415,8 +420,11 @@ do_install() {
     install -m 0644 ${UNPACKDIR}/segno-mark-good.service \
         ${D}${systemd_system_unitdir}/segno-mark-good.service
 
-    # Dropbear host keys on /data so A/B OTA does not rotate SSH identity (#309).
+    # Dropbear host keys on /data so A/B OTA does not rotate SSH identity
+    # (#309), and the approved computers' keys, the only way in over SSH
+    # (SEG-304). segno-usb-ctl runs segno-ssh-approve on each drive it mounts.
     install -m 0755 ${UNPACKDIR}/segno-ssh-persist ${D}${bindir}/segno-ssh-persist
+    install -m 0755 ${UNPACKDIR}/segno-ssh-approve ${D}${bindir}/segno-ssh-approve
     install -m 0644 ${UNPACKDIR}/segno-ssh-persist.service \
         ${D}${systemd_system_unitdir}/segno-ssh-persist.service
     install -d ${D}${sysconfdir}/systemd/system/dropbear@.service.d
@@ -441,6 +449,10 @@ do_install() {
     # The runtime directories the USB storage service and the app share
     # (/run/segno/usb, /run/media/segno), created at boot.
     install -m 0644 ${UNPACKDIR}/segno-runtime.conf ${D}${sysconfdir}/tmpfiles.d/segno-runtime.conf
+
+    # No memory compaction in advance: it makes audio callbacks late (SEG-330).
+    install -d ${D}${sysconfdir}/sysctl.d
+    install -m 0644 ${UNPACKDIR}/segno-memory-sysctl.conf ${D}${sysconfdir}/sysctl.d/60-segno-memory.conf
 }
 
 # Rebuild when CI stamps a new version/channel (otherwise sstate can leave a
@@ -457,7 +469,8 @@ do_install[vardeps] += "SEGNO_BUILD_VERSION SEGNO_UPDATE_CHANNEL FLUTTER_ENGINE_
 segno_check_bundle_engine() {
     bundle="$1"
     for f in data/flutter_assets data/flutter_assets/NativeAssetsManifest.json \
-             lib/libapp.so lib/libsegno_engine.so flutter-version.json; do
+             lib/libapp.so lib/libsegno_engine.so lib/libbssl_dart.so \
+             flutter-version.json; do
         [ -e "${bundle}/$f" ] || bbfatal "SEGNO_BUNDLE_DIR=${bundle} has no $f"
     done
     revision=$(sed -n 's/.*"engineRevision"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*/\1/p' \

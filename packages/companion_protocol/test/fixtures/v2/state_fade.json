@@ -1,0 +1,10 @@
+{
+  "key": "fade",
+  "value": {
+    "unit": "loops",
+    "time": 1.0,
+    "own": {
+      "2": 0.25
+    }
+  }
+}

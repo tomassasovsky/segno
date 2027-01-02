@@ -8,6 +8,7 @@
 #ifndef SEGNO_INSTRUMENT_FX_CONVOLVER_H
 #define SEGNO_INSTRUMENT_FX_CONVOLVER_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* The most frames le_fx_convolver_process takes at once. */
@@ -21,6 +22,10 @@ typedef struct le_fx_convolver le_fx_convolver;
  * right, then what the right input gives them. One allocation, to free with
  * le_rt_free; NULL for another shape, or out of memory. */
 le_fx_convolver* le_fx_convolver_new(const float* h, int32_t frames, int32_t channels);
+
+/* The bytes le_fx_convolver_new takes for such a response, 0 for a shape it
+ * refuses. */
+size_t le_fx_convolver_bytes(int32_t frames, int32_t channels);
 
 /* Audio thread. The response to the input's next `frames` frames; the outputs
  * are not the inputs. */

@@ -7,6 +7,8 @@ import 'package:backing_repository/backing_repository.dart';
 import 'package:backing_repository/system.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:brightness_repository/system.dart';
+import 'package:companion_repository/companion_repository.dart';
+import 'package:companion_repository/system.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:console_facts_repository/system.dart';
 import 'package:console_services_repository/console_services_repository.dart';
@@ -22,6 +24,7 @@ import 'package:looper_repository/system.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:midi_device_repository/system.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/system.dart';
 import 'package:performance_repository/performance_repository.dart';
@@ -39,8 +42,9 @@ import 'package:segno/app/view/app.dart';
 import 'package:segno/appliance/boot_readiness.dart';
 import 'package:segno/appliance/screen_capture.dart';
 import 'package:segno/bootstrap.dart';
+import 'package:segno/companion/application/companion_console_name.dart';
+import 'package:segno/companion/application/companion_device_store.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_textures.dart';
 import 'package:segno/session_directory.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:session_repository/session_repository.dart';
@@ -122,7 +126,12 @@ Future<void> runSegno(
   // before they are ready draws plain and repaints when they are. After the
   // logfile, so a tile that fails to load leaves a line in it; the readout
   // screen draws no pedal, so it returned above.
-  unawaited(FxStompTextures.instance.load());
+  unawaited(
+    FxStompTextures.instance.load(
+      onError: (asset, error) =>
+          AppLog.error('stomp pedal tile $asset did not load: $error'),
+    ),
+  );
 
   // One engine instance, shared by the looper (which owns its lifecycle) and
   // the other audio repositories. This composition root builds the native
@@ -145,8 +154,10 @@ Future<void> runSegno(
   );
   // Each open MIDI output lists itself here, and the engine sends on it.
   final openMidiOutputs = OpenMidiOutputs();
+  final audioDecoder = decoder ?? NativeAudioDecoder();
   final looper = LooperRepository(
     engine: audio,
+    decoder: audioDecoder,
     engineSnapshots: engineSnapshots,
     midiOutputs: openMidiOutputs,
   );
@@ -164,14 +175,14 @@ Future<void> runSegno(
     log: AppLog.warn,
     storageIo: NativeStorageIo.new,
     bootId: readKernelBootId,
+    cacheRoot: defaultCacheRoot,
   );
   // The engine's volume reading, for the Storage page and the console facts.
   final volumes = performance.volumeSpace;
-  final backingDecoder = decoder ?? NativeAudioDecoder();
   final backing = BackingRepository.forEngine(
     audio,
-    decoder: backingDecoder,
-    store: backingStoreFor(backingDecoder),
+    decoder: audioDecoder,
+    store: backingStoreFor(audioDecoder),
   );
   // Each device's capture lists itself here while open, so instruments play
   // from the capture the controls read, never a second one (#1197 D8).
@@ -268,6 +279,15 @@ Future<void> runSegno(
     sessionsRoot: defaultSessionsRoot,
     capturesRoot: defaultExportDirectory,
     diskSpace: (path) async => volumes(path),
+  );
+  final facts = ConsoleFactsRepository(client: consoleFacts, log: AppLog.info);
+  // Phones and tablets over the network, off until the player turns them on.
+  // It opens no port here: the app starts it after its first frame.
+  final companion = CompanionRepository(
+    server: const HttpCompanionServerClient(log: AppLog.warn),
+    store: SettingsCompanionDeviceStore(settings),
+    consoleName: await companionConsoleName(facts: facts, settings: settings),
+    log: AppLog.warn,
   );
   // Where a write may go (#1177): Internal and the USB volumes the image's
   // helper mounts and describes. Capacity is the same engine statvfs; the
@@ -391,6 +411,7 @@ Future<void> runSegno(
         backingRepository: backing,
         instrumentRepository: instruments,
         abletonLibrary: abletonLibrary,
+        companionRepository: companion,
         updates: updates,
         wifi: wifi,
         brightness: BrightnessRepository(client: brightness),
@@ -398,10 +419,7 @@ Future<void> runSegno(
         touchCalibration: TouchCalibrationRepository(
           client: createTouchCalibrationClient(run: runProcess),
         ),
-        consoleFacts: ConsoleFactsRepository(
-          client: consoleFacts,
-          log: AppLog.info,
-        ),
+        consoleFacts: facts,
         guards: registry,
         storage: storage,
         appliance: appliance,

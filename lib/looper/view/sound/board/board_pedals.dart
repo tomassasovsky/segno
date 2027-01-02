@@ -1,13 +1,12 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/view/fx/fx_thumb.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_face.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_pedal.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 import 'package:segno/looper/view/sound/board/board_cables.dart';
 import 'package:segno/looper/view/sound/board/board_layout.dart';
 import 'package:segno/looper/view/sound/board/board_motion.dart';

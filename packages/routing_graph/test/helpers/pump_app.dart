@@ -13,6 +13,7 @@ const testRoutingGraphTheme = RoutingGraphTheme(
   textPrimary: Color(0xFFF3F4F7),
   textSecondary: Color(0xFF989AA4),
   textTertiary: Color(0xFF5B5D67),
+  focus: Color(0xFF38BDF8),
 );
 
 /// Pumps [widget] under a [MaterialApp] whose theme registers

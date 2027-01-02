@@ -96,7 +96,7 @@ struct ContentView: View {
               Text(recording.date.formatted(date: .abbreviated, time: .shortened)).font(
                 .body.weight(.medium))
               Text(recording.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-              Text("\(recording.durationLabel) · \(recording.files.count) audio files").font(
+              Text("\(recording.durationLabel) · \(recording.choices.count) audio files").font(
                 .caption
               ).foregroundStyle(.secondary)
             }
@@ -123,7 +123,7 @@ struct ContentView: View {
               model.selectMain(recording, true)
             }
             Button("Select all audio") {
-              for file in recording.files { model.toggle(recording, file, selected: true) }
+              for file in recording.choices { model.toggle(recording, file, selected: true) }
             }
             Spacer()
             Button("Open in Live") { model.openInLive(recording) }
@@ -142,7 +142,7 @@ struct ContentView: View {
         Divider()
         ScrollView {
           LazyVStack(spacing: 0) {
-            ForEach(recording.files) { file in
+            ForEach(recording.choices) { file in
               AudioFileRow(model: model, recording: recording, file: file)
               Divider().padding(.leading, 54)
             }

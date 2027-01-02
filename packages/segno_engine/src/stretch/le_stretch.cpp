@@ -82,7 +82,7 @@ int32_t render_offline(const float* const* in, int32_t in_frames,
                        int32_t channels, int32_t sample_rate, double ratio,
                        float semitones, float tonality_limit, int32_t cheaper,
                        uint32_t seed, int32_t cyclic, float* const* out,
-                       int32_t out_frames) {
+                       int32_t out_frames, le_stretch_step step, void* ctx) {
   std::unique_ptr<le_stretch> s(
       create_or_throw(channels, sample_rate, cheaper, seed));
   s->st.setTransposeSemitones(semitones, tonality_limit);
@@ -167,6 +167,7 @@ int32_t render_offline(const float* const* in, int32_t in_frames,
     if (!direct) keep_output(produced, n_out);
     q += n_in;
     produced = target;
+    if (step != nullptr && !step(ctx, q, in_end)) return LE_STRETCH_ERR_STOPPED;
   }
   for (int32_t c = 0; c < channels; ++c) {
     out_ptr[(size_t)c] = out_buf.data() + (size_t)c * out_scratch;
@@ -312,6 +313,16 @@ int32_t le_stretch_render_offline(const float* const* in, int32_t in_frames,
                                   uint32_t seed, int32_t cyclic,
                                   float* const* out,
                                   int32_t out_frames) noexcept {
+  return le_stretch_render_offline_steps(
+      in, in_frames, channels, sample_rate, ratio, semitones, tonality_limit,
+      cheaper, seed, cyclic, out, out_frames, nullptr, nullptr);
+}
+
+int32_t le_stretch_render_offline_steps(
+    const float* const* in, int32_t in_frames, int32_t channels,
+    int32_t sample_rate, double ratio, float semitones, float tonality_limit,
+    int32_t cheaper, uint32_t seed, int32_t cyclic, float* const* out,
+    int32_t out_frames, le_stretch_step step, void* ctx) noexcept {
   if (in == nullptr || out == nullptr) return LE_STRETCH_ERR_INVALID;
   if (in_frames <= 0 || out_frames <= 0) return LE_STRETCH_ERR_INVALID;
   if (channels <= 0 || channels > LE_STRETCH_MAX_CHANNELS) {
@@ -342,7 +353,7 @@ int32_t le_stretch_render_offline(const float* const* in, int32_t in_frames,
   try {
     return render_offline(in, in_frames, channels, sample_rate, ratio,
                           semitones, tonality_limit, cheaper, seed, cyclic,
-                          out, out_frames);
+                          out, out_frames, step, ctx);
   } catch (...) {
     return LE_STRETCH_ERR_ALLOC;
   }

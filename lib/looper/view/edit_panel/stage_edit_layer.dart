@@ -4,8 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
@@ -14,7 +14,6 @@ import 'package:segno/looper/view/edit_panel/edit_panel.dart';
 import 'package:segno/looper/view/edit_panel/fx_add_layer.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:settings_repository/settings_repository.dart';
 
 /// The edit panel over the stage (SEG-233, `PanelFx`): it slides up from the
 /// bottom while the loops stay in view above it, and the add sheet opens
@@ -72,8 +71,7 @@ class _EditLayerSwitchState extends State<_EditLayerSwitch> {
       key: ValueKey(shown),
       create: (context) => FxCubit(
         repository: context.read<LooperRepository>(),
-        settings: context.read<SettingsRepository>(),
-        persistence: context.read<FxChainPersistence>(),
+        edits: context.read<FxEdits>(),
         initial: shown,
       ),
       child: _EditPanelMotion(

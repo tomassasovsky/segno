@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -25,6 +26,10 @@ class WavData {
   /// Frames (samples per channel).
   int get frames => channels > 0 ? samples.length ~/ channels : 0;
 }
+
+/// What a WAV file holds: `frames` of `channels` interleaved samples each, from
+/// byte `offset` on.
+typedef WavFormat = ({int sampleRate, int channels, int frames, int offset});
 
 /// Minimal 32-bit IEEE-float WAV codec — the lossless format Segno stores its
 /// loop stems and mixdowns in. Bytes are written/read little-endian regardless
@@ -139,58 +144,47 @@ abstract final class WavCodec {
   /// Decodes a 32-bit float WAV byte stream. Throws [FormatException] for a
   /// malformed or cut-short file or an unsupported (non 32-bit-float) format.
   static WavData decodeFloat32(Uint8List bytes) {
-    final bd = ByteData.view(bytes.buffer, bytes.offsetInBytes, bytes.length);
-    if (bytes.length < 12 ||
-        _readTag(bytes, 0) != 'RIFF' ||
-        _readTag(bytes, 8) != 'WAVE') {
-      throw const FormatException('not a WAVE file');
-    }
-
-    int? format;
-    int? channels;
-    int? sampleRate;
-    int? bits;
-    int? dataOffset;
-    int? dataSize;
-    var offset = 12;
+    final parser = _FormatParser();
+    var offset = 0;
     while (offset + 8 <= bytes.length) {
-      final tag = _readTag(bytes, offset);
-      final size = bd.getUint32(offset + 4, Endian.little);
-      final body = offset + 8;
-      if (tag == 'fmt ' && body + 16 <= bytes.length) {
-        format = bd.getUint16(body, Endian.little);
-        channels = bd.getUint16(body + 2, Endian.little);
-        sampleRate = bd.getUint32(body + 4, Endian.little);
-        bits = bd.getUint16(body + 14, Endian.little);
-      } else if (tag == 'data') {
-        dataOffset = body;
-        dataSize = size;
-      }
-      offset = body + size + (size.isOdd ? 1 : 0); // chunks are word-aligned
+      final end = offset + _FormatParser.chunkBytes;
+      offset = parser.chunk(
+        offset,
+        Uint8List.sublistView(bytes, offset, min(end, bytes.length)),
+      );
     }
-
-    if (format != 3 ||
-        bits != 32 ||
-        channels == null ||
-        sampleRate == null ||
-        dataOffset == null ||
-        dataSize == null) {
-      throw const FormatException('unsupported WAV (expected 32-bit float)');
-    }
-
-    final count = dataSize ~/ 4;
-    if (dataOffset + count * 4 > bytes.length) {
-      throw const FormatException('WAV shorter than its data chunk');
-    }
-    final samples = Float32List(count);
-    for (var i = 0; i < count; i++) {
-      samples[i] = bd.getFloat32(dataOffset + i * 4, Endian.little);
+    final format = parser.format(fileBytes: bytes.length);
+    final bd = ByteData.sublistView(bytes, format.offset);
+    final samples = Float32List(format.frames * format.channels);
+    for (var i = 0; i < samples.length; i++) {
+      samples[i] = bd.getFloat32(i * 4, Endian.little);
     }
     return WavData(
       samples: samples,
-      sampleRate: sampleRate,
-      channels: channels,
+      sampleRate: format.sampleRate,
+      channels: format.channels,
     );
+  }
+
+  /// What the 32-bit float WAV [file] holds and where, without reading its
+  /// samples. Throws a [FormatException] as [decodeFloat32] does.
+  static Future<WavFormat> readFloat32Format(File file) async {
+    final from = await file.open();
+    try {
+      final bytes = await from.length();
+      final parser = _FormatParser();
+      var offset = 0;
+      while (offset + 8 <= bytes) {
+        await from.setPosition(offset);
+        offset = parser.chunk(
+          offset,
+          await from.read(_FormatParser.chunkBytes),
+        );
+      }
+      return parser.format(fileBytes: bytes);
+    } finally {
+      await from.close();
+    }
   }
 
   static void _writeTag(Uint8List out, int offset, String tag) {
@@ -201,5 +195,73 @@ abstract final class WavCodec {
 
   static String _readTag(Uint8List bytes, int offset) {
     return String.fromCharCodes(bytes, offset, offset + 4);
+  }
+}
+
+/// Finds the format and the samples of a WAV file, chunk by chunk.
+class _FormatParser {
+  /// As much of a chunk as [chunk] looks at: its tag and size, and the format's
+  /// fields.
+  static const int chunkBytes = 24;
+
+  int? _format;
+  int? _channels;
+  int? _sampleRate;
+  int? _bits;
+  int? _dataOffset;
+  int? _dataBytes;
+
+  /// Takes the chunk at [offset], of which [bytes] are the first bytes, and
+  /// returns where the next one starts. At offset 0 that is the file's own.
+  int chunk(int offset, Uint8List bytes) {
+    final tag = WavCodec._readTag(bytes, 0);
+    if (offset == 0) {
+      if (bytes.length < 12 ||
+          tag != 'RIFF' ||
+          WavCodec._readTag(bytes, 8) != 'WAVE') {
+        throw const FormatException('not a WAVE file');
+      }
+      return 12;
+    }
+    final bd = ByteData.sublistView(bytes);
+    final size = bd.getUint32(4, Endian.little);
+    final body = offset + 8;
+    if (tag == 'fmt ' && bytes.length >= chunkBytes) {
+      _format = bd.getUint16(8, Endian.little);
+      _channels = bd.getUint16(10, Endian.little);
+      _sampleRate = bd.getUint32(12, Endian.little);
+      _bits = bd.getUint16(22, Endian.little);
+    } else if (tag == 'data') {
+      _dataOffset = body;
+      _dataBytes = size;
+    }
+    return body + size + (size.isOdd ? 1 : 0); // chunks are word-aligned
+  }
+
+  /// What the chunks of a file of [fileBytes] said.
+  WavFormat format({required int fileBytes}) {
+    final channels = _channels;
+    final sampleRate = _sampleRate;
+    final offset = _dataOffset;
+    final bytes = _dataBytes;
+    if (fileBytes < 12) throw const FormatException('not a WAVE file');
+    if (_format != 3 ||
+        _bits != 32 ||
+        channels == null ||
+        channels == 0 ||
+        sampleRate == null ||
+        offset == null ||
+        bytes == null) {
+      throw const FormatException('unsupported WAV (expected 32-bit float)');
+    }
+    if (offset + bytes ~/ 4 * 4 > fileBytes) {
+      throw const FormatException('WAV shorter than its data chunk');
+    }
+    return (
+      sampleRate: sampleRate,
+      channels: channels,
+      frames: bytes ~/ 4 ~/ channels,
+      offset: offset,
+    );
   }
 }

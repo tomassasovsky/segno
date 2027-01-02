@@ -57,12 +57,6 @@ class const SetupPalette({
   /// A switch's knob when off.
   final Color knobOff = const Color(0xFF6B6B75),
 
-  /// The encoder's focus: a block's edge while a control in it has focus.
-  final Color focus = const Color(0xFF38BDF8),
-
-  /// The ring outside the focus edge, the focus at 25%.
-  final Color focusRing = const Color(0x4038BDF8),
-
   /// A home tile's ground, top to bottom.
   final List<Color> tileGround = const [Color(0xFF121217), Color(0xFF0B0B0E)],
 
@@ -178,7 +172,6 @@ class const SetupPalette({
     option: Color(0xFF0A0A0B),
     trackFill: Color(0xFF6E6E74),
     knobOff: Color(0xFFB4B4B4),
-    focus: Color(0xFF7DD8FF),
     tileEdge: Color(0xFF6E6E74),
     caption: Color(0xFFB4B4B4),
     outline: Color(0xFF8A8A90),

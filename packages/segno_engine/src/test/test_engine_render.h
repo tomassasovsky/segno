@@ -995,54 +995,70 @@ static void test_render_keeps_published_prints(void) {
   le_engine_destroy(e);
 }
 
+/* Stands in for the octaver of a lane's print (le_fx_test_process_hook):
+ * counts the frames the print has rendered, and holds it at frame [hold]
+ * until the cache is being shut down. */
+static struct {
+  le_engine* engine;
+  int hold;
+  _Atomic int frames;
+  _Atomic int held;
+} rr_print;
+
+static int rr_print_frame(le_fx_state* fx, int slot, int32_t type, int sr,
+                          int cap, float* l, float* r, const float* p) {
+  (void)fx, (void)slot, (void)type, (void)sr, (void)cap;
+  (void)l, (void)r, (void)p;
+  if (atomic_fetch_add(&rr_print.frames, 1) == rr_print.hold) {
+    atomic_store(&rr_print.held, 1);
+    for (int k = 0; k < 10000 && !le_cache_shutting_down(rr_print.engine);
+         ++k) {
+      test_sleep_ms(1);
+    }
+  }
+  return 1; /* the octaver itself does not run */
+}
+
 /* A configure during a recipe's lane print returns without waiting for the
  * print (review M2): the print's abort check reads the cache's shutdown flag.
- * The undisturbed render's time is dominated by one 5 s Pre reverb print,
- * so a configure that waited for it would take most of that time. The
- * print is short enough to finish inside rr_wait's 10 s under ASan on CI
- * (a 30 s one took longer there), and long enough that the configure's
- * own cost (7 ms against 270 ms for the whole render under ASan on an M4)
- * stays far under half of it. */
+ * The print is held a quarter of the way through its two laps until the
+ * configure has raised the flag, and may then render only up to its next
+ * abort check, every 4096 frames (le_fx_print). Frames are counted, not time:
+ * a configure also waits for helper threads to wake (the chord detector
+ * sleeps 20 ms at a time), so with a fast enough build it takes longer than
+ * the print it interrupts. */
 static void test_render_configure_mid_print(void) {
   printf("test_render_configure_mid_print\n");
   le_engine* e = rr_engine();
-  const int32_t len = 5 * RR_SR;
+  const int32_t len = RR_SR;
   float* pcm = (float*)calloc((size_t)len, sizeof(float));
   CHECK(pcm != NULL);
   if (pcm == NULL) return;
-  for (int32_t i = 0; i < len; i += RR_SR / 4) pcm[i] = 0.5f;
   CHECK(le_engine_import_track(e, 0, pcm, len) == LE_OK);
   free(pcm);
   CHECK(le_engine_commit_session(e, len, 0) == LE_OK);
   CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 1) == LE_OK); /* Pre */
-  CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_REVERB) == LE_OK);
+  CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_OCTAVER) == LE_OK);
   drain(e);
+  rr_print.engine = e;
+  rr_print.hold = len / 2;
+  atomic_store(&rr_print.frames, 0);
+  atomic_store(&rr_print.held, 0);
+  le_fx_test_process_hook = rr_print_frame;
   le_render_request q = rr_request(0x1, LE_RENDER_CUT);
   uint32_t id = 0;
+  CHECK(le_engine_render_begin(e, &q, &id) == LE_OK);
+  drain(e);
+  for (int k = 0; k < 10000 && !atomic_load(&rr_print.held); ++k) {
+    CHECK(le_engine_render_poll(e, id, NULL, NULL, NULL) == LE_OK);
+    test_sleep_ms(1);
+  }
+  CHECK(atomic_load(&rr_print.held));
+  CHECK(le_engine_configure(e, RR_SR, 1, 2, 0) == LE_OK);
+  le_fx_test_process_hook = NULL;
+  CHECK(atomic_load(&rr_print.frames) <= rr_print.hold + 4096);
   int32_t state = LE_RENDER_NONE;
   int32_t result = LE_OK;
-  /* The whole render, undisturbed. */
-  CHECK(le_engine_render_begin(e, &q, &id) == LE_OK);
-  drain(e);
-  for (int k = 0; k < 20000 && state < LE_RENDER_RENDERING; ++k) {
-    CHECK(le_engine_render_poll(e, id, &state, NULL, NULL) == LE_OK);
-  }
-  const uint64_t t0 = le_now_ns();
-  CHECK(rr_wait(e, id, &result) == LE_RENDER_DONE);
-  const uint64_t whole = le_now_ns() - t0;
-  CHECK(le_engine_render_cancel(e, id) == LE_OK);
-  /* The same render, interrupted a quarter of the way through its print. */
-  CHECK(le_engine_render_begin(e, &q, &id) == LE_OK);
-  drain(e);
-  state = LE_RENDER_NONE;
-  for (int k = 0; k < 20000 && state < LE_RENDER_RENDERING; ++k) {
-    CHECK(le_engine_render_poll(e, id, &state, NULL, NULL) == LE_OK);
-  }
-  test_sleep_ms((int)(whole / 4000000u));
-  const uint64_t t1 = le_now_ns();
-  CHECK(le_engine_configure(e, RR_SR, 1, 2, 0) == LE_OK);
-  const uint64_t configure = le_now_ns() - t1;
-  CHECK(configure * 2 < whole);
   CHECK(le_engine_render_poll(e, id, &state, NULL, &result) == LE_OK);
   CHECK(state == LE_RENDER_FAILED && result == LE_ERR_DEVICE);
   le_engine_destroy(e);

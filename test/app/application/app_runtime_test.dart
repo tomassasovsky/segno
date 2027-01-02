@@ -1,9 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' show Timeline;
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:backing_repository/backing_repository.dart';
+import 'package:bloc/bloc.dart' show StateStreamable;
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:companion_repository/companion_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -39,6 +43,7 @@ import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
+import '../../companion/helpers/fake_companion_server.dart';
 import '../../helpers/helpers.dart';
 import '../../helpers/open_power.dart';
 
@@ -122,6 +127,7 @@ class _Installer extends UnsupportedPlatformBackend {
 void main() {
   late AppRuntime runtime;
   late FakeAudioEngine engine;
+  late StreamController<void> ticks;
   late FakePedalLink link;
   late _Sessions sessions;
   late _ReadGateStore store;
@@ -132,6 +138,8 @@ void main() {
   late _CountingBacking backing;
   late StorageRepository storage;
   late _Installer installer;
+  late FakeCompanionServer companionServer;
+  late CompanionRepository companion;
   var closeFailureExpected = false;
   var halts = 0;
 
@@ -139,10 +147,10 @@ void main() {
     halts = 0;
     closeFailureExpected = false;
     engine = FakeAudioEngine();
-    repository = LooperRepository(
-      engine: engine,
-      ticker: const Stream<void>.empty(),
-    )..startEngine(const EngineConfig());
+    ticks = StreamController.broadcast(sync: true);
+    addTearDown(ticks.close);
+    repository = LooperRepository(engine: engine, ticker: ticks.stream)
+      ..startEngine(const EngineConfig());
     store = _ReadGateStore();
     settings = SettingsRepository(store: store);
     final controllers = ControllerRepository(sources: const []);
@@ -186,7 +194,15 @@ void main() {
       exportsRoot: () async => exportsDirectory,
     );
     addTearDown(performance.dispose);
+    companionServer = FakeCompanionServer();
+    companion = companionRepository(
+      server: companionServer,
+      settings: await companionSettings(
+        devices: [pairedDevice('a', name: 'Tablet')],
+      ),
+    );
     runtime = AppRuntime(
+      companion: (repository: companion, fxCatalogue: TestFxCatalogue()),
       guards: GuardRegistry(),
       repository: repository,
       settings: settings,
@@ -218,6 +234,87 @@ void main() {
       await midi.dispose();
       await controllers.dispose();
       await repository.dispose();
+    });
+  });
+
+  group('phones and tablets', () {
+    test('are let in only by startCompanion', () async {
+      await runtime.start();
+      await pumpEventQueue();
+      expect(companionServer.binds, 0);
+
+      runtime.startCompanion();
+      await pumpEventQueue();
+      expect(companionServer.openPort, isNotNull);
+    });
+
+    test('stay out of a runtime that closed first', () async {
+      await runtime.close();
+      runtime.startCompanion();
+      await pumpEventQueue();
+
+      expect(companionServer.binds, 0);
+    });
+
+    test('change nothing once the last save runs', () async {
+      await runtime.start();
+      runtime.startCompanion();
+      await pumpEventQueue();
+      final connection = companionServer.connect('a');
+      final greeted = Completer<int>();
+      final answered = Completer<CommandAnswer>();
+      connection.onMessage = (message) {
+        if (message case Snapshot(:final revision)) greeted.complete(revision);
+        if (message case Result(:final answer)) answered.complete(answer);
+      };
+      final revision = await greeted.future;
+
+      final saved = Completer<void>();
+      runtime.power.shutDown(const PowerSnapshot(), save: () => saved.future);
+      connection.say(
+        Do(
+          id: 1,
+          revision: revision,
+          at: Timeline.now,
+          command: const SetTempo(96),
+        ),
+      );
+
+      expect(
+        await answered.future,
+        const CommandAnswer.refused(CommandReason.notReady),
+      );
+    });
+
+    test('hear that the console shuts down before a cubit closes', () async {
+      await runtime.start();
+      runtime.startCompanion();
+      await pumpEventQueue();
+      final connection = companionServer.connect('a');
+      final order = <String>[];
+      final greeted = Completer<void>();
+      connection.onMessage = (message) {
+        if (message is Snapshot) greeted.complete();
+        if (message is ServerBye) order.add(message.reason.name);
+      };
+      await greeted.future;
+      for (final cubit in <StateStreamable<Object?>>[
+        runtime.power,
+        runtime.session,
+        runtime.control,
+        runtime.looper,
+        runtime.tracks,
+        runtime.inputs,
+        runtime.storage,
+      ]) {
+        cubit.stream.listen(null, onDone: () => order.add('a cubit closed'));
+      }
+
+      await runtime.close();
+
+      expect(order.first, ByeReason.shuttingDown.name);
+      expect(order, hasLength(8));
+      expect(companionServer.openPort, isNull);
     });
   });
 
@@ -400,8 +497,8 @@ void main() {
                 baseLengthFrames: 0,
                 tracks: [],
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: const <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: const <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -470,8 +567,8 @@ void main() {
                 tracks: [],
                 trackNames: {1: 'Bass'},
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: const <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: const <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -514,8 +611,8 @@ void main() {
       baseLengthFrames: 0,
       tracks: [],
     ),
-    heardStems: const <(int, int), List<Float32List>>{},
-    laneStems: <(int, int), List<Float32List>>{},
+    heardStems: const <(int, int), List<RecordedAudio>>{},
+    laneStems: <(int, int), List<RecordedAudio>>{},
   ));
 
   test('a track renamed while another session opens is not renamed in that '
@@ -589,8 +686,8 @@ void main() {
                   baseLengthFrames: 0,
                   tracks: [],
                 ),
-                heardStems: const <(int, int), List<Float32List>>{},
-                laneStems: <(int, int), List<Float32List>>{},
+                heardStems: const <(int, int), List<RecordedAudio>>{},
+                laneStems: <(int, int), List<RecordedAudio>>{},
               ),
             ),
           );
@@ -747,10 +844,14 @@ void main() {
                 ],
                 defaultFadeDurationMs: 12000,
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: {
-                (0, 0): [Float32List(128)..fillRange(0, 128, .5)],
-                (1, 0): [Float32List(128)..fillRange(0, 128, .5)],
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{
+                (0, 0): [
+                  RecordedSamples(Float32List(128)..fillRange(0, 128, .5)),
+                ],
+                (1, 0): [
+                  RecordedSamples(Float32List(128)..fillRange(0, 128, .5)),
+                ],
               },
             ),
           ),
@@ -883,8 +984,8 @@ void main() {
                 ],
                 defaultFadeDurationMs: amount == null ? 501 : 4000,
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -932,8 +1033,8 @@ void main() {
                 tracks: [],
                 trackNames: {1: 'Bass'},
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: const <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: const <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -965,42 +1066,43 @@ void main() {
     addTearDown(() {
       if (!store.bootWrite!.isCompleted) store.bootWrite!.complete();
     });
-    when(() => sessions.open(any(), liveSettings: any(named: 'liveSettings')))
-        .thenAnswer(
-          _opened(
-            (_) async => (
-              session: const Session(
-                sampleRate: 48000,
-                channels: 1,
-                baseLengthFrames: 128,
-                tracks: [
-                  SessionTrack(
-                    fadeAmount: 1,
-                    reversed: false,
-                    channel: 0,
-                    multiple: 1,
-                    lengthFrames: 128,
-                    lanes: [
-                      SessionLane(
-                        lane: 0,
-                        volume: .4,
-                        muted: false,
-                        outputMask: 1,
-                        inputChannel: 0,
-                        layers: [SessionLayer(file: 'track0_lane0_L0.wav')],
-                        history: TrackHistory.none,
-                      ),
-                    ],
+    when(
+      () => sessions.open(any(), liveSettings: any(named: 'liveSettings')),
+    ).thenAnswer(
+      _opened(
+        (_) async => (
+          session: const Session(
+            sampleRate: 48000,
+            channels: 1,
+            baseLengthFrames: 128,
+            tracks: [
+              SessionTrack(
+                fadeAmount: 1,
+                reversed: false,
+                channel: 0,
+                multiple: 1,
+                lengthFrames: 128,
+                lanes: [
+                  SessionLane(
+                    lane: 0,
+                    volume: .4,
+                    muted: false,
+                    outputMask: 1,
+                    inputChannel: 0,
+                    layers: [SessionLayer(file: 'track0_lane0_L0.wav')],
+                    history: TrackHistory.none,
                   ),
                 ],
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: {
-                (0, 0): [Float32List(128)..fillRange(0, 128, .5)],
-              },
-            ),
+            ],
           ),
-        );
+          heardStems: const <(int, int), List<RecordedAudio>>{},
+          laneStems: <(int, int), List<RecordedAudio>>{
+            (0, 0): [RecordedSamples(Float32List(128)..fillRange(0, 128, .5))],
+          },
+        ),
+      ),
+    );
     final loading = runtime.session.open('Incoming');
     await store.bootWriteEntered.future;
     expect(repository.state.tracks[0].state, TrackState.stopped);
@@ -1091,6 +1193,59 @@ void main() {
       await pumpEventQueue();
       expect(atSave, (repository.state.tracks.length, 1));
       verify(sessions.stopAudition).called(1);
+    });
+
+    test('a song that waits for the loops to stop does not open as they stop '
+        'to shut down (SEG-309)', () async {
+      when(sessions.readSetlists).thenAnswer(
+        (_) async => const SavedSetlists(
+          setlists: [
+            Setlist(
+              id: 'setlist-1',
+              name: 'Gig',
+              songs: [
+                SetlistSong(session: 'a'),
+                SetlistSong(session: 'b'),
+              ],
+            ),
+          ],
+          playing: SetlistPosition(setlist: 'setlist-1', song: 'a'),
+        ),
+      );
+      clearInteractions(sessions);
+      await runtime.start();
+      // The stage names the next song from the start.
+      verify(sessions.listSessions).called(1);
+
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(
+        tracks: [
+          const TrackSnapshot(
+            state: le.TrackState.playing,
+            volume: 1,
+            muted: false,
+            lengthFrames: 48000,
+            undoDepth: 0,
+            rms: 0,
+            peak: 0,
+          ),
+        ],
+      );
+      ticks.add(null);
+      await pumpEventQueue();
+      sessions.controls.setlistCommand(const NextSongCommand());
+      expect(runtime.setlists.state.waiting, 'b');
+
+      late SessionId? atSave;
+      runtime.power
+        ..open(_named)
+        ..shutDown(
+          _named,
+          save: () async => atSave = runtime.setlists.state.waiting,
+        );
+      await pumpEventQueue();
+      expect(atSave, isNull);
+      expect(runtime.setlists.state.opening, isNull);
+      expect(runtime.setlists.state.now, 'a');
     });
 
     test('an install the installer reports refuses the shutdown once the '

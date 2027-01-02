@@ -36,7 +36,12 @@ class _FakeTrack {
 /// persistLiveLanes without the native engine, plus the perf-capture surface
 /// (armed flag, captureDir, forced result codes).
 class FakePerformanceEngine
-    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
+    with
+        SimulatedInstruments,
+        SimulatedClockSync,
+        SimulatedListeningCopy,
+        SimulatedRemake,
+        CopiedHolds
     implements AudioEngine {
   new({this.sampleRate = 48000});
 
@@ -306,23 +311,36 @@ class FakePerformanceEngine
       ordinal == 0 ? exportTrackLaneHeard(channel, lane) : Float32List(0);
 
   @override
-  EngineResult importLayerHeard(
-    int channel,
-    int lane,
-    int ordinal,
-    Float32List pcm,
-  ) => EngineResult.ok;
-
-  @override
   int trackAudioRev(int channel) => _tracks[channel].audioRev;
 
   @override
-  EngineResult importLayer(
+  EngineResult beginLayer(
+    int channel,
+    int lane,
+    int ordinal, {
+    required int frames,
+    RecordedRate? recordedAt,
+    bool heard = false,
+  }) => EngineResult.ok;
+
+  @override
+  EngineResult writeLayer(
     int channel,
     int lane,
     int ordinal,
-    Float32List pcm,
-  ) => EngineResult.ok;
+    Float32List pcm, {
+    bool heard = false,
+  }) => EngineResult.ok;
+
+  @override
+  EngineResult releaseLoops() => EngineResult.ok;
+
+  @override
+  int? sessionRoom({bool loops = false}) => null;
+
+  @override
+  int importBytes(int frames, {RecordedRate? recordedAt, bool heard = false}) =>
+      0;
 
   @override
   TrackHistory exportHistory(int channel) => TrackHistory.none;
@@ -478,6 +496,10 @@ class FakePerformanceEngine
 
   @override
   RequestAdmission bounce(BounceRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
+  RequestAdmission importAudio(ImportRequest request) =>
       (result: EngineResult.unsupported, request: 0);
 
   @override
@@ -683,6 +705,9 @@ class FakePerformanceEngine
 
   @override
   bool clearRestorePending({int channel = 0}) => false;
+
+  @override
+  bool emptyPending({int channel = 0}) => false;
 
   @override
   EngineResult historyModeGate({required int channels, required bool redo}) =>

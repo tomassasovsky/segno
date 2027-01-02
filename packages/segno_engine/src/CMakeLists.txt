@@ -39,13 +39,15 @@ add_library(segno_engine SHARED
   core/engine_heard_tail.c   # the heard image's rendered tails (#1713)
   core/engine_live.c         # the live input through a track's chain (SEG-125)
   core/engine_own_rate.c     # images kept at the rate they were recorded at (SEG-288)
+  core/engine_own_ahead.c    # the next moment of each, converted ahead (SEG-288)
+  core/engine_own_copy.c     # the converted copies those play from (SEG-288)
   core/engine_mix_heard.c    # the mixer with the heard image compiled in (#1713)
   core/engine_mix_jobs.c     # the mixer whose track chains run as jobs (#1729)
   core/engine_mix_own.c      # the heard one, reading images at a rate of their own (SEG-288)
   core/engine_mix_own_jobs.c # the jobs one, reading them too (SEG-288)
   core/engine_render.c       # shared render recipe: Bounce + Save selected audio
   core/engine_quantize.c     # Quantize: hits, moves and their render (SEG-306)
-  core/engine_wav.c          # the one native streaming float WAV writer
+  core/engine_wav.c          # the one native streaming WAV writer
   core/engine_backing.c      # backing player buffers + control API (#1200)
   core/engine_workers.c      # effects on more than one core (#1515)
   core/engine_decode.c       # the audio-file decoder + offline resampler (#1200)
@@ -136,6 +138,7 @@ add_library(segno_engine SHARED
   core/instrument_fx_utility.c
   core/instrument_fx_vinyl.c
   core/instrument_fx_vocoder.c
+  core/instrument_budget.c   # the notes fit the time they have (SEG-341)
   core/instrument_devices.c  # the device table (instrument_devices.h)
   core/meld_mix.c            # Meld's output stage (tone, gains)
   core/le_math.c             # the devices' math functions (le_math.h, SEG-109)
@@ -152,6 +155,8 @@ add_library(segno_engine SHARED
   core/perf_drain.c          # perf-capture drain thread: rings -> raw PCM + sidecar
   core/perf_checkpoint.c     # durable two-slot take checkpoints (#1198 D4)
   core/json_read.c           # minimal read-only JSON parser (performance.json)
+  core/loudness.c            # one loudness for every recording: meter + limiter (SEG-350)
+  core/perf_loudness.c       # writes a recording's listening copy (SEG-350)
   core/perf_render.c         # offline renderer: replay capture dir -> dry stems
   # Control-thread plugin-slot lifecycle (load/clear + quiescent handshake).
   # Always compiled; calls le_plugin_slot_create which is the real host on a

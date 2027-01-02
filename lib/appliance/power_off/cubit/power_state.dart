@@ -126,6 +126,12 @@ class PowerState extends Equatable {
   /// Any power UI is up — extra `KEY_POWER` is ignored.
   bool get isUiUp => phase != PowerPhase.idle;
 
+  /// The last save runs or is done, and Segno is about to end.
+  bool get isShuttingDown =>
+      phase == PowerPhase.saving ||
+      phase == PowerPhase.goodbye ||
+      phase == PowerPhase.resetFailed;
+
   /// Scrim / pedal / Cancel / Stay on may abort.
   bool get isDismissible =>
       phase == PowerPhase.refuse ||

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/library/cubit/library_backing_cubit.dart';
+import 'package:segno/library/cubit/library_loop_cubit.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -22,11 +24,11 @@ import 'package:storage_repository/storage_repository.dart';
 
 import 'mock_backing_player.dart';
 import 'mock_storage_cubit.dart';
+import 'mock_tracks_cubit.dart';
 import 'pump_app.dart';
+import 'test_backing.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
-
-class _MockTracksCubit extends MockCubit<TracksState> implements TracksCubit;
 
 class _MockSessions extends Mock implements SessionRepository;
 
@@ -98,6 +100,12 @@ class SaveAudioRig {
   /// The sessions.
   final SessionRepository sessions = _MockSessions();
 
+  /// The files the console keeps, and what reads a drive's.
+  BackingRepository backingRepository = testBackingRepository();
+
+  /// What must not run at once.
+  final GuardRegistry guards = GuardRegistry();
+
   /// The save that runs.
   final RenderJob job = _MockJob();
 
@@ -166,6 +174,16 @@ class SaveAudioRig {
     required StorageRepository storage,
     Locale? locale,
     BackingPlayer? backing,
+    List<String> trackNames = const [
+      'Beat',
+      'Bass',
+      'Guitar',
+      'Pads',
+      'Voice',
+      'T6',
+      'T7',
+      'T8',
+    ],
   }) async {
     addTearDown(progress.close);
     tester.view
@@ -180,14 +198,6 @@ class SaveAudioRig {
       const Stream<SessionState>.empty(),
       initialState: const SessionState(currentSessionName: 'Evening loop'),
     );
-    final tracks = _MockTracksCubit();
-    whenListen(
-      tracks,
-      const Stream<TracksState>.empty(),
-      initialState: const TracksState(
-        names: ['Beat', 'Bass', 'Guitar', 'Pads', 'Voice', 'T6', 'T7', 'T8'],
-      ),
-    );
     final bloc = _MockLooperBloc();
     whenListen(bloc, const Stream<LooperState>.empty(), initialState: rig);
     final pedal = _MockPedal();
@@ -199,18 +209,36 @@ class SaveAudioRig {
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<PerformanceRepository>.value(value: performance),
           RepositoryProvider<PedalRepository>.value(value: pedal),
-          RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
+          RepositoryProvider<GuardRegistry>.value(value: guards),
+          RepositoryProvider<BackingRepository>(
+            create: (_) => backingRepository,
+          ),
           RepositoryProvider<StorageRepository>.value(value: storage),
         ],
         child: MultiBlocProvider(
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
-            BlocProvider<TracksCubit>.value(value: tracks),
+            BlocProvider<TracksCubit>.value(
+              value: mockTracksCubit(names: trackNames),
+            ),
             BlocProvider<LooperBloc>.value(value: bloc),
             BlocProvider(
               create: (context) => LibraryBackingCubit(
                 player: backing ?? mockBackingPlayer(),
+                performance: context.read<PerformanceRepository>(),
                 sessions: context.read<SessionRepository>(),
+                storage: context.read<StorageRepository>(),
+                files: context.read<BackingRepository>().store,
+                guards: context.read<GuardRegistry>(),
+              ),
+            ),
+            BlocProvider(
+              create: (context) => LibraryLoopCubit(
+                looper: context.read<LooperRepository>(),
+                performance: context.read<PerformanceRepository>(),
+                sessions: context.read<SessionRepository>(),
+                storage: context.read<StorageRepository>(),
+                files: context.read<BackingRepository>().store,
                 guards: context.read<GuardRegistry>(),
               ),
             ),

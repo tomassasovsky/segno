@@ -398,6 +398,9 @@ void le_meld_render(le_meld* d, float* left, float* right, int32_t frames);
  * copies still fading. */
 int32_t le_meld_active(const le_meld* d);
 int32_t le_meld_fading(const le_meld* d);
+/* instrument_devices.h: the voices `note` adds, and those that play on. */
+int32_t le_meld_voices_added(const le_meld* d, int32_t more, int32_t note, float velocity);
+int32_t le_meld_voices_kept(const le_meld* d);
 
 #ifdef __cplusplus
 }

@@ -136,27 +136,31 @@ memory for them, the loop plays on and Record is refused, as on a reversed loop.
 
 The filter costs processor time for as long as the loop plays, so it is only the
 start. When a track's live image is at another rate, a background worker
-converts it whole, with the same filter, into a free buffer.
+converts it whole, with the same filter (`engine_own_copy.c`).
 
 - The worker needs no lock and no snapshot, because an original is never
-  written. Its buffer is not reused until the worker is done.
-- The finished copy is swapped in at the start of a block, as Undo swaps images
-  today. The swap fails if anything else has become live or a pass has started.
-  The copy holds the samples the filter gives, so nothing is heard.
-- The loop is then an ordinary one at the device's rate. Playing, overdubbing,
-  the renders and the crossfades run today's code.
-- The original stays behind the copy. Undo, Redo, Clear and Save name the
-  original, not the copy. The layer a pass leaves holds what the original holds
-  when both have the same content key, and then the original is filed in its
-  place.
+  written. It holds a reference to the original until it is done.
+- The callback puts what the worker has converted into the buffers that the
+  track has for overdubs, a little in each block, and plays it from there. An
+  overdub, an Undo or a Clear can come at any point of that. The copy holds the
+  samples the filter gives, so nothing is heard. (The first design was to swap a
+  finished copy in, which would have needed a second set of buffers.)
+- The loop then plays like an ordinary one at the device's rate.
+- The original stays behind the copy. What was copied and not written over since
+  is marked, and an overdub's layer leaves that part to the original. Undo,
+  Redo, Clear and Save name the original, not the copy.
 - Every track gets a copy after an Open, and so does a track whose Undo or Redo
   makes an original live. Undo layers get none: they do not play, and they are
-  most of a large session.
-- Copies follow SEG-300's rule for free memory (`engine_memory.c`). A copy is
-  made only while 1 GB would stay free (`LE_MEM_RESERVE_BYTES`), and no Undo
-  step goes for it. When something else needs the room, copies are dropped first
-  and their loops play through the filter again. They are not made again before
-  1.5 GB is free.
+  most of a large session. An image that an Undo takes off the track gives its
+  copy back.
+- Copies follow SEG-300's rule for free memory (`engine_memory.c`). What a copy
+  fills counts as free, and an overdub of its loop asks for it like for any other
+  memory. So no press is refused, and no Undo step goes, that would not without
+  copies. A copy is made only while 2.5 GB would stay free. Copies are given up
+  when less than 2.25 GB is, before anything else, and their loops play through
+  the filter again. The last 1 GB is never used for loops
+  (`LE_MEM_RESERVE_BYTES`), and the 1 GB before it is left for the sounds of the
+  instruments (`LE_MEM_SOUNDS_BYTES`, SEG-330).
 
 ### Everything else that reads a loop
 
@@ -178,15 +182,25 @@ The waveform is drawn from what plays, so it does not change.
 
 ### Transposed and tempo-changed tracks
 
-These play from prints, rendered in the background and kept within 192 MB
-(`LE_CACHE_DEFAULT_CAP_BYTES`). At a higher rate the prints would be larger. One
-that no longer fitted would leave its track at the recorded pitch, with a
-message.
+These play from prints, rendered in the background from the original at the
+device's rate (`le_cache_render_source`), and kept within 192 MB
+(`LE_CACHE_DEFAULT_CAP_BYTES`). At a higher rate the prints are larger. One that
+no longer fitted would leave its track at the recorded pitch, with a message.
 
-So a print is made from the original, kept at the loop's own rate and read
-through the filter. It takes the memory it took before. The renderer already
-takes its rate and lengths from the job (`le_cache_render_source`). These tracks
-keep the filter's cost while they are transposed or away from their tempo.
+So the limit is a length of audio, what 192 MB hold at 44.1 kHz, and not a
+number of bytes (`le_cache_seed_cap`). It is 209 MB at 48 kHz and 418 MB at
+96 kHz, taken only as far as that much is transposed, away from its tempo or
+printed. The prints of effects share it, so a session keeps those at a higher
+rate too. The same holds for loops recorded at the device's rate.
+
+The 1 GB that SEG-300 keeps free was sized with 192 MB of prints. What goes past
+that asks for its memory: a Transpose or tempo print takes the oldest Undo steps
+for it, and a print of effects only what is free.
+
+The first plan was to keep these prints at the loop's own rate and read them
+through the filter. That takes no more memory than before, but such a track
+would pay for the filter for as long as it plays. As it is, it costs what any
+transposed track costs.
 
 ### Lengths
 
@@ -218,17 +232,17 @@ own clock. Two clocks of the same length are one clock.
 
 After a tempo change the engine works out the loop's length itself, and it can
 differ from the mapped one by a few frames. So `_retimeSession` checks that the
-tempo is the session's instead of comparing the length; a refused change still
-fails. A loop at the 600 second limit can come out a few frames past it by that
+tempo is the session's and the length within a millisecond; a refused change
+still fails. A loop at the 600 second limit can come out a few frames past it by that
 rounding. `le_retime_length` then stops at the limit instead of refusing.
 
 ### The saved session
 
 The manifest already names each recording's own rate and frames
-(`SessionAudioIdentity`). Schema 30 allows them to differ from the session's
+(`SessionAudioIdentity`). Schema 34 allows them to differ from the session's
 rate, and gives such a recording the length it stands for. An older Segno then
 says the session is from a newer version, instead of reading it wrongly. A
-session of schema 29 needs no change beyond the number.
+session of schema 33 needs no change beyond the number.
 
 An unchanged recording keeps its file in the next save, as today. A loop that
 plays from its copy is saved as its original.
@@ -301,8 +315,7 @@ second after a press of Record.
   each frame. The two copies of the mixer removed that.
 - **The filter's cost lasts until the copies are made.** For eight 30 second
   loops that takes 1.4 to 5.1 seconds of one core, and 15 in the last row. Only
-  a session that leaves no room for copies, and transposed or tempo-changed
-  tracks, keep paying it.
+  a session that leaves no room for copies keeps paying it.
 - **The most expensive blocks are the two at the loop point** (found on a Mac),
   because the prototype wraps every read there by hand. The worst one on the
   console took 80 % of the time a block has in the third row, and 114 % in the
@@ -310,6 +323,27 @@ second after a press of Record.
 - **The last row does not fit today either.** Eight tracks with all eight
   inputs, each recorded with effects, need more than a block at 96 kHz whatever
   their rate.
+
+Measured again on the merged engine (2027-01-01), the filter costs more than
+that trial showed: 59 ns a frame for each track and 40 for each buffer it reads,
+and 8 tracks with 2 inputs and effects add 22 % at 96 kHz. Copies are not free
+either: 24 to 49 ns a frame for each track. Left as it is, the effects limit
+would have to go from 8 racks to 7 at 48 kHz, and from 3 to 1 at 96 kHz, for
+loops with no room for a copy.
+
+So the filter moves off the callback for those as well (`engine_own_ahead.c`).
+A background thread converts the half second in front of each play head. That
+takes the same small memory however long the loops are. The callback converts only
+what is not there yet, for a moment after a start or a jump. What was weighed
+against it:
+
+- **The filter on the effects workers.** They are what the racks run on, so the
+  same time is spent out of the same budget.
+- **A cheaper filter.** The steps below save a fifth to a half, and the cheaper
+  ones can be heard.
+- **Converting each loop in place.** An Undo step and a performance recording
+  name the original, which has to stay.
+- **Dropping Undo steps for the copies.** It takes away what the player recorded.
 
 So the filter keeps its 32 frames to each side. If it ever has to cost less,
 there are cheaper steps, in this order:
@@ -339,11 +373,11 @@ Four stacked pull requests:
   import of one, and `le_slot_read` everywhere in the table above. The engine's
   own bench gains a row for it.
 - **p2** Overdub, Undo, Redo and Clear on such an image.
-- **p3** The copy a loop plays from: the worker, the swap, and what the history
-  and the save name. It waits for SEG-300's Part 1, which brings the rule for
+- **p3** The copy a loop plays from: the worker, the callback's part, and what
+  the history and the save name. It waits for SEG-300's Part 1, which brings the rule for
   free memory. That rule finds a loop's audio only in the ordinary buffers, so
   p3 also makes it count and free the images kept at their own rate.
-- **p4** Prints for Transpose and tempo at the loop's own rate.
+- **p4** Room for the prints of Transpose and tempo changes at any device rate.
 
 Tests (native):
 
@@ -360,12 +394,15 @@ Tests (native):
 
 ### Part 2: Open straight into the engine
 
-- **The loader**, in three steps. Reserve, on the control thread: the checks
-  `le_engine_import_layer` makes, and the buffers. Fill, on a worker: read the
-  file in blocks into them. Seal, on the control thread: mark the image staged,
-  or drop it when the fill failed.
-- `le_engine_release_loops` frees every track's buffers once the clear has been
-  applied. It refuses while a track holds a take or can restore one.
+- **The loader**, `le_engine_import_begin` and `le_engine_import_write`. The first
+  makes the checks of an import and takes the buffers. The second is handed the
+  recording block by block, as the app reads it from its file. A history over an
+  image that is not whole is refused, and a Clear ends an import that is given
+  up. The blocks come from the control thread, as a save's do (SEG-300): each is
+  a copy of a few hundred kilobytes, so a worker of the engine's own is not
+  needed.
+- `le_engine_release_loops` gives back the memory of every track once the clear
+  has been applied. It refuses while a track holds a take or can restore one.
   `applySession` calls it after `_awaitCleared`.
 - `SessionBundle` and `SessionRig` carry each recording's file and length
   instead of its samples.
@@ -381,13 +418,13 @@ buffer is allocated.
 
 - `SessionRepository.open` checks each image's length and the 600 second limit
   at its own rate, then maps the lengths.
-- Schema 30 and its step in `session_migration.dart`. A recording repaired with
+- Schema 34 and its step in `session_migration.dart`. A recording repaired with
   silence takes its own rate (`_trackWithout`).
 - `SessionSampleRateMismatch`, `SessionError.sampleRateMismatch` and their texts
   go.
 - The effects' budget (`fxBudgetNs`) leaves out what the filter takes, for
-  tracks that will have no copy: on the console about 60 ns a frame for each
-  track and 25 ns for each buffer it reads.
+  tracks that will have no copy. The thread of `engine_own_ahead.c` makes that
+  small enough to stay out of it; the console has to confirm it.
 - The mixdown is summed from the tracks as they play, at the device's rate.
 
 Tests:

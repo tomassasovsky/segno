@@ -20,6 +20,7 @@
 
 #include "le_math.h"
 #include "operator_voice.h" /* the oscillator's waves and the shaper's curves */
+#include "rt_alloc.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
 _Static_assert(LE_SMP_PITCH_ENV == 13 && LE_SMP_FILTER_ON == 28 && LE_SMP_FILTER_ENV == 38 &&
@@ -264,19 +265,21 @@ static float rate_ms(const le_sampler* d) { return (float)d->sample_rate / 1000.
 
 static void free_set(le_smp_set* s) {
   if (s == NULL) return;
-  for (int32_t i = 0; i < s->count; ++i) free(s->zones[i].mem);
+  for (int32_t i = 0; i < s->count; ++i) {
+    le_rt_free(s->zones[i].samples);
+    free(s->zones[i].mem);
+  }
   free(s);
 }
 
-/* The setter frees a set the audio thread let go. */
-static void collect(le_sampler* d) {
+void le_sampler_collect(le_sampler* d) {
   free_set(atomic_exchange_explicit(&d->retired, NULL, memory_order_acq_rel));
 }
 
 int32_t le_sampler_begin_samples(le_sampler* d) {
   if (d == NULL) return -1;
   tables_ensure();
-  collect(d);
+  le_sampler_collect(d);
   free_set(d->building);
   d->building = (le_smp_set*)calloc(1, sizeof(le_smp_set));
   return d->building != NULL ? 0 : -2;
@@ -327,71 +330,98 @@ static void warp_take(le_smp_zone* z, const le_sampler_warp* w, double* at) {
   t->rate = z->rate;
 }
 
+/* Whether the set being built takes a zone with this sample. */
+static int zone_valid(const le_sampler* d, const float* zone, int32_t frames,
+                      const int32_t* markers, int32_t marker_count, const le_sampler_warp* warp) {
+  if (d->building->count >= LE_SAMPLER_ZONES_MAX || marker_count < 0 ||
+      marker_count > LE_SAMPLER_MARKERS_MAX || (marker_count > 0 && markers == NULL)) {
+    return 0;
+  }
+  for (int32_t i = 0; i < LE_SAMPLER_ZONE_SETTINGS; ++i) {
+    if (!isfinite(zone[i])) return 0;
+  }
+  for (int32_t i = 0; i < marker_count; ++i) {
+    if (markers[i] < 0 || markers[i] > frames || (i > 0 && markers[i] < markers[i - 1])) return 0;
+  }
+  return warp == NULL || warp_valid(warp, frames);
+}
+
+/* Adds `sample`, a zone that has its sample but no more, with its settings,
+ * markers and warp. 0, or -2 out of memory: it is not added. */
+static int32_t zone_add(le_sampler* d, le_smp_zone sample, const float* zone,
+                        const int32_t* markers, int32_t marker_count,
+                        const le_sampler_warp* warp) {
+  /* the markers, then the warp's arrays at an 8-byte boundary */
+  const size_t warp_at = ((size_t)marker_count * sizeof(int32_t) + 7) & ~(size_t)7;
+  const size_t warp_size = warp == NULL ? 0
+      : (size_t)warp->point_count * 2 * sizeof(double) + (size_t)warp->onset_count * sizeof(int32_t);
+  void* mem = calloc(warp_at + warp_size + 1, 1);
+  if (mem == NULL) return -2;
+  le_smp_zone* z = &d->building->zones[d->building->count++];
+  *z = sample;
+  memcpy(z->z, zone, sizeof(z->z));
+  z->mem = mem;
+  if (marker_count > 0) memcpy(mem, markers, (size_t)marker_count * sizeof(int32_t));
+  z->marks = (const int32_t*)mem;
+  z->mark_n = marker_count;
+  warp_take(z, warp, (double*)((char*)mem + warp_at));
+  return 0;
+}
+
 int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* int16,
                               const float* float32, int32_t frames, int32_t channels,
                               double sample_rate, const int32_t* markers, int32_t marker_count,
                               const le_sampler_warp* warp) {
   if (d == NULL || d->building == NULL || zone == NULL || (int16 == NULL) == (float32 == NULL) ||
       frames < 1 || frames > LE_SAMPLER_FRAMES_MAX || channels < 1 || channels > 2 ||
-      !(sample_rate > 0.0 && sample_rate < 1e7) || marker_count < 0 ||
-      marker_count > LE_SAMPLER_MARKERS_MAX || (marker_count > 0 && markers == NULL)) {
+      !(sample_rate > 0.0 && sample_rate < 1e7) ||
+      !zone_valid(d, zone, frames, markers, marker_count, warp)) {
     return -1;
   }
-  for (int32_t i = 0; i < LE_SAMPLER_ZONE_SETTINGS; ++i) {
-    if (!isfinite(zone[i])) return -1;
-  }
-  for (int32_t i = 0; i < marker_count; ++i) {
-    if (markers[i] < 0 || markers[i] > frames || (i > 0 && markers[i] < markers[i - 1])) return -1;
-  }
-  if (warp != NULL && !warp_valid(warp, frames)) return -1;
-  le_smp_set* s = d->building;
-  if (s->count >= LE_SAMPLER_ZONES_MAX) return -1;
   const size_t span = (size_t)frames + 2 * LE_SMP_PAD;
   const size_t elem = int16 != NULL ? sizeof(int16_t) : sizeof(float);
-  /* the channels, then the markers at a 4-byte boundary, then the warp's
-   * arrays at an 8-byte one */
-  const size_t marks_at = (span * (size_t)channels * elem + 3) & ~(size_t)3;
-  const size_t warp_at = (marks_at + (size_t)marker_count * sizeof(int32_t) + 7) & ~(size_t)7;
-  const size_t warp_size = warp == NULL ? 0
-      : (size_t)warp->point_count * 2 * sizeof(double) + (size_t)warp->onset_count * sizeof(int32_t);
-  void* mem = calloc(warp_at + warp_size, 1);
-  if (mem == NULL) return -2;
-  le_smp_zone* z = &s->zones[s->count];
-  memset(z, 0, sizeof(*z));
-  memcpy(z->z, zone, sizeof(z->z));
-  z->frames = frames;
-  z->channels = channels;
-  z->rate = sample_rate;
-  z->mem = mem;
-  z->is16 = int16 != NULL;
+  /* A mapping of its own goes back to the system at once. The heap can keep a
+   * freed block, and a session's loops count on that memory (SEG-300). */
+  void* samples = le_rt_alloc(span * (size_t)channels * elem);
+  if (samples == NULL) return -2;
+  le_smp_zone z = {.frames = frames, .channels = channels, .rate = sample_rate,
+                   .is16 = int16 != NULL, .samples = samples};
   for (int32_t c = 0; c < 2; ++c) {
     const int32_t from = c < channels ? c : 0;
-    if (z->is16) {
-      int16_t* ch = (int16_t*)mem + span * (size_t)from + LE_SMP_PAD;
+    if (z.is16) {
+      int16_t* ch = (int16_t*)samples + span * (size_t)from + LE_SMP_PAD;
       if (c == from) {
         for (int32_t f = 0; f < frames; ++f) ch[f] = int16[(size_t)f * (size_t)channels + (size_t)c];
       }
-      z->i16[c] = ch;
+      z.i16[c] = ch;
     } else {
-      float* ch = (float*)mem + span * (size_t)from + LE_SMP_PAD;
+      float* ch = (float*)samples + span * (size_t)from + LE_SMP_PAD;
       if (c == from) {
         for (int32_t f = 0; f < frames; ++f) ch[f] = float32[(size_t)f * (size_t)channels + (size_t)c];
       }
-      z->f32[c] = ch;
+      z.f32[c] = ch;
     }
   }
-  int32_t* marks = (int32_t*)((char*)mem + marks_at);
-  if (marker_count > 0) memcpy(marks, markers, (size_t)marker_count * sizeof(int32_t));
-  z->marks = marks;
-  z->mark_n = marker_count;
-  warp_take(z, warp, (double*)((char*)mem + warp_at));
-  s->count++;
-  return 0;
+  const int32_t result = zone_add(d, z, zone, markers, marker_count, warp);
+  if (result != 0) le_rt_free(samples);
+  return result;
+}
+
+int32_t le_sampler_share_sample(le_sampler* d, const float* zone, int32_t of,
+                                const int32_t* markers, int32_t marker_count,
+                                const le_sampler_warp* warp) {
+  if (d == NULL || d->building == NULL || zone == NULL || of < 0 || of >= d->building->count ||
+      !zone_valid(d, zone, d->building->zones[of].frames, markers, marker_count, warp)) {
+    return -1;
+  }
+  le_smp_zone z = d->building->zones[of];
+  z.samples = NULL; /* the zone it was copied for frees it, with the set */
+  return zone_add(d, z, zone, markers, marker_count, warp);
 }
 
 int32_t le_sampler_commit_samples(le_sampler* d) {
   if (d == NULL || d->building == NULL) return -1;
-  collect(d);
+  le_sampler_collect(d);
   le_smp_set* s = d->building;
   d->building = NULL;
   /* a set committed before and not taken was never read: freed here */
@@ -401,7 +431,7 @@ int32_t le_sampler_commit_samples(le_sampler* d) {
 
 void le_sampler_free_samples(le_sampler* d) {
   if (d == NULL) return;
-  collect(d);
+  le_sampler_collect(d);
   free_set(atomic_exchange_explicit(&d->pending, NULL, memory_order_acq_rel));
   free_set(d->building);
   free_set(d->live);
@@ -428,7 +458,7 @@ static void shaper_aim(const le_sampler* d, le_smp_voice* v, int now);
 /* The audio thread's half: a set no voice reads any more goes back to the
  * setter; a committed set is taken once the one before it has gone, and
  * the voices of the set it replaces fade. */
-static void take_samples(le_sampler* d) {
+void le_sampler_take_samples(le_sampler* d) {
   if (d->old != NULL && !uses_set(d, d->old) &&
       atomic_load_explicit(&d->retired, memory_order_acquire) == NULL) {
     atomic_store_explicit(&d->retired, d->old, memory_order_release);
@@ -2073,6 +2103,7 @@ static void repitch(le_sampler* d, uint64_t serial, uint32_t origin, int32_t not
 /* Portamento's voice: a held or sustained one, the top note's if it has
  * one. */
 static le_smp_voice* legato_voice(le_sampler* d) {
+  if (vi(d, LE_SMP_GLIDE_MODE) != 2 || d->held_n == 0) return NULL;
   le_smp_voice* found = NULL;
   const int32_t top = d->held_note[d->held_n - 1];
   for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
@@ -2093,7 +2124,7 @@ static le_smp_voice* legato_voice(le_sampler* d) {
 int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, float velocity,
                            int chord) {
   if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
-  take_samples(d);
+  le_sampler_take_samples(d);
   if (!chord) {
     for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
       le_smp_voice* v = &d->voices[i];
@@ -2102,13 +2133,11 @@ int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, float v
     held_drop(d, origin);
   }
   const int32_t gmode = vi(d, LE_SMP_GLIDE_MODE);
-  if (gmode == 2 && d->held_n > 0) {
-    le_smp_voice* v = legato_voice(d);
-    if (v != NULL) {
-      repitch(d, v->serial, origin, note);
-      held_push(d, origin, note);
-      return 0;
-    }
+  le_smp_voice* legato = legato_voice(d);
+  if (legato != NULL) {
+    repitch(d, legato->serial, origin, note);
+    held_push(d, origin, note);
+    return 0;
   }
   const int32_t zones = zones_of(d, note, velocity);
   const int glide = gmode == 1 && d->held_n > 0;
@@ -2276,6 +2305,21 @@ int32_t le_sampler_fading(const le_sampler* d) {
   int32_t n = 0;
   for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) n += d->voices[i].state == VOICE_FADING;
   return n;
+}
+
+int32_t le_sampler_voices_added(const le_sampler* d, int32_t more, int32_t note, float velocity) {
+  le_sampler* m = (le_sampler*)d;
+  /* Portamento: it takes the voice that is held, or that of a note before it */
+  if (vi(d, LE_SMP_GLIDE_MODE) == 2 && (more > 0 || legato_voice(m) != NULL)) return 0;
+  const uint32_t rng = d->rng; /* choosing the zones may draw from it */
+  const int32_t sides = vf(d, LE_SMP_SPREAD) > 0.0f ? 2 : 1;
+  const int32_t each = zones_of(m, note, velocity) * sides;
+  m->rng = rng;
+  return le_voices_added(le_sampler_active(d) + more, each, voice_count(d) * sides);
+}
+
+int32_t le_sampler_voices_kept(const le_sampler* d) {
+  return le_sampler_active(d);
 }
 
 int32_t le_sampler_fade_oldest(le_sampler* d, int released) {
@@ -2762,7 +2806,7 @@ void le_sampler_set_values(le_sampler* d, const float* values) {
 
 void le_sampler_render(le_sampler* d, float* left, float* right, int32_t frames) {
   if (d == NULL || left == NULL || right == NULL || frames <= 0) return;
-  take_samples(d);
+  le_sampler_take_samples(d);
   double accl[256], accr[256];
   int32_t done = 0;
   while (done < frames) {

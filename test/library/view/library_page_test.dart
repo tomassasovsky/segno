@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
@@ -252,6 +253,9 @@ void main() {
               source: AssetBundleFxCatalogueSource(assets ?? TestAssetBundle()),
             ),
           ),
+          RepositoryProvider<BackingRepository>(
+            create: (_) => testBackingRepository(),
+          ),
           RepositoryProvider<StorageRepository>.value(
             value: volumes ?? NoDrive(),
           ),
@@ -336,6 +340,11 @@ void main() {
   }
 
   group('the shell', () {
+    testWidgets('the knob reaches and marks everything', (tester) async {
+      await openLibrary(tester);
+      expectKnobReachesEveryTap(tester);
+    });
+
     testWidgets('draws the close cross, the Sessions and Audio titles, the '
         'search and New session', (tester) async {
       await openLibrary(tester);
@@ -605,7 +614,7 @@ void main() {
       states.add(
         SessionState(
           status: SessionStatus.failure,
-          error: SessionError.sampleRateMismatch,
+          error: SessionError.unsupportedVersion,
           failedSessionId: 's-gig',
           currentSessionId: 's-cur',
           sessions: _catalog,
@@ -615,7 +624,7 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const Key('library_open_refused')), findsOneWidget);
-      expect(find.text(l10n.sessionErrorSampleRate), findsOneWidget);
+      expect(find.text(l10n.sessionErrorUnsupportedVersion), findsOneWidget);
       // A press that did nothing: a warning (#1562).
       expect(
         tester
@@ -630,6 +639,33 @@ void main() {
       await tester.tap(row('s-new'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('library_open_refused')), findsNothing);
+    });
+
+    testWidgets('a session whose loops do not fit in memory says that it did '
+        'not open', (tester) async {
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await openLibrary(tester, states: states.stream);
+      await tester.tap(row('s-gig'));
+      await tester.pumpAndSettle();
+      states.add(
+        SessionState(
+          status: SessionStatus.failure,
+          error: SessionError.notEnoughMemory,
+          failedSessionId: 's-gig',
+          currentSessionId: 's-cur',
+          sessions: _catalog,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      final name = _catalog.firstWhere((s) => s.id == 's-gig').name;
+      final line = tester.widget<LibraryRefusalLine>(
+        find.byKey(const Key('library_open_refused')),
+      );
+      expect(line.message, l10n.sessionOpenFailed(name));
+      expect(line.failed, isTrue);
     });
 
     testWidgets('an Open stopped by missing audio asks for copies of it, and '
@@ -1725,7 +1761,7 @@ void main() {
     ) async {
       await failWith(
         tester,
-        SessionError.sampleRateMismatch,
+        SessionError.unsupportedVersion,
         failedSessionId: 's-gig',
       );
       expect(find.byKey(const Key('library_failure')), findsNothing);

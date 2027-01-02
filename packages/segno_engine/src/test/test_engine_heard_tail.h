@@ -318,6 +318,41 @@ static void test_heard_tail_stop_drops_it(void) {
   le_engine_destroy(e);
 }
 
+/* A Clear drops the tail too, one still rendering with it (SEG-288): the next
+ * loop there can have the same slot and length, as the one an Undo of the Clear
+ * brings back does, or a session that is opened. */
+static void test_heard_tail_clear_drops_it(void) {
+  printf("test_heard_tail_clear_drops_it\n");
+  enum { N = 48000 };
+  static float before_l[N], before_r[N], after_l[N], after_r[N];
+  le_engine* e = heard_take_fixture(N, 46);
+  le_engine_drain_events(e);
+  CHECK(le_engine_set_monitor_input_mute(e, 0, 0) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  heard_feed(e, 0, 9600, 64, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK); /* punch out */
+  CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
+  heard_silence(e, 960, 64, NULL); /* the pass ends */
+  settle_layers(e);
+  const int32_t slot = load_i32(&e->tracks[0].lanes[0].a_live);
+  CHECK(e->heard_tail_ctl[0] != NULL && e->heard_tail[0] == NULL);
+  tail_image(e, 0, N, before_l, before_r);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  heard_silence(e, 4800, 64, NULL);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_EMPTY);
+  le_engine_drain_events(e);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  heard_silence(e, 4800, 64, NULL);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+  CHECK(load_i32(&e->tracks[0].lanes[0].a_live) == slot);
+  tail_settle(e, 0, 4 * N);
+  CHECK(e->heard_tail_ctl[0] == NULL);
+  tail_image(e, 0, N, after_l, after_r);
+  CHECK(memcmp(before_l, after_l, sizeof(before_l)) == 0);
+  CHECK(memcmp(before_r, after_r, sizeof(before_r)) == 0);
+  le_engine_destroy(e);
+}
+
 /* SEG-109 P1: a take of instrument source 32 through a delay, its bus
  * holding [fl] and [fr] (test_engine_instruments.h's stereo feed); the tail
  * the worker added into the image, per side, into [dl] and [dr] (N each).
@@ -378,7 +413,34 @@ static void test_heard_tail_keeps_an_instruments_right_channel(void) {
   CHECK(apart > 1e-3);
 }
 
+/* An input that is excluded records silence, so the tail of a take does not
+ * hear it either: what the effects are fed from then on is silence. */
+static void test_heard_tail_of_an_excluded_input(void) {
+  printf("test_heard_tail_of_an_excluded_input\n");
+  enum { HALF = 4800 };
+  le_engine* e = heard_engine(48000);
+  heard_monitor_reverb(e);
+  le_record_image image = heard_image(41, 1);
+  CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+  le_engine_drain_events(e);
+  heard_feed(e, 0, HALF, 64, NULL);
+  le_engine_set_excluded_input_mask_for_test(e, 1u);
+  heard_feed(e, 0, HALF, 64, NULL);
+  const le_heard_ring* r = &e->heard_ring[0];
+  const float* fed = atomic_load(&r->buf);
+  CHECK(fed != NULL && r->cap >= 2 * HALF);
+  const uint32_t end = atomic_load(&r->a_end);
+  double before = 0.0, after = 0.0;
+  for (uint32_t i = 1; fed != NULL && i <= HALF; ++i) {
+    after += fabs((double)fed[(end - i) & ((uint32_t)r->cap - 1u)]);
+    before += fabs((double)fed[(end - HALF - i) & ((uint32_t)r->cap - 1u)]);
+  }
+  CHECK(before > 1.0 && after == 0.0);
+  le_engine_destroy(e);
+}
+
 static void run_heard_tail_tests(void) {
+  test_heard_tail_of_an_excluded_input();
   test_heard_tail_keeps_an_instruments_right_channel();
   test_heard_tail_after_a_take();
   test_heard_tail_keeps_a_delay_past_its_gap();
@@ -387,4 +449,5 @@ static void run_heard_tail_tests(void) {
   test_heard_tail_waits_for_the_layer();
   test_heard_tail_wraps_a_short_loop();
   test_heard_tail_stop_drops_it();
+  test_heard_tail_clear_drops_it();
 }

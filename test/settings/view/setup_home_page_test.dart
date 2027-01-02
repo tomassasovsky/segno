@@ -17,6 +17,7 @@ import 'package:settings_repository/settings_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 
+import '../../helpers/helpers.dart';
 import '../../helpers/text_fit.dart';
 import 'destination_harness.dart';
 
@@ -58,6 +59,11 @@ void main() {
         expect(rect.height, 452);
         expect(rect.left, closeTo(24 + column * (361.6 + 16), 0.01));
       }
+    });
+
+    testWidgets('the knob reaches and marks everything', (tester) async {
+      await pumpHome(tester);
+      expectKnobReachesEveryTap(tester);
     });
 
     testWidgets('names each tile and the band says the loops keep playing', (
@@ -158,6 +164,22 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
       expect(focused(SetupDestination.pedals), isTrue);
+    });
+
+    testWidgets('a press of the encoder opens the tile it is on', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      // Back from Loop to the first tile.
+      FocusManager.instance.primaryFocus!.previousFocus();
+      await tester.pump();
+      Actions.maybeInvoke(
+        FocusManager.instance.primaryFocus!.context!,
+        const ActivateIntent(),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SetupHomePage), findsNothing);
+      expect(find.byType(AppearancePage), findsOneWidget);
     });
 
     testWidgets('the band has no Power; the hint ends at the right edge', (

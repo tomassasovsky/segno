@@ -51,6 +51,7 @@ void main() {
     int captureFrames = 4800,
     List<int> capturedInputs = const [],
     Map<String, int> files = const {},
+    String? stoppedEarly,
   }) {
     final dir = under.isEmpty ? '$root/$name' : '$root/$under/$name';
     Directory(dir).createSync(recursive: true);
@@ -65,6 +66,7 @@ void main() {
         },
         'parts': ?parts,
         'finalized': finalized,
+        'stopped_early': ?stoppedEarly,
       }),
     );
     for (final entry in files.entries) {
@@ -89,6 +91,15 @@ void main() {
     'bytes': bytes,
     'overs': 0,
   };
+
+  test('stoppedEarlyAt gives the length of a take that stopped by itself '
+      'alone', () {
+    final full = take('perf-20261006-201500', stoppedEarly: 'disk_full');
+    final stopped = take('perf-20261006-201600');
+
+    expect(repo.stoppedEarlyAt(full), const Duration(milliseconds: 100));
+    expect(repo.stoppedEarlyAt(stopped), isNull);
+  });
 
   group('listCaptures', () {
     test('lists finished takes newest first, with the recovered ones kept '
@@ -717,6 +728,64 @@ void main() {
 
       expect(started.result, EngineResult.ok);
       expect(engine.auditionPaths, ['${capture.path}/master-001.wav']);
+    });
+
+    test('is heard and drawn from its listening copy, while a DAW gets the '
+        'take as it was played', () async {
+      take(
+        'perf-20261006-201500',
+        parts: [part(0, 1, 'master-001.wav'), part(1, 1, 'input-0-001.wav')],
+        files: {
+          'master-001.wav': 10,
+          'input-0-001.wav': 10,
+          'listening/master-001.wav': 8,
+        },
+      );
+      final capture = (await repo.listCaptures()).single;
+      engine.peaksOf = (_, buckets) => Float32List(buckets);
+
+      await repo.startAudition(capture);
+      await repo.readPeaks(capture, buckets: 8);
+
+      final copy = '${capture.path}/listening/master-001.wav';
+      expect(engine.auditionPaths, [copy]);
+      expect(engine.peaksRequests.map((r) => r.$1), [copy]);
+      final heard = repo.listeningParts(capture).single;
+      expect(heard.frames, capture.masterParts.single.frames);
+      expect(heard.bytes, 8);
+      expect(repo.dawPackageFiles(capture), [
+        'master-001.wav',
+        'input-0-001.wav',
+      ]);
+    });
+
+    test('a listening copy that lacks a part, holds a link or is not named '
+        'yet is not used', () async {
+      final parts = [
+        part(0, 1, 'master-001.wav'),
+        part(0, 2, 'master-002.wav'),
+      ];
+      const one = 'listening/master-001.wav';
+      take('perf-20261006-201500', parts: parts, files: {one: 8});
+      final linked = take(
+        'perf-20261006-201600',
+        parts: parts,
+        files: {one: 8, 'elsewhere.wav': 8},
+      );
+      Link('$linked/listening/master-002.wav')
+          .createSync('$linked/elsewhere.wav');
+      take(
+        'perf-20261006-201700',
+        parts: parts,
+        files: {
+          'listening.part/master-001.wav': 8,
+          'listening.part/master-002.wav': 8,
+        },
+      );
+
+      for (final capture in await repo.listCaptures()) {
+        expect(repo.listeningParts(capture), capture.masterParts);
+      }
     });
 
     test(

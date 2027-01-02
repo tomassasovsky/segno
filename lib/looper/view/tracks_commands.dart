@@ -646,15 +646,6 @@ Notice? sessionOutcomeNotice(
           ? l10n.sessionLoadFailed
           : l10n.sessionOpenFailed(target);
       return switch (state.error) {
-        SessionError.sampleRateMismatch => refuse(
-          loadFailed,
-          body: (l10n) => l10n.sessionLoadSampleRate,
-          action: NoticeAction(
-            id: AppNoticeId.sessionOpenSetup,
-            label: (l10n) => l10n.deviceLostBannerAction,
-            onPressed: () => unawaited(openDeviceSettings()),
-          ),
-        ),
         SessionError.unsupportedVersion => refuse(
           loadFailed,
           body: (l10n) => l10n.sessionLoadNewer,
@@ -696,6 +687,7 @@ Notice? sessionOutcomeNotice(
         SessionError.templateInputsChanged => refuse(
           (l10n) => l10n.sessionTemplateInputsChanged,
         ),
+        SessionError.notEnoughMemory => refuse(loadFailed),
         // The new session started all the same, so a foot's New session still
         // says which session it kept.
         SessionError.newLoopNotSaved => refuse(

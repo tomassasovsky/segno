@@ -382,12 +382,6 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.sessionConvertedNotWritten,
   ),
   _copy(
-    'session sample rate',
-    (l) => l.sessionLoadFailed,
-    body: (l) => l.sessionLoadSampleRate,
-    action: (l) => l.deviceLostBannerAction,
-  ),
-  _copy(
     'session newer',
     (l) => l.sessionLoadFailed,
     body: (l) => l.sessionLoadNewer,

@@ -15,6 +15,9 @@ part 'console_facts_state.dart';
 class ConsoleFactsCubit({
   required ConsoleFactsRepository facts,
   required final SettingsRepository _settings,
+
+  /// The console has another name, which the settings already hold.
+  final void Function()? _onNamed,
 }) extends Cubit<ConsoleFactsState> {
   /// Creates a [ConsoleFactsCubit].
   this : super(ConsoleFactsState(supported: facts.isSupported));
@@ -74,5 +77,6 @@ class ConsoleFactsCubit({
       return;
     }
     if (!isClosed) emit(state.copyWith(givenName: trimmed));
+    _onNamed?.call();
   }
 }

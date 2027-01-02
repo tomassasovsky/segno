@@ -74,6 +74,60 @@ void main() {
       expect(() => WavCodec.decodeFloat32(header), throwsFormatException);
     });
 
+    group('readFloat32Format', () {
+      late Directory dir;
+      setUp(() => dir = Directory.systemTemp.createTempSync('wav_codec'));
+      tearDown(() => dir.deleteSync(recursive: true));
+
+      Future<WavFormat> formatOf(List<int> bytes) => WavCodec.readFloat32Format(
+        File('${dir.path}/loop.wav')..writeAsBytesSync(bytes),
+      );
+      final wav = WavCodec.encodeFloat32(
+        samples: Float32List.fromList([0, 0.5, -0.5, 1, 0, 0.25]),
+        sampleRate: 44100,
+        channels: 2,
+      );
+
+      test('says what the file holds and where', () async {
+        expect(await formatOf(wav), (
+          sampleRate: 44100,
+          channels: 2,
+          frames: 3,
+          offset: 44,
+        ));
+      });
+
+      test('leaves no file open', () async {
+        int open() => Directory('/dev/fd').listSync().length;
+        final before = open();
+        for (var i = 0; i < 20; i++) {
+          await formatOf(wav);
+          await expectLater(
+            formatOf(wav.sublist(0, 50)),
+            throwsFormatException,
+          );
+        }
+        expect(open(), lessThan(before + 10));
+      }, testOn: '!windows');
+
+      test('passes over chunks it does not know', () async {
+        final extra = [...'note'.codeUnits, 3, 0, 0, 0, 1, 2, 3, 0];
+        final bytes = [...wav.take(36), ...extra, ...wav.skip(36)];
+        expect((await formatOf(bytes)).offset, 44 + extra.length);
+        expect(
+          WavCodec.decodeFloat32(Uint8List.fromList(bytes)).samples,
+          WavCodec.decodeFloat32(wav).samples,
+        );
+      });
+
+      test('refuses what decodeFloat32 refuses', () {
+        expect(formatOf(const []), throwsFormatException);
+        expect(formatOf(Uint8List(40)), throwsFormatException);
+        expect(formatOf(wav.take(36).toList()), throwsFormatException);
+        expect(formatOf(wav.take(60).toList()), throwsFormatException);
+      });
+    });
+
     test('writeFloat32 writes in parts what encodeFloat32 does', () async {
       final dir = Directory.systemTemp.createTempSync('wav_codec');
       addTearDown(() => dir.deleteSync(recursive: true));

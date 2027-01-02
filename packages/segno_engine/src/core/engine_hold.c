@@ -11,6 +11,7 @@
 
 #ifdef LE_NATIVE_TESTS
 void (*le_test_hold_copied_hook)(le_engine* e) = NULL;
+void (*le_test_hold_found_hook)(le_engine* e) = NULL;
 #endif
 
 /* The key of what [slot] holds now, or 0 when it is not known. */
@@ -303,6 +304,86 @@ int32_t le_engine_hold_read(le_engine* engine, int32_t hold, int32_t lane,
       (le_engine_track_audio_rev(engine, h->ch) != rev ||
        !le_hold_is_at(t, h, h->slot))) {
     return LE_ERR_NOT_READY;
+  }
+  return n;
+}
+
+/* The image at a rate of its own that [h] holds and nothing was written over, in
+ * [img], and what the slot has of it in [marks]; NULL for any other. */
+static int32_t le_hold_original(le_engine* e, struct le_hold* h,
+                                const struct le_own_slot** marks,
+                                const struct le_own_image** img) {
+  *img = NULL;
+  if (h->lost) return LE_ERR_NOT_FOUND;
+  *marks = h->marks;
+  if (h->marks == NULL) {
+    if (h->own[0] != 0) return LE_OK; /* the slot let go of its image before */
+    if (!le_hold_find(e, h)) {
+      if (le_hold_in_motion(e, h->ch)) return LE_ERR_NOT_READY;
+      le_hold_lose_one(e, h);
+      return LE_ERR_NOT_FOUND;
+    }
+    *marks = le_own_at(e, h->ch, h->slot);
+  }
+#ifdef LE_NATIVE_TESTS
+  if (le_test_hold_found_hook != NULL) le_test_hold_found_hook(e);
+#endif
+  if (le_own_untouched(*marks)) {
+    *img = le_own_image_of(*marks);
+    return LE_OK;
+  }
+  /* A pass that began just now changes the key before it writes: then what was
+   * written is not the held image's, which is on its way to a layer. */
+  atomic_thread_fence(memory_order_acquire);
+  return h->marks != NULL || le_hold_is_at(&e->tracks[h->ch], h, h->slot)
+             ? LE_OK
+             : LE_ERR_NOT_READY;
+}
+
+int32_t le_engine_hold_recorded(le_engine* engine, int32_t hold,
+                                int32_t* rate) {
+  if (engine == NULL || rate == NULL) return LE_ERR_INVALID;
+  struct le_hold* h = le_hold_of(engine, hold);
+  if (h == NULL) return LE_ERR_INVALID;
+  const struct le_own_slot* marks;
+  const struct le_own_image* img;
+  const int32_t rc = le_hold_original(engine, h, &marks, &img);
+  if (rc != LE_OK || img == NULL) return rc;
+  *rate = img->rate;
+  return img->frames;
+}
+
+int32_t le_engine_hold_read_recorded(le_engine* engine, int32_t hold,
+                                     int32_t lane, int32_t heard,
+                                     int32_t offset, int32_t frames,
+                                     float* out, uint32_t* stamp) {
+  if (engine == NULL || (out == NULL && frames > 0) || stamp == NULL ||
+      lane < 0 || lane >= LE_MAX_LANES || offset < 0 || frames < 0) {
+    return LE_ERR_INVALID;
+  }
+  struct le_hold* h = le_hold_of(engine, hold);
+  if (h == NULL) return LE_ERR_INVALID;
+  const struct le_own_slot* marks;
+  const struct le_own_image* img;
+  const int32_t rc = le_hold_original(engine, h, &marks, &img);
+  if (rc != LE_OK) return rc;
+  if (img == NULL) return LE_ERR_NOT_FOUND;
+  *stamp = h->stamp;
+  /* The planes of a take recorded without any that got them since are in the
+   * buffers alone (le_engine_heard_attach): the clean take on both sides. */
+  const int has = !heard || le_own_heard(marks, lane) ||
+                  (marks->map != NULL && h->buf[lane][1] != NULL);
+  if (offset >= img->frames || !has) return 0;
+  if (frames == 0) return img->frames;
+  const int32_t n =
+      frames < img->frames - offset ? frames : img->frames - offset;
+  /* Nothing changes an image, so no block can be writing what is read. */
+  const int count = heard ? LE_HEARD_PLANES : 1;
+  for (int p = 0; p < count; ++p) {
+    const float* pcm = heard ? le_own_plane(img, p, lane) : img->pcm[lane];
+    for (int32_t f = 0; f < n; ++f) {
+      out[count * f + p] = pcm != NULL ? pcm[offset + f] : 0.0f;
+    }
   }
   return n;
 }

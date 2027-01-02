@@ -80,6 +80,12 @@ final class FxControlReach extends Equatable {
   List<Object?> get props => [whenOn, whenOff, moves];
 }
 
+/// The states of [FxReach.states]. Each is a number with one bit per
+/// alternation, for the side it has on. `on` gives, for each switch that
+/// alternates, the bits of the sides that have it on: a state has the switch
+/// on when it shares a bit with them.
+typedef FxStates = ({List<int> states, Map<FxSwitchKey, int> on});
+
 /// What the rig's controls can turn on, worked out from every control's
 /// reach (#1723): what the effects budget reserves room for.
 ///
@@ -138,18 +144,20 @@ final class FxReach extends Equatable {
     return FxReach._(
       Set.unmodifiable(free),
       List.unmodifiable(alternations),
-      Set.unmodifiable({
-        for (final pair in alternations) ...pair.whenOn,
-        for (final pair in alternations) ...pair.whenOff,
-      }),
       Map.unmodifiable({
         for (final MapEntry(:key, :value) in moved.entries)
           key: Set<int>.unmodifiable(value),
       }),
+      Set.unmodifiable({
+        for (final key in free) key.address,
+        for (final pair in alternations)
+          for (final key in [...pair.whenOn, ...pair.whenOff]) key.address,
+        for (final (address, _) in moved.keys) address,
+      }),
     );
   }
 
-  const new _(this.free, this.alternations, this.alternated, this._moved);
+  const new _(this.free, this.alternations, this._moved, this._reached);
 
   /// No control reaches anything: only what is on is charged.
   static const FxReach none = FxReach._({}, [], {}, {});
@@ -165,51 +173,52 @@ final class FxReach extends Equatable {
   /// with only those sides.
   final List<FxControlReach> alternations;
 
-  /// Every switch of the [alternations]: the state with each of them on.
-  final Set<FxSwitchKey> alternated;
-
   /// The settings some control moves, by chain and effect.
   final Map<(FxAddress, String), Set<int>> _moved;
+
+  /// The chains with a switch or a setting some control reaches.
+  final Set<FxAddress> _reached;
+
+  /// Whether some control reaches a switch or a setting in the chain at
+  /// [address].
+  bool reaches(FxAddress address) => _reached.contains(address);
 
   /// The settings of the effect [slotId] in the chain at [address] that some
   /// control can move.
   Set<int> moved(FxAddress address, String? slotId) =>
       slotId == null ? const {} : _moved[(address, slotId)] ?? const {};
 
-  /// Whether [key] is one of the [alternations]' switches, whose state each
-  /// of [states] sets.
-  bool alternates(FxSwitchKey key) => alternated.contains(key);
-
-  /// The chains the [alternations] have a switch in.
-  Set<FxAddress> get alternatedChains => {
-    for (final key in alternated) key.address,
-  };
-
-  /// Every state the presses can leave the [alternations] in, each as the
-  /// set of their switches that are on: per alternation its On side, its
-  /// Off side, and the switches on now ([isOn]) when those are neither (the
-  /// screen switched one since the last press, which the next press puts
-  /// back). One empty state when nothing alternates.
-  List<Set<FxSwitchKey>> states(bool Function(FxSwitchKey key) isOn) {
-    var states = [<FxSwitchKey>{}];
+  /// Every state the presses can leave the [alternations] in: per
+  /// alternation its On side, its Off side, and the switches on now ([isOn])
+  /// when those are neither (the screen switched one since the last press,
+  /// which the next press puts back). One state when nothing alternates.
+  FxStates states(bool Function(FxSwitchKey key) isOn) {
+    var states = [0];
+    final on = <FxSwitchKey, int>{};
+    var side = 1;
     for (final pair in alternations) {
-      final now = {
-        for (final key in [...pair.whenOn, ...pair.whenOff])
-          if (isOn(key)) key,
-      };
-      final sides = [
+      final keys = {...pair.whenOn, ...pair.whenOff};
+      final now = keys.where(isOn).toSet();
+      final sides = <int>[];
+      for (final keysOn in [
         pair.whenOn,
         pair.whenOff,
         // Already one side, or less than one: weighing it changes nothing.
         if (!pair.whenOn.containsAll(now) && !pair.whenOff.containsAll(now))
           now,
-      ];
+      ]) {
+        sides.add(side);
+        for (final key in keysOn) {
+          on[key] = (on[key] ?? 0) | side;
+        }
+        side <<= 1;
+      }
       states = [
         for (final state in states)
-          for (final side in sides) {...state, ...side},
+          for (final side in sides) state | side,
       ];
     }
-    return states;
+    return (states: states, on: on);
   }
 
   @override

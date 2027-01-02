@@ -66,8 +66,8 @@ class FocusableTapTarget extends StatefulWidget {
   /// Corner radius of the focus ring (the child's own radius + 2 dp).
   final double borderRadius;
 
-  /// The focus-ring colour. Defaults to the routing-graph primary text colour,
-  /// which clears 3:1 against the dark canvas (1.4.11).
+  /// The focus-ring colour. Defaults to the routing-graph focus colour, which
+  /// clears 3:1 against the dark canvas (1.4.11).
   final Color? focusColor;
 
   /// An optional external focus node (for ordered traversal).
@@ -95,18 +95,20 @@ class _FocusableTapTargetState extends State<FocusableTapTarget> {
     // (e.g. Control Center radio tiles: tap toggles when supported, hold opens
     // config even when the radio stack is absent).
     final enabled = widget.onTap != null || widget.onLongPress != null;
-    final ring = widget.focusColor ?? context.routingGraph.textPrimary;
+    final ring = widget.focusColor ?? context.routingGraph.focus;
     // The visual child's own text would otherwise duplicate (or replace) the
     // supplied accessible name, so it is hidden from semantics — but ONLY the
     // visual, never the GestureDetector's tap action, which the screen reader
     // needs to activate the control. MergeSemantics folds the label node and
     // the tap-action node into one button.
     final visual = DecoratedBox(
+      // Over the child, which may fill the whole target.
+      position: DecorationPosition.foreground,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(widget.borderRadius + 2),
         border: Border.all(
           color: _focused ? ring : Colors.transparent,
-          width: 2,
+          width: 3,
         ),
       ),
       child: widget.semanticLabel != null

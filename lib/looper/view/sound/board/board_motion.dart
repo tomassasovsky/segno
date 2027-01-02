@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/looper/view/sound/board/board_layout.dart';
 
 /// Where a pedal is and how it shows.

@@ -15,6 +15,13 @@
 # first, which runs alone (below), the list runs longest first. Every package's output prints when all are done, the failed
 # ones last.
 #
+# The Dart command must not name a --platform: very_good then leaves the test
+# files unbundled. The runner opens a connection to the VM service for every
+# file it loads, and since Dart 3.14 it can pick one that the service is just
+# closing, so a file failed to load about once in 30 CI runs ("Connection
+# closed before full header was received", SEG-334, dart-lang/sdk#65333). A
+# bundle is one file, so there is no second connection to go wrong.
+#
 # A floor is pinned AT the value measured when the package's job was added:
 # never rounded up (a blind 100 blocks every later part) and never silently
 # lowered (raise-only). Notes on the floors that are below 100:
@@ -70,6 +77,8 @@
 #   midi_device_repository: MidiConnection.hasSelection and the testing
 #     FakeMidiCapture's defaults and its send-while-closed error; 98.3% on
 #     macOS.
+#   pedal_art: a finish no look uses, a label split its own guard rules out,
+#     and a picture waiting while another is taken; 99.4% on Linux.
 #   routing_graph: one focus wrapper branch, a straight edge's line, and a
 #     geometry constructor; 99.0% on macOS.
 #   segno_engine: NativeAudioEngine's device, plugin and render calls that
@@ -117,6 +126,8 @@ brightness_client     dart    82
 console_facts_repository dart 100
 touch_calibration_repository dart 100
 operation_guards      flutter 100
+pairing_crypto        dart    100
+raw_socket_adapter    dart    100
 audio_values          dart    100
 audio_values_engine   flutter 100
 screen_capture_client dart    96
@@ -128,8 +139,12 @@ systemd_notify_client dart    100
 brightness_repository dart    100
 console_facts_client  dart    92
 kernel_facts_client   dart    100
+companion_protocol    dart    100
+companion_server_client dart  100
+companion_repository  dart    100
 local_storage_client  flutter 99
 midi_device_repository flutter 98
+pedal_art             flutter 99
 routing_graph         flutter 98
 segno_engine          flutter 78
 settings_repository   flutter 88
@@ -149,7 +164,7 @@ test_package() {   # test_package NAME RUNNER FLOOR
   if [ "$runner" = flutter ]; then
     cmd=(very_good test -j 4 --optimization)
   else
-    cmd=(very_good dart test -j 4 --platform vm --no-check-ignore --optimization)
+    cmd=(very_good dart test -j 4 --no-check-ignore --optimization)
   fi
   cmd+=(--coverage --min-coverage "$floor" --report-on lib --show-uncovered
     --test-randomize-ordering-seed random)

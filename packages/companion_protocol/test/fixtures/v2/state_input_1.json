@@ -1,0 +1,18 @@
+{
+  "key": "input/1",
+  "value": {
+    "name": "Guitar",
+    "kind": "guitar",
+    "pair": false,
+    "gain": 0.5,
+    "pan": 0.5,
+    "muted": false,
+    "heard": "auto",
+    "looks": [
+      {
+        "look": "Overdrive",
+        "on": true
+      }
+    ]
+  }
+}

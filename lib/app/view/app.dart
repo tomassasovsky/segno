@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:backing_repository/backing_repository.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:clock/clock.dart';
+import 'package:companion_repository/companion_repository.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:console_services_repository/console_services_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
@@ -30,9 +31,11 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/output_fault_notice.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/app/setlists_sessions.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
 import 'package:segno/app/view/offscreen_pass_warmup.dart';
 import 'package:segno/app/view/standing_notices.dart';
+import 'package:segno/app/view/use_in_loop_notices.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
@@ -50,6 +53,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/motion_first.dart';
+import 'package:segno/companion/application/companion_console_name.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
@@ -60,6 +64,7 @@ import 'package:segno/control/view/external_pedals/plugged_pedal.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_backing_cubit.dart';
+import 'package:segno/library/cubit/library_loop_cubit.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
@@ -75,6 +80,7 @@ import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/setlists/setlists.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
@@ -127,6 +133,7 @@ class App extends StatefulWidget {
     required this.fxCatalogue,
     this.instrumentRepository,
     this.abletonLibrary,
+    this.companionRepository,
     this.audioRecoveryConfig,
     this.savedAudioConfig,
     this.appliance = false,
@@ -233,6 +240,10 @@ class App extends StatefulWidget {
   /// null runs the app without them (tests that do not need them).
   final AbletonLibraryRepository? abletonLibrary;
 
+  /// The phones and tablets that control the console (SEG-295); null runs the
+  /// app without them (tests that do not need them).
+  final CompanionRepository? companionRepository;
+
   @override
   State<App> createState() => _AppState();
 }
@@ -286,6 +297,13 @@ class _AppState extends State<App> {
       instruments: widget.instrumentRepository,
       updates: widget.updates,
       guards: widget.guards,
+      companion: switch (widget.companionRepository) {
+        final repository? => (
+          repository: repository,
+          fxCatalogue: widget.fxCatalogue,
+        ),
+        null => null,
+      },
     );
     _powerNoticeSubscription = _runtime.power.stream.listen(
       (state) => _notices.setHeld(held: state.isUiUp),
@@ -321,11 +339,26 @@ class _AppState extends State<App> {
     _timingView = RecordTimingCubit(settings: _runtime.timing);
     _fadeView = FadeDurationsCubit(settings: _runtime.fade);
     _stageEdit = StageEditCubit();
-    unawaited(
-      _runtime.start().catchError((Object error, StackTrace stack) {
-        AppLog.error('settings startup failed', error: error, stack: stack);
-      }),
+    final started = _runtime.start().catchError((
+      Object error,
+      StackTrace stack,
+    ) {
+      AppLog.error('settings startup failed', error: error, stack: stack);
+    });
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_startCompanion(after: started)),
     );
+  }
+
+  /// Lets phones and tablets in [after] the console itself has started. What
+  /// breaks here leaves the console without them.
+  Future<void> _startCompanion({required Future<void> after}) async {
+    await after;
+    try {
+      _runtime.startCompanion();
+    } on Object catch (error, stack) {
+      AppLog.error('companion startup failed', error: error, stack: stack);
+    }
   }
 
   /// Loads the MIDI clock settings after the saved tempo: the engine refuses
@@ -696,10 +729,12 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.settings),
         RepositoryProvider.value(value: _runtime.mix),
         RepositoryProvider.value(value: _runtime.fxPersistence),
+        RepositoryProvider.value(value: _runtime.fxEdits),
         RepositoryProvider.value(value: _runtime.sessionSettings),
         RepositoryProvider.value(value: _runtime.tempo),
         RepositoryProvider.value(value: widget.sessionRepository),
         RepositoryProvider.value(value: widget.performanceRepository),
+        RepositoryProvider.value(value: widget.backingRepository),
         RepositoryProvider.value(value: _pedal),
         RepositoryProvider.value(value: widget.updates),
         RepositoryProvider.value(value: widget.wifi),
@@ -721,6 +756,9 @@ class _AppState extends State<App> {
           RepositoryProvider.value(value: repository),
         if (widget.abletonLibrary case final library?)
           RepositoryProvider.value(value: library),
+        // The paired phones and tablets, for Setup › Network.
+        if (widget.companionRepository case final companion?)
+          RepositoryProvider.value(value: companion),
         // The one guard table (#1198), for the owners the views build: the
         // Library's exports and backups enter transfer guards on what
         // they read, and touch calibration holds its own guard.
@@ -804,12 +842,27 @@ class _AppState extends State<App> {
           BlocProvider<LooperBloc>.value(value: _runtime.looper),
           BlocProvider<LooperNoticesCubit>.value(value: _runtime.looperNotices),
           BlocProvider<SessionCubit>.value(value: _runtime.session),
+          BlocProvider<SetlistsCubit>.value(value: _runtime.setlists),
           BlocProvider<BackingCubit>.value(value: _runtime.backingView),
           // The Library's Use as backing, which goes on when it closes.
           BlocProvider(
             create: (context) => LibraryBackingCubit(
               player: _runtime.backingPlayer,
+              performance: context.read<PerformanceRepository>(),
               sessions: context.read<SessionRepository>(),
+              storage: context.read<StorageRepository>(),
+              files: context.read<BackingRepository>().store,
+              guards: context.read<GuardRegistry>(),
+            ),
+          ),
+          // The Library's Use in loop, which goes on when it closes too.
+          BlocProvider(
+            create: (context) => LibraryLoopCubit(
+              looper: context.read<LooperRepository>(),
+              performance: context.read<PerformanceRepository>(),
+              sessions: context.read<SessionRepository>(),
+              storage: context.read<StorageRepository>(),
+              files: context.read<BackingRepository>().store,
               guards: context.read<GuardRegistry>(),
             ),
           ),
@@ -818,10 +871,6 @@ class _AppState extends State<App> {
           // The edit panel over the stage (SEG-233): opened from the stage,
           // from Sound above it and from the keyboard, so it is held here.
           BlocProvider<StageEditCubit>.value(value: _stageEdit),
-          // The player's saved sounds. Three FX surfaces touch the same list —
-          // the two editors save into it, the library recalls from it, and My
-          // presets renames and deletes in it — so it is owned once, here,
-          // rather than per page.
           // The factory catalogue Add effects offers, read on the first
           // Effects open (openFx asks for it) and kept for the process.
           BlocProvider(
@@ -830,15 +879,9 @@ class _AppState extends State<App> {
               log: AppLog.sink,
             ),
           ),
-          BlocProvider(
-            create: (context) {
-              final cubit = FxPresetsCubit(
-                settings: context.read<SettingsRepository>(),
-              );
-              unawaited(cubit.load());
-              return cubit;
-            },
-          ),
+          // The player's saved sounds. The FX surfaces and the companion app
+          // touch the same list, so the runtime owns it.
+          BlocProvider<FxPresetsCubit>.value(value: _runtime.fxPresets),
           // Beside the track names and for the same reason: an input is called
           // what the player calls it on every surface that shows one — the
           // Audio face's input list, the Tracks routing summary, and the
@@ -847,15 +890,8 @@ class _AppState extends State<App> {
           // DEVICE, so the cubit has to be listening before the engine
           // reports one, and a take's arm records them (#1799).
           BlocProvider<InputsCubit>.value(value: _runtime.inputs),
-          // Destination names, the output-side twin of the inputs above and
-          // eager for the same reason: they key off the OPEN DEVICE.
-          BlocProvider(
-            lazy: false,
-            create: (context) => OutputsCubit(
-              settings: context.read<SettingsRepository>(),
-              repository: context.read<LooperRepository>(),
-            ),
-          ),
+          // Destination names, the output-side twin of the inputs above.
+          BlocProvider<OutputsCubit>.value(value: _runtime.outputs),
           // The tuner is lazy on purpose, unlike its neighbours: it subscribes
           // to the looper stream and arms the engine, and a console that never
           // opens the Tuner face should pay for neither.
@@ -899,9 +935,19 @@ class _AppState extends State<App> {
           BlocProvider(
             lazy: false,
             create: (context) {
+              final facts = context.read<ConsoleFactsRepository>();
+              final settings = context.read<SettingsRepository>();
+              final companion = widget.companionRepository;
               final cubit = ConsoleFactsCubit(
-                facts: context.read<ConsoleFactsRepository>(),
-                settings: context.read<SettingsRepository>(),
+                facts: facts,
+                settings: settings,
+                onNamed: companion == null
+                    ? null
+                    : () async =>
+                          companion.consoleName = await companionConsoleName(
+                            facts: facts,
+                            settings: settings,
+                          ),
               );
               unawaited(cubit.load());
               return cubit;
@@ -2107,10 +2153,25 @@ class _AppViewState extends State<_AppView> {
         ),
         // The Sessions face draws the session layer's catalogue, and a
         // cubit never reads a cubit: the app hands each change over (#1910).
+        // The setlists follow it the same way, and the face shows the songs of
+        // the set being played (SEG-309).
         BlocListener<SessionCubit, SessionState>(
-          listener: (context, state) => context
-              .read<ControlCubit>()
-              .setSessionCatalogue(footSessionCatalogueOf(state)),
+          listener: (context, state) {
+            final setlists = context.read<SetlistsCubit>();
+            handSessionsToSetlists(setlists, state);
+            context.read<ControlCubit>().setSessionCatalogue(
+              footSessionCatalogueOf(state, setlists.state),
+            );
+          },
+        ),
+        BlocListener<SetlistsCubit, SetlistsState>(
+          listener: (context, state) =>
+              context.read<ControlCubit>().setSessionCatalogue(
+                footSessionCatalogueOf(
+                  context.read<SessionCubit>().state,
+                  state,
+                ),
+              ),
         ),
         BlocListener<MonitorCubit, MonitorState>(
           listenWhen: (previous, current) =>
@@ -2378,7 +2439,7 @@ class _AppViewState extends State<_AppView> {
           },
         ),
       ],
-      child: StandingNotices(child: rooted),
+      child: StandingNotices(child: UseInLoopNotices(child: rooted)),
     );
   }
 }

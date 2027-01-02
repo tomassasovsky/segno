@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/knob_target.dart';
 import 'package:segno/common/svg_path.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
@@ -477,34 +478,37 @@ class _KeyCapState extends State<_KeyCap> {
       button: true,
       label: widget.semanticLabel,
       excludeSemantics: widget.semanticLabel != null,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => _press(true),
-        onTapUp: (_) => _press(false),
-        onTapCancel: () => _press(false),
-        onTap: widget.onPressed,
-        child: Container(
-          height: OnScreenKeyboard.standardKeyHeight,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: ground,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: AnimatedOpacity(
-            opacity: _pressed ? 0.4 : 1,
-            duration: _pressed
-                ? Duration.zero
-                : const Duration(milliseconds: 150),
-            curve: Curves.easeOut,
-            child: IconTheme.merge(
-              data: IconThemeData(color: ink),
-              child: DefaultTextStyle.merge(
-                style: TextStyle(
-                  fontFamily: SurfaceTheme.displayFont,
-                  color: ink,
-                  fontWeight: weight,
+      child: KnobTarget(
+        onPress: widget.onPressed,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => _press(true),
+          onTapUp: (_) => _press(false),
+          onTapCancel: () => _press(false),
+          onTap: widget.onPressed,
+          child: Container(
+            height: OnScreenKeyboard.standardKeyHeight,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: ground,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: AnimatedOpacity(
+              opacity: _pressed ? 0.4 : 1,
+              duration: _pressed
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              curve: Curves.easeOut,
+              child: IconTheme.merge(
+                data: IconThemeData(color: ink),
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(
+                    fontFamily: SurfaceTheme.displayFont,
+                    color: ink,
+                    fontWeight: weight,
+                  ),
+                  child: widget.child,
                 ),
-                child: widget.child,
               ),
             ),
           ),

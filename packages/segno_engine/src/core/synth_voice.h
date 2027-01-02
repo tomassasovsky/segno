@@ -108,7 +108,7 @@ typedef struct le_synth_voice {
   float gain[4];
   /* state-variable filter, coefficients per control block */
   float ic1, ic2, a1, a2, a3, k;
-  int32_t highpass;
+  int32_t highpass, bandpass; /* else it is a low-pass */
   /* envelope: attack (linear) -> decay (exponential) -> sustain; release
    * approaches -rel_floor exponentially and ends where it crosses zero */
   int32_t stage;
@@ -130,6 +130,10 @@ typedef struct le_synth_voice {
   float sweep_mul;
   int32_t sweep_left;
   uint32_t noise;
+  int32_t bursts_left;  /* a clap's strikes still to come */
+  int32_t burst_frames; /* the length of each */
+  int32_t tail_left;    /* the last strike's length and decay */
+  float tail_mul;
   /* fade slots only */
   float fade;
   float fade_step;
@@ -150,7 +154,7 @@ typedef struct le_synth_instrument {
 typedef struct le_synth {
   int32_t sample_rate;
   int32_t voice_count; /* the pool size, <= LE_SYNTH_MAX_VOICES */
-  int32_t voice_limit; /* sounding voices allowed, <= voice_count (overload) */
+  int32_t voice_limit; /* sounding voices allowed, <= voice_count */
   uint32_t seed;
   uint64_t serial;
   /* the start counter shared with the engine's other instruments
@@ -170,6 +174,10 @@ typedef struct le_synth {
    * whose bucket is empty skips the voice scan (the routing cost, #1197
    * Part 2c review H1). Never below the truth, so nothing is ever missed. */
   uint8_t held_hint[LE_SYNTH_HELD_BUCKETS];
+  /* 0: no instrument has a sustain contributor. Set with each one, cleared by
+   * the le_synth_sustain_off that finds none left: every controller that goes
+   * low asks. */
+  uint8_t sustain_hint;
 } le_synth;
 
 /* Prepares `s` for `sample_rate` with a pool of `voices` (1..64). No
@@ -202,6 +210,16 @@ int32_t le_synth_note_on_chord(le_synth* s, int32_t inst, uint32_t origin,
  * voice whose instrument has a sustain contributor rings on (sustained)
  * until the last contributor lets go. Drum hits ring to their end. */
 void le_synth_note_off(le_synth* s, uint32_t origin);
+
+/* The voices a note on `inst` adds: 0 for a key its drum kit has no sound on. */
+int32_t le_synth_voices_added(const le_synth* s, int32_t inst, int32_t note);
+
+/* The voices a note of `each` adds to the `playing` ones of a device that
+ * plays `most` and gives a note over that the voices of another. */
+static inline int32_t le_voices_added(int32_t playing, int32_t each, int32_t most) {
+  if (playing >= most) return 0;
+  return each < most - playing ? each : most - playing;
+}
 
 /* Adds (on) or removes (off) sustain contributor `origin` on `inst`. Drums
  * ignore sustain. Removing the last contributor releases every sustained
@@ -237,9 +255,9 @@ int32_t le_synth_held(const le_synth* s, int32_t inst, uint32_t origin);
  * to silence over LE_SYNTH_FADE_MS in place. */
 void le_synth_cut(le_synth* s, int32_t inst);
 
-/* Allows at most `limit` (1..pool) sounding voices: the overload policy's
- * control. Lowering it fades the excess in stealing order; later notes steal
- * at the limit. Returns 0, or -1 for a limit out of range. */
+/* Allows at most `limit` (1..pool) sounding voices; the engine sets it once,
+ * to its fixed 32. Lowering it fades the excess in stealing order; later notes
+ * steal at the limit. Returns 0, or -1 for a limit out of range. */
 int32_t le_synth_set_voice_limit(le_synth* s, int32_t limit);
 
 /* Numbers every voice start from `clock` (NULL: the synth's own counter),

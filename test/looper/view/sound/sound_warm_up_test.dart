@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/common/still_picture.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/looper/view/sound/sound_warm_up.dart';
 

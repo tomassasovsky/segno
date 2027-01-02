@@ -8,6 +8,21 @@ const _c = FxSwitchKey.slot(_input, 'c');
 const _gain = FxParamKey(_input, 'eq', 4);
 const _layout = FxParamKey(_input, 'eq', 14);
 
+/// The switches on in each of [reach]'s states.
+List<Set<FxSwitchKey>> _states(
+  FxReach reach,
+  bool Function(FxSwitchKey key) isOn,
+) {
+  final (:states, :on) = reach.states(isOn);
+  return [
+    for (final state in states)
+      {
+        for (final MapEntry(:key, value: sides) in on.entries)
+          if (sides & state != 0) key,
+      },
+  ];
+}
+
 void main() {
   group('FxReach', () {
     test(
@@ -18,7 +33,7 @@ void main() {
         ]);
         expect(reach.free, {_a});
         expect(reach.alternations, isEmpty);
-        expect(reach.states((_) => false), [<FxSwitchKey>{}]);
+        expect(_states(reach, (_) => false), [<FxSwitchKey>{}]);
       },
     );
 
@@ -27,15 +42,15 @@ void main() {
         FxControlReach(whenOn: {_a}, whenOff: {_b}),
       ]);
       expect(reach.free, isEmpty);
-      expect(reach.alternates(_a), isTrue);
-      expect(reach.alternatedChains, {_input});
+      expect(reach.reaches(_input), isTrue);
+      expect(reach.reaches(const FxAddress(stage: FxStage.track)), isFalse);
       // A on now, B off: the two sides, the state now being one of them.
-      expect(reach.states((key) => key == _a), [
+      expect(_states(reach, (key) => key == _a), [
         {_a},
         {_b},
       ]);
       // Both on from the screen: that state is weighed too.
-      expect(reach.states((_) => true), [
+      expect(_states(reach, (_) => true), [
         {_a},
         {_b},
         {_a, _b},
@@ -66,7 +81,7 @@ void main() {
         FxControlReach(whenOn: {_a}, whenOff: {_b}),
         FxControlReach(whenOn: {_c}, whenOff: {d}),
       ]);
-      expect(reach.states((_) => false), [
+      expect(_states(reach, (_) => false), [
         {_a, _c},
         {_a, d},
         {_b, _c},
@@ -107,6 +122,8 @@ void main() {
       // Moving a setting switches nothing.
       expect(reach.free, {_a});
       expect(FxReach.none.moved(_input, 'eq'), isEmpty);
+      expect(reach.reaches(_input), isTrue);
+      expect(FxReach.none.reaches(_input), isFalse);
     });
 
     test('reaches that move different settings differ', () {

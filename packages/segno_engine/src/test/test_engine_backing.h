@@ -995,7 +995,7 @@ static void test_backing_decode_refusals(void) {
   le_test_mem_available_hook = test_mem_unknown;
   CHECK(b == NULL);
   le_backing_decode_info info;
-  CHECK(le_backing_probe_file(bk_path("long.wav"), &info, NULL, 0) ==
+  CHECK(le_backing_probe_file(bk_path("long.wav"), &info, NULL, 0, NULL) ==
         LE_ERR_TOO_LONG);
   /* A header stating 901 s over 64 frames states more than the file could
    * hold, and is refused as damaged before it sizes anything. */
@@ -1056,16 +1056,50 @@ static void test_backing_probe(void) {
   bk_write_wav(bk_path("probe.wav"), 1, 16, 2, 44100, s16, N, 0);
   le_backing_decode_info info;
   float peaks[2];
-  CHECK(le_backing_probe_file(bk_path("probe.wav"), &info, peaks, 2) == LE_OK);
+  CHECK(le_backing_probe_file(bk_path("probe.wav"), &info, peaks, 2, NULL) == LE_OK);
   CHECK(info.source_rate == 44100 && info.source_channels == 2);
   CHECK(info.source_frames == N);
   CHECK(peaks[0] == 3000.0f / 32768.0f && peaks[1] == 2000.0f / 32768.0f);
-  CHECK(le_backing_probe_file(bk_path("probe.wav"), &info, NULL, 0) == LE_OK);
+  CHECK(le_backing_probe_file(bk_path("probe.wav"), &info, NULL, 0, NULL) == LE_OK);
   CHECK(le_backing_probe_file("src/test/fixtures/backing/sine1k_44k1_stereo.mp3",
-                              &info, peaks, 2) == LE_OK);
+                              &info, peaks, 2, NULL) == LE_OK);
   CHECK(info.source_frames == 47232);
-  CHECK(le_backing_probe_file(bk_path("absent.wav"), &info, peaks, 2) ==
+  CHECK(le_backing_probe_file(bk_path("absent.wav"), &info, peaks, 2, NULL) ==
         LE_ERR_INVALID);
+}
+
+/* The measure takes a WAV's length from its header and reads an MP3 through;
+ * the probe stops when its job is cancelled (SEG-225). */
+static void test_backing_measure(void) {
+  printf("test_backing_measure\n");
+  int16_t s16[64] = {0};
+  bk_write_wav(bk_path("measure.wav"), 1, 16, 1, 44100, s16, 64, 0);
+  le_backing_decode_info info;
+  CHECK(le_backing_measure_file(bk_path("measure.wav"), &info, NULL) == LE_OK);
+  CHECK(info.source_rate == 44100 && info.source_channels == 1);
+  CHECK(info.source_frames == 64);
+  CHECK(le_backing_measure_file(
+            "src/test/fixtures/backing/sine1k_44k1_stereo.mp3", &info, NULL) ==
+        LE_OK);
+  CHECK(info.source_frames == 47232);
+  bk_write_long_wav();
+  CHECK(le_backing_measure_file(bk_path("long.wav"), &info, NULL) ==
+        LE_ERR_TOO_LONG);
+  CHECK(le_backing_measure_file(bk_path("absent.wav"), &info, NULL) ==
+        LE_ERR_INVALID);
+  CHECK(le_backing_measure_file(bk_path("measure.wav"), NULL, NULL) ==
+        LE_ERR_INVALID);
+
+  le_load_job* job = le_load_job_create();
+  CHECK(le_backing_probe_file(bk_path("measure.wav"), &info, NULL, 0, job) ==
+        LE_OK);
+  le_load_job_cancel(job);
+  CHECK(le_backing_probe_file(bk_path("measure.wav"), &info, NULL, 0, job) ==
+        LE_ERR_NOT_READY);
+  CHECK(le_backing_measure_file(
+            "src/test/fixtures/backing/sine1k_44k1_stereo.mp3", &info, job) ==
+        LE_ERR_NOT_READY);
+  le_load_job_free(job);
 }
 
 static int64_t bk_mem_bytes;
@@ -1130,13 +1164,13 @@ static void test_backing_decode_header_checks(void) {
   bk_write_wav(bk_path("fast.wav"), 1, 16, 1, 384000, s16, 64, 0);
   CHECK(le_backing_decode_file(bk_path("fast.wav"), 48000, 0, 0, &b, &info) ==
         LE_ERR_UNSUPPORTED);
-  CHECK(le_backing_probe_file(bk_path("fast.wav"), &info, NULL, 0) ==
+  CHECK(le_backing_probe_file(bk_path("fast.wav"), &info, NULL, 0, NULL) ==
         LE_ERR_UNSUPPORTED);
   /* States 1000 frames, holds 64. */
   bk_write_wav(bk_path("short.wav"), 1, 16, 1, 48000, s16, 64, 2000);
   CHECK(le_backing_decode_file(bk_path("short.wav"), 48000, 0, 0, &b, &info) ==
         LE_ERR_INVALID);
-  CHECK(le_backing_probe_file(bk_path("short.wav"), &info, NULL, 0) ==
+  CHECK(le_backing_probe_file(bk_path("short.wav"), &info, NULL, 0, NULL) ==
         LE_ERR_INVALID);
   CHECK(b == NULL);
   /* An engine rate out of range is a bad argument. */
@@ -1154,7 +1188,7 @@ static void test_backing_decode_header_checks(void) {
 static void bk_expect(const char* path, int32_t want) {
   le_backing_decode_info info;
   le_backing_buffer* b = NULL;
-  const int32_t probe = le_backing_probe_file(path, &info, NULL, 0);
+  const int32_t probe = le_backing_probe_file(path, &info, NULL, 0, NULL);
   const int32_t decode = le_backing_decode_file(path, 48000, 0, 0, &b, &info);
   if (probe != want || decode != want) {
     printf("  %s: probe %d decode %d, want %d\n", path, probe, decode, want);
@@ -1297,7 +1331,7 @@ static void test_backing_decode_whitelist(void) {
   bk_expect(bk_path("align.wav"), LE_ERR_INVALID);
   /* Not a regular file. */
   le_backing_decode_info info;
-  CHECK(le_backing_probe_file(perf_test_dir(), &info, NULL, 0) ==
+  CHECK(le_backing_probe_file(perf_test_dir(), &info, NULL, 0, NULL) ==
         LE_ERR_INVALID);
 }
 
@@ -1418,12 +1452,193 @@ static void test_backing_decode_work_bound(void) {
   CHECK(le_backing_decode_file(bk_path("budget.wav"), 48000, 0, 0, &b, NULL) ==
         LE_ERR_INVALID);
   le_backing_decode_info info;
-  CHECK(le_backing_probe_file(bk_path("budget.wav"), &info, NULL, 0) ==
+  CHECK(le_backing_probe_file(bk_path("budget.wav"), &info, NULL, 0, NULL) ==
         LE_ERR_INVALID);
   le_test_decode_budget = 0;
   CHECK(le_backing_decode_file(bk_path("budget.wav"), 48000, 0, 0, &b, NULL) ==
         LE_OK);
   le_backing_buffer_free(b);
+}
+
+/* A file made to fit the loop's tempo (SEG-225): exactly the length asked for,
+ * at the pitch it had, each side still its own. */
+static void test_backing_adapt(void) {
+  printf("test_backing_adapt\n");
+  enum { SR = 48000 };
+  /* Two bars of 4/4 at 84 BPM, to the same two bars at 120 and at 60. */
+  const int32_t n = (int32_t)llround(8 * 60.0 / 84 * SR);
+  const int32_t lengths[] = {4 * SR, 8 * SR};
+  float* pcm = (float*)malloc(sizeof(float) * 2 * (size_t)n);
+  for (int32_t f = 0; f < n; ++f) {
+    pcm[2 * f] = 0.5f * (float)sin(2.0 * M_PI * 220.0 * f / SR);
+    pcm[2 * f + 1] = 0.5f * (float)sin(2.0 * M_PI * 550.0 * f / SR);
+  }
+  le_backing_buffer* in = NULL;
+  CHECK(le_backing_buffer_from_pcm(pcm, n, 2, SR, &in) == LE_OK);
+  for (int k = 0; k < 2; ++k) {
+    const int32_t want = lengths[k];
+    le_backing_buffer* b = NULL;
+    CHECK(le_backing_buffer_adapt(in, want, NULL, &b) == LE_OK);
+    CHECK(le_backing_buffer_frames(b) == want);
+    CHECK(le_backing_buffer_rate(b) == SR);
+    float* side = (float*)malloc(sizeof(float) * (size_t)want);
+    for (int c = 0; c < 2; ++c) {
+      const double hz = c == 0 ? 220.0 : 550.0;
+      const double speed = (double)n / want; /* what a varispeed would do */
+      for (int32_t f = 0; f < want; ++f) {
+        side[f] = le_backing_buffer_pcm(b)[2 * f + c];
+      }
+      CHECK(stretch_all_finite(side, want));
+      const int32_t a = SR / 4, z = want - SR / 4;
+      const double kept = stretch_power_at(side, a, z, hz, SR);
+      CHECK(kept > 100.0 * stretch_power_at(side, a, z, hz * speed, SR));
+      CHECK(kept > 100.0 * stretch_power_at(side, a, z, 770.0 - hz, SR));
+      /* It sounds from its first beat to its last. */
+      double head = 0, tail = 0;
+      for (int32_t f = 0; f < 2048; ++f) {
+        head += fabs((double)side[f]);
+        tail += fabs((double)side[want - 1 - f]);
+      }
+      CHECK(head / 2048 > 0.05);
+      CHECK(tail / 2048 > 0.05);
+    }
+    free(side);
+    le_backing_buffer_free(b);
+  }
+  /* The source is only read. */
+  CHECK(memcmp(le_backing_buffer_pcm(in), pcm,
+               sizeof(float) * 2 * (size_t)n) == 0);
+
+  le_backing_buffer* b = in;
+  CHECK(le_backing_buffer_adapt(in, 0, NULL, &b) == LE_ERR_INVALID);
+  CHECK(b == NULL);
+  CHECK(le_backing_buffer_adapt(in, n / 17, NULL, &b) == LE_ERR_INVALID);
+  CHECK(le_backing_buffer_adapt(NULL, n, NULL, &b) == LE_ERR_INVALID);
+  CHECK(le_backing_buffer_adapt(in, n, NULL, NULL) == LE_ERR_INVALID);
+
+  /* Shorter: the source beside the result. Longer: the result twice. */
+  le_test_mem_available_hook = bk_mem_given;
+  const int64_t peaks[] = {((int64_t)n + 4 * SR) * 8, (int64_t)8 * SR * 16};
+  for (int k = 0; k < 2; ++k) {
+    bk_mem_bytes = peaks[k] - 4;
+    CHECK(le_backing_buffer_adapt(in, lengths[k], NULL, &b) == LE_ERR_CAPACITY);
+    CHECK(b == NULL);
+    bk_mem_bytes = peaks[k];
+    CHECK(le_backing_buffer_adapt(in, lengths[k], NULL, &b) == LE_OK);
+    le_backing_buffer_free(b);
+  }
+  le_test_mem_available_hook = test_mem_unknown;
+  le_backing_buffer_free(in);
+  free(pcm);
+}
+
+/* The beats of a file stretched to the loop's tempo fall on the loop's. */
+static void test_backing_adapt_beats(void) {
+  printf("test_backing_adapt_beats\n");
+  enum { SR = 48000, BEATS = 8, HIT = SR / 10 };
+  const int32_t n = (int32_t)llround(BEATS * 60.0 / 84 * SR);
+  const int32_t lengths[] = {4 * SR, 8 * SR};
+  float* pcm = (float*)calloc(2 * (size_t)n, sizeof(float));
+  for (int b = 0; b < BEATS; ++b) {
+    const int32_t at = (int32_t)((int64_t)n * b / BEATS);
+    for (int32_t f = 0; f < HIT; ++f) {
+      const float fade = 1.0f - (float)f / HIT;
+      pcm[2 * (at + f)] = pcm[2 * (at + f) + 1] =
+          0.5f * fade * (float)sin(2.0 * M_PI * 440.0 * f / SR);
+    }
+  }
+  le_backing_buffer* in = NULL;
+  CHECK(le_backing_buffer_from_pcm(pcm, n, 2, SR, &in) == LE_OK);
+  for (int k = 0; k < 2; ++k) {
+    le_backing_buffer* out = NULL;
+    CHECK(le_backing_buffer_adapt(in, lengths[k], NULL, &out) == LE_OK);
+    const float* y = le_backing_buffer_pcm(out);
+    const int32_t beat = lengths[k] / BEATS;
+    for (int b = 0; b < BEATS; ++b) {
+      /* The hit is the first sound after the quiet half beat before it. */
+      int32_t f = b == 0 ? 0 : beat * b - beat / 4;
+      while (f < beat * b + beat / 2 && fabsf(y[2 * f]) < 0.15f) ++f;
+      CHECK(abs(f - beat * b) < SR / 200); /* 5 ms; measured: 2 */
+    }
+    le_backing_buffer_free(out);
+  }
+  le_backing_buffer_free(in);
+  free(pcm);
+}
+
+/* A file is no lap of a loop: its end is not heard at the start of the
+ * stretched one, nor its start at the end. */
+static void test_backing_adapt_ends_apart(void) {
+  printf("test_backing_adapt_ends_apart\n");
+  enum { SR = 48000, N = 2 * SR, LOUD = SR / 10 };
+  for (int last = 0; last < 2; ++last) {
+    float* pcm = (float*)calloc(2 * (size_t)N, sizeof(float));
+    const int32_t at = last ? N - LOUD : 0;
+    for (int32_t f = at; f < at + LOUD; ++f) {
+      pcm[2 * f] = pcm[2 * f + 1] =
+          0.5f * (float)sin(2.0 * M_PI * 440.0 * f / SR);
+    }
+    le_backing_buffer* in = NULL;
+    le_backing_buffer* out = NULL;
+    CHECK(le_backing_buffer_from_pcm(pcm, N, 2, SR, &in) == LE_OK);
+    const int32_t want = N * 3 / 4;
+    CHECK(le_backing_buffer_adapt(in, want, NULL, &out) == LE_OK);
+    const float* y = le_backing_buffer_pcm(out);
+    float near = 0, far = 0;
+    for (int32_t f = 0; f < LOUD / 2; ++f) {
+      const int32_t first = 2 * f, end = 2 * (want - 1 - f);
+      near = fmaxf(near, fabsf(y[last ? end : first]));
+      far = fmaxf(far, fabsf(y[last ? first : end]));
+    }
+    CHECK(near > 0.2f);
+    CHECK(far < 0.001f);
+    le_backing_buffer_free(out);
+    le_backing_buffer_free(in);
+    free(pcm);
+  }
+}
+
+/* A watched load (SEG-225) ends at 1 with the samples of an unwatched one, and
+ * a cancelled one stops at its first chunk with nothing to free. */
+static void test_backing_load_job(void) {
+  printf("test_backing_load_job\n");
+  enum { SR = 44100, N = 5 * SR };
+  float* pcm = bk_sine(N, 440.0, SR, 0.5f);
+  bk_write_wav(bk_path("job.wav"), 3, 32, 1, SR, pcm, N, 0);
+  CHECK(le_load_job_fraction(NULL) == 0.0f);
+  const int32_t rates[] = {44100, 48000};
+  for (int k = 0; k < 2; ++k) {
+    le_backing_buffer *plain = NULL, *watched = NULL, *longer = NULL;
+    le_load_job* job = le_load_job_create();
+    CHECK(le_load_job_fraction(job) == 0.0f);
+    CHECK(le_backing_decode_file(bk_path("job.wav"), rates[k], 0, 0, &plain,
+                                 NULL) == LE_OK);
+    CHECK(le_backing_decode_watched(bk_path("job.wav"), rates[k], 0, 0, job,
+                                    &watched, NULL) == LE_OK);
+    CHECK(le_load_job_fraction(job) == 1.0f);
+    const int32_t frames = le_backing_buffer_frames(plain);
+    CHECK(le_backing_buffer_frames(watched) == frames);
+    CHECK(memcmp(le_backing_buffer_pcm(watched), le_backing_buffer_pcm(plain),
+                 sizeof(float) * 2 * (size_t)frames) == 0);
+    CHECK(le_backing_buffer_adapt(plain, frames + SR, job, &longer) == LE_OK);
+    CHECK(le_load_job_fraction(job) == 1.0f);
+    le_backing_buffer_free(longer);
+    le_backing_buffer_free(watched);
+
+    le_load_job_cancel(job);
+    CHECK(le_backing_decode_watched(bk_path("job.wav"), rates[k], 0, 0, job,
+                                    &watched, NULL) == LE_ERR_NOT_READY);
+    CHECK(watched == NULL);
+    const float at = le_load_job_fraction(job);
+    CHECK(at > 0.0f && at < 0.5f);
+    CHECK(le_backing_buffer_adapt(plain, frames + SR, job, &longer) ==
+          LE_ERR_NOT_READY);
+    CHECK(longer == NULL);
+    CHECK(le_load_job_fraction(job) < 0.5f);
+    le_load_job_free(job);
+    le_backing_buffer_free(plain);
+  }
+  free(pcm);
 }
 
 static void run_backing_decode_tests(void) {
@@ -1436,6 +1651,7 @@ static void run_backing_decode_tests(void) {
   test_backing_decode_refusals();
   test_backing_decode_bounded();
   test_backing_probe();
+  test_backing_measure();
   test_backing_decode_memory_guard();
   test_backing_decode_header_checks();
   test_backing_decode_whitelist();
@@ -1443,6 +1659,10 @@ static void run_backing_decode_tests(void) {
   test_backing_decode_bounded_matches_whole();
   test_backing_decode_work_bound();
   test_backing_decode_empty_bounded_read();
+  test_backing_adapt();
+  test_backing_adapt_beats();
+  test_backing_adapt_ends_apart();
+  test_backing_load_job();
 }
 
 static void run_backing_tests(void) {

@@ -56,7 +56,7 @@ packages:
     source: hosted
     version: "2.13.1"
   audio_values:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "packages/audio_values"
       relative: true
@@ -96,10 +96,10 @@ packages:
     dependency: "direct dev"
     description:
       name: bloc_test
-      sha256: cacfed95aff230d32d98e71bda4f1258c325d613c13ef9f34b6531948c73da54
+      sha256: "9e7cde1161b40601bd94ab89def28ad54cf3f37ef5268d42b54c69deb813bbd5"
       url: "https://pub.dev"
     source: hosted
-    version: "10.0.1"
+    version: "10.0.2"
   bloc_tools:
     dependency: "direct dev"
     description:
@@ -116,6 +116,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
+  boring:
+    dependency: transitive
+    description:
+      name: boring
+      sha256: "4dec1614ca21785a7ff7311ad201a93433f9ef59fdc1bd09f1ecf22ebe26a369"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.6.0"
   brightness_client:
     dependency: "direct dev"
     description:
@@ -130,6 +138,14 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  change_case:
+    dependency: transitive
+    description:
+      name: change_case
+      sha256: e41ef3df58521194ef8d7649928954805aeb08061917cf658322305e61568003
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.2.0"
   characters:
     dependency: transitive
     description:
@@ -186,6 +202,27 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.19.1"
+  companion_protocol:
+    dependency: "direct main"
+    description:
+      path: "packages/companion_protocol"
+      relative: true
+    source: path
+    version: "0.1.0"
+  companion_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/companion_repository"
+      relative: true
+    source: path
+    version: "0.1.0"
+  companion_server_client:
+    dependency: "direct dev"
+    description:
+      path: "packages/companion_server_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   console_facts_client:
     dependency: "direct dev"
     description:
@@ -612,10 +649,10 @@ packages:
     dependency: "direct main"
     description:
       name: material_ui
-      sha256: a6b19012df437a356cbc01f8ea22a105e07194c47c9a6009da0032a0ce35c4ab
+      sha256: "78e38fa3f51c5210da9f4880a5ced6104286d03bec9852bc36339f204e80c626"
       url: "https://pub.dev"
     source: hosted
-    version: "1.11.1"
+    version: "1.14.0"
   meta:
     dependency: "direct main"
     description:
@@ -655,6 +692,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.0.6"
+  native_toolchain_c:
+    dependency: transitive
+    description:
+      name: native_toolchain_c
+      sha256: "6c049c1ca4854a8dc0f118042eefef3e3eac572ad9e5f4047e44cf3dcb9191f0"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.19.7"
+  native_toolchain_cmake:
+    dependency: transitive
+    description:
+      name: native_toolchain_cmake
+      sha256: "86748a3c54f15a332100deeb1e2f33f6286d2727f39876f5b60d1bd04510705a"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.4"
   nested:
     dependency: transitive
     description:
@@ -694,6 +747,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  pairing_crypto:
+    dependency: transitive
+    description:
+      path: "packages/pairing_crypto"
+      relative: true
+    source: path
+    version: "0.1.0"
   path:
     dependency: "direct dev"
     description:
@@ -750,6 +810,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.3.0"
+  pedal_art:
+    dependency: "direct main"
+    description:
+      path: "packages/pedal_art"
+      relative: true
+    source: path
+    version: "0.1.0"
   pedal_repository:
     dependency: "direct main"
     description:
@@ -851,6 +918,21 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  qr:
+    dependency: "direct main"
+    description:
+      name: qr
+      sha256: f9461594b257c2ec882159fb8100db28408f6aacdba5b21f109708bce2e482b6
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.0.1"
+  raw_socket_adapter:
+    dependency: transitive
+    description:
+      path: "packages/raw_socket_adapter"
+      relative: true
+    source: path
+    version: "0.1.0"
   readout_repository:
     dependency: "direct main"
     description:

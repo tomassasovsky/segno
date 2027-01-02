@@ -60,6 +60,8 @@ class ContentDecoder implements AudioDecoder {
     required int sampleRate,
     int startFrame = 0,
     int maxFrames = 0,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
   }) async {
     if (File(path).existsSync()) _register(path);
     await beforeDecode?.call();
@@ -68,14 +70,39 @@ class ContentDecoder implements AudioDecoder {
       sampleRate: sampleRate,
       startFrame: startFrame,
       maxFrames: maxFrames,
+      cancelled: cancelled,
+      onProgress: onProgress,
     );
   }
 
   @override
-  Future<AudioProbe> probe(String path, {int buckets = 512}) {
+  Future<DecodedAudio> adapt(
+    DecodedAudio audio, {
+    required int frames,
+    bool Function()? cancelled,
+    void Function(double fraction)? onProgress,
+  }) => mock.adapt(
+    audio,
+    frames: frames,
+    cancelled: cancelled,
+    onProgress: onProgress,
+  );
+
+  @override
+  Future<AudioProbe> probe(
+    String path, {
+    int buckets = 512,
+    bool Function()? cancelled,
+  }) {
     probes++;
     if (File(path).existsSync()) _register(path);
-    return mock.probe(path, buckets: buckets);
+    return mock.probe(path, buckets: buckets, cancelled: cancelled);
+  }
+
+  @override
+  Future<AudioFileInfo> measure(String path, {bool Function()? cancelled}) {
+    if (File(path).existsSync()) _register(path);
+    return mock.measure(path, cancelled: cancelled);
   }
 }
 

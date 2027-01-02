@@ -6,11 +6,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
-import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/question_sheet.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -23,7 +23,6 @@ import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/settings/view/sound_line.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:settings_repository/settings_repository.dart';
 
 /// How long the sheet's foot takes to change between its two states.
 /// Keep's button opens first; its word shows once the button is full width.
@@ -44,8 +43,7 @@ Future<void> showSoundPlaceSheet(
     // Closed with the sheet, which ends a sound still playing.
     create: (context) => FxCubit(
       repository: context.read<LooperRepository>(),
-      settings: context.read<SettingsRepository>(),
-      persistence: context.read<FxChainPersistence>(),
+      edits: context.read<FxEdits>(),
     ),
     child: _SoundPlaceSheet(preset: preset),
   ),

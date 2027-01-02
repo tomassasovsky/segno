@@ -1300,6 +1300,15 @@ static void test_follow_too_slow_is_refused(void) {
   drain(e);
   CHECK(tf_snap(e).tempo_bpm == 60.0f);
   le_engine_destroy(e);
+  /* One that passes it by a rounding stops there (SEG-288): the loop was as
+   * long as can be at another rate, and a frame at 44.1 kHz is up to five at
+   * 192 kHz. 90 BPM needs 10667 frames. */
+  e = tf_fixture(1, 1, TF_LEN90 - 5);
+  tf_tempo(e, 90.0f, TF_LEN90 - 5);
+  le_engine_destroy(e);
+  e = tf_fixture(1, 1, TF_LEN90 - LE_RETIME_SLACK_FRAMES - 2);
+  CHECK(le_engine_set_tempo(e, 90.0f) == LE_ERR_CAPACITY);
+  le_engine_destroy(e);
 }
 
 /* A tapped tempo is known only to the callback, so one too slow for the loops

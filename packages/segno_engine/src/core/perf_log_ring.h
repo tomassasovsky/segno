@@ -84,8 +84,8 @@ typedef enum le_perf_log_code {
   LE_PLOG_REDO = 305, /* a redo succeeded (the common in-track swap; the
                        * from-EMPTY edge case logs via LE_CMD_REDO_FROM_EMPTY
                        * instead). generic arm: arg_i = channel. */
-  /* The next two reuse the `fx` arm {channel, lane, index, type}, but neither
-   * has a "type" or a bare param index to carry alone — a param change needs
+  /* The next one reuses the `fx` arm {channel, lane, index, type}, but it has
+   * no "type" or bare param index to carry alone — a param change needs
    * (channel, lane, effect-slot index, param 0..LE_FX_PARAMS-1, float value),
    * one field more than any existing arm has room for. Packed the same way
    * LE_CMD_SET_LANE_FX's own docs already pack channel/lane/index into one
@@ -93,32 +93,25 @@ typedef enum le_perf_log_code {
    * param) (below), and `fx.type` carries the float value bit-cast to int32
    * (see f32_to_bits / bits_to_f32 in engine_private.h — the same
    * reinterpretation already used for every atomic float field in this
-   * engine, just applied to a plain local instead of an atomic slot).
-   * `fx.lane` is -1 for the monitor variant (input effects have no lane). */
+   * engine, just applied to a plain local instead of an atomic slot). */
   LE_PLOG_SET_LANE_FX_PARAM = 306,    /* fx arm: channel, lane,
                                       * index=LE_PLOG_FX_PARAM_PACK(index,
                                       * param), type=bits(value). */
-  LE_PLOG_SET_MONITOR_FX_PARAM = 307, /* fx arm: channel=input, lane=-1,
-                                      * index=LE_PLOG_FX_PARAM_PACK(index,
-                                      * param), type=bits(value). */
+  /* 307, 312 and 313 were an input's chain until events.log version 31, which
+   * logs it as LE_PLOG_LANE_INPUT. The files that hold them stay readable, so
+   * no other fact takes their numbers. */
   LE_PLOG_SET_LIMITER = 308, /* generic arm: arg_i = enabled (0/1), arg_f =
                              * ceiling. */
   LE_PLOG_SET_OVERDUB_FEEDBACK = 309, /* generic arm: arg_f = feedback (0..1). */
   /* FX enable flips (control-side emission — the setters are direct atomic
    * stores that bypass the command ring, like the FX params above). The
-   * per-slot codes reuse the `fx` arm with `type` carrying the enabled bit;
-   * the monitor variant mirrors 307's convention (`channel` = input,
-   * `lane` = -1). The chain-level lane code rides the `lanef` arm (matching
-   * LE_CMD_SET_LANE_MUTE's shape); the chain-level monitor code rides the
-   * generic arm (matching monitor volume/mute). */
+   * per-slot code reuses the `fx` arm with `type` carrying the enabled bit,
+   * the chain-level one rides the `lanef` arm (matching
+   * LE_CMD_SET_LANE_MUTE's shape). */
   LE_PLOG_SET_LANE_FX_ENABLED = 310,    /* fx arm: channel, lane, index,
                                         * type = enabled (0/1). */
   LE_PLOG_SET_LANE_FX_CHAIN_ENABLED = 311, /* lanef arm: channel, lane,
                                            * value = enabled (0.0/1.0). */
-  LE_PLOG_SET_MONITOR_FX_ENABLED = 312, /* fx arm: channel = input, lane = -1,
-                                        * index, type = enabled (0/1). */
-  LE_PLOG_SET_MONITOR_FX_CHAIN_ENABLED = 313, /* generic arm: arg_i = input,
-                                              * arg_f = enabled (0.0/1.0). */
   /* 317, not 315: 315 and 316 are taken FURTHER DOWN this enum
    * (LE_PLOG_PERF_ARMED and LE_PLOG_TRANSPORT_HELD), and duplicate
    * enumerator VALUES are legal C — the collision compiles silently and only
@@ -278,6 +271,16 @@ typedef enum le_perf_log_code {
                              * then. The two paths crossfade over 10 ms from
                              * here; the renderer has no live input and skips
                              * it. */
+  LE_PLOG_INPUT_HEARD = 338, /* input_log: how a captured input is heard from
+                             * this frame (SEG-349, events.log version 31):
+                             * whether its chain runs, and the gain after it,
+                             * which starts at `gain` on this frame and moves
+                             * to 1 (OPEN) or 0 by le_gate_step. The gain
+                             * holds the input's switch, its mute, the tuner's
+                             * and the gate of While recording, and not its
+                             * volume and pan (34, 64). Silent and not running
+                             * until the first one; logged when either stops
+                             * going on as the last one said. */
   LE_PLOG_CLOCK_TRANSPORT = 348, /* clock_transport_log: an external clock's
                              * Start, Stop or Continue applied (#1228 Part 4,
                              * events.log version 25). After a Start or
@@ -318,6 +321,25 @@ enum {
   LE_PLOG_HEARD_UNAVAILABLE = 2,
 };
 
+/* The lanes that stand for another chain in the codes of a lane's:
+ * LE_CMD_SET_LANE_FX and _FX_COUNT, LE_PLOG_SET_LANE_FX_PARAM, _ENABLED and
+ * _CHAIN_ENABLED, and LE_PLOG_LANE_FX_ENTRY, whose lane is a byte (255 and
+ * 254 there). TRACK is the track's own chain, its Track stage (SEG-362,
+ * events.log version 30); INPUT is the chain of the input that `channel`
+ * names (SEG-349, version 31). LE_CMD_SET_TRACK_FX and _FX_COUNT, and from
+ * version 31 LE_CMD_SET_MONITOR_INPUT_FX and _FX_COUNT, are never in the
+ * file. */
+enum { LE_PLOG_LANE_TRACK = -1, LE_PLOG_LANE_INPUT = -2 };
+
+/* LE_PLOG_INPUT_HEARD's flags. RUNS is the chain: one that does not run keeps
+ * its echoes for when it runs again, unless RESTARTED says that it comes in
+ * from bypass, through its enable ramps. */
+enum {
+  LE_PLOG_INPUT_RUNS = 1,
+  LE_PLOG_INPUT_RESTARTED = 2,
+  LE_PLOG_INPUT_OPEN = 4,
+};
+
 /* LE_PLOG_LANE_FX_ENTRY's flags. Without RENEWED the slot's DSP state goes
  * on; with it the state is reset, and the entry ramps in from bypass
  * (FROM_BYPASS) or plays at full from its first frame, as the live slot's
@@ -333,7 +355,7 @@ enum {
   LE_PLOG_FX_ENTRY_CHAIN_ON = 8,
 };
 
-/* Pack/unpack helpers for LE_PLOG_SET_LANE_FX_PARAM / _MONITOR_FX_PARAM's
+/* Pack/unpack helpers for LE_PLOG_SET_LANE_FX_PARAM's
  * `fx.index` field (see above) — one definition shared by both emission call
  * sites (engine_commands.c) and any future decoder, so the packing formula
  * exists in exactly one place rather than being reproduced by hand wherever
@@ -425,6 +447,11 @@ typedef struct le_log_command {
       float gain;
       uint32_t index_lo, index_hi;
     } gate_log;
+    struct { /* LE_PLOG_INPUT_HEARD */
+      uint8_t input, flags; /* LE_PLOG_INPUT_* */
+      uint16_t pad;
+      float gain;
+    } input_log;
     struct { /* LE_PLOG_LIVE_TRACK: the track, -1 for none, and a bit for each
               * input heard through it. */
       int32_t track;

@@ -188,7 +188,7 @@ static int uses_old(const le_impulse* d) {
 static void steal(le_impulse* d, le_imp_voice* v);
 
 /* Takes a committed set; the voices of the one it replaces fade. */
-static void take_samples(le_impulse* d) {
+void le_impulse_take_samples(le_impulse* d) {
   if (!le_pad_samples_take(&d->samples, uses_old(d))) return;
   for (int32_t i = 0; i < LE_IMP_VOICES; ++i) {
     le_imp_voice* v = &d->voices[i];
@@ -789,33 +789,42 @@ static void release(le_impulse* d, le_imp_voice* v) {
   if (v->sounding && v->gate && !v->decaying && !v->stolen) decay_start(d, v);
 }
 
+static int key_held(const le_impulse* d, int32_t note) {
+  for (int32_t i = 0; i < LE_IMP_VOICES; ++i) {
+    if (d->voices[i].table == ENTRY_HELD && d->voices[i].key == note) return 1;
+  }
+  return 0;
+}
+
+/* The pad a hit on `note` sounds, or -1 when it starts no voice: a key already
+ * held, no pad or no sample on it, another pad soloed, or it is muted. */
+static int32_t struck_pad(const le_impulse* d, int32_t note) {
+  if (key_held(d, note)) return -1;
+  int32_t pad = -1, solo = -1;
+  for (int32_t p = 0; p < LE_IMP_PADS; ++p) {
+    if (kPadKeys[p] == note) pad = p;
+    if (pv(d, p, LE_IMP_SOLO) != 0.0f) solo = p;
+  }
+  if (pad < 0 || (solo >= 0 && solo != pad)) return -1;
+  if (pv(d, pad, LE_IMP_MUTE) != 0.0f && pv(d, pad, LE_IMP_SOLO) == 0.0f) return -1;
+  return le_pad_samples_of(&d->samples, pad) != NULL ? pad : -1;
+}
+
 int32_t le_impulse_note_on(le_impulse* d, uint32_t origin, int32_t note, float velocity,
                            int chord) {
   if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
-  take_samples(d);
+  le_impulse_take_samples(d);
   /* a key already held is not struck again, whichever origin holds it */
-  for (int32_t i = 0; i < LE_IMP_VOICES; ++i) {
-    if (d->voices[i].table == ENTRY_HELD && d->voices[i].key == note) return 0;
-  }
+  if (key_held(d, note)) return 0;
   if (!chord) {
     for (int32_t i = 0; i < LE_IMP_VOICES; ++i) {
       le_imp_voice* v = &d->voices[i];
       if (v->table == ENTRY_HELD && v->origin == origin) release(d, v);
     }
   }
-  int32_t pad = -1;
-  for (int32_t p = 0; p < LE_IMP_PADS; ++p) {
-    if (kPadKeys[p] == note) pad = p;
-  }
+  const int32_t pad = struck_pad(d, note);
   if (pad < 0) return 0;
-  int32_t solo = -1;
-  for (int32_t p = 0; p < LE_IMP_PADS; ++p) {
-    if (pv(d, p, LE_IMP_SOLO) != 0.0f) solo = p;
-  }
-  if (solo >= 0 && solo != pad) return 0;
-  if (pv(d, pad, LE_IMP_MUTE) != 0.0f && pv(d, pad, LE_IMP_SOLO) == 0.0f) return 0;
   const le_pad_sample* z = le_pad_samples_of(&d->samples, pad);
-  if (z == NULL) return 0;
   const int32_t i = allocate(d, note);
   if (i < 0) return 0;
   le_imp_voice* v = &d->voices[i];
@@ -927,6 +936,16 @@ int32_t le_impulse_fading(const le_impulse* d) {
   return n;
 }
 
+int32_t le_impulse_voices_added(const le_impulse* d, int32_t more, int32_t note, float velocity) {
+  (void)more;
+  (void)velocity;
+  return struck_pad(d, note) >= 0;
+}
+
+int32_t le_impulse_voices_kept(const le_impulse* d) {
+  return le_impulse_active(d);
+}
+
 int32_t le_impulse_fade_oldest(le_impulse* d, int released) {
   const uint64_t old = le_impulse_oldest(d, released);
   if (old == UINT64_MAX) return 0;
@@ -1024,7 +1043,7 @@ static void render_voice(le_impulse* d, le_imp_voice* v, double* accl, double* a
 
 void le_impulse_render(le_impulse* d, float* left, float* right, int32_t frames) {
   if (d == NULL || left == NULL || right == NULL || frames <= 0) return;
-  take_samples(d);
+  le_impulse_take_samples(d);
   double accl[256], accr[256];
   int32_t done = 0;
   while (done < frames) {

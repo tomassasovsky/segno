@@ -15,6 +15,8 @@ so it can disagree with the code.
 | [`HISTORY.md`](HISTORY.md) | What was built before 2026-12-30, the architecture and the reasons. Not added to. |
 | [`TRACKING.md`](TRACKING.md) | How work is tracked in the Jira project SEG: the board, the pipeline stages, the gate labels, the merge gate and who merges. |
 | [`RUNNING_ON_RPI.md`](RUNNING_ON_RPI.md) | Running Segno on the console (Raspberry Pi 5): how the app starts, logs, profiling, storage, the power button, touchscreen calibration, the audio interface and the on-device checklist. |
+| [`COMPANION.md`](COMPANION.md) | The companion app for tablets and phones: installing and building it, pairing it with a console, the code, the limits of this version and the checks still to do on the hardware. |
+| [`COMPANION_STORES.md`](COMPANION_STORES.md) | What the owner does to put the companion app in the stores: the private key and its copies, Google Play, keeping the songs on the tablet, and what Apple needs. |
 | [`HARDWARE_VALIDATION.md`](HARDWARE_VALIDATION.md) | Checks that need real hardware and cannot run in CI, with the results of the first bench pass. |
 | [`APPLIANCE_INTEGRATION.md`](APPLIANCE_INTEGRATION.md) | A record of the September 2026 integration of the console link and the update delivery: which release it was built from, what it covers, and what the release pipeline checks. |
 

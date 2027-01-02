@@ -8,6 +8,7 @@ import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart'
     hide AuditionStart, AuditionState, EngineResult, LooperMode, TempoSource;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 import 'package:wav_codec/wav_codec.dart';
 
 import 'helpers/bundle_files.dart';
@@ -101,6 +102,28 @@ void main() {
       expect(byId['s-song']!.looperMode, LooperMode.song);
       expect(byId['s-future']!.looperMode, isNull);
       expect(byId['s-none']!.looperMode, isNull);
+    });
+
+    test('a row names the instruments in slot order (SEG-309)', () async {
+      makeBundle(
+        's-keys',
+        extra: {
+          'instruments': {
+            'definitions': [
+              {'slot': 2, 'name': 'Lead'},
+              {'slot': 0, 'name': 'Bass'},
+              {'slot': 1},
+              'not one',
+            ],
+          },
+        },
+      );
+      makeBundle('s-none', extra: {'instruments': 7});
+
+      final byId = {for (final s in await repo().listSessions()) s.id: s};
+
+      expect(byId['s-keys']!.instruments, ['Bass', 'Lead']);
+      expect(byId['s-none']!.instruments, isEmpty);
     });
 
     test('a legacy bundle lists under its directory name', () async {
@@ -607,7 +630,7 @@ void main() {
         // The renamed bundle still loads.
         final bundle = await repo().read(dir);
         expect(bundle.session.name, 'New name');
-        expect(bundle.laneStems[(0, 0)], hasLength(2));
+        expect((await stemsOf(bundle.laneStems))[(0, 0)], hasLength(2));
       },
     );
 
@@ -1349,6 +1372,138 @@ void main() {
 
       expect(await r.readHiddenFromFace(), {'s-a'});
       expect(File('${faceFile().path}.tmp').existsSync(), isFalse);
+    });
+  });
+
+  group('the setlists (SEG-309)', () {
+    File setlistsFile() =>
+        File('${root.path}/${SessionRepository.setlistsName}');
+
+    const gig = Setlist(
+      id: 'setlist-1',
+      name: 'Friday gig',
+      songs: [
+        SetlistSong(session: 's-b'),
+        SetlistSong(session: 's-a', savedLoops: true),
+      ],
+    );
+
+    test('are none before one was made', () async {
+      expect(await repo().readSetlists(), const SavedSetlists());
+    });
+
+    test('read back in order with the song being played, and the file does '
+        'not list as a session or a folder', () async {
+      makeBundle('s-a');
+      makeBundle('s-b', folder: 'Gigs');
+      final r = repo();
+      const saved = SavedSetlists(
+        setlists: [
+          gig,
+          Setlist(id: 'setlist-2', name: 'Ed covers'),
+        ],
+        playing: SetlistPosition(setlist: 'setlist-1', song: 's-a'),
+      );
+
+      await r.writeSetlists(saved);
+
+      expect(await r.readSetlists(), saved);
+      expect((await r.listSessions()).map((s) => s.id), {'s-a', 's-b'});
+      expect(await r.listFolders(), ['Gigs']);
+    });
+
+    test('leave out a song whose session was deleted, and end the set that '
+        'was on it', () async {
+      makeBundle('s-a');
+      makeBundle('s-b');
+      final r = repo();
+      await r.writeSetlists(
+        const SavedSetlists(
+          setlists: [gig],
+          playing: SetlistPosition(setlist: 'setlist-1', song: 's-b'),
+        ),
+      );
+
+      await r.deleteSession('s-b');
+
+      expect(
+        await r.readSetlists(),
+        SavedSetlists(
+          setlists: [
+            gig.copyWith(songs: [gig.songs.last]),
+          ],
+        ),
+      );
+    });
+
+    test('a file that does not read holds none, and a bad entry is left '
+        'out', () async {
+      makeBundle('s-a');
+      final r = repo();
+
+      setlistsFile().writeAsStringSync('not json');
+      expect(await r.readSetlists(), const SavedSetlists());
+      setlistsFile().writeAsStringSync(jsonEncode(['s-a']));
+      expect(await r.readSetlists(), const SavedSetlists());
+      setlistsFile().writeAsStringSync(
+        jsonEncode({
+          'setlists': [
+            7,
+            {'id': 'setlist-1'},
+            {
+              'id': 'setlist-2',
+              'name': 'Two',
+              'songs': [
+                'x',
+                {'session': '../s-a', 'savedLoops': true},
+                {'session': 's-a', 'savedLoops': false},
+                {'session': 's-a', 'savedLoops': true},
+              ],
+            },
+            {'id': 'setlist-2', 'name': 'Again', 'songs': <Object>[]},
+          ],
+        }),
+      );
+      expect(
+        await r.readSetlists(),
+        const SavedSetlists(
+          setlists: [
+            Setlist(
+              id: 'setlist-2',
+              name: 'Two',
+              songs: [SetlistSong(session: 's-a')],
+            ),
+          ],
+        ),
+      );
+    });
+
+    test('a file that cannot be read is not taken for none', () async {
+      // Bytes that are no text are refused by the read, as a failed disk is.
+      setlistsFile().writeAsBytesSync([0xff, 0xfe, 0xff]);
+      await expectLater(
+        repo().readSetlists(),
+        throwsA(isA<FileSystemException>()),
+      );
+    });
+
+    test('a write that fails leaves the file as it was', () async {
+      final r = repo();
+      const one = SavedSetlists(
+        setlists: [Setlist(id: 'l', name: 'One')],
+      );
+      await r.writeSetlists(one);
+      SessionRepository.debugOnWriteSetlists = (_) =>
+          throw const FileSystemException('rename failed');
+      addTearDown(() => SessionRepository.debugOnWriteSetlists = null);
+
+      await expectLater(
+        r.writeSetlists(const SavedSetlists()),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(await r.readSetlists(), one);
+      expect(File('${setlistsFile().path}.tmp').existsSync(), isFalse);
     });
   });
 }

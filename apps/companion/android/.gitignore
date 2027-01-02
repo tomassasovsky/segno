@@ -1,0 +1,18 @@
+gradle-wrapper.jar
+/.gradle
+/.kotlin/
+/captures/
+/gradlew
+/gradlew.bat
+/local.properties
+GeneratedPluginRegistrant.java
+.cxx/
+
+# Remember to never publicly share your keystore.
+# See https://flutter.dev/docs/deployment/android#reference-the-keystore-from-the-app
+# (public-test-key/ is the exception, and says why.)
+key.properties
+**/*.keystore
+**/*.jks
+**/*.p12
+!/public-test-key/public-test-key.p12

@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:audio_values/audio_values.dart' show mixerTravelFor;
 import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/rendering.dart';
@@ -26,19 +27,20 @@ import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/output_fault_notice.dart';
+import 'package:segno/app/view/use_in_loop_notices.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/common/reorder_grip.dart';
-import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
@@ -145,6 +147,7 @@ const _longSession =
 void main() {
   /// The instruments the scene's rig has.
   var played = const <Instrument>[];
+  late InstrumentRepository instruments;
   setUp(() => played = const []);
 
   late MixSettingsCoordinator mixSettings;
@@ -417,7 +420,7 @@ void main() {
         home: MultiRepositoryProvider(
           providers: [
             RepositoryProvider<InstrumentRepository>.value(
-              value: stageMenuInstruments(played),
+              value: instruments = stageMenuInstruments(played),
             ),
             RepositoryProvider<MidiDeviceRepository>.value(
               value: stageMenuMidi(),
@@ -431,6 +434,13 @@ void main() {
             RepositoryProvider<SettingsRepository>.value(value: settings),
             RepositoryProvider<FadeSettings>.value(value: fade),
             RepositoryProvider<FxChainPersistence>.value(value: fxPersistence),
+            RepositoryProvider(
+              create: (_) => FxEdits(
+                looper: repository,
+                settings: settings,
+                persistence: fxPersistence,
+              ),
+            ),
             RepositoryProvider<SessionRepository>.value(
               value: sessionRepository,
             ),
@@ -1561,6 +1571,10 @@ void main() {
     'preview_setup',
     'preview_unreadable',
     'hold',
+    'set',
+    'set_song',
+    'set_waiting',
+    'set_es',
   ]) {
     testWidgets('Sessions face: $scene', (tester) async {
       seed(
@@ -1725,6 +1739,16 @@ void main() {
           _ => sessions,
         },
         openId: scene == 'none' ? null : 'a',
+        // A set being played (SEG-309): its songs, in its order.
+        setlist: scene.startsWith('set')
+            ? FootSetlist(
+                name: 'Friday gig',
+                songs: const ['f', 'a', 'd', 'b', 'c'],
+                now: 'a',
+                waiting: scene == 'set_waiting' ? 'd' : null,
+                savedLoops: const {'d'},
+              )
+            : null,
       );
       control
         ..setSessionCatalogue(catalogue)
@@ -1753,12 +1777,15 @@ void main() {
         'preview' => PedalButton.track2,
         'preview_setup' => PedalButton.track4,
         'preview_unreadable' => PedalButton.track1,
+        'set_song' => PedalButton.track4,
         _ => null,
       };
       if (tapped != null) control.activateFootSessionsPedal(tapped);
       await pump(
         tester,
-        locale: scene == 'spanish' ? const Locale('es') : null,
+        locale: scene == 'spanish' || scene == 'set_es'
+            ? const Locale('es')
+            : null,
       );
       // The shown session's manifest.
       await tester.pump();
@@ -3400,6 +3427,7 @@ void main() {
     'panel_full',
     'backing',
     'message',
+    'pressed',
     'edited',
     'edited_long_es',
   ]) {
@@ -3456,12 +3484,78 @@ void main() {
           await tester.pump(const Duration(milliseconds: 16));
         }
       }
+      // SEG-346: just after Next instrument from an external pedal or a MIDI
+      // control.
+      if (scene == 'pressed') {
+        final events = StreamController<ExternalFeedback>();
+        final presenter = ExternalFeedbackNotices(
+          feedback: events.stream,
+          notices: notices,
+          trackNames: () => tracks.state.names,
+          rig: () => control.state.rig,
+          fadeUnit: () => FadeUnit.loops,
+        );
+        addTearDown(() async {
+          await presenter.close();
+          await events.close();
+        });
+        instruments.choose('1');
+        events.add(
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(
+                CommandAction(ControlCommand.instrumentNext),
+                [],
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/tracks_keyboard_$scene.png'),
       );
-      notices.clear(AppNoticeId.fxCatalogue);
+      notices
+        ..clear(AppNoticeId.fxCatalogue)
+        ..clear(AppNoticeId.externalInstrument);
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-309: the set being played, under the session name.
+  for (final scene in const ['song', 'last', 'waiting', 'waiting_es', 'mute']) {
+    testWidgets('a set: $scene', (tester) async {
+      seed(stageWithFour);
+      control.setSessionCatalogue(
+        FootSessionCatalogue(
+          sessions: const [
+            FootSessionEntry(id: 'a', name: 'Shape of You'),
+            FootSessionEntry(id: 'b', name: 'Azizam'),
+            FootSessionEntry(id: 'c', name: 'Sapphire'),
+          ],
+          openId: 'b',
+          setlist: FootSetlist(
+            name: 'Friday gig',
+            songs: scene == 'last'
+                ? const ['a', 'c', 'b']
+                : const ['a', 'b', 'c'],
+            now: 'b',
+            waiting: scene.startsWith('waiting') ? 'c' : null,
+          ),
+        ),
+      );
+      if (scene == 'mute') control.setMode(InteractionMode.mute);
+      await pump(
+        tester,
+        locale: scene.endsWith('_es') ? const Locale('es') : null,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/tracks_set_$scene.png'),
+      );
     }, skip: !rendersScreenshots);
   }
 
@@ -4525,6 +4619,11 @@ void main() {
       bool animations = false,
       bool largeText = false,
       Locale? locale,
+      Track boom = const Track(
+        channel: 1,
+        state: TrackState.playing,
+        lengthFrames: 96000,
+      ),
     }) async {
       const names = ['GUITAR', 'BOOM', 'RC-20', 'VOX'];
       for (var i = 0; i < names.length; i++) {
@@ -4541,8 +4640,8 @@ void main() {
         ),
       );
       seed(
-        const LooperState(
-          status: EngineStatus(
+        LooperState(
+          status: const EngineStatus(
             isConnected: true,
             devicePresent: true,
             deviceName: 'Segno',
@@ -4551,10 +4650,14 @@ void main() {
             outputChannels: 2,
           ),
           tracks: [
-            Track(state: TrackState.playing, lengthFrames: 96000),
-            Track(channel: 1, state: TrackState.playing, lengthFrames: 96000),
-            Track(channel: 2, state: TrackState.playing, lengthFrames: 96000),
-            Track(channel: 3),
+            const Track(state: TrackState.playing, lengthFrames: 96000),
+            boom,
+            const Track(
+              channel: 2,
+              state: TrackState.playing,
+              lengthFrames: 96000,
+            ),
+            const Track(channel: 3),
           ],
         ),
       );
@@ -5298,6 +5401,46 @@ void main() {
           notices.showOnTrack(0, autoLoopDetectedNotice(undoKeepsPress: undo));
           await shoot(tester, '$name$suffix');
         }, skip: !rendersScreenshots);
+      }
+    }
+
+    // SEG-225: a file's load into BOOM ended after the Library closed
+    // (`NoticeLoaded`, `NoticeLoadFailed`).
+    for (final locale in AppLocalizations.supportedLocales) {
+      for (final view in TrackView.values) {
+        for (final (name, boom, notice) in [
+          (
+            'loaded',
+            const Track(
+              channel: 1,
+              state: TrackState.stopped,
+              lengthFrames: 96000,
+            ),
+            UseInLoopNotices.loaded,
+          ),
+          (
+            'failed',
+            const Track(channel: 1),
+            UseInLoopNotices.failed(trackTaken: false),
+          ),
+          (
+            'taken',
+            const Track(
+              channel: 1,
+              state: TrackState.stopped,
+              lengthFrames: 96000,
+            ),
+            UseInLoopNotices.failed(trackTaken: true),
+          ),
+        ]) {
+          final file =
+              'use_in_loop_${name}_${view.name}_${locale.languageCode}';
+          testWidgets(file, (tester) async {
+            await stage(tester, view: view, locale: locale, boom: boom);
+            notices.showOnTrack(1, notice);
+            await shoot(tester, file);
+          }, skip: !rendersScreenshots);
+        }
       }
     }
 

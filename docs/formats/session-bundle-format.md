@@ -4,7 +4,7 @@
 
 A saved session is a directory (a `.segno` **bundle**) holding a JSON manifest,
 one WAV per audio layer, and a flattened mixdown. This document describes the
-current **v33** schema. Decode accepts the current schema only (see
+current **v34** schema. Decode accepts the current schema only (see
 [Versioning](#versioning)).
 
 Related: the performance-capture path stores retiring layers with its own
@@ -23,7 +23,9 @@ sessions/
     audio/                # every recording, named by the SHA-256 of its samples
       <hex>.wav           # a layer: mono 32-bit-float WAV
       <hex>_stereo.wav    # v19: a layer's heard image, stereo 32-bit float
+      <hex>_44100.wav     # v34: a layer recorded at another rate than the session's
       ...
+  setlists.json           # the setlists, and the set being played
   <folder>/               # a directory with no manifest: one level of folders
     <id>/                 # a filed bundle, same shape
 ```
@@ -53,6 +55,13 @@ level deep; bundles directly under the root are "Unfiled". Moving a bundle is
 a directory rename. A manifest-less directory that holds `audio/`, layer WAVs
 or a `mixdown.wav` is an interrupted save, not a folder: the catalog lists it
 nowhere and leaves it alone, and a folder holding one cannot be deleted.
+
+**Setlists.** `setlists.json` sits beside the bundles and is not part of any
+of them: `{"version": 1, "setlists": [{"id", "name", "songs": [{"session",
+"savedLoops"}]}], "playing": {"setlist", "song"}}`. `session` is a bundle's
+id. `savedLoops` opens the song with the loops it holds; otherwise it opens
+with every track empty. `playing` is there while a set is played. A song whose
+bundle is gone is left out as the file is read.
 
 **Saving.** A new session is written in its own directory: an empty
 `mixdown.wav` first, then the audio, then the manifest, every file and
@@ -110,6 +119,7 @@ says what its file must hold:
 | `encoding` | `f32`, little-endian IEEE float32 |
 | `heard` | v19: the heard image's WAV, when it has one |
 | `heardAudio` | the same five identity keys for `heard`, with `channels` `2` |
+| `lengthFrames` | v34: how long the layer is at the session's rate, when it was recorded at another one (`sampleRate`, `frames`) |
 
 A file holds the recording only when all of them match; its name says
 nothing. A layer without a whole, well-formed identity is **unverified**: it
@@ -189,9 +199,10 @@ buffer:    undo snapshots       live (playing)   redo snapshots (newest last)
 - The ordering is the linear timeline oldest→newest, matching the engine's
   `le_engine_export_history` / `le_engine_export_layer` walk
   (`undo_stack[0..) → a_live → redo stack`, newest-adjacent first, markers
-  skipped). On load, `le_engine_import_layer` + `le_engine_finalize_history`
-  rebuild the pool and both stacks with their kinds, so Undo, Redo and Peel
-  behave exactly as they did before the save.
+  skipped). On load, `le_engine_import_begin` and `le_engine_import_write` take
+  each image from its file in blocks, and `le_engine_finalize_history` rebuilds
+  the pool and both stacks with their kinds, so Undo, Redo and Peel behave
+  exactly as they did before the save.
 - Decode is strict and mirrors `le_engine_finalize_history`
   (`TrackHistory.malformation`). The read fails with `SessionCorruptLayers`
   before any audio is decoded when:
@@ -272,7 +283,7 @@ Note what is *not* here: there are no per-flag manifest fields, and no per-flag
 settings keys either. Every enable bit and every slot id lives inside the one
 string per chain.
 
-## Manifest schema (v33)
+## Manifest schema (v34)
 
 ```jsonc
 {
@@ -451,8 +462,8 @@ clean through its lane's chain, as every take played before v19. A lane plays it
 recorded through: the lane envelope's `meta.printed` names that chain when
 the lane's chain was edited since, and is omitted while the two are the same.
 A recall
-imports each image's heard image right after the image
-(`le_engine_import_layer_heard`); a heard image that is not stereo or not the
+imports each image's heard image right after the image (the same two calls with
+`heard` set); a heard image that is not stereo or not the
 clean image's length refuses the session (`SessionCorruptLayers`). The stem
 export writes the live layer's heard image beside its clean stem as
 `track{c}_lane{l}_L0_heard.wav`.
@@ -501,7 +512,7 @@ and no pairs, and applies that.
 
 ## Versioning
 
-Writing is always the current version (v33). `Session.fromJson` accepts the
+Writing is always the current version (v34). `Session.fromJson` accepts the
 current version only: any other `version` fails with
 `SessionUnsupportedVersion`, and a non-integer `version` with a
 `FormatException`. Inside the current schema, fields that `toJson` omits at
@@ -681,3 +692,5 @@ envelope):
 - **v33** — An instrument's `midi` block says whether it is a `layer`: played
   whichever instrument the keyboard plays (SEG-308). In an older bundle none
   is, so the keyboard plays its instruments one at a time.
+- **v34** — A layer may have been recorded at another rate than the session's
+  (`lengthFrames`, SEG-288). In an older bundle none was.

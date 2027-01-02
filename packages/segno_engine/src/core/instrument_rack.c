@@ -675,6 +675,8 @@ void le_rack_set_tempo(le_rack* r, float bpm) {
   EACH_INSTRUMENT(r->live, c->dv->set_tempo(c->d, bpm);)
 }
 
+void le_rack_set_timer(le_rack* r, le_voice_timer* timer) { r->timer = timer; }
+
 void le_rack_set_beat(le_rack* r, const le_inst_beat* beat) {
   if (r == NULL || beat == NULL || !(beat->frame > 0.0)) return;
   le_note_time* t = &r->time;
@@ -710,6 +712,34 @@ int32_t le_rack_fading(const le_rack* r) {
     n += c->dv->fading(c->d);
     if (!holds_voice(c)) n += c->dv->active(c->d);
   })
+  return n;
+}
+
+/* The voices a note adds to the chains of one rack, `first` on. */
+static int32_t chains_added(const le_rack_set* s, int32_t first, int32_t note, float velocity) {
+  int32_t n = 0;
+  for (int32_t i = first; i >= 0; i = s->c[i].next) {
+    const rack_chain* c = &s->c[i];
+    const float v = chain_velocity(&c->is, note, velocity);
+    if (v == 0.0f) continue;
+    const int32_t key = c->is.pad_note >= 0 ? c->is.play_note : note;
+    n += c->d != NULL ? c->dv->voices_added(c->d, 0, key, v) : chains_added(s, c->row.first, key, v);
+  }
+  return n;
+}
+
+/* What its note effects make of the note (a chord, an arpeggio) is not in it,
+ * nor `more`: which chains those voices play on is not known. */
+int32_t le_rack_voices_added(const le_rack* r, int32_t more, int32_t note, float velocity) {
+  (void)more;
+  return r == NULL || r->live == NULL ? 0 : chains_added(r->live, r->live->row.first, note, velocity);
+}
+
+/* What le_rack_fading does not count. */
+int32_t le_rack_voices_kept(const le_rack* r) {
+  int32_t n = 0;
+  if (r == NULL) return 0;
+  EACH_INSTRUMENT(r->live, n += c->dv->voices_kept(c->d);)
   return n;
 }
 
@@ -835,7 +865,7 @@ static int render_held(le_rack* r, le_rack_set* s, int32_t at, float* cl, float*
       m = le_note_fx_run(c->notes, m, &out);
     }
     if (c->d != NULL) {
-      c->dv->render(c->d, cl + done, cr + done, m);
+      le_device_render(c->dv, c->d, cl + done, cr + done, m, r->timer);
       busy = c->dv->active(c->d) > 0 || c->dv->fading(c->d) > 0;
     } else {
       busy = render_row(r, s, &c->row, cl + done, cr + done, m);

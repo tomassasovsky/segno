@@ -19,6 +19,7 @@ import 'package:segno_engine/src/output_fx_snapshot.dart';
 import 'package:segno_engine/src/perf_target.dart';
 import 'package:segno_engine/src/performance_render_progress.dart';
 import 'package:segno_engine/src/plugin_descriptor.dart';
+import 'package:segno_engine/src/recorded_rate.dart';
 import 'package:segno_engine/src/selected_render.dart';
 import 'package:segno_engine/src/synth_catalogue.dart';
 import 'package:segno_engine/src/track_effect.dart';
@@ -569,6 +570,10 @@ abstract interface class LooperTransport {
   /// once the audio thread's report lands. A host grouping clears asks this
   /// beside [undoRestoresClear] to know which tracks the clear can give back.
   bool clearRestorePending({int channel = 0});
+
+  /// Whether a command that empties [channel] (a clear, an undo of its only
+  /// take) is posted and not applied yet: the snapshot still shows the take.
+  bool emptyPending({int channel = 0});
 
   /// Checks whether the selected tracks can recover history in the current
   /// looper mode without consuming it. [channels] is a track bitmask; [redo]
@@ -1601,13 +1606,24 @@ abstract interface class SessionIo {
   /// [into]: the clean image (mono), or with [heard] the heard one
   /// (interleaved stereo). Without [into] nothing is copied and the frames
   /// reported are the image's length. `HeldImage` reads one to its end.
+  ///
+  /// With [recorded] it is read as it was recorded, unconverted, which
+  /// [heldRecording] says it can be, and offsets and lengths count recorded
+  /// frames.
   HeldRead readHeldImage(
     int hold,
     int lane, {
     bool heard,
+    bool recorded,
     int offset,
     Float32List? into,
   });
+
+  /// The rate and the recorded frames of the image [hold] keeps, when it is
+  /// still what a session recorded at another rate brought ([beginLayer] with a
+  /// [RecordedRate]). Null for any other image: the device's rate says all
+  /// about it. Throws a [HeldImageGone] when it is gone.
+  ({int frames, int hz})? heldRecording(int hold);
 
   /// Lets go of [hold].
   void releaseHold(int hold);
@@ -1619,27 +1635,66 @@ abstract interface class SessionIo {
   /// one without exporting any audio.
   int trackAudioRev(int channel);
 
-  /// Stages [pcm] as track [channel]'s lane [lane] image at [ordinal] into an
-  /// EMPTY track (the ordinal is the pool slot). Call once per `(lane,
-  /// ordinal)` with ordinals contiguous from 0, then [finalizeHistory], then
-  /// [commitSession]. Returns [EngineResult.invalid] for a non-empty track or
-  /// an out-of-range ordinal.
-  EngineResult importLayer(int channel, int lane, int ordinal, Float32List pcm);
+  /// Begins track [channel]'s lane [lane] image at [ordinal], [frames] long, in
+  /// an EMPTY track (the ordinal is the pool slot), and takes its memory.
+  /// [writeLayer] then gives it its audio block by block. With [heard] it is
+  /// the heard image (#1713) of the lane's last image, which must be whole and
+  /// as long.
+  ///
+  /// With [recordedAt] the image was recorded at another rate, and [frames]
+  /// counts what was recorded. It stays so and is converted as it plays
+  /// (SEG-288). Every lane of an image has the same, lane 0's whole before the
+  /// next one's begins. Returns [EngineResult.capacity] when the memory for it
+  /// cannot be had.
+  ///
+  /// Lane 0 comes first. One image of a lane at a time, ordinals contiguous
+  /// from 0, each whole before the next; then [finalizeHistory], then
+  /// [commitSession]. A clear ends an import that is given up. Returns
+  /// [EngineResult.invalid] for a track that is not empty, also until a clear
+  /// just posted has run, and for an out-of-range ordinal, and
+  /// [EngineResult.notReady] while a heard image of the track is in flight.
+  EngineResult beginLayer(
+    int channel,
+    int lane,
+    int ordinal, {
+    required int frames,
+    RecordedRate? recordedAt,
+    bool heard,
+  });
 
-  /// Gives the image [importLayer] just staged at ([channel], [lane],
-  /// [ordinal]) its heard image (#1713): INTERLEAVED STEREO [pcm] exactly the
-  /// clean image's length in frames. Call right after that image's
-  /// [importLayer], before the lane's next one, and before
-  /// [finalizeHistory]. Returns [EngineResult.invalid] when the lane's last
-  /// staged image is not this one at this length.
-  EngineResult importLayerHeard(
+  /// The next samples of the image [beginLayer] began: mono, or interleaved
+  /// stereo with [heard]. Returns [EngineResult.invalid] for more than it
+  /// still waits for, or once the track was cleared.
+  EngineResult writeLayer(
     int channel,
     int lane,
     int ordinal,
-    Float32List pcm,
-  );
+    Float32List pcm, {
+    bool heard,
+  });
 
-  /// Publishes a track reconstructed via [importLayer] with its [history]
+  /// Gives back the memory of every loop, before a session is opened in its
+  /// place. Returns [EngineResult.invalid] while a track holds a take or can
+  /// restore one, also until a clear just posted has run, and
+  /// [EngineResult.notReady] while the audio thread may still read one: ask
+  /// again in a moment.
+  EngineResult releaseLoops();
+
+  /// The bytes a session opened now may take: what is free beside the reserve
+  /// (SEG-300), and what [releaseLoops] would give back. Null when the free
+  /// memory is not known, which means no limit. Gives back what no loop, step
+  /// or instrument uses on the way. Control thread.
+  ///
+  /// With [loops] it is what the loops alone may take, without their steps:
+  /// half of the reserve too, so that loops recorded on a device fit there
+  /// again when something else takes more memory than it did then.
+  int? sessionRoom({bool loops = false});
+
+  /// The bytes an image of [frames] takes on one lane when it is imported
+  /// ([beginLayer]), with [heard] those of its heard image.
+  int importBytes(int frames, {RecordedRate? recordedAt, bool heard});
+
+  /// Publishes a track reconstructed via [beginLayer] with its [history]
   /// ([exportHistory] order): rebuilds the undo/redo stacks with their kinds
   /// and playhead maps and points playback at the live image (ordinal
   /// [TrackHistory.undoCount]) at its length, every active lane in lockstep.
@@ -1872,11 +1927,13 @@ abstract interface class EnginePerformanceCapture {
   /// full-length dry and wet stem by replaying `events.log` against the
   /// capture's snapshots and retired-layer files, and writes
   /// `stems/dry/track<channel>-lane<lane>.wav`,
-  /// `stems/wet/track<channel>-lane<lane>.wav`, their index
-  /// `stems/stems.json` and the master `stems/wet/master.wav`, which a take
-  /// armed before capture destinations does not get (#1855;
+  /// `stems/wet/track<channel>-lane<lane>.wav`, for a track with effects of
+  /// its own the track as it was heard, `stems/heard/track<channel>.wav`
+  /// (SEG-362), their index `stems/stems.json` and the master
+  /// `stems/wet/master.wav`, which a take armed before capture destinations
+  /// does not get (#1855;
   /// docs/formats/performance-manifest-format.md, #1824). A track's status
-  /// below succeeds when all its lanes do. Reads only from disk — no
+  /// below succeeds when all its stems do. Reads only from disk — no
   /// live-engine dependency, so a render runs correctly whether or not this
   /// engine is currently armed or looping. Returns [EngineResult.ok] once the
   /// worker thread is launched (this call never blocks on the render itself),
@@ -1902,6 +1959,59 @@ abstract interface class EnginePerformanceCapture {
   /// later at most, and removes the stems it had begun: no partial stem file
   /// stays.
   EngineResult renderCancel();
+
+  /// Starts writing the listening copy of a finished take (SEG-350): its main
+  /// recording at the loudness of released music, with its peaks held.
+  ///
+  /// [files] are the names of the main recording's parts in [captureDir], in
+  /// order. Each gets a 24-bit WAV of the same name and length in the
+  /// `listening` folder, which appears when all of them are whole and on the
+  /// disk; an older one must be gone. The work reads only those files, on a
+  /// thread of its own, so playing goes on beside it.
+  ///
+  /// Returns [EngineResult.alreadyRunning] until the last work has stopped.
+  EngineResult listeningCopyBegin(String captureDir, List<String> files);
+
+  /// How the last listening copy ended, or null while it is written.
+  ///
+  /// [EngineResult.ok] when it is in place or none was begun,
+  /// [EngineResult.notReady] when it was cancelled, anything else when it
+  /// failed. Nothing is left behind unless it is in place.
+  EngineResult? listeningCopyResult();
+
+  /// Asks the work on a listening copy to stop, without waiting for it.
+  void listeningCopyCancel();
+
+  /// Starts rendering one looper track of the finished take in [captureDir]
+  /// again, as it was heard but through the pedals of [spec] (SEG-349), into
+  /// the file [out].
+  ///
+  /// [spec] is the JSON that `le_perf_remake_begin` describes. The file is a
+  /// stereo float WAV as long as the take. Until it is whole it is
+  /// `[out].part`, where the frames that [remakeFrames] tells can be read. The
+  /// work reads only the files of the take, on a thread of its own, so playing
+  /// goes on beside it.
+  ///
+  /// Returns [EngineResult.alreadyRunning] until the last work has stopped.
+  EngineResult remakeBegin(
+    String captureDir, {
+    required String spec,
+    required String out,
+  });
+
+  /// How many frames of the last remake can be read.
+  int remakeFrames();
+
+  /// How the last remake ended, or null while it runs.
+  ///
+  /// [EngineResult.ok] when the file is in place or none was begun,
+  /// [EngineResult.notReady] when it was cancelled, [EngineResult.invalid] when
+  /// the take or the spec could not be read, [EngineResult.device] when memory
+  /// or the disk ran short. Nothing is left behind unless it is in place.
+  EngineResult? remakeResult();
+
+  /// Asks a remake to stop, without waiting for it.
+  void remakeCancel();
 }
 
 /// The backing player's voice (#1200): one engine-owned stereo file played
@@ -2040,6 +2150,19 @@ abstract interface class EngineSelectedRender {
   /// [EngineResult.invalid]. A callback refusal changes nothing either.
   RequestAdmission bounce(BounceRequest request);
 
+  /// Puts a decoded file on an empty track, stopped (SEG-225). Undo and Redo
+  /// are [recoverBounce]'s. Refusals, which change nothing:
+  /// [EngineResult.notReady] (the track is not empty, or another one records
+  /// or waits to record the take that defines the loop),
+  /// [EngineResult.tooLong] (the file is longer than its length),
+  /// [EngineResult.modeMismatch] (the length does not fit the loop),
+  /// [EngineResult.tracksChanged] (bars beside another take),
+  /// [EngineResult.externalClock] (bars under an external clock that is not
+  /// synced, or that runs at another tempo than they give),
+  /// [EngineResult.capacity] or [EngineResult.invalid] (another sample rate,
+  /// or bars at a tempo outside 30 to 300 BPM).
+  RequestAdmission importAudio(ImportRequest request);
+
   /// Undoes or redoes a whole Bounce, its cleared sources included.
   /// [EngineResult.invalid] when no Bounce is the next step on its
   /// destination, [EngineResult.tracksChanged] when a newer edit on one of
@@ -2142,12 +2265,24 @@ abstract interface class InstrumentHost {
   /// [EngineResult.invalid] for more than [kInstrumentEffectsMax] effects, a
   /// wrong count of values, a NaN or a sound the effect cannot take (nothing
   /// changed);
-  /// [EngineResult.capacity] when memory runs out;
+  /// [EngineResult.capacity] when memory runs out (the slot then has none);
   /// [EngineResult.notRunning] before the engine is configured.
   EngineResult setInstrumentEffects({
     required int slot,
     required List<InstrumentEffectValues> effects,
   });
+
+  /// Whether memory has room for [bytes] more of the instruments' sounds, with
+  /// the old Undo steps that go when a sound takes their place. None goes for
+  /// the question.
+  bool instrumentSoundFits(int bytes);
+
+  /// The bytes that a slot takes to play [effects].
+  int instrumentEffectsBytes(List<InstrumentEffectValues> effects);
+
+  /// The bytes that a slot takes to play a rack of [chains], with all that is
+  /// in them.
+  int instrumentRackBytes(List<InstrumentRackChain> chains);
 
   /// Sets every parameter of effect [index] of those [slot] was last given,
   /// which is [values]' effect, from the next block.
@@ -2214,9 +2349,11 @@ abstract interface class InstrumentHost {
     required List<InstrumentRackChain> chains,
   });
 
-  /// Limits the sounding voices of all instruments together to [limit]
-  /// (`1..kMaxVoiceLimit`); lowering it fades the excess. 32 after configure.
-  EngineResult setVoiceLimit(int limit);
+  /// Gives the notes of all instruments together, with the instruments' own
+  /// effects, [nsPerFrame] nanoseconds a frame: the engine keeps as many notes
+  /// as fit, and the oldest fade for a new one. 0, the default after every
+  /// configure, sets no limit. [EngineResult.invalid] below 0.
+  EngineResult setNotesRoom(int nsPerFrame);
 
   /// Fades every voice of [slot] out: its definition was removed.
   EngineResult resetInstrument(int slot);

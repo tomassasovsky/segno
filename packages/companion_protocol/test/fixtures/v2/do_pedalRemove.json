@@ -1,0 +1,9 @@
+{
+  "kind": "pedalRemove",
+  "chain": "input:0",
+  "slot": "1f2e3d4c-3",
+  "t": "do",
+  "id": 12,
+  "rev": 3,
+  "at": 81200344
+}

@@ -23,6 +23,12 @@ is in `AGENTS.md`, "Verify loop".
   (sparse, blobless) next to the checkout, at the commit in
   `.github/segno-design.sha`; no check reads it at the moment. Compare the
   PNGs against the approved artifact, when there is one.
+- **The companion app** (`apps/companion`) is an app of its own, with its own
+  packages. Run `flutter pub get`, its tests and its screenshot suites from
+  there, and `bash tool/run_companion_tests.sh` for its packages' tests. The
+  analyzer, `bloc lint .` and `tool/check_no_widget_methods.dart` cover it from
+  the root. Its tests build flutter_soloud, which needs clang. The commands
+  are in [`COMPANION.md`](COMPANION.md).
 - **Scaffolding:** prefer the Very Good CLI templates for normal packages.
   The Very Good MCP `create` tool only makes federated method-channel plugins.
 - **The engine is a code asset (#1783).** `segno_engine` is a plain package
@@ -91,9 +97,21 @@ is in `AGENTS.md`, "Verify loop".
   and every test must pass without the ones before it. The engine source
   list for this script, the benches, the pitch oracle and the test library
   is `ENGINE_SRC` in `src/test/engine_build.sh`. `NATIVE_TESTS_ONLY` takes
-  a comma-separated list of `races`, `core` and `rest`, and
+  a comma-separated list of `races`, `core`, `rest` and `fuzz`, and
   `SEGNO_CORE_PART=k/n` a share of the core shards; CI's ASan job runs as
   three such parts.
+
+  Every night `nightly-fuzz.yaml` runs the decoder fuzzer and the press
+  sequence fuzzer (`test/fuzz/`) with a new seed, and opens a GitHub issue on
+  a failure. Start that workflow with a seed to run it again (SEG-338).
+
+  It compiles with `-O1` (SEG-331): without it, the core suite takes about
+  three times the processor time. `EXTRA_CFLAGS` comes after it, so `-O0`
+  there turns it off. That helps while working on one test, because
+  `test_engine_core.c` then compiles in 3 s instead of 21 s on a Mac, and in
+  a debugger. On a Mac it also gives the exact line in an AddressSanitizer
+  report, where `-O1` gives the caller's line for a function the compiler
+  inlined.
 
   CI runs the same script in **two more configurations**, both of which must
   stay green and both of which are worth running locally after touching the

@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:audio_values/audio_values.dart';
 import 'package:looper_repository/src/models/fx_chain_envelope.dart';
 import 'package:looper_repository/src/models/input_monitor.dart';
@@ -48,17 +46,17 @@ class SessionRigLane {
   /// The lane's mono audio images, oldest undo → live → newest redo: one per
   /// [history] entry except redo-side Peel markers, plus the live image
   /// ([TrackHistory.imageCount]).
-  final List<Float32List> layers;
+  final List<RecordedAudio> layers;
 
   /// Each of [layers]' heard image (#1713), interleaved stereo and in the
-  /// same order, empty for an image without one; empty as a whole for a
+  /// same order, null for an image without one; empty as a whole for a
   /// lane with none. An image restored without one plays clean through the
   /// lane's chain.
-  final List<Float32List> heard;
+  final List<RecordedAudio?> heard;
 
-  /// The heard image of the image at [ordinal], empty when it has none.
-  Float32List heardAt(int ordinal) =>
-      ordinal < heard.length ? heard[ordinal] : Float32List(0);
+  /// The heard image of the image at [ordinal], null when it has none.
+  RecordedAudio? heardAt(int ordinal) =>
+      ordinal < heard.length ? heard[ordinal] : null;
 
   /// Playback gain in `0..LE_MAX_GAIN` (2.0, +6.02 dB headroom above unity).
   final double volume;
@@ -85,8 +83,8 @@ class SessionRigLane {
   /// Index into [layers] of the live (currently playing) buffer.
   int get liveIndex => undoCount;
 
-  /// The lane's live (currently playing) buffer.
-  Float32List get livePcm => layers[liveIndex];
+  /// The lane's live (currently playing) recording.
+  RecordedAudio get live => layers[liveIndex];
 }
 
 /// One track's restored lanes inside a [SessionRig].
@@ -127,6 +125,37 @@ class SessionRigTrack {
   /// The track's lanes, each with its own audio, routing, and mix. Lane 0 is
   /// first — it is the primary import that resets the track's undo state.
   final List<SessionRigLane> lanes;
+
+  /// The track with [history] and its images only: those from image [first] on.
+  SessionRigTrack withSteps(TrackHistory history, {required int first}) =>
+      SessionRigTrack(
+        channel: channel,
+        fadeAmount: fadeAmount,
+        reversed: reversed,
+        spanFrames: spanFrames,
+        anchorLap: anchorLap,
+        transposeSemitones: transposeSemitones,
+        lanes: [
+          for (final lane in lanes)
+            SessionRigLane(
+              lane: lane.lane,
+              layers: lane.layers.sublist(first, first + history.imageCount),
+              heard: [
+                if (lane.heard.isNotEmpty)
+                  for (var i = 0; i < history.imageCount; i++)
+                    lane.heardAt(first + i),
+              ],
+              volume: lane.volume,
+              muted: lane.muted,
+              outputMask: lane.outputMask,
+              inputChannel: lane.inputChannel,
+              pan: lane.pan,
+              balance: lane.balance,
+              recordedInput: lane.recordedInput,
+              history: history,
+            ),
+        ],
+      );
 }
 
 /// One hardware input's live-monitor configuration inside a [SessionRig] —

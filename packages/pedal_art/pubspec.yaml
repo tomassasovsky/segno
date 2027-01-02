@@ -1,0 +1,44 @@
+name: pedal_art
+description: >-
+  Segno's effect pedals, drawn in code: how each one looks, the widget that
+  draws it, and the finish tiles and typefaces it is drawn with. It knows no
+  engine and no effect, only a look's name.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ^3.50.0
+
+dependencies:
+  equatable: ^3.0.0
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ^11.0.0
+
+flutter:
+  assets:
+    # The finish tiles (hammertone, flake, brushed metal, marble) and the
+    # grain, written by tool/stomp_textures.py.
+    - assets/tiles/
+    # The typefaces' licences, which have to travel with them. The font files
+    # are in lib/fonts/ so that each app's pubspec can declare them under
+    # their plain family names; fonts declared here would be renamed.
+    - lib/fonts/OFL-Audiowide.txt
+    - lib/fonts/OFL-BebasNeue.txt
+    - lib/fonts/OFL-Bungee.txt
+    - lib/fonts/OFL-Fascinate.txt
+    - lib/fonts/OFL-Lobster.txt
+    - lib/fonts/OFL-Monoton.txt
+    - lib/fonts/OFL-Pacifico.txt
+    - lib/fonts/OFL-PressStart2P.txt
+    - lib/fonts/OFL-Righteous.txt
+    - lib/fonts/OFL-RubikMonoOne.txt
+    - lib/fonts/OFL-Rye.txt
+    - lib/fonts/OFL-Shrikhand.txt
+    - lib/fonts/OFL-SpaceMono.txt

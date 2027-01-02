@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/library/application/audio_export.dart';
+import 'package:segno/library/model/library_audio_item.dart';
 import 'package:segno/library/model/library_listen_refusal.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -17,8 +19,9 @@ typedef DawProjectWriter = Future<Object?> Function(String dir);
 
 /// Owns Library > Audio (#1178 Part 7): the `Performances` list (finished
 /// recordings, the recovered ones kept and marked), the `Session exports`
-/// list (each saved session's mixdown) and the `Saved audio` list (selected
-/// tracks saved as one file), the selection's waveform and Listen,
+/// list (each saved session's mixdown), the `Saved audio` list (selected
+/// tracks saved as one file) and the files on the USB drives that are in
+/// (SEG-225), the selection's waveform and Listen,
 /// `Copy to USB` through the [StorageRepository], `Make DAW project`, and
 /// Delete of a recording or a saved file.
 ///
@@ -45,6 +48,7 @@ class LibraryAudioCubit({
   required final PerformanceRepository _performance,
   required final SessionRepository _sessions,
   required StorageRepository storage,
+  required final BackingAssetStore _files,
   required final GuardRegistry _guards,
   // The editor's bloc parser reads this nullable parameter as a method.
   // ignore: prefer_void_public_cubit_methods
@@ -52,9 +56,12 @@ class LibraryAudioCubit({
   final Duration _previewPoll = const Duration(milliseconds: 100),
 }) extends Cubit<LibraryAudioState> {
   /// Creates a [LibraryAudioCubit].
-  this : super(const LibraryAudioState());
+  this : super(LibraryAudioState(drives: _readable(storage.current))) {
+    _volumes = _storage.volumes.listen(_onVolumes);
+  }
 
   final StorageRepository _storage = storage;
+  late final StreamSubscription<List<RemovableVolume>> _volumes;
   final DawProjectWriter _dawProject =
       dawProject ?? _performance.writeDawProject;
 
@@ -75,6 +82,11 @@ class LibraryAudioCubit({
   Timer? _previewTimer;
   bool _previewSeenPlaying = false;
   int _previewPollsBeforePlaying = 0;
+  int _driveRequest = 0;
+
+  /// The drives' files whose length is wanted, the next one last.
+  final List<LibraryDriveAudio> _unmeasured = [];
+  bool _measuring = false;
 
   /// The copy that runs, or waits on a conflict answer or a drive.
   ({LibraryAudioItem item, LibraryAudioExportKind kind, String purpose})?
@@ -122,6 +134,7 @@ class LibraryAudioCubit({
       for (final i in shownRecordings) i.key,
       for (final i in shownMixdowns) i.key,
       for (final i in shownSaved) i.key,
+      for (final i in state.driveAudio) i.key,
     };
     final keep = keys.contains(state.selectedKey);
     if (!keep) stopPreview();
@@ -203,6 +216,164 @@ class LibraryAudioCubit({
         dawProjectWritten: false,
       ),
     );
+    if (folder == LibraryAudioFolder.drive) unawaited(_readDrives());
+  }
+
+  static List<LibraryAudioDrive> _readable(List<RemovableVolume> volumes) => [
+    for (final volume in volumes)
+      if (volume.readable) LibraryAudioDrive(volume.generation, volume.label),
+  ];
+
+  /// Follows the drives: the files of one that went leave the list, and with
+  /// none left `Performances` shows again.
+  void _onVolumes(List<RemovableVolume> volumes) {
+    final drives = _readable(volumes);
+    final gone = state.drives.where((d) => !drives.contains(d)).firstOrNull;
+    if (gone == null && drives.length == state.drives.length) return;
+    // What a listing finds from here on may be on a drive that went.
+    _driveRequest++;
+    final showing = state.folder == LibraryAudioFolder.drive;
+    final closes = showing && drives.isEmpty;
+    final left = [
+      for (final item in state.driveAudio)
+        if (drives.any((d) => d.generation == item.generation)) item,
+    ];
+    final selected = state.selected;
+    final lost =
+        closes || (selected is LibraryDriveAudio && !left.contains(selected));
+    if (lost) stopPreview();
+    // With a drive in again, that one went is old.
+    final returned = gone == null && state.unlisted is LibraryDriveGone;
+    emit(
+      state.copyWith(
+        drives: drives,
+        driveAudio: left,
+        readingDrives: false,
+        folder: closes ? LibraryAudioFolder.performances : null,
+        query: closes ? '' : null,
+        clearSelection: lost || returned,
+        unlisted: lost && gone != null
+            ? LibraryDriveGone(
+                gone.label,
+                files: {
+                  for (final item in state.driveAudio)
+                    if (item.generation == gone.generation) item.key,
+                },
+              )
+            : null,
+      ),
+    );
+    if (showing && !closes) unawaited(_readDrives());
+  }
+
+  /// Looks for the audio files on every drive that is in.
+  Future<void> _readDrives() async {
+    final request = ++_driveRequest;
+    emit(state.copyWith(readingDrives: true));
+    final found = <LibraryDriveAudio>[];
+    for (final drive in state.drives) {
+      final paths = await _storage.listAudioFiles(
+        drive.generation,
+        extensions: LibraryDriveAudio.listed,
+      );
+      for (final path in paths) {
+        found.add(
+          LibraryDriveAudio.found(
+            path,
+            generation: drive.generation,
+            drive: drive.label,
+          ),
+        );
+      }
+    }
+    if (isClosed || request != _driveRequest) return;
+    // A length that was read stays.
+    final known = {for (final item in state.driveAudio) item.key: item};
+    emit(
+      state.copyWith(
+        driveAudio: [for (final item in found) known[item.key] ?? item],
+        readingDrives: false,
+      ),
+    );
+  }
+
+  /// Reads how long [item] is, if that is not known yet. The file asked for
+  /// last is read first, one at a time. An eject stops it.
+  Future<void> measure(LibraryDriveAudio item) async {
+    if (!item.unmeasured) return;
+    _unmeasured
+      ..remove(item)
+      ..add(item);
+    if (_measuring) return;
+    _measuring = true;
+    try {
+      while (_unmeasured.isNotEmpty && !isClosed) {
+        final next = _unmeasured.removeLast();
+        if (!state.driveAudio.contains(next)) continue;
+        final measured = await _measured(next);
+        // The file may have gone with its drive, and another come in its place.
+        if (isClosed || measured == null || !state.driveAudio.contains(next)) {
+          continue;
+        }
+        final refused =
+            measured.problem != null && state.selectedKey == next.key;
+        if (refused) stopPreview();
+        emit(
+          state.copyWith(
+            driveAudio: [
+              for (final item in state.driveAudio)
+                if (item == next) measured else item,
+            ],
+            clearSelection: refused,
+          ),
+        );
+      }
+    } finally {
+      _measuring = false;
+    }
+  }
+
+  /// [item] with its length, or with why it has none; null when its drive
+  /// stopped the reading.
+  Future<LibraryDriveAudio?> _measured(LibraryDriveAudio item) =>
+      _readingDrive(item, (stopped) async {
+        try {
+          final length = await _files.measure(
+            item.path,
+            cancelled: () => isClosed || stopped(),
+          );
+          return length == null
+              ? null
+              : item.measured(
+                  frames: length.frames,
+                  sampleRate: length.sampleRate,
+                );
+        } on BackingFailure catch (failure) {
+          if (stopped()) return null;
+          return item.refused(
+            failure.reason == BackingFailureReason.tooLong
+                ? LibraryFileProblem.tooLong
+                : LibraryFileProblem.unreadable,
+          );
+        }
+      });
+
+  /// Runs [read] on [item]'s drive, which an eject stops through `stopped`.
+  /// Null when the drive cannot be read.
+  Future<T?> _readingDrive<T>(
+    LibraryDriveAudio item,
+    Future<T?> Function(bool Function() stopped) read,
+  ) async {
+    final reading = _storage.beginYieldingRead(
+      item.generation,
+      ReadPurpose.audioList,
+    );
+    if (reading == null) return null;
+    try {
+      return await read(() => reading.isStopRequested);
+    } finally {
+      reading.release();
+    }
   }
 
   /// Shows the file just saved at [path], selected in its list.
@@ -259,6 +430,8 @@ class LibraryAudioCubit({
         clearDeleteBlockedBy: _deleteBlocker(item) == null,
       ),
     );
+    // Unless an eject stopped it, the row has read it.
+    if (item is LibraryDriveAudio) unawaited(measure(item));
     List<double>? peaks;
     try {
       peaks = switch (item) {
@@ -272,6 +445,14 @@ class LibraryAudioCubit({
         ),
         LibrarySavedAudio(:final file) =>
           await _performance.readSavedAudioPeaks(file.path, buckets: peakCount),
+        LibraryDriveAudio() => await _readingDrive(
+          item,
+          (stopped) => _files.peaksOf(
+            item.path,
+            buckets: peakCount,
+            cancelled: () => isClosed || request != _selectRequest || stopped(),
+          ),
+        ),
       };
     } on Object {
       peaks = null;
@@ -283,7 +464,7 @@ class LibraryAudioCubit({
   /// The purpose of the operation that would refuse [item]'s Delete now (an
   /// export of it, from this Library or one opened before), or null.
   String? _deleteBlocker(LibraryAudioItem item) {
-    if (item is LibraryMixdown) return null;
+    if (item is LibraryMixdown || item is LibraryDriveAudio) return null;
     final blockers = _guards.blockers(
       GuardKind.sessionWrite,
       GuardScope.internal(item: item.key),
@@ -333,6 +514,15 @@ class LibraryAudioCubit({
           file.path,
           stillWanted: wanted,
         ),
+        LibraryDriveAudio() =>
+          await _readingDrive(
+                item,
+                (stopped) => _performance.auditionSavedAudio(
+                  item.path,
+                  stillWanted: () => wanted() && !stopped(),
+                ),
+              ) ??
+              const AuditionStart(result: EngineResult.invalid),
       };
     } on Object {
       started = const AuditionStart(result: EngineResult.invalid);
@@ -397,6 +587,11 @@ class LibraryAudioCubit({
     if (preview == null) return;
     if (!preview.starting) _sessions.stopAudition();
     _endPreview();
+  }
+
+  /// Drops why Listen did not start, once the player went on to something else.
+  void dismissListenRefusal() {
+    if (state.previewRefusal != null) emit(state.copyWith(clearRefusal: true));
   }
 
   void _endPreview() {
@@ -717,7 +912,7 @@ class LibraryAudioCubit({
             ],
           );
         }
-        final parts = capture.masterParts;
+        final parts = _performance.listeningParts(capture);
         return DriveExportPlan(
           name: name,
           folder: AudioExportFolders.performances,
@@ -763,6 +958,8 @@ class LibraryAudioCubit({
           folder: AudioExportFolders.savedAudio,
           files: [DriveExportFile(file.path, '{name}.wav')],
         );
+      case LibraryDriveAudio():
+        throw UnsupportedError('a file on a drive is not copied to one');
     }
   }
 
@@ -887,7 +1084,7 @@ class LibraryAudioCubit({
           await _performance.deleteCapture(capture);
         case LibrarySavedAudio(:final file):
           await _performance.deleteSavedAudio(file.path);
-        case LibraryMixdown():
+        case LibraryMixdown() || LibraryDriveAudio():
           return;
       }
     } on Object catch (e) {
@@ -962,6 +1159,7 @@ class LibraryAudioCubit({
   Future<void> close() {
     stopPreview();
     _previewTimer?.cancel();
+    unawaited(_volumes.cancel());
     return super.close();
   }
 }

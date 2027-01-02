@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -110,14 +109,15 @@ class _Sessions extends SessionRepository {
   Future<List<String>> listFolders() async => const [];
 
   @override
-  Future<({SessionBundle bundle, SessionConversion? conversion})> open(
+  Future<OpenedSession> open(
     String directory, {
     FutureOr<SessionSettings> Function()? liveSettings,
+    bool withoutTracks = false,
   }) async => (
     bundle: (
       session: saved[directory]!,
-      laneStems: const <(int, int), List<Float32List>>{},
-      heardStems: const <(int, int), List<Float32List>>{},
+      laneStems: const <(int, int), List<RecordedAudio>>{},
+      heardStems: const <(int, int), List<RecordedAudio>>{},
     ),
     conversion: null,
   );

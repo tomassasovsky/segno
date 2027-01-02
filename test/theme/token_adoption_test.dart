@@ -12,14 +12,9 @@ const _allowed = <String, String>{
   'lib/app/view/offscreen_pass_warmup.dart':
       'an invisible warm-up pass at startup: its colour is never seen (#1914)',
 
-  'lib/looper/view/fx/stomp/fx_stomp_pedal.dart':
-      'stomp pedal artwork — the approved pedal design, drawn in code (#1501)',
-
-  'lib/looper/view/fx/stomp/fx_stomp_spec.dart':
-      'stomp pedal looks — the approved pedal design table (#1501)',
-
-  'lib/looper/view/fx/stomp/fx_stomp_graphics.dart':
-      'stomp pedal face pictures — the approved pedal design (#1501)',
+  // A camera reads it by its contrast, in every theme and at every brightness.
+  'lib/companion/view/qr_picture.dart':
+      'a QR code is black on white: a phone could not read a themed one',
 
   // Runs in the second window, a separate engine that may have no theme
   // registered, so its theme lookups are null-guarded with literal fallbacks.

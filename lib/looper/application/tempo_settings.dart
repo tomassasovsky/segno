@@ -239,13 +239,16 @@ class TempoSettings {
   }
 
   /// Sets and persists the click output routing bitmask, applying it now.
-  /// Unconditional repository call — see [setTempo]'s doc.
-  Future<void> setClickOutput(int mask) async {
+  /// Unconditional repository call — see [setTempo]'s doc. A refusal comes
+  /// back with nothing changed or saved.
+  Future<EngineResult> setClickOutput(int mask) async {
     _userEditRevision++;
-    if (!_repository.setClickOutput(mask).isOk) return;
+    final result = _repository.setClickOutput(mask);
+    if (!result.isOk) return result;
     _emit(state.copyWith(clickOutputMask: mask));
 
     await _settings.saveClickOutputMask(mask);
+    return result;
   }
 
   /// Registers a tempo tap; two taps within the engine's window set the

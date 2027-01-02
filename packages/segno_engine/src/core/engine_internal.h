@@ -356,6 +356,12 @@ void le_engine_set_lane_count_unsafe_for_test(le_engine* engine,
 void le_engine_lane_fx_chain_for_test(le_engine* engine, int32_t channel,
                                       int32_t lane, float* l, float* r);
 
+/* Whether the wet cache's worker has a render to make or is making one.
+ * LE_CACHE_RENDERING also covers the copy of the loop that control makes for it
+ * first, a piece per poll. Does not poll. Control thread; not part of the FFI
+ * surface. */
+int le_engine_cache_worker_busy_for_test(le_engine* engine);
+
 /* ---- performance-recording capture test seams ----
  * Part 1 has no drain thread (that lands in part 2), so these are the only way
  * to read back what le_perf_arm's rings actually captured — draining the
@@ -500,8 +506,9 @@ int le_fs_synced_for_test(const char* path);
  * Not part of the FFI surface. */
 void le_perf_render_force_dry_write_failure_for_test(int32_t channel);
 
-/* Holds the offline render worker between blocks while `hold` is 1 (a cancel
- * still ends it), so a test can act on a render known to be mid-way;
+/* Holds the offline render worker between blocks while `hold` is 1, and before
+ * it seals the files of its nth lane while it is 2 + n (a cancel still ends
+ * it), so a test can act on a render known to be there;
  * le_perf_render_held_for_test reads 1 once a worker waits. Process-global;
  * a test must release it (pass 0). Not part of the FFI surface. */
 void le_perf_render_hold_for_test(int hold);

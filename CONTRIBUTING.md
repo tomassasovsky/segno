@@ -47,7 +47,7 @@ Run these before opening a pull request. CI runs the same checks.
 ```sh
 dart format .
 dart analyze
-bloc lint lib test packages
+bloc lint lib test packages apps/companion
 flutter test
 bash packages/segno_engine/src/test/run_native_tests.sh
 bash firmware/test/run_tests.sh

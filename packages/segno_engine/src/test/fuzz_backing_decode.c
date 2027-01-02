@@ -75,7 +75,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   fclose(f);
   le_backing_decode_info info;
   float peaks[16];
-  const int32_t probe = le_backing_probe_file(g_path, &info, peaks, 16);
+  const int32_t probe = le_backing_probe_file(g_path, &info, peaks, 16, NULL);
   if (probe == LE_OK &&
       info.source_frames > (int64_t)LE_BACKING_MAX_SECONDS * info.source_rate) {
     violation("probe over the cap");
@@ -192,6 +192,10 @@ static void keep_seed(size_t n) {
   if (n > 0 && g_nseeds < MAX_SEEDS) g_seed_len[g_nseeds++] = n;
 }
 
+static int by_name(const void* a, const void* b) {
+  return strcmp((const char*)a, (const char*)b);
+}
+
 static void build_seeds(void) {
   /* {tag, sub, bits}: accepted first, then refused. */
   static const int formats[][3] = {
@@ -226,18 +230,25 @@ static void build_seeds(void) {
   }
   /* Every fixture: MP3s, MP2, AIFF, FLAC, Wave64 and the reproducers. */
   const char* dir = "src/test/fixtures/backing";
+  static char names[128][256];
+  size_t count = 0;
   DIR* d = opendir(dir);
   if (d != NULL) {
     struct dirent* e;
-    while ((e = readdir(d)) != NULL) {
+    while ((e = readdir(d)) != NULL && count < 128) {
       if (e->d_name[0] == '.' || strstr(e->d_name, ".md") != NULL) continue;
-      char path[1024];
-      snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
-      s = next_seed();
-      if (s == NULL) break;
-      keep_seed(read_file(path, s, MAX_INPUT));
+      snprintf(names[count++], sizeof(names[0]), "%s", e->d_name);
     }
     closedir(d);
+  }
+  /* By name, so a seed gives the same inputs on every machine. */
+  qsort(names, count, sizeof(names[0]), by_name);
+  for (size_t i = 0; i < count; ++i) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
+    s = next_seed();
+    if (s == NULL) break;
+    keep_seed(read_file(path, s, MAX_INPUT));
   }
 }
 
@@ -262,6 +273,10 @@ int main(void) {
   const char* seed_env = getenv("SEGNO_FUZZ_SEED");
   if (seed_env != NULL) g_seed ^= (uint32_t)strtoul(seed_env, NULL, 10) * 2654435761u;
   if (g_seed == 0) g_seed = 1;
+  /* First of all, since a crash ends the run. */
+  printf("fuzz_backing_decode: SEGNO_FUZZ_SEED=%s SEGNO_FUZZ_ITERATIONS=%d\n",
+         seed_env != NULL ? seed_env : "", iterations);
+  fflush(stdout);
   signal(SIGALRM, on_alarm);
   static const uint32_t extremes[] = {
       0u,          1u,          2u,          3u,      0x7FFFFFFFu, 0x80000000u,

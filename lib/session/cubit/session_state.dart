@@ -79,9 +79,6 @@ typedef SavedApart = ({String session, String changes});
 /// A classified failure kind, so the UI can show a localized, human-readable
 /// message instead of a raw `toString()`.
 enum SessionError {
-  /// The session's sample rate differs from the running device's.
-  sampleRateMismatch,
-
   /// The session was written by a newer, incompatible version of the app.
   unsupportedVersion,
 
@@ -148,6 +145,10 @@ enum SessionError {
   /// has gone since it was chosen (SEG-280). As for [templateDoesNotFit], the
   /// outgoing session is saved and no new session started.
   templateInputsChanged,
+
+  /// The loops of a session, from a computer that has more memory, do not fit
+  /// in this device's (SEG-300). The open session plays on.
+  notEnoughMemory,
 }
 
 /// State of the [SessionCubit].

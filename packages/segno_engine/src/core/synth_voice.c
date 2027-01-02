@@ -12,11 +12,13 @@
  *     or to 0.8 of it (over 0.4 s); a 5 Hz LFO (5.8 for organs) driving
  *     vibrato (Strings) and tremolo (organ rotary, Percussion tremolo);
  *   - drums: GM 35/36 kick (sine 135 -> 47 Hz, or 180 -> 38 Hz electronic,
- *     over half the hit), 38/40 snare, 39 clap, 42/44 closed hat (noise plus a
- *     triangle, high-passed); an exponential fall to 1e-4 over the hit, then
- *     the voice ends. Drums ignore note-off for their sound: a released hit
- *     rings on, and only a strike while the pad is still down replaces it. Their level is the prototype's
- *     times LE_SYNTH_DRUM_HEADROOM, so one hit stays under full scale.
+ *     over half the hit), 38/40 snare and 42/44 closed hat (noise plus a
+ *     triangle, high-passed), 39 clap (band-passed noise struck four times in
+ *     a row, as a few people clap); an exponential fall to 1e-4 over the hit,
+ *     then the voice ends. Drums ignore note-off for their sound: a released
+ *     hit rings on, and only a strike while the pad is still down replaces
+ *     it. Their level is the prototype's times LE_SYNTH_DRUM_HEADROOM, so one
+ *     hit stays under full scale.
  * The release falls exponentially with a time constant of release / 5 toward
  * a point just below zero, so it reaches exactly zero at the release time and
  * the voice ends there: no tail to cut, no click.
@@ -31,6 +33,13 @@
  * scale; this keeps every single hit below it (0.98 at most) with the same
  * balance between the pieces. */
 #define LE_SYNTH_DRUM_HEADROOM 0.85f
+/* A clap: short strikes this far apart, each falling to LE_SYNTH_CLAP_DIP of
+ * its start, then the last one, which rings for the rest of the hit. */
+#define LE_SYNTH_CLAP_STRIKES 3
+#define LE_SYNTH_CLAP_GAP 0.011f /* three fit in the shortest hit, 0.104 s */
+#define LE_SYNTH_CLAP_DIP 0.08f
+#define LE_SYNTH_CLAP_Q 1.3f
+#define LE_SYNTH_CLAP_GAIN 2.2f
 
 enum {
   LE_SYNTH_VOICE_FREE = 0,
@@ -182,7 +191,9 @@ static void voice_ctrl(const le_synth* s, le_synth_voice* v, int start) {
 
   const float bright = role(prm, fam, R_BRIGHT, 65.0f);
   float fc;
-  if (v->drum && v->drum != LE_SYNTH_DRUM_KICK) {
+  if (v->drum == LE_SYNTH_DRUM_CLAP) {
+    fc = 700.0f + bright * 8.0f;
+  } else if (v->drum && v->drum != LE_SYNTH_DRUM_KICK) {
     fc = 300.0f + bright * (v->drum == LE_SYNTH_DRUM_HAT ? 85.0f : 22.0f);
   } else {
     fc = 180.0f * powf(70.0f, bright / 100.0f);
@@ -191,7 +202,8 @@ static void voice_ctrl(const le_synth* s, le_synth_voice* v, int start) {
   if (fc > 0.45f * sr) fc = 0.45f * sr;
   const float q = fam == LE_SYNTH_BASS
                       ? 0.7f + role(prm, fam, R_PUNCH, 0.0f) / 24.0f
-                      : p->resonance;
+                  : v->drum == LE_SYNTH_DRUM_CLAP ? LE_SYNTH_CLAP_Q
+                                                  : p->resonance;
   const float g = tanf(LE_SYNTH_PI * fc / sr);
   v->k = 1.0f / q;
   v->a1 = 1.0f / (1.0f + g * (g + v->k));
@@ -230,7 +242,9 @@ static int voice_run(const le_synth* s, le_synth_voice* v, float* out,
     const float v2 = v->ic2 + v->a2 * v->ic1 + v->a3 * v3;
     v->ic1 = 2.0f * v1 - v->ic1;
     v->ic2 = 2.0f * v2 - v->ic2;
-    const float y = v->highpass ? x - v->k * v1 - v2 : v2;
+    const float y = v->highpass   ? x - v->k * v1 - v2
+                    : v->bandpass ? v->k * v1
+                                  : v2;
 
     int ended = 0;
     switch (v->stage) {
@@ -243,7 +257,16 @@ static int voice_run(const le_synth* s, le_synth_voice* v, float* out,
         break;
       case STAGE_DECAY:
         v->env *= v->dec_mul;
-        if (--v->dec_left <= 0) {
+        if (--v->dec_left <= 0 && v->bursts_left > 0) {
+          /* one that fades out falls on: a strike would bring it back */
+          if (v->state != LE_SYNTH_VOICE_FADING) v->env = v->peak;
+          if (--v->bursts_left > 0) {
+            v->dec_left = v->burst_frames;
+          } else {
+            v->dec_left = v->tail_left;
+            v->dec_mul = v->tail_mul;
+          }
+        } else if (v->dec_left <= 0) {
           v->env = v->dec_target;
           v->stage = STAGE_SUSTAIN;
           if (v->drum) ended = 1;
@@ -476,6 +499,18 @@ int32_t le_synth_note_on_chord(le_synth* s, int32_t inst, uint32_t origin,
   return note_on(s, inst, origin, note, velocity, 0);
 }
 
+/* Whether `note` sounds on patch `p`: a drum kit has no sound on some keys.
+ * `drum`: which, 0 for no kit. */
+static int patch_plays(const le_synth_patch* p, int32_t note, int32_t* drum) {
+  *drum = p != NULL && p->family == LE_SYNTH_DRUMS ? drum_kind(note) : 0;
+  return p != NULL && (p->family != LE_SYNTH_DRUMS || *drum != 0);
+}
+
+int32_t le_synth_voices_added(const le_synth* s, int32_t inst, int32_t note) {
+  int32_t drum;
+  return patch_plays(le_synth_patch_at(s->inst[inst].patch), note, &drum);
+}
+
 static int32_t note_on(le_synth* s, int32_t inst, uint32_t origin,
                        int32_t note, int32_t velocity, int restrike) {
   if (s == NULL || inst < 0 || inst >= LE_SYNTH_MAX_INSTRUMENTS || note < 0 ||
@@ -484,9 +519,8 @@ static int32_t note_on(le_synth* s, int32_t inst, uint32_t origin,
   }
   const int32_t patch = s->inst[inst].patch;
   const le_synth_patch* p = le_synth_patch_at(patch);
-  if (p == NULL) return -1;
-  const int32_t drum = p->family == LE_SYNTH_DRUMS ? drum_kind(note) : 0;
-  if (p->family == LE_SYNTH_DRUMS && drum == 0) return -1;
+  int32_t drum;
+  if (!patch_plays(p, note, &drum)) return -1;
 
   /* A repeated strike from the same origin replaces its held voice (a
    * sustained one rings on: repeated strikes under sustain stay distinct). */
@@ -533,6 +567,12 @@ static int32_t note_on(le_synth* s, int32_t inst, uint32_t origin,
       v->inc[0] = f0 / (float)sr;
       v->sweep_left = frames_of(duration * 0.5f, sr);
       v->sweep_mul = powf(f1 / f0, 1.0f / (float)v->sweep_left);
+    } else if (drum == LE_SYNTH_DRUM_CLAP) {
+      duration = 0.08f + d * 0.3f;
+      v->partials = 1;
+      v->wave[0] = LE_SYNTH_WAVE_NOISE;
+      v->gain[0] = LE_SYNTH_CLAP_GAIN;
+      v->bandpass = 1;
     } else {
       duration = drum == LE_SYNTH_DRUM_HAT ? 0.04f + d * 0.13f
                                            : 0.08f + d * 0.3f;
@@ -551,6 +591,15 @@ static int32_t note_on(le_synth* s, int32_t inst, uint32_t origin,
     v->dec_left = frames_of(duration, sr);
     v->dec_target = 0.0001f;
     v->dec_mul = powf(0.0001f / g0, 1.0f / (float)v->dec_left);
+    if (drum == LE_SYNTH_DRUM_CLAP) {
+      v->peak = g0;
+      v->bursts_left = LE_SYNTH_CLAP_STRIKES;
+      v->burst_frames = frames_of(LE_SYNTH_CLAP_GAP, sr);
+      v->tail_left = v->dec_left - v->bursts_left * v->burst_frames;
+      v->tail_mul = powf(0.0001f / g0, 1.0f / (float)v->tail_left);
+      v->dec_left = v->burst_frames;
+      v->dec_mul = powf(LE_SYNTH_CLAP_DIP, 1.0f / (float)v->burst_frames);
+    }
   } else {
     v->hz = s->note_hz[note];
     v->partials = 2;
@@ -664,13 +713,16 @@ int32_t le_synth_sustain(le_synth* s, int32_t inst, uint32_t origin, int on) {
     return -1;
   }
   in->sustain[in->sustain_n++] = origin;
+  s->sustain_hint = 1;
   return 0;
 }
 
 void le_synth_sustain_off(le_synth* s, uint32_t origin) {
-  if (s == NULL) return;
+  if (s == NULL || !s->sustain_hint) return;
+  s->sustain_hint = 0;
   for (int32_t k = 0; k < LE_SYNTH_MAX_INSTRUMENTS; ++k) {
     if (s->inst[k].sustain_n > 0) sustain_remove(s, k, origin);
+    if (s->inst[k].sustain_n > 0) s->sustain_hint = 1;
   }
 }
 

@@ -10,7 +10,12 @@ import 'package:segno_engine/testing.dart';
 /// Records interactions and returns scripted results/snapshots, so cubit and
 /// widget tests never touch the native audio device.
 class FakeAudioEngine
-    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
+    with
+        SimulatedInstruments,
+        SimulatedClockSync,
+        SimulatedListeningCopy,
+        SimulatedRemake,
+        CopiedHolds
     implements AudioEngine {
   // The audition voice (#1178): inert here.
   @override
@@ -595,6 +600,9 @@ class FakeAudioEngine
 
   @override
   bool clearRestorePending({int channel = 0}) => false;
+
+  @override
+  bool emptyPending({int channel = 0}) => false;
 
   /// Result returned by the history preflight until a test changes it.
   EngineResult nextHistoryModeGate = EngineResult.ok;
@@ -1786,7 +1794,7 @@ class FakeAudioEngine
       : Float32List(0);
 
   /// Heard images (#1713) of the ordinal-0 layers, keyed by
-  /// `(channel, lane)`: what [importLayerHeard] staged, or a test seeds.
+  /// `(channel, lane)`: what [writeLayer] staged, or a test seeds.
   final Map<(int, int), Float32List> laneHeardExports = {};
 
   @override
@@ -1799,30 +1807,47 @@ class FakeAudioEngine
   Float32List exportTrackLaneHeard(int channel, int lane) =>
       laneHeardExports[(channel, lane)] ?? Float32List(0);
 
+  final Map<(int, int, int, bool), List<double>> _imported = {};
+
   @override
-  EngineResult importLayerHeard(
+  EngineResult beginLayer(
+    int channel,
+    int lane,
+    int ordinal, {
+    required int frames,
+    RecordedRate? recordedAt,
+    bool heard = false,
+  }) {
+    _imported[(channel, lane, ordinal, heard)] = [];
+    if (lane == 0 && !heard) _importedLengths[(channel, ordinal)] = frames;
+    return EngineResult.ok;
+  }
+
+  @override
+  EngineResult writeLayer(
     int channel,
     int lane,
     int ordinal,
-    Float32List pcm,
-  ) {
+    Float32List pcm, {
+    bool heard = false,
+  }) {
+    final image = _imported[(channel, lane, ordinal, heard)]!..addAll(pcm);
     if (ordinal == 0) {
-      laneHeardExports[(channel, lane)] = Float32List.fromList(pcm);
+      (heard ? laneHeardExports : laneExports)[(channel, lane)] =
+          Float32List.fromList(image);
     }
     return EngineResult.ok;
   }
 
   @override
-  EngineResult importLayer(
-    int channel,
-    int lane,
-    int ordinal,
-    Float32List pcm,
-  ) {
-    if (ordinal == 0) laneExports[(channel, lane)] = Float32List.fromList(pcm);
-    if (lane == 0) _importedLengths[(channel, ordinal)] = pcm.length;
-    return EngineResult.ok;
-  }
+  EngineResult releaseLoops() => EngineResult.ok;
+
+  @override
+  int? sessionRoom({bool loops = false}) => null;
+
+  @override
+  int importBytes(int frames, {RecordedRate? recordedAt, bool heard = false}) =>
+      0;
 
   @override
   TrackHistory exportHistory(int channel) => TrackHistory.none;
@@ -2015,6 +2040,10 @@ class FakeAudioEngine
 
   @override
   RequestAdmission bounce(BounceRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
+  RequestAdmission importAudio(ImportRequest request) =>
       (result: EngineResult.unsupported, request: 0);
 
   @override

@@ -1,0 +1,21 @@
+name: discovery_client
+description: >-
+  Data client that finds Segno consoles on the network, with bonsoir.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ^3.50.0
+
+dependencies:
+  bonsoir: ^7.1.6
+  equatable: ^3.0.0
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  mocktail: ^1.0.5
+  very_good_analysis: ^11.0.0

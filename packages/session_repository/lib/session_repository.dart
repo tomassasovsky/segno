@@ -18,6 +18,8 @@ export 'package:audio_values/audio_values.dart'
         MonitorThrough,
         PitchMode,
         RecordTiming,
+        RecordedAudio,
+        RecordedSamples,
         SpeedFactor,
         TempoSource,
         TrackHistory;
@@ -29,6 +31,7 @@ export 'src/models/session_instruments.dart';
 export 'src/models/session_mixdown.dart';
 export 'src/models/session_preview.dart';
 export 'src/models/session_summary.dart';
+export 'src/models/setlist.dart';
 export 'src/session_controls.dart';
 export 'src/session_exception.dart';
 export 'src/session_id.dart';

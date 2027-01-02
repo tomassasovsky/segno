@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
+import 'package:segno/library/model/library_audio_item.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
@@ -16,6 +18,8 @@ import 'package:usb_storage_client/usb_storage_client.dart';
 import '../../helpers/fake_storage_io.dart';
 
 class _MockPerformance extends Mock implements PerformanceRepository;
+
+class _MockFiles extends Mock implements BackingAssetStore;
 
 class _MockSessions extends Mock implements SessionRepository;
 
@@ -59,6 +63,9 @@ void main() {
     Directory('${temp.path}/usb').createSync();
     drive = FakeDrive('${temp.path}/usb', storageIo: FakeStorageIo());
     performance = _MockPerformance();
+    when(() => performance.listeningParts(any())).thenAnswer(
+      (call) => (call.positionalArguments.single as CaptureSummary).masterParts,
+    );
     guards = GuardRegistry();
     when(() => performance.rendering).thenReturn(false);
     when(() => performance.stemsRendered(any())).thenReturn(true);
@@ -105,6 +112,7 @@ void main() {
     performance: performance,
     sessions: sessions,
     storage: storage ?? drive,
+    files: _MockFiles(),
     guards: guards,
     previewPoll: const Duration(milliseconds: 1),
     dawProject:
@@ -378,6 +386,9 @@ void main() {
 
       expect(cubit.state.previewRefusal, LibraryListenRefusal.performanceArmed);
       expect(cubit.state.preview, isNull);
+
+      cubit.dismissListenRefusal();
+      expect(cubit.state.previewRefusal, isNull);
     });
 
     test('a new selection and the close stop it', () async {
@@ -464,6 +475,7 @@ void main() {
         performance: performance,
         sessions: sessions,
         storage: storage,
+        files: _MockFiles(),
         guards: guards,
       );
       addTearDown(cubit.close);
@@ -490,6 +502,51 @@ void main() {
         [1, 1],
       );
       expect(storage.leases, isEmpty);
+    });
+
+    test('a recording is exported from its listening copy, part by '
+        'part', () async {
+      final capture = take('Evening loop', parts: 2);
+      final copy = <CapturePart>[];
+      for (final part in capture.parts) {
+        final file = 'listening/${part.file}';
+        File('${capture.path}/$file')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync([part.index + 5]);
+        copy.add(
+          CapturePart(
+            stream: 0,
+            index: part.index,
+            file: file,
+            frames: part.frames,
+            bytes: 1,
+          ),
+        );
+      }
+      when(() => performance.listeningParts(capture)).thenReturn(copy);
+      when(() => performance.listCaptures()).thenAnswer((_) async => [capture]);
+      final cubit = build();
+      addTearDown(cubit.close);
+      await cubit.load();
+      cubit.openFolder(LibraryAudioFolder.performances);
+      await cubit.select(cubit.state.items.single);
+
+      await cubit.export(
+        LibraryAudioExportKind.recording,
+        purpose: 'Exporting Evening loop',
+      );
+
+      final folder = '${drive.mount}/Segno/Performances';
+      expect(
+        [
+          for (final part in ['001', '002'])
+            File('$folder/Evening loop · Part $part.wav').readAsBytesSync(),
+        ],
+        [
+          [6],
+          [7],
+        ],
+      );
     });
 
     test('Done comes only after every file was fsynced and the '
@@ -558,6 +615,7 @@ void main() {
         performance: performance,
         sessions: sessions,
         storage: storage,
+        files: _MockFiles(),
         guards: guards,
         dawProject: (_) async => null,
       );

@@ -1422,7 +1422,7 @@ void main() {
     expect(sourceImages[(0, 0)]!.pan, -.25);
     final pcm = Float32List.fromList([.125, -.375, .5]);
     audio
-      ..importLayer(0, 0, 0, pcm)
+      ..importTrackLane(0, 0, pcm)
       ..laneMute[(0, 0)] = true
       ..laneFxParam[(0, 0, 0, 0)] = .35
       ..calls.clear()
@@ -1671,4 +1671,46 @@ void main() {
       expect(entered, isTrue);
     },
   );
+
+  group('exclusiveSettled', () {
+    test('completes at once with no exclusive work', () async {
+      await expectLater(coordinator.exclusiveSettled, completes);
+      expect(coordinator.acceptingEdits, isTrue);
+    });
+
+    test('waits for controller work and for what was queued behind it, '
+        'then an edit is accepted', () async {
+      persistence.writeGate = Completer<void>();
+      final sweep = applyTrackLevel(coordinator, .5, channel: 0);
+      var settled = false;
+      final waiting = coordinator.exclusiveSettled.then((_) => settled = true);
+      expect(
+        (await coordinator.setTrackVolume(.7)).status,
+        MixSettingsStatus.superseded,
+      );
+      final gate = Completer<void>();
+      final behind = coordinator.runExclusive(() => gate.future);
+      persistence.writeGate!.complete();
+      expect((await sweep).isOk, isTrue);
+      await pumpEventQueue();
+      expect(settled, isFalse);
+
+      gate.complete();
+      await behind;
+      await waiting;
+      expect(coordinator.acceptingEdits, isTrue);
+      expect((await coordinator.setTrackVolume(.7)).isOk, isTrue);
+      expect(repository.state.tracks[0].volume, .7);
+    });
+
+    test('completes when the exclusive work failed', () async {
+      final failing = coordinator.runExclusive<void>(
+        () async => throw StateError('refused'),
+      );
+      final settled = coordinator.exclusiveSettled;
+      await expectLater(failing, throwsStateError);
+      await expectLater(settled, completes);
+      expect(coordinator.acceptingEdits, isTrue);
+    });
+  });
 }

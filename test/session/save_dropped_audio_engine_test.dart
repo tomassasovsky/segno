@@ -20,6 +20,7 @@ import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, PumpedNativeEngine;
 import 'package:session_repository/session_repository.dart';
+import 'package:session_repository/testing.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/test_log.dart';
@@ -218,8 +219,9 @@ void main() {
         'back', () async {
       final id = await savedWithAudio();
       final audio = await audioOf(id);
-      final stems = (await sessions.read(await sessions.bundlePathOf(id)))
-          .laneStems;
+      final stems = await stemsOf(
+        (await sessions.read(await sessions.bundlePathOf(id))).laneStems,
+      );
       final mixdown = await mixdownOf(id);
       await clearAll();
 
@@ -241,13 +243,10 @@ void main() {
       // a Redo, as the Undo of a Clear all leaves it.
       final restored = await sessions.read(await sessions.bundlePathOf(id));
       expect(restored.session.tracks.map((t) => t.channel), [0, 1]);
-      expect(restored.laneStems.keys, stems.keys);
+      final now = await stemsOf(restored.laneStems);
+      expect(now.keys, stems.keys);
       for (final key in stems.keys) {
-        expect(
-          restored.laneStems[key]!.first,
-          stems[key]!.single,
-          reason: '$key',
-        );
+        expect(now[key]!.first, stems[key]!.single, reason: '$key');
       }
       expect(await audioOf(id), containsAll(audio));
       expect(await mixdownOf(id), mixdown);
@@ -306,6 +305,42 @@ void main() {
       expect(session.state.outcome, SessionOutcome.loaded);
       expect(await audioOf(id), isEmpty);
     });
+
+    test(
+      'an Undo during a Save as leaves the new session as it was saved',
+      () async {
+        final id = await savedWithAudio();
+        await clearAll();
+        await session.save();
+        expect(session.state.droppedAudio, DroppedAudio.undoable);
+
+        // The Undo comes while a Save as writes its files, and the engine
+        // stands still, so the takes are not back before that has ended.
+        Future<void>? undone;
+        SessionRepository.debugOnSaveWrite = (_) {
+          SessionRepository.debugOnSaveWrite = null;
+          pump.cancel();
+          undone = session.undoDroppedAudio();
+        };
+        await session.saveAs('Other');
+        expect(undone, isNotNull);
+        expect(session.state.errorMessage, isNull);
+        final other = session.state.currentSessionId!;
+        expect(other, isNot(id));
+        expect(await audioOf(other), isEmpty);
+        pump = Timer.periodic(
+          const Duration(milliseconds: 1),
+          (_) => engine.pump(frames: 64),
+        );
+        await undone;
+
+        expect(looper.state.tracks.any((t) => t.hasContent), isTrue);
+        expect(session.state.outcome, SessionOutcome.savedAs);
+        expect(session.state.currentSessionId, other);
+        expect(await audioOf(other), isEmpty);
+        expect(await audioOf(id), isEmpty);
+      },
+    );
 
     test('a Save of an empty rig over a session with no audio drops '
         'nothing', () async {

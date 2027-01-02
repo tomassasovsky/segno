@@ -30,6 +30,8 @@
 #include "engine_core.h"     /* valid_channel, le_track_set_len, le_mask_to_channel */
 #include "engine_fx.h"       /* fx_apply_chain, le_fx_entry_reset */
 #include "engine_heard.h"    /* the heard image (#1713) */
+#include "engine_own_ahead.h" /* le_own_ahead_block */
+#include "engine_own_copy.h" /* le_own_copy_block */
 #include "engine_own_rate.h" /* images at a rate of their own (SEG-288) */
 #include "engine_live.h"     /* the live input through a track (SEG-125) */
 #include "engine_hot.h"      /* LE_AUDIO_HOT_AT (#1718) */
@@ -2149,6 +2151,7 @@ static void le_dub_arm(le_track* t, int32_t slot) {
   t->dub_slot = slot;
   t->dub_held = 0;
   t->dub_ended = 0;
+  t->dub_played = 0;
   t->dub_fold = 0;
   memset(t->dub_map, 0, le_dub_map_words(t->dub_len) * sizeof(uint32_t));
 }
@@ -3419,7 +3422,12 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
  * as one undo step. The next pass takes the pre-posted spare at once, also
  * while that is going on; what it writes is saved for both layers first. A pass
  * that ends while an earlier layer is still on its way cannot leave yet, and
- * the one after it merges into its layer. */
+ * the one after it merges into its layer.
+ *
+ * A punch-out at the lap's end fades out at the start of the next one. That
+ * fade is a pass too, since a recorded performance places what was heard by
+ * the passes, but it is no undo step: control files only its audio, and the
+ * lap's own step takes the fade away with the lap (SEG-344). */
 
 /* Whether [t] writes its live slot: it overdubs, or a punch-out's fade is
  * still running. */
@@ -3427,6 +3435,65 @@ static int le_dub_writing(le_track* t) {
   const int32_t st = load_i32(&t->a_state);
   return st == LE_TRACK_OVERDUBBING ||
          (st == LE_TRACK_PLAYING && t->od_gain > 0.0f);
+}
+
+/* Takes the idle shadows into the callback's hands again, unless control has
+ * them. */
+static void le_dub_unpark(le_track* t) {
+  if (atomic_load_explicit(&t->a_dub_idle, memory_order_relaxed) == 0) return;
+  const uint32_t idle =
+      atomic_exchange_explicit(&t->a_dub_idle, 0u, memory_order_acquire);
+  if (idle == 0) return;
+  const uint32_t one = (1u << LE_DUB_IDLE_BITS) - 1;
+  t->dub_slot = (int32_t)(idle & one) - 1;
+  t->dub_spare = (int32_t)((idle >> LE_DUB_IDLE_BITS) & one) - 1;
+  t->dub_second_spare = (int32_t)(idle >> (2 * LE_DUB_IDLE_BITS)) - 1;
+}
+
+/* Takes shadow slot [slot] for the running pass, or for the next one when a
+ * pass has begun without. */
+static void le_dub_take_shadow(le_track* t, int32_t slot) {
+  le_dub_unpark(t);
+  const int mid_pass = le_dub_writing(t) && t->dub_phase > 0;
+  if (t->dub_slot < 0 && !mid_pass) {
+    le_dub_arm(t, slot);
+  } else if (t->dub_spare < 0) {
+    t->dub_spare = slot;
+  } else if (t->dub_second_spare < 0) {
+    t->dub_second_spare = slot;
+  }
+}
+
+/* The spare is taken: the one after it is the next. */
+static void le_dub_spare_taken(le_track* t) {
+  t->dub_spare = t->dub_second_spare;
+  t->dub_second_spare = -1;
+}
+
+/* At the end of a block: lets control have the shadows while no take and no
+ * overdub runs, is on its way out or waits to start. Before a wait ends they are
+ * back in the callback's hands, so an overdub that starts by itself has them
+ * (SEG-343). */
+static void le_dub_park(le_engine* e, int32_t ch) {
+  le_track* t = &e->tracks[ch];
+  if (t->pending_record || load_i32(&t->a_pending) ||
+      load_i32(&t->a_pending_launch) || e->launch_action[ch] != 0) {
+    le_dub_unpark(t);
+    return;
+  }
+  if ((t->dub_slot < 0 && t->dub_spare < 0) ||
+      load_i32(&t->a_state) == LE_TRACK_RECORDING || le_dub_writing(t) ||
+      load_i32(&t->a_layer_in_flight) || t->dub_retire_slot >= 0) {
+    return;
+  }
+  const uint32_t idle =
+      (uint32_t)(t->dub_slot + 1) |
+      (uint32_t)(t->dub_spare + 1) << LE_DUB_IDLE_BITS |
+      (uint32_t)(t->dub_second_spare + 1) << (2 * LE_DUB_IDLE_BITS);
+  t->dub_slot = -1;
+  t->dub_spare = -1;
+  t->dub_second_spare = -1;
+  atomic_store_explicit(&t->a_dub_idle, idle, memory_order_release);
 }
 
 /* The pass the armed layer belongs to is over: the layer starts on its way out,
@@ -3449,6 +3516,7 @@ static int le_dub_close(le_engine* e, le_track* t) {
   t->dub_map = t->dub_retire_map;
   t->dub_retire_map = map;
   t->dub_retire_slot = t->dub_slot;
+  t->dub_retire_fade = !t->dub_played && t->dub_fold <= 0;
   t->dub_retire_at = t->dub_held >= chunks ? chunks : 0;
   t->dub_slot = -1;
   t->dub_held = 0;
@@ -3552,9 +3620,10 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
   t->dub_tail_end = 0;   /* finalize_new_track may set it */
   t->pass_key = pre_key; /* the pass backs up this content */
   t->pass_timed = pre_timed;
+  le_dub_unpark(t);
   if (t->dub_slot < 0) {
     t->dub_slot = t->dub_spare;
-    t->dub_spare = -1;
+    le_dub_spare_taken(t);
   }
   if (t->dub_slot >= 0) le_dub_arm(t, t->dub_slot);
   atomic_store_explicit(&t->a_layer_in_flight, 1, memory_order_release);
@@ -3566,7 +3635,8 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
  * parked for the next block — never blocked, never dropped. */
 static void le_dub_try_retire(le_engine* e, le_track* t, uint64_t frame) {
   if (!le_dub_whole(t) || t->seam_capture > 0) return;
-  const le_command evt = {.code = LE_EVT_LAYER_RETIRED,
+  const le_command evt = {.code = t->dub_retire_fade ? LE_EVT_FADE_RETIRED
+                                                     : LE_EVT_LAYER_RETIRED,
                           .evt = {(int32_t)(t - e->tracks), t->dub_retire_slot,
                                   t->dub_gen_audio, t->dub_len,
                                   e->perf.armed ? frame : LE_RETIRE_UNLOGGED}};
@@ -3590,8 +3660,10 @@ static void le_dub_try_retire(le_engine* e, le_track* t, uint64_t frame) {
  * via the poll-driven replenish once a dub session runs. */
 static void le_dub_drop_armed(le_track* t) {
   t->pending_capture_shadow = 0;
+  atomic_store_explicit(&t->a_dub_idle, 0u, memory_order_relaxed);
   t->dub_slot = -1;
   t->dub_spare = -1;
+  t->dub_second_spare = -1;
   t->dub_retire_slot = -1;
   t->dub_held = 0;
   t->dub_ended = 0;
@@ -3646,7 +3718,7 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
   t->pass_timed = le_track_timed(t);
   if (t->dub_spare >= 0) {
     le_dub_arm(t, t->dub_spare);
-    t->dub_spare = -1;
+    le_dub_spare_taken(t);
   }
 }
 
@@ -6621,12 +6693,18 @@ static void le_import_retire_loop(le_engine* e) {
 }
 
 /* The tempo that makes the import of [len] frames [bars] bars, derived like a
- * first recording's, so a Clear of the rig forgets it. */
+ * first recording's, so a Clear of the rig forgets it. An external clock's
+ * tempo stays its own: it moves a little on every beat, and here it takes the
+ * loop's exact length, so that whole laps are whole bars of the clock. */
 static void le_import_set_tempo(le_engine* e, int32_t len, int32_t bars) {
   if (e->clock.length > 0) {
     if (le_grid_reinterpret_bars(e, bars)) le_analysis_settle(e);
+    if (e->clock_source >= 0) {
+      store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_EXTERNAL);
+    }
     return;
   }
+  if (e->clock_source >= 0) return;
   const float bpm = le_grid_bars_bpm(e, len, bars); /* Free, Song: no grid */
   if (bpm <= 0.0f) return;
   store_f32(&e->a_tempo_bpm_bits, bpm);
@@ -6652,6 +6730,17 @@ static void le_import_take_tempo(le_engine* e, const le_hist_entry* g) {
       load_f32(&e->a_tempo_bpm_bits) == g->set_bpm) {
     store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_NONE);
   }
+}
+
+/* The import [g] comes back to set a loop of [len] frames under an external
+ * clock, whose tempo has moved since: the loop has its own again, and the
+ * clock's lock retimes it from there. */
+static void le_import_return_tempo(le_engine* e, const le_hist_entry* g,
+                                   int32_t len) {
+  if (e->clock_source < 0 || g->rec_bpm <= 0.0f || g->rec_len <= 0) return;
+  store_f32(&e->a_tempo_bpm_bits,
+            (float)((double)g->rec_bpm * g->rec_len / len));
+  store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_EXTERNAL);
 }
 
 static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
@@ -6801,6 +6890,7 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
                            : reclock > 0 ? reclock
                            : e->clock.length > 0 ? 0 : g->len;
     if (back > 0) {
+      if (import) le_import_return_tempo(e, g, back);
       /* Redo into an empty rig: the result sets the loop again, as a cleared
        * take does (SEG-211). */
       le_shared_clock_return(e, &e->a_bounce_lap[ch], lap, frame);
@@ -7398,7 +7488,6 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
          * its length included (SEG-267); control finishes it. */
         le_fold_hold(e, t);
         t->held_fold.shadow = -1;
-        t->dub_slot = -1; /* control reclaims it with the Redo or next take */
         t->dub_held = 0;
         t->dub_ended = 0;
         len = load_i32(&t->lanes[0].a_len);
@@ -7432,12 +7521,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         t->pending_capture_shadow = slot + 1;
         break;
       }
-      const int mid_pass = le_dub_writing(t) && t->dub_phase > 0;
-      if (t->dub_slot < 0 && !mid_pass) {
-        le_dub_arm(t, slot);
-      } else if (t->dub_spare < 0) {
-        t->dub_spare = slot;
-      }
+      le_dub_take_shadow(t, slot);
       break;
     }
     case LE_CMD_UNDO_TO_EMPTY: {
@@ -8389,7 +8473,8 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
           index >= LE_FX_MAX) {
         break;
       }
-      le_plog_push(e, frame, *cmd);
+      le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_FX,
+          .fx = {input, LE_PLOG_LANE_INPUT, index, cmd->fx.type}});
       le_monitor_input* m = &e->monitors[input];
       store_i32(&m->a_fx_type[index], cmd->fx.type);
       le_fx_slot_forget(m->fx_meta, index);
@@ -8401,9 +8486,10 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       const int32_t input = cmd->fxcount.channel;
       int32_t count = cmd->fxcount.count;
       if (input < 0 || input >= LE_MAX_MONITORED_INPUTS) break;
-      le_plog_push(e, frame, *cmd);
       if (count < 0) count = 0;
       if (count > LE_FX_MAX) count = LE_FX_MAX;
+      le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_FX_COUNT,
+          .fxcount = {input, LE_PLOG_LANE_INPUT, count, count}});
       store_i32(&e->monitors[input].a_fx_count, count);
       /* A chain set up entry by entry has no split: a take records all of
        * it (#1741); a recipe carries one. */
@@ -8412,13 +8498,15 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
     }
     /* ---- Track-stage + output bus chains ----
      * The bus twins of the lane/monitor FX cases above — same typed arms,
-     * same lockstep DSP reset on a type change. Track chains remain
-     * manifest-only; output chains log their edits for selected-destination
-     * performance reconstruction. */
+     * same lockstep DSP reset on a type change. A track's chain logs under
+     * the lane codes with lane -1 (SEG-362); output chains log their edits
+     * for selected-destination performance reconstruction. */
     case LE_CMD_SET_TRACK_FX: {
       const int32_t ch = cmd->fx.channel;
       const int32_t index = cmd->fx.index;
       if (!valid_channel(e, ch) || index < 0 || index >= LE_FX_MAX) break;
+      le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_FX,
+          .fx = {ch, LE_PLOG_LANE_TRACK, index, cmd->fx.type}});
       le_fx_bus* b = &e->tracks[ch].bus;
       store_i32(&b->a_fx_type[index], cmd->fx.type);
       le_fx_slot_forget(b->fx_meta, index);
@@ -8435,6 +8523,8 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       if (count > LE_FX_MAX) count = LE_FX_MAX;
       if (pre < 0) pre = 0;
       if (pre > count) pre = count;
+      le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_LANE_FX_COUNT,
+          .fxcount = {ch, LE_PLOG_LANE_TRACK, count, pre}});
       /* Every reader clamps pre to the count it read alongside it — see the
        * lane handler for why neither store order is tear-safe. */
       store_i32(&e->tracks[ch].bus.a_fx_pre_count, pre);
@@ -8535,8 +8625,8 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
     case LE_CMD_AUDITION_STOP:
       le_audition_apply(e, cmd);
       break;
-    case LE_CMD_SET_VOICE_LIMIT:
     case LE_CMD_INSTRUMENT_RESET:
+    case LE_CMD_SET_NOTES_ROOM:
       le_instruments_apply_command(e, cmd);
       break;
     case LE_CMD_SET_MONITOR_INPUT_OUTPUT: {
@@ -8638,6 +8728,11 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         }
       }
       memset(e->perf.lane_fx_logged, 0, sizeof(e->perf.lane_fx_logged));
+      e->perf.track_fx_logged = 0;
+      e->perf.input_fx_logged = 0;
+      memset(e->perf.input_gain, 0, sizeof(e->perf.input_gain));
+      e->perf.input_open = e->perf.input_runs = 0;
+      e->perf.gate_step = le_gate_step_size(e->sample_rate);
       e->perf.armed = 1;
       atomic_store_explicit(&e->a_perf_armed, 1, memory_order_release);
       le_heard_perf_armed(e); /* #1713: every lane's source is logged again */
@@ -8673,6 +8768,18 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         (void)le_fx_tempo_tick(e, e->fx_clock_base, frame,
                          mode == LE_LOOPER_MODE_FREE ||
                              mode == LE_LOOPER_MODE_SONG);
+      }
+      /* The level and the place of each captured input at capture frame 0
+       * (version 31); every change logs again. */
+      for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
+        if (!(e->perf.input_mask & (UINT64_C(1) << c))) continue;
+        const le_monitor_input* m = &e->monitors[c];
+        le_plog_push(e, frame, (le_command){
+            .code = LE_CMD_SET_MONITOR_INPUT_VOLUME,
+            .arg_i = c, .arg_f = load_f32(&m->a_vol_bits)});
+        le_plog_push(e, frame, (le_command){
+            .code = LE_CMD_SET_MONITOR_INPUT_PAN,
+            .lanef = {c, 0, load_f32(&m->a_pan_bits)}});
       }
       for (int t = 0; t < e->track_count; ++t) {
         le_fade_log(e, t, frame);
@@ -8921,8 +9028,8 @@ static inline void snapshot_bus_fx(le_engine* e, le_fx_bus* b,
                                    int32_t bus_fx_type[LE_FX_MAX],
                                    float bus_fx_params[LE_FX_MAX][LE_FX_PARAMS],
                                    int32_t bus_fx_enabled[LE_FX_MAX],
-                                   int* bus_has_fx, int log_bus,
-                                   uint64_t log_frame);
+                                   int* bus_has_fx, int32_t log_code,
+                                   int32_t log_owner, uint64_t log_frame);
 
 
 static inline void snapshot_output_bus(le_engine* e, le_output_bus* ob,
@@ -8931,7 +9038,8 @@ static inline void snapshot_output_bus(le_engine* e, le_output_bus* ob,
                                        le_obus_snap* sn, uint64_t log_frame) {
   int32_t unused_pre = 0; /* an output chain is wholly Post */
   snapshot_bus_fx(e, &ob->fx, &sn->fx_count, &unused_pre, sn->fx_type,
-                  sn->fx_params, sn->fx_enabled, &sn->has_fx, bus, log_frame);
+                  sn->fx_params, sn->fx_enabled, &sn->has_fx,
+                  LE_PLOG_SET_OUTPUT_FX_PARAM, bus, log_frame);
   sn->level = load_f32(&ob->a_level_bits);
   sn->muted = load_i32(&ob->a_muted);
   sn->mono = load_i32(&ob->a_mono);
@@ -9199,6 +9307,73 @@ static inline void perf_tap_monitor_frame(le_engine* e, int input, float l,
   const float s[2] = {l, r};
   if (!le_audio_ring_push_frame(&e->perf.monitor_ring[input], s, 2)) {
     perf_note_drop(e);
+  }
+}
+
+/* Logs how input [c] is heard from [frame] on (LE_PLOG_INPUT_HEARD). Returns 0
+ * when the ring is full: what the log says stays as it was, so the next frame
+ * tries again. */
+static int perf_log_input(le_engine* e, uint64_t frame, int c, int flags,
+                          float gain) {
+  const uint32_t drops =
+      atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed);
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_INPUT_HEARD,
+      .input_log = {(uint8_t)c, (uint8_t)flags, 0, gain}});
+  return atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed) ==
+         drops;
+}
+
+/* The gain of input [c] on the next frame, as the log has it. */
+static inline float perf_next_input_gain(const le_engine* e, int c) {
+  return le_gate_step(e->perf.input_gain[c],
+                      (e->perf.input_open >> c) & 1u ? 1.0f : 0.0f,
+                      e->perf.gate_step);
+}
+
+/* Notes the [gain] a captured input is heard at on this frame, and logs it
+ * where it leaves what the log says. */
+static inline void perf_log_input_gain(le_engine* e, int c, float gain) {
+  const uint64_t bit = UINT64_C(1) << c;
+  const float was = e->perf.input_gain[c];
+  if (gain != perf_next_input_gain(e, c)) {
+    const int open = gain > was || (gain == was && gain > 0.0f);
+    const int runs = (e->perf.input_runs & bit) != 0u;
+    if (!perf_log_input(e, e->perf.tap_frame, c,
+                        (runs ? LE_PLOG_INPUT_RUNS : 0) |
+                            (open ? LE_PLOG_INPUT_OPEN : 0),
+                        gain)) {
+      return;
+    }
+    e->perf.input_open = open ? e->perf.input_open | bit
+                              : e->perf.input_open & ~bit;
+  }
+  e->perf.input_gain[c] = gain;
+}
+
+/* Logs the captured inputs whose chain starts or stops running this block: a
+ * monitored one, or one that a take records (le_heard_add_jobs). An input
+ * without effects counts as well, for a render that gives it some. Once the
+ * block's jobs are known, before one runs. */
+static void perf_log_input_runs(le_engine* e, const int* mon_on,
+                                const int* mon_mut, uint64_t frame) {
+  for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
+    const uint64_t bit = UINT64_C(1) << c;
+    if (!(e->perf.input_mask & bit)) continue;
+    const int monitored = mon_on[c] && !mon_mut[c];
+    const int runs = monitored || (e->heard_inputs & bit) != 0u;
+    if (runs == ((e->perf.input_runs & bit) != 0u)) continue;
+    int flags = (e->perf.input_open & bit) ? LE_PLOG_INPUT_OPEN : 0;
+    if (runs) {
+      flags |= LE_PLOG_INPUT_RUNS;
+      /* These two put a chain that starts at bypass: le_heard_add_jobs, and
+       * le_live_inputs for an input that the engine opens. */
+      if (!monitored || (e->live.governed & e->live.open & bit)) {
+        flags |= LE_PLOG_INPUT_RESTARTED;
+      }
+    }
+    if (perf_log_input(e, frame, c, flags, perf_next_input_gain(e, c))) {
+      e->perf.input_runs ^= bit;
+    }
   }
 }
 
@@ -10265,7 +10440,8 @@ static inline LE_AUDIO_HOT_AT(12) void snapshot_monitor_fx(
     int32_t mon_fx_type[][LE_FX_MAX],
     float mon_fx_params[][LE_FX_MAX][LE_FX_PARAMS],
     int32_t mon_fx_enabled[][LE_FX_MAX], int* mon_has_fx, float* mon_gl,
-    float* mon_gr) {
+    float* mon_gr, uint64_t log_frame) {
+  const int log = e->perf.armed;
   /* The tuner's temporary mute ORs into the player's persistent one, so the
    * whole monitor path below treats it as a mute without either flag
    * changing the other (#1229). */
@@ -10291,12 +10467,23 @@ static inline LE_AUDIO_HOT_AT(12) void snapshot_monitor_fx(
     const int32_t chain_on = load_i32(&m->a_fx_chain_enabled);
     for (int s = 0; s < n; ++s) {
       const int32_t ty = load_i32(&m->a_fx_type[s]);
+      const int same_type = mon_fx_type[c][s] == ty;
       mon_fx_type[c][s] = ty;
       if (ty != LE_FX_NONE) mon_has_fx[c] = 1;
       mon_fx_enabled[c][s] = chain_on && load_i32(&m->a_fx_enabled[s]);
       const int32_t w = le_fx_param_width(ty); /* see snapshot_lane_fx */
+      float base[LE_FX_PARAMS];
+      if (log && !same_type) le_fx_defaults(ty, base);
       for (int p = 0; p < w; ++p) {
-        mon_fx_params[c][s][p] = load_f32(&m->a_fx_param[s][p]);
+        const float v = load_f32(&m->a_fx_param[s][p]);
+        if (log && (same_type ? mon_fx_params[c][s][p] : base[p]) != v) {
+          le_plog_push(e, log_frame,
+                       (le_command){.code = LE_PLOG_SET_LANE_FX_PARAM,
+                                    .fx = {c, LE_PLOG_LANE_INPUT,
+                                           LE_PLOG_FX_PARAM_PACK(s, p),
+                                           (int32_t)f32_to_bits(v)}});
+        }
+        mon_fx_params[c][s][p] = v;
       }
     }
     /* A rack runs even when every entry is LE_FX_NONE (snapshot_lane_fx). */
@@ -10335,14 +10522,17 @@ static inline LE_AUDIO_HOT_AT(1) void snapshot_bus_fx(le_engine* e, le_fx_bus* b
                                    int32_t bus_fx_type[LE_FX_MAX],
                                    float bus_fx_params[LE_FX_MAX][LE_FX_PARAMS],
                                    int32_t bus_fx_enabled[LE_FX_MAX],
-                                   int* bus_has_fx, int log_bus,
-                                   uint64_t log_frame) {
-  /* Output bus [log_bus] (-1: no bus to log) logs its parameter changes at
-   * the frame they are applied, as the lanes do (snapshot_lane_fx). A slot
-   * whose type changed logs each parameter that differs from the type's
-   * defaults: whatever retyped it logged the type, which perf_render answers
-   * with those defaults. */
-  const int log = log_bus >= 0 && e->perf.armed;
+                                   int* bus_has_fx, int32_t log_code,
+                                   int32_t log_owner, uint64_t log_frame) {
+  /* Owner [log_owner] logs its parameter changes as [log_code] (0: not at
+   * all) at the frame they are applied, as the lanes do (snapshot_lane_fx):
+   * an output bus, or a track (as its lane LE_PLOG_LANE_TRACK). A slot whose
+   * type changed logs each parameter that differs from the type's defaults:
+   * whatever retyped it logged the type, which perf_render answers with
+   * those defaults. */
+  const int log = log_code != 0 && e->perf.armed;
+  const int32_t log_lane =
+      log_code == LE_PLOG_SET_LANE_FX_PARAM ? LE_PLOG_LANE_TRACK : 0;
   *bus_has_fx = 0;
   int32_t n = load_i32(&b->a_fx_count);
   if (n < 0) n = 0;
@@ -10370,8 +10560,9 @@ static inline LE_AUDIO_HOT_AT(1) void snapshot_bus_fx(le_engine* e, le_fx_bus* b
       const float v = load_f32(&b->a_fx_param[s][p]);
       if (log && (same_type ? bus_fx_params[s][p] : base[p]) != v) {
         le_plog_push(e, log_frame,
-                     (le_command){.code = LE_PLOG_SET_OUTPUT_FX_PARAM,
-                                  .fx = {log_bus, 0, LE_PLOG_FX_PARAM_PACK(s, p),
+                     (le_command){.code = log_code,
+                                  .fx = {log_owner, log_lane,
+                                         LE_PLOG_FX_PARAM_PACK(s, p),
                                          (int32_t)f32_to_bits(v)}});
       }
       bus_fx_params[s][p] = v;
@@ -10430,11 +10621,13 @@ static inline void snapshot_track_fx(
     le_engine* e, int tc, int32_t* trk_fx_count, int32_t* trk_fx_pre_count,
     int32_t trk_fx_type[][LE_FX_MAX],
     float trk_fx_params[][LE_FX_MAX][LE_FX_PARAMS],
-    int32_t trk_fx_enabled[][LE_FX_MAX], int* trk_has_fx) {
+    int32_t trk_fx_enabled[][LE_FX_MAX], int* trk_has_fx,
+    uint64_t log_frame) {
   for (int t = 0; t < tc; ++t) {
     snapshot_bus_fx(e, &e->tracks[t].bus, &trk_fx_count[t],
                     &trk_fx_pre_count[t], trk_fx_type[t], trk_fx_params[t],
-                    trk_fx_enabled[t], &trk_has_fx[t], -1, 0);
+                    trk_fx_enabled[t], &trk_has_fx[t],
+                    LE_PLOG_SET_LANE_FX_PARAM, t, log_frame);
   }
 }
 
@@ -11196,7 +11389,10 @@ static inline void mix_monitors_frame(
     const int captured =
         e->perf.armed && (e->perf.input_mask & (UINT64_C(1) << c)) != 0;
     if (!mon_on[c] || mon_mut[c]) {
-      if (captured) perf_tap_monitor_frame(e, c, 0.0f, 0.0f);
+      if (captured) {
+        perf_log_input_gain(e, c, 0.0f);
+        perf_tap_monitor_frame(e, c, 0.0f, 0.0f);
+      }
       continue;
     }
     float ml, mr;
@@ -11219,7 +11415,10 @@ static inline void mix_monitors_frame(
       ml *= e->live.gate[c][i];
       mr *= e->live.gate[c][i];
     }
-    if (captured) perf_tap_monitor_frame(e, c, ml, mr);
+    if (captured) {
+      perf_log_input_gain(e, c, shared ? e->live.gate[c][i] : 1.0f);
+      perf_tap_monitor_frame(e, c, ml, mr);
+    }
     const uint32_t routed = mon_out[c] & out_enabled;
     if (routed) {
       const float ma = fabsf(ml) > fabsf(mr) ? fabsf(ml) : fabsf(mr);
@@ -12476,6 +12675,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
     if (dub_writes) {
       wdub = le_dub_write_index(seg_base[t], trk_pos[t], tr->dub_offset,
                                 trk_len[t]);
+      if (st[t] == LE_TRACK_OVERDUBBING) tr->dub_played = 1;
       le_dub_guard(e, tr, wdub);
 #ifdef LE_MIX_OWN_TU
       /* Then what is written over is made of its image, where the loop is at a
@@ -14538,7 +14738,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
 
   /* Instruments (#1197): parameter changes and the note rings in posting
    * order before the MIDI drain, so a MIDI note meets a patch posted ahead
-   * of it (review L2); then the voice limit over all of the block's notes
+   * of it (review L2); then the budget over all of the block's notes
    * and this block of every instrument's bus, ahead of the frame loop. */
   le_instruments_apply(e);
   /* Close the count-in cancel-race grace window (code-review fix) right
@@ -14574,6 +14774,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   const int free_or_song = looper_mode == LE_LOOPER_MODE_FREE ||
                            looper_mode == LE_LOOPER_MODE_SONG;
   LE_PROF_MARK(LE_PROF_CMD);
+  le_own_copy_block(e, frames); /* SEG-288 */
+  le_own_ahead_block(e);
   le_dub_block_update(e, perf_frame_base, frames);
   LE_PROF_MARK(LE_PROF_DUB);
 
@@ -14742,7 +14944,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   int32_t(*const trk_fx_enabled)[LE_FX_MAX] = snap->trk_enabled;
   int* const trk_has_fx = snap->trk_has;
   snapshot_track_fx(e, tc, trk_fx_count, trk_fx_pre_count, trk_fx_type,
-                    trk_fx_params, trk_fx_enabled, trk_has_fx);
+                    trk_fx_params, trk_fx_enabled, trk_has_fx,
+                    perf_frame_base);
 
   /* The All tracks recorded-mix chain (slice 3e), one config for every
    * destination. at_has_fx is this stage's topology gate, the track bus's
@@ -14753,8 +14956,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   int32_t* const at_fx_enabled = snap->at_enabled;
   snap->at_pre_count = 0; /* the recorded-mix chain is wholly Post */
   snapshot_bus_fx(e, &e->all_tracks, &snap->at_count, &snap->at_pre_count,
-                  at_fx_type, at_fx_params, at_fx_enabled, &snap->at_has, -1,
-                  0);
+                  at_fx_type, at_fx_params, at_fx_enabled, &snap->at_has, 0,
+                  0, 0);
   const int32_t at_fx_count = snap->at_count;
   const int at_has_fx = snap->at_has;
   snapshot_all_tracks_instances(e, ch_out, at_fx_count, at_has_fx, at_fx_type);
@@ -14797,7 +15000,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   int* const mon_has_fx = snap->mon_has;
   snapshot_monitor_fx(e, ch_in, excluded, mon_on, mon_out, mon_vol, mon_mut,
                       mon_fx_count, mon_fx_type, mon_fx_params, mon_fx_enabled,
-                      mon_has_fx, mon_gl, mon_gr);
+                      mon_has_fx, mon_gl, mon_gr, perf_frame_base);
 
   /* Structural output gate, read once per block (a mid-block toggle applies from
    * the next block — RT-safe, no mid-buffer artifact). Intersected into every
@@ -14895,6 +15098,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   const int heard_block = le_heard_block_begin(
       e, tc, lane_n, par, in, ch_in, excluded, mon_has_fx, mon_fx_count,
       perf_frame_base, frames);
+  if (e->perf.armed) perf_log_input_runs(e, mon_on, mon_mut, perf_frame_base);
   par->in = in;
   par->ch_in = ch_in;
   par->sr = sr;
@@ -15011,7 +15215,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
           snapshot_bus_fx(e, &e->tracks[t].bus, &trk_fx_count[t],
                           &trk_fx_pre_count[t], trk_fx_type[t],
                           trk_fx_params[t], trk_fx_enabled[t], &trk_has_fx[t],
-                          -1, 0);
+                          LE_PLOG_SET_LANE_FX_PARAM, t, perf_frame_base + f);
         }
       }
 
@@ -15424,6 +15628,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
                           tr->seam_capture || tr->xfade_capture ||
                               tr->od_gain != 0.0f,
                           memory_order_release);
+    le_dub_park(e, t);
   }
   /* Session capture waits on publication, not a ring that becomes empty
    * before its last command is applied. Release covers every snapshot store

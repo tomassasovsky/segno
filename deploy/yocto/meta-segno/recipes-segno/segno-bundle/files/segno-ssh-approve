@@ -1,0 +1,77 @@
+#!/bin/sh
+# segno-ssh-approve <mounted drive> — approve the computers a USB drive names
+# (SEG-304).
+#
+# SSH takes only approved keys, so there has to be a way to approve the first
+# computer, and a new one when all of them are lost, that does not need SSH.
+# It is a file on a USB drive, as on Home Assistant OS (which reads it at a
+# restart or on a command; this console reads it when the drive is plugged in):
+# whoever can plug a drive into the console may approve a computer, and nobody
+# can do it over the network. segno-usb-ctl runs this on every drive it mounts.
+#
+# The file is segno-approved-computers.txt at the top of the drive: one public
+# key per line, as in ~/.ssh/id_ed25519.pub. Keys are added, never removed, so
+# an old drive cannot lock anybody out. The file is then renamed, which shows
+# that it worked and stops the drive from approving a computer again after the
+# owner removed it. The drive is untrusted: only plain key
+# lines are taken (no authorized_keys options), and nothing else in the file is
+# copied or logged, in case somebody put a private key there by mistake.
+#
+# Exits 0 when the drive has no such file, and when the keys are approved.
+set -eu
+
+FILE_NAME="segno-approved-computers.txt"
+DONE_NAME="segno-approved-computers-done.txt"
+APPROVED_DIR="${SEGNO_SSH_APPROVED_DIR:-/data/ssh}"
+MOUNTS_FILE="${SEGNO_MOUNTS_FILE:-/proc/mounts}"
+
+log() { echo "segno-ssh-approve: $*" >&2; }
+
+drive="${1:?usage: segno-ssh-approve <mounted drive>}"
+file="$drive/$FILE_NAME"
+[ -f "$file" ] && [ ! -L "$file" ] || exit 0
+
+# Without the data partition the keys would land on the root filesystem, which
+# the next update replaces.
+grep -qs ' /data ' "$MOUNTS_FILE" || { log "/data is not mounted"; exit 1; }
+
+# `type key comment`, one per line. The comment keeps only plain characters.
+keys=$(head -c 65536 "$file" | LC_ALL=C awk '
+    { sub(/^\357\273\277/, ""); sub(/\r$/, "") }
+    $1 !~ /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)$/ { next }
+    $2 !~ /^AAAA[A-Za-z0-9+\/]+=*$/ || length($2) > 4000 { next }
+    {
+        type = $1; key = $2
+        $1 = ""; $2 = ""
+        sub(/^ +/, ""); gsub(/[^A-Za-z0-9@._ -]/, "_")
+        print type, key, substr($0, 1, 80)
+    }')
+[ -n "$keys" ] || { log "$FILE_NAME has no public key in it"; exit 1; }
+
+umask 077
+mkdir -p "$APPROVED_DIR"
+approved="$APPROVED_DIR/authorized_keys"
+new="$APPROVED_DIR/.authorized_keys.new"
+# awk, not cat: it ends the last line when the file does not.
+if [ -f "$approved" ]; then awk 1 "$approved" > "$new"; else : > "$new"; fi
+printf '%s\n' "$keys" | while read -r type key comment; do
+    # Only a plain line approves: not a commented one, nor one with options.
+    if awk -v t="$type" -v k="$key" '$1 == t && $2 == k { found = 1 } END { exit !found }' "$new"; then
+        log "already approved: $type $comment"
+    else
+        printf '%s\n' "$type $key $comment" >> "$new"
+        log "approved: $type $comment"
+    fi
+done
+# Renamed into place, so a power cut leaves the old list or the new one.
+sync -f "$new"
+mv -f "$new" "$approved"
+sync -f "$approved"
+
+# rm first: a link of that name on the drive would send the file to wherever it
+# points, off the drive.
+if rm -f "$drive/$DONE_NAME" 2>/dev/null && mv -f "$file" "$drive/$DONE_NAME" 2>/dev/null; then
+    sync -f "$drive"
+else
+    log "could not rename $FILE_NAME on the drive; delete it by hand"
+fi

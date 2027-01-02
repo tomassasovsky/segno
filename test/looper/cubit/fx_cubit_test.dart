@@ -5,6 +5,7 @@ import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
@@ -78,6 +79,7 @@ void main() {
       () => repository.setTrackEffects(
         channel: 0,
         effects: any(named: 'effects'),
+        allowUnavailable: any(named: 'allowUnavailable'),
       ),
     ).thenAnswer((call) {
       chain = call.namedArguments[#effects]! as List<TrackEffect>;
@@ -110,6 +112,7 @@ void main() {
         cancelled: any(named: 'cancelled'),
       ),
     ).thenAnswer((_) async => EngineResult.ok);
+    when(() => persistence.sessionTransitionActive).thenReturn(false);
     when(() => persistence.trialsAt(any())).thenReturn(const []);
     when(() => persistence.withoutTrials(any(), any()))
         .thenAnswer((call) => call.positionalArguments[1] as List<TrackEffect>);
@@ -130,8 +133,11 @@ void main() {
         .thenReturn(null);
     cubit = FxCubit(
       repository: repository,
-      settings: settings,
-      persistence: persistence,
+      edits: FxEdits(
+        looper: repository,
+        settings: settings,
+        persistence: persistence,
+      ),
       initial: const FxDestination.recordedTrack(0),
     );
     addTearDown(cubit.close);
@@ -277,8 +283,11 @@ void main() {
       ).thenReturn(EngineResult.ok);
       final input = FxCubit(
         repository: repository,
-        settings: settings,
-        persistence: persistence,
+        edits: FxEdits(
+          looper: repository,
+          settings: settings,
+          persistence: persistence,
+        ),
         initial: const FxDestination.liveInput(0),
       );
       addTearDown(input.close);
@@ -317,6 +326,7 @@ void main() {
     );
 
     expect(result.status, FxEditStatus.refused);
+    expect([for (final fx in chain) fx.slotId], contains('first'));
     verifyNever(() => persistence.saveConfirmed(any(), settings));
   });
 
@@ -346,8 +356,11 @@ void main() {
       final shared = FxChainPersistence(looper: repository);
       final owner = FxCubit(
         repository: repository,
-        settings: settings,
-        persistence: shared,
+        edits: FxEdits(
+          looper: repository,
+          settings: settings,
+          persistence: shared,
+        ),
         initial: const FxDestination.recordedTrack(0),
       );
       addTearDown(owner.close);
@@ -390,8 +403,11 @@ void main() {
     Future<FxEditStatus> append(int input) async {
       final live = FxCubit(
         repository: repository,
-        settings: settings,
-        persistence: persistence,
+        edits: FxEdits(
+          looper: repository,
+          settings: settings,
+          persistence: persistence,
+        ),
         initial: FxDestination.liveInput(input),
       );
       addTearDown(live.close);
@@ -479,8 +495,11 @@ void main() {
       final shared = FxChainPersistence(looper: realLooper);
       final owner = FxCubit(
         repository: realLooper,
-        settings: realSettings,
-        persistence: shared,
+        edits: FxEdits(
+          looper: realLooper,
+          settings: realSettings,
+          persistence: shared,
+        ),
         initial: const FxDestination.recordedTrack(0),
       );
       addTearDown(realLooper.dispose);
@@ -699,41 +718,60 @@ void main() {
       });
 
       test('an effect leaves the one and stands in the other', () async {
-        final (:into, :out) = await cubit.carryEntry(
+        final (:status, :changes) = await cubit.carryEntry(
           track,
           'first',
           other,
           at: 0,
         );
-        expect(into.status, FxEditStatus.applied);
-        expect(out!.status, FxEditStatus.applied);
+        expect(status, FxEditStatus.applied);
+        expect(changes, hasLength(2));
         expect(slots(), ['second']);
-        expect(there.map((fx) => fx.slotId), [into.groupId, 'there']);
+        expect(there.map((fx) => fx.slotId), ['first', 'there']);
       });
 
-      test('an effect that does not fit there stays', () async {
-        room = 0;
-        final (:into, :out) = await cubit.carryEntry(
+      test(
+        'an effect fits there with no room left, as it adds nothing',
+        () async {
+          room = 0;
+          final (:status, changes: _) = await cubit.carryEntry(
+            track,
+            'first',
+            other,
+            at: 0,
+          );
+          expect(status, FxEditStatus.applied);
+        },
+      );
+
+      test('an effect that is not let in there stays', () async {
+        when(
+          () => repository.setTrackEffects(
+            channel: 1,
+            effects: any(named: 'effects'),
+          ),
+        ).thenReturn(EngineResult.invalid);
+        final (:status, :changes) = await cubit.carryEntry(
           track,
           'first',
           other,
           at: 0,
         );
-        expect(into.status, FxEditStatus.overBudget);
-        expect(out, isNull);
+        expect(status, FxEditStatus.refused);
+        expect(changes, isEmpty);
         expect(slots(), ['first', 'second']);
         expect(there, hasLength(1));
       });
 
       test('an effect that is gone is refused', () async {
-        final (:into, :out) = await cubit.carryEntry(
+        final (:status, :changes) = await cubit.carryEntry(
           track,
           'gone',
           other,
           at: 0,
         );
-        expect(into.status, FxEditStatus.refused);
-        expect(out, isNull);
+        expect(status, FxEditStatus.refused);
+        expect(changes, isEmpty);
       });
     });
 

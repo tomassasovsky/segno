@@ -55,19 +55,22 @@ class _BounceSide {
   /// The chains and mutes of the take an earlier Clear left under this one.
   final _ClearedChains? clearRestore;
 
-  /// Whether lane 1 is missing, or is the silent one an Undo leaves for its
-  /// Redo ([onLanes]).
-  bool get _oneLane => lanes < 2 || (inputs[1] == -1 && routes[1] == 0);
+  /// Whether lane 1 is missing or records nothing, as the one an Undo leaves
+  /// for its Redo does ([onLanes]).
+  bool get _oneLane => lanes < 2 || inputs[1] == -1;
 
   /// The bounced side of this track: a stereo pair at unity, centred, with
   /// no chains and no mutes. Recording keeps its inputs: a track that had one
   /// lane records that same input on both, so an overdub plays centred.
-  _BounceSide bounced() {
+  ///
+  /// With [keepsTrack], for an import, the track keeps its level, its pan and
+  /// its own chain: unlike a Bounce's render, a file carries none of them.
+  _BounceSide bounced({bool keepsTrack = false}) {
     final count = lanes < 2 ? 2 : lanes;
     return _BounceSide(
       lanes: count,
-      level: 1,
-      pan: 0,
+      level: keepsTrack ? level : 1,
+      pan: keepsTrack ? pan : 0,
       levels: {for (var lane = 0; lane < count; lane++) lane: 1},
       images: {...images, 0: -1, 1: 1},
       balances: {for (var lane = 0; lane < count; lane++) lane: 1},
@@ -79,8 +82,8 @@ class _BounceSide {
       chainSwitches: const {},
       inheritedFrom: const {},
       printed: const {},
-      trackChain: const [],
-      trackChainOn: true,
+      trackChain: keepsTrack ? trackChain : const [],
+      trackChainOn: !keepsTrack || trackChainOn,
       clearRestore: null,
     );
   }
@@ -90,25 +93,74 @@ class _BounceSide {
   /// nothing.
   _BounceSide onLanes(int count) => count <= lanes
       ? this
-      : _BounceSide(
+      : _copyWith(
           lanes: count,
-          level: level,
-          pan: pan,
           levels: {...levels, for (var l = lanes; l < count; l++) l: 1},
           images: {...images, for (var l = lanes; l < count; l++) l: 0},
           balances: {...balances, for (var l = lanes; l < count; l++) l: 1},
           inputs: {...inputs, for (var l = lanes; l < count; l++) l: -1},
           routes: {...routes, for (var l = lanes; l < count; l++) l: 0},
-          recordedFrom: recordedFrom,
-          mutes: mutes,
-          chains: chains,
-          chainSwitches: chainSwitches,
-          inheritedFrom: inheritedFrom,
-          printed: printed,
-          trackChain: trackChain,
-          trackChainOn: trackChainOn,
-          clearRestore: clearRestore,
         );
+
+  /// This side with what an import leaves the player ([bounced]) as it is
+  /// [now]: the track's level, pan, own chain, inputs and outputs. Only the
+  /// take comes and goes with an import's Undo and Redo.
+  _BounceSide keeping(_BounceSide now) {
+    // The lane an Undo leaves has no output, also once it has an input.
+    int? route(int lane) => switch (lane < now.lanes ? now.routes[lane] : 0) {
+      0 => now.routes[0] ?? 3,
+      final mask => mask,
+    };
+    return _copyWith(
+      level: now.level ?? 1,
+      pan: now.pan ?? 0,
+      inputs: {
+        ...inputs,
+        for (var l = 0; l < math.min(_oneLane ? 1 : lanes, now.lanes); l++)
+          l: ?now.inputs[l],
+        // Both lanes of the take record the one input, as [bounced] has it.
+        if (!_oneLane && now._oneLane) 1: now.inputs[0] ?? 0,
+      },
+      routes: {
+        ...routes,
+        for (var l = 0; l < lanes; l++)
+          if (l == 0 || !_oneLane || routes[l] != 0) l: ?route(l),
+      },
+      trackChain: now.trackChain,
+      trackChainOn: now.trackChainOn,
+    );
+  }
+
+  _BounceSide _copyWith({
+    int? lanes,
+    double? level,
+    double? pan,
+    Map<int, double>? levels,
+    Map<int, double>? images,
+    Map<int, double>? balances,
+    Map<int, int>? inputs,
+    Map<int, int>? routes,
+    List<TrackEffect>? trackChain,
+    bool? trackChainOn,
+  }) => _BounceSide(
+    lanes: lanes ?? this.lanes,
+    level: level ?? this.level,
+    pan: pan ?? this.pan,
+    levels: levels ?? this.levels,
+    images: images ?? this.images,
+    balances: balances ?? this.balances,
+    inputs: inputs ?? this.inputs,
+    routes: routes ?? this.routes,
+    recordedFrom: recordedFrom,
+    mutes: mutes,
+    chains: chains,
+    chainSwitches: chainSwitches,
+    inheritedFrom: inheritedFrom,
+    printed: printed,
+    trackChain: trackChain ?? this.trackChain,
+    trackChainOn: trackChainOn ?? this.trackChainOn,
+    clearRestore: clearRestore,
+  );
 
   /// The lane count, routing and mix, as the engine takes them with a Bounce.
   /// Its revision is unused: the Bounce's own receipt confirms it.
@@ -161,6 +213,9 @@ void _putLaneRows<V>(Map<(int, int), V> rows, int channel, Map<int, V> lanes) {
         (channel, lane): value,
     });
 }
+
+/// What a track held before one Bounce or import, or before its Undo.
+typedef _BounceStep = ({_BounceSide side, bool import});
 
 /// The chains a Bounce Undo or Redo puts back, ready for the engine.
 typedef _BounceChains = ({
@@ -337,7 +392,7 @@ extension _Bounce on LooperRepository {
         landed: () {
           final was = _bounceSide(destination);
           _adoptBounceSide(destination, was.bounced());
-          (_bounceUndo[destination] ??= []).add(was);
+          (_bounceUndo[destination] ??= []).add((side: was, import: false));
           _bounceRedo.remove(destination);
           _bouncesIn.add(record);
           _bouncesOut.removeWhere((old) => old.destination == destination);
@@ -423,6 +478,7 @@ extension _Bounce on LooperRepository {
   /// Lets the Bounce's tracks go, and does what the player asked meanwhile.
   void _endBounce() {
     _bounceSent = false;
+    _bounceFx = null;
     _bounceTracks = const {};
     final acts = _afterBounce.toList();
     _afterBounce.clear();
@@ -448,9 +504,9 @@ extension _Bounce on LooperRepository {
       return EngineResult.notReady;
     }
     _bounceTracks = tracks;
-    // A Record press the engine refused as busy is owed one retry: on a track
-    // this clears, that would record over the cleared take unasked.
-    if (tracks.contains(_recordRetry?.channel)) _recordRetry = null;
+    // On a track this clears, a waiting Record press would record over the
+    // cleared take unasked.
+    _callOffRecord(tracks);
     final generation = _mixGeneration;
     await _mix.settle();
     final chains = await settleFxRecipes();
@@ -549,12 +605,20 @@ extension _Bounce on LooperRepository {
     }
     final from = redo ? _bounceRedo : _bounceUndo;
     final to = redo ? _bounceUndo : _bounceRedo;
-    final side = (from[destination]?.lastOrNull ?? _bounceSide(destination))
-        .onLanes(laneCount(destination));
+    final last = from[destination]?.lastOrNull;
+    final import = last?.import ?? false;
+    final current = _bounceSide(destination);
+    final held = last?.side ?? current;
+    final side = (import ? held.keeping(current) : held).onLanes(
+      laneCount(destination),
+    );
     final chains = _bounceChains(destination, side);
     return _reportBounceRecovery(
       await _admitBounce(
         () {
+          // The notes give way before the engine can run them (SEG-341).
+          _bounceFx = _bounceFxOf(destination, side, chains);
+          _fitNotes();
           final admission = _engine.recoverBounce(
             BounceRecovery(
               destination: destination,
@@ -575,12 +639,15 @@ extension _Bounce on LooperRepository {
           if (from[destination]?.isNotEmpty ?? false) {
             from[destination]!.removeLast();
           }
-          (to[destination] ??= []).add(was);
+          (to[destination] ??= []).add((side: was, import: import));
           final here = redo ? _bouncesOut : _bouncesIn;
           final there = redo ? _bouncesIn : _bouncesOut;
-          final at = here.lastIndexWhere(
-            (bounce) => bounce.destination == destination,
-          );
+          // An import has no record: one here is another Bounce's.
+          final at = import
+              ? -1
+              : here.lastIndexWhere(
+                  (bounce) => bounce.destination == destination,
+                );
           if (at >= 0) there.add(here.removeAt(at));
           _bounceTracks = const {};
           sources.forEach(redo ? _bounceClearedSource : _restoreClearedTake);
@@ -588,6 +655,26 @@ extension _Bounce on LooperRepository {
         refused: unstage,
       ),
       redo: redo,
+    );
+  }
+
+  /// [chains] and their switches, by address.
+  ({Map<FxAddress, List<TrackEffect>> chains, Map<FxAddress, bool> switches})
+  _bounceFxOf(int channel, _BounceSide side, _BounceChains chains) {
+    FxAddress at(int lane) =>
+        FxAddress(stage: FxStage.loop, index: channel, lane: lane);
+    final track = FxAddress(stage: FxStage.track, index: channel);
+    return (
+      chains: {
+        for (var lane = 0; lane < side.lanes; lane++)
+          at(lane): chains.laneEffects[lane] ?? const [],
+        track: chains.trackEffects,
+      },
+      switches: {
+        for (var lane = 0; lane < side.lanes; lane++)
+          at(lane): side.chainSwitches[lane] ?? true,
+        track: side.trackChainOn,
+      },
     );
   }
 

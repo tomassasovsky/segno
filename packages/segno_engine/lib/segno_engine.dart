@@ -41,6 +41,7 @@ export 'src/backing.dart'
     show
         AudioDecoder,
         AudioFileInfo,
+        AudioLoadCancelled,
         AudioProbe,
         BackingEnd,
         BackingEndEvent,
@@ -50,7 +51,8 @@ export 'src/backing.dart'
         DecodedAudio,
         DecodedAudioOwnership,
         DecodedAudioPayload;
-export 'src/bounce.dart' show BounceGroup, BounceRecovery, BounceRequest;
+export 'src/bounce.dart'
+    show BounceGroup, BounceRecovery, BounceRequest, ImportRequest;
 export 'src/clock_sync.dart';
 export 'src/engine_config.dart' show EngineConfig, kMaxLoopSeconds;
 export 'src/engine_snapshot.dart'
@@ -129,7 +131,6 @@ export 'src/instruments.dart'
         kMaxMidiPorts,
         kMaxRemapNotes,
         kMaxSources,
-        kMaxVoiceLimit,
         kNoteEffectsMax,
         kPadsMax,
         kRackChainsMax,
@@ -186,6 +187,7 @@ export 'src/plugin_descriptor.dart'
         PluginParamInfo,
         PluginScanProgress,
         PluginSlotHandle;
+export 'src/recorded_rate.dart' show RecordedRate;
 export 'src/selected_render.dart'
     show
         RenderAdmission,
@@ -201,6 +203,8 @@ export 'src/selected_render.dart'
 export 'src/simulated_clock_sync.dart' show SimulatedClockSync;
 export 'src/simulated_instruments.dart'
     show SimulatedInstruments, SimulatedVoice;
+export 'src/simulated_listening_copy.dart' show SimulatedListeningCopy;
+export 'src/simulated_remake.dart' show SimulatedRemake;
 export 'src/storage_io.dart'
     show
         DartIoEntries,

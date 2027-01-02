@@ -451,10 +451,9 @@ typedef enum le_command_code {
    * The bus twins of the lane / monitor FX commands: type/count ride the ring
    * so the audio thread resets the entry's DSP state in lockstep, while
    * params and the enable flags are direct atomic stores (no command). They
-   * reuse the typed `fx` / `fxcount` arms with the lane field unused. NONE of
-   * these are perf-logged: track chains are manifest-only (part 9's stems
-   * decision — the arm manifest carries them from part 3; nothing replays
-   * them). The output-bus chains (65, 66) follow the same rules. */
+   * reuse the typed `fx` / `fxcount` arms with the lane field unused. A
+   * capture logs them as the lane commands' with lane -1 (SEG-362), and the
+   * output-bus chains' (65, 66) as themselves. */
   LE_CMD_SET_TRACK_FX = 49, /* set a track's Track-stage chain entry type (and
                              * reset its DSP state). fx arm: channel, index,
                              * type (lane unused). */
@@ -550,6 +549,9 @@ typedef enum le_command_code {
                             * ended (#1713 part 3): its tail is rendered.
                             * evt arm: channel, slot (the live slot at the
                             * end), generation (le_heard_pass.gen). */
+  LE_EVT_FADE_RETIRED = 103, /* as LE_EVT_LAYER_RETIRED, for a pass that holds
+                              * a punch-out's fade and nothing else: no undo
+                              * step of its own (SEG-344). */
   LE_CMD_SET_FX_RECIPE = 77,
   LE_CMD_SET_RECORD_TIMING = 78, /* one complete timing vector and receipt */
   LE_CMD_STOP_RECORD_CONTROL = 79, /* cohort cancel or non-acquiring capture
@@ -633,8 +635,8 @@ typedef enum le_command_code {
 
   /* Instruments (#1197; the ledger assigns 96-111). Patch changes are not
    * commands: they ride the ordered note ring (le_engine_set_instrument). */
-  LE_CMD_SET_VOICE_LIMIT = 96, /* arg_i = sounding-voice limit */
   LE_CMD_INSTRUMENT_RESET = 97, /* arg_i = slot: fade its voices out */
+  LE_CMD_SET_NOTES_ROOM = 98, /* arg_i = the notes' time, ns a frame */
 } le_command_code;
 
 /* Per-lane / per-monitor-input effects: each lane (and each live monitor input)
@@ -2015,8 +2017,7 @@ typedef struct le_snapshot {
    * instrument_patch[k]: the patch slot k plays (-1: none), as applied by the
    * callback. instrument_voices[k]: its sounding voices (held or releasing,
    * not fading). instrument_peaks[k]: the block peak of its bus.
-   * voice_limit: the sounding-voice limit in force. voices_stolen /
-   * voices_stolen_hard: voices taken for new notes with a fade / without
+   * voices_stolen / voices_stolen_hard: voices taken for new notes with a fade / without
    * one (no room). synth_epoch: bumped whenever the synth is re-initialised
    * (configure, reopen); every voice and latch is gone after a change.
    * instrument_events_refused: note-ons refused because the event ring was
@@ -2025,7 +2026,6 @@ typedef struct le_snapshot {
   int32_t instrument_patch[LE_MAX_INSTRUMENTS];
   int32_t instrument_voices[LE_MAX_INSTRUMENTS];
   float instrument_peaks[LE_MAX_INSTRUMENTS];
-  int32_t voice_limit;
   uint32_t voices_stolen;
   uint32_t voices_stolen_hard;
   uint32_t synth_epoch;
@@ -2972,6 +2972,11 @@ LE_EXPORT int32_t le_engine_undo_restores_clear(le_engine* engine,
  * can give back. */
 LE_EXPORT int32_t le_engine_clear_restore_pending(le_engine* engine,
                                                   int32_t channel);
+/* Whether a command that empties `channel` (a Clear, an Undo of its only take,
+ * a cancelled take, a Redo of a Clear) is posted and the audio thread has not
+ * applied it yet (1). The snapshot still shows the take then. 0 otherwise, for
+ * an invalid channel or a stopped engine. */
+LE_EXPORT int32_t le_engine_empty_pending(le_engine* engine, int32_t channel);
 /* Whether the NEXT le_engine_redo on `channel` re-applies a clear that an
  * undo took back (1) rather than re-stacking an overdub layer or
  * resurrecting an undone-to-empty track (0). The redo twin of
@@ -3673,10 +3678,11 @@ LE_EXPORT int32_t le_backing_buffer_peaks(const le_backing_buffer* buffer,
 /* The longest whole file accepted, in seconds of source audio. */
 #define LE_BACKING_MAX_SECONDS 900
 /* What always stays free (MemAvailable on Linux) for the system and the rest of
- * the app. Whatever needs memory the size of a loop asks first (engine_memory.h,
- * SEG-300), so this has to cover what everything else takes after the loops have
- * filled the rest. On the console, the memory in use beside the app grew by up
- * to 573 MB within one run of the app
+ * the app. Whatever needs memory the size of a loop asks first, and so do the
+ * sounds of the instruments, which have as much again of their own
+ * (engine_memory.h, SEG-300). So this has to cover what everything else takes
+ * after those have filled the rest. On the console, the memory in use beside the
+ * app grew by up to 573 MB within one run of the app
  * (docs/plan/2026-12-26-fix-loop-memory-limit-plan.md, "The check on the
  * console"). */
 #define LE_MEM_RESERVE_BYTES (1024ll * 1024 * 1024)
@@ -3705,8 +3711,9 @@ typedef struct le_backing_decode_info {
  *
  * Refuses with LE_ERR_CAPACITY when the decode's peak (the source, the
  * planes a halving works on, and the output) would leave less than
- * LE_MEM_RESERVE_BYTES available with every Undo step but the last given up, or
- * an allocation fails. LE_ERR_UNSUPPORTED
+ * LE_MEM_RESERVE_BYTES available with every Undo step but the last given up (a
+ * whole file: and the room for the sounds of the instruments,
+ * engine_memory.h), or an allocation fails. LE_ERR_UNSUPPORTED
  * and LE_ERR_INVALID as above; LE_ERR_INVALID also for bad arguments and a
  * missing or unreadable file. [info] (may be NULL) is filled as far as the
  * file was read. */
@@ -3716,14 +3723,58 @@ LE_EXPORT int32_t le_backing_decode_file(const char* path, int32_t sample_rate,
                                          le_backing_buffer** out,
                                          le_backing_decode_info* info);
 
+/* How far a decode or a stretch is, and the way to stop it, for the thread that
+ * waits for it (SEG-225: an import shows its progress and has a Cancel). One
+ * job watches one call at a time. */
+typedef struct le_load_job le_load_job;
+LE_EXPORT le_load_job* le_load_job_create(void);
+/* Frees [job], which no call may still watch. NULL is a no-op. */
+LE_EXPORT void le_load_job_free(le_load_job* job);
+/* The share done of the call that watches [job], 0 to 1. Any thread. */
+LE_EXPORT float le_load_job_fraction(const le_load_job* job);
+/* Stops the call that watches [job], and each one begun later, at its next
+ * chunk: it returns LE_ERR_NOT_READY and no buffer. Any thread. */
+LE_EXPORT void le_load_job_cancel(le_load_job* job);
+
+/* le_backing_decode_file that [job] (may be NULL) watches. The samples are the
+ * same. */
+LE_EXPORT int32_t le_backing_decode_watched(
+    const char* path, int32_t sample_rate, int64_t start_frame,
+    int32_t max_frames, le_load_job* job, le_backing_buffer** out,
+    le_backing_decode_info* info);
+
 /* Decodes all of [path] in small chunks, retaining no PCM, to prove it plays
  * and to measure it: fills [info] and [buckets] per-bucket absolute peaks
  * (max of both sides; buckets may be 0). The same refusals as a whole-file
  * decode, minus the memory one; a file it accepts decodes at every engine
- * rate. What an import runs before it keeps a file. */
+ * rate. What an import runs before it keeps a file. [job] (may be NULL)
+ * watches it. */
 LE_EXPORT int32_t le_backing_probe_file(const char* path,
                                         le_backing_decode_info* info,
-                                        float* peaks, int32_t buckets);
+                                        float* peaks, int32_t buckets,
+                                        le_load_job* job);
+
+/* How long [path] is, for a list of files: fills [info] from the header of a
+ * WAV, and by reading an MP3 through, as an MP3 states no length. The header
+ * is checked as a decode checks it, and the audio is not: a file it accepts
+ * can still be damaged further in, which le_backing_probe_file finds. Refuses
+ * with LE_ERR_TOO_LONG past LE_BACKING_MAX_SECONDS. [job] (may be NULL)
+ * watches the reading. */
+LE_EXPORT int32_t le_backing_measure_file(const char* path,
+                                          le_backing_decode_info* info,
+                                          le_load_job* job);
+
+/* Stretches [in] to exactly [frames] frames in a new buffer, its pitch
+ * unchanged (SEG-225: a file made to fit the loop's tempo). [in] stays the
+ * caller's, and [job] (may be NULL) watches it. Any thread but the audio
+ * thread; no engine handle.
+ *
+ * LE_ERR_INVALID on NULL, an empty buffer, or a length more than 16 times
+ * longer or shorter. LE_ERR_CAPACITY when the copies it works on would leave
+ * less memory free than a whole-file decode has to, or an allocation fails. */
+LE_EXPORT int32_t le_backing_buffer_adapt(const le_backing_buffer* in,
+                                          int32_t frames, le_load_job* job,
+                                          le_backing_buffer** out);
 
 /* The buffer's interleaved stereo float32 samples (frames x 2), for a
  * consumer that copies them (the Library preview). */
@@ -4317,8 +4368,8 @@ LE_EXPORT int32_t le_perf_set_follow_output(le_engine* engine, int32_t follow);
  * log/test-only in v3 (the lane-card debug glyph is a later part [R27]). */
 
 /* Default wet-cache memory budget in bytes (appliance-tuned: ~5 stereo 30 s
- * entries at 48 kHz). Seeded once in le_engine_create; persists across
- * configure like the tempo/click settings. */
+ * entries at 48 kHz), for a device at 44.1 kHz. At a higher rate the budget holds
+ * as many seconds (SEG-288). */
 #define LE_CACHE_DEFAULT_CAP_BYTES (192ll * 1024 * 1024) /* the prints'
      * 64 MiB plus Transpose's source renders (#1179): eight single-lane 30 s
      * tracks at 96 kHz (11.5 MiB each) and one job in flight; sized against
@@ -4861,8 +4912,10 @@ LE_EXPORT int32_t le_wav_patch_sizes(const char* path, uint64_t max_frames,
 /* Starts an offline render of the finalized capture at `capture_dir`: spawns
  * a worker thread that writes `stems/dry/track<channel>-lane<lane>.wav` +
  * `stems/wet/track<channel>-lane<lane>.wav` under `capture_dir` for every
- * lane of every non-empty track (#1824), `stems/wet/master.wav` (none
- * for a take armed before capture destinations, #1855) and the index
+ * lane of every non-empty track (#1824), `stems/heard/track<channel>.wav`,
+ * stereo, for every track with effects of its own (SEG-362),
+ * `stems/wet/master.wav` (none for a take armed before capture
+ * destinations, #1855) and the index
  * `stems/stems.json`, all a block at a time together (#1747),
  * each published at its path once it seals, with poll-based progress.
  * Returns LE_OK once the worker thread is launched (this call never blocks
@@ -4906,6 +4959,106 @@ LE_EXPORT int32_t le_perf_render_track_status(le_engine* engine,
  * most, and removes the stems it had begun: no partial stem file stays.
  * Returns LE_OK, or LE_ERR_INVALID for a null engine. */
 LE_EXPORT int32_t le_perf_render_cancel(le_engine* engine);
+
+/* ---- a track or an input of a take with other pedals (SEG-349) ----
+ * Renders one looper track of a finished take again, as it was heard but
+ * through the pedals of a spec: what stems/heard/track<c>.wav is, sample for
+ * sample when the spec holds the pedals of the take. Or one captured input:
+ * what input-<n>-NNN.wav is, from its raw recording. */
+
+/* Begins writing the track or the input to `out`, a stereo float WAV as long
+ * as the take, on a worker thread that reads only the files in `capture_dir`.
+ * `spec` is JSON, without exponents in its numbers:
+ *
+ *   {"channel": 0,
+ *    "unmuted": false,
+ *    "centred": false,
+ *    "lanes": [{"lane": 0, "clean": false, "chainEnabled": true,
+ *               "effects": [...]}],
+ *    "track": {"chainEnabled": true, "effects": [...]},
+ *    "moves": [[frame, lane, slot, param, value], ...]}
+ *
+ * `effects` are entries of performance.json's own shape. The chains stand from
+ * the start of the take; a lane that is not listed has none. `moves` are the
+ * switches and settings that change after that, in order: lane -1 is the
+ * track's own chain, param -1 the switch of the slot, and slot -1 with it the
+ * switch of the chain. All that the take logged of the track's pedals is left
+ * out, and everything else of it stays. `unmuted` leaves out the mutes of its
+ * lanes and other tracks' solo too, and `centred` the pans of its lanes: what
+ * was all at one side has nothing on the other. `clean` plays a lane from its
+ * clean recording where the take has the sound of its pedals recorded as well.
+ * Settings are 0..1. A spec with a value or a type that no pedal can have is
+ * refused whole.
+ *
+ * An input has one chain and no lanes, and -1 in `moves` is that chain:
+ *
+ *   {"input": 0, "centred": false, "chainEnabled": true, "effects": [...],
+ *    "moves": [[frame, -1, slot, param, value], ...]}
+ *
+ * Its level, its mutes and when it was heard stay as the take logged them. Its
+ * pedals start at rest: what rang on from before the take is in no recording.
+ * Refused for a take with an events.log older than version 31, for one that
+ * lost log entries, for an input whose raw recording is not there, and for an
+ * instrument, whose raw recording is one channel of the two it was heard in.
+ *
+ * A file that is at `out` is removed first. Until the new one is whole it is
+ * `out`.part. A reader may read there the frames
+ * that le_perf_remake_poll tells, behind a header of 44 bytes without sizes.
+ *
+ * Returns LE_OK once the thread runs, LE_ERR_INVALID for a bad argument, and
+ * LE_ERR_ALREADY_RUNNING until the last remake, cancelled or not, is done. */
+LE_EXPORT int32_t le_perf_remake_begin(le_engine* engine,
+                                       const char* capture_dir,
+                                       const char* spec, const char* out);
+
+/* `*done` (may be NULL) is 0 while the worker runs and 1 when it has stopped
+ * or never ran; `*frames` (may be NULL) is how many frames can be read. Once
+ * done, returns how the last remake ended: LE_OK when the file is in place,
+ * LE_ERR_NOT_READY when it was cancelled, LE_ERR_INVALID when the take or the
+ * spec could not be read, a lane of it could not be set up or the take is too
+ * long for one file, LE_ERR_DEVICE when memory or the disk ran short. Nothing
+ * is left unless it is LE_OK, and `*frames` is 0 then. */
+LE_EXPORT int32_t le_perf_remake_poll(le_engine* engine, int32_t* done,
+                                      uint64_t* frames);
+
+/* Asks the worker to stop and returns at once; it stops within a block, or
+ * after the file it is loading. A no-op when it does not run. */
+LE_EXPORT int32_t le_perf_remake_cancel(le_engine* engine);
+
+/* ---- the listening copy of a recording (SEG-350) ----
+ * The main recording is kept as it was played: quieter than released music,
+ * with peaks over full scale. The listening copy is what is heard and passed
+ * on: the same frames at -12 LUFS (ITU-R BS.1770, gated) with no true peak
+ * over -1 dBTP, as 24-bit WAV. One gain for the whole recording, then a
+ * lookahead limiter. The gain is at most 20 dB; a recording with nothing to
+ * measure keeps its level. */
+
+/* The folder of a recording that holds the copies, one for each part of the
+ * main recording and with the same name. */
+#define LE_PERF_LISTENING_DIR "listening"
+
+/* Writes the listening copies of `files` (`count` names in `dir`, the parts of
+ * one main recording in order) into `dir`/listening, on a worker thread. They
+ * are written into `dir`/listening.part, which takes its name when all are
+ * complete and on the disk, so a listening folder is never half written. Any
+ * listening folder must have been removed first, or the work fails.
+ * Reads only those files and touches nothing of the running engine.
+ * Returns LE_OK once the thread runs, LE_ERR_INVALID for a bad argument, and
+ * LE_ERR_ALREADY_RUNNING until the last work, cancelled or not, is done. */
+LE_EXPORT int32_t le_perf_loudness_begin(le_engine* engine, const char* dir,
+                                         const char* const* files,
+                                         int32_t count);
+
+/* `*done` (may be NULL) is 0 while the worker runs and 1 when it has stopped
+ * or never ran. Once done, returns how the last work ended: LE_OK when the
+ * copy is in place, LE_ERR_NOT_READY when it was cancelled, LE_ERR_INVALID
+ * when the recording could not be read, LE_ERR_DEVICE when the copy could not
+ * be written. Whatever was written is removed unless it is LE_OK. */
+LE_EXPORT int32_t le_perf_loudness_poll(le_engine* engine, int32_t* done);
+
+/* Asks the worker to stop and returns at once; it stops within a block, or
+ * after the sync it is in. A no-op when it does not run. */
+LE_EXPORT int32_t le_perf_loudness_cancel(le_engine* engine);
 
 /* ---- effect-chain fingerprints (control thread; FX divergence detection) ---- *
  * An order-sensitive 64-bit hash of a lane's / monitor's PUBLISHED effect chain:
@@ -5021,6 +5174,22 @@ LE_EXPORT int32_t le_engine_hold_read(le_engine* engine, int32_t hold,
                                       int32_t offset, int32_t frames,
                                       float* out, uint32_t* stamp);
 
+/* Whether a held image is still what a session recorded at another rate brought
+ * (le_engine_import_begin_own), with nothing recorded over it since: returns its
+ * recorded frames, and its rate in `rate`, for le_engine_hold_read_recorded. 0
+ * for any other image, which the device's rate says all about.
+ * LE_ERR_NOT_READY and LE_ERR_NOT_FOUND as le_engine_hold_read. Control
+ * thread. */
+LE_EXPORT int32_t le_engine_hold_recorded(le_engine* engine, int32_t hold,
+                                          int32_t* rate);
+
+/* le_engine_hold_read of such an image as it was recorded, sample for sample:
+ * `offset` and `frames` count recorded frames. LE_ERR_NOT_FOUND for any other
+ * image. Control thread. */
+LE_EXPORT int32_t le_engine_hold_read_recorded(
+    le_engine* engine, int32_t hold, int32_t lane, int32_t heard,
+    int32_t offset, int32_t frames, float* out, uint32_t* stamp);
+
 /* Lets go of a hold. LE_ERR_INVALID for an id that is not held. */
 LE_EXPORT int32_t le_engine_hold_release(le_engine* engine, int32_t hold);
 
@@ -5057,6 +5226,73 @@ LE_EXPORT int32_t le_engine_export_track_lane_heard(le_engine* engine,
                                                     int32_t channel,
                                                     int32_t lane, float* out,
                                                     int32_t max_frames);
+
+/* Stages the image at `ordinal` (which becomes the pool slot index) of track
+ * `channel`'s lane `lane`, `frames` frames long, into an EMPTY track, and takes
+ * its memory. le_engine_import_write then hands it its audio, block by block, so
+ * a recording goes from its file into the loop without a copy of it in memory.
+ * With `heard` nonzero it begins the heard image (#1713) of the clean image
+ * begun last on the lane, which must be whole and as long.
+ *
+ * Lane 0 comes first. One image of a lane at a time, each whole before the next,
+ * from ordinal 0, where the lane starts over; then le_engine_finalize_history and le_engine_commit_session,
+ * which refuse a track with an image that is not whole. A lane >= the active
+ * count is activated. An import that is given up is ended by a Clear of the
+ * track.
+ * Returns LE_OK, LE_ERR_NOT_READY while a heard image of the track is in flight,
+ * or LE_ERR_INVALID as le_engine_import_layer. Control thread. */
+LE_EXPORT int32_t le_engine_import_begin(le_engine* engine, int32_t channel,
+                                         int32_t lane, int32_t ordinal,
+                                         int32_t heard, int32_t frames);
+
+/* le_engine_import_begin for an image that was recorded at another rate: `frames`
+ * frames at `rate` that stand for `len` frames of the device. It stays as it was
+ * recorded and is converted as it plays (SEG-288), so it takes the memory it
+ * took there, and a save gets it back unchanged (le_engine_hold_read_recorded).
+ * le_engine_finalize_history is given `len` for it. Every lane of an image has
+ * the same three, and lane 0's is whole before the next lane's begins.
+ * LE_ERR_INVALID also for an image at the device's rate and length, and
+ * LE_ERR_CAPACITY when the memory cannot be had. Control thread. */
+LE_EXPORT int32_t le_engine_import_begin_own(le_engine* engine, int32_t channel,
+                                             int32_t lane, int32_t ordinal,
+                                             int32_t heard, int32_t frames,
+                                             int32_t rate, int32_t len);
+
+/* The next `frames` frames of the image le_engine_import_begin staged last on
+ * the lane: mono, or interleaved stereo for its `heard` image. LE_ERR_INVALID
+ * for another image, for more than it still waits for, or once the track was
+ * cleared. Control thread. */
+LE_EXPORT int32_t le_engine_import_write(le_engine* engine, int32_t channel,
+                                         int32_t lane, int32_t ordinal,
+                                         int32_t heard, const float* pcm,
+                                         int32_t frames);
+
+/* Gives back the memory of every loop, before a session is opened in its place:
+ * the takes nothing can bring back and the buffers their steps left.
+ * LE_ERR_INVALID while a track holds a take or can restore one (also until a
+ * Clear has run), and LE_ERR_NOT_READY while the callback or a hold
+ * (le_engine_hold_image) may still read a buffer: ask again in a moment. Control
+ * thread. */
+LE_EXPORT int32_t le_engine_release_loops(le_engine* engine);
+
+/* The bytes a session opened now may take: what is free beside the reserve
+ * (SEG-300), and what le_engine_release_loops would give back. INT64_MAX when
+ * the free memory is not known, 0 for NULL. Gives back what no loop and no step
+ * uses on the way.
+ *
+ * With `loops` it is what the loops alone may take, without their steps: half of
+ * the reserve too. A take leaves all of it, so loops that were recorded on a
+ * device still fit there when something else takes up to that much more than it
+ * did then. Control thread. */
+LE_EXPORT int64_t le_engine_session_room(le_engine* engine, int32_t loops);
+
+/* The bytes one image of `frames` takes on one lane when it is imported, with
+ * `heard` those of its heard image: at the device's rate with `rate` 0
+ * (le_engine_import_begin), else as le_engine_import_begin_own has it. 0 for an
+ * invalid length. */
+LE_EXPORT int64_t le_engine_import_bytes(le_engine* engine, int32_t frames,
+                                         int32_t rate, int32_t len,
+                                         int32_t heard);
 
 /* Loads `frames` mono frames into track `channel`'s lane `lane` at image
  * `ordinal` (which becomes the pool slot index), staging a reconstruction into
@@ -5740,7 +5976,8 @@ typedef struct le_bounce_request {
  * one is recording or waiting to record the take that defines the loop),
  * LE_ERR_TOO_LONG (the file is longer than length_frames: it is never cut),
  * LE_ERR_TRACKS_CHANGED (`bars` beside another take), LE_ERR_EXTERNAL_CLOCK
- * (`bars` under an external clock) and LE_ERR_INVALID (another sample rate, or
+ * (`bars` under an external clock that is not synced, or that runs at another
+ * tempo than they give) and LE_ERR_INVALID (another sample rate, or
  * bars at a tempo outside 30..300 BPM). */
 LE_EXPORT int32_t le_engine_bounce(le_engine* engine,
                                    const le_bounce_request* request,
@@ -5821,14 +6058,14 @@ LE_EXPORT int32_t le_engine_set_instrument(le_engine* engine, int32_t slot,
 LE_EXPORT int32_t le_engine_set_instrument_param(le_engine* engine, int32_t slot,
                                                  int32_t param, float value);
 
-/* The voice pool: the highest voice limit. */
-#define LE_INST_MAX_VOICES 64
-
-/* Limits the sounding voices of all instruments together to `limit`
- * (1..LE_INST_MAX_VOICES): lowering it fades the excess, the overload
- * control. The default after configure is 32. Returns LE_OK, LE_ERR_INVALID
- * or LE_ERR_NOT_RUNNING. */
-LE_EXPORT int32_t le_engine_set_voice_limit(le_engine* engine, int32_t limit);
+/* Gives the notes of all instruments together, with the instruments' own
+ * effects, `ns_per_frame` nanoseconds of the audio thread's time for each frame
+ * (SEG-341). The engine measures what they take and keeps as many as fit: when
+ * one more does not, the oldest fades and the new one starts a few milliseconds
+ * later. One note always plays. 0, the default after configure, sets no limit:
+ * every note starts at once. Returns LE_OK, LE_ERR_INVALID (below 0) or
+ * LE_ERR_NOT_RUNNING. */
+LE_EXPORT int32_t le_engine_set_notes_room(le_engine* engine, int32_t ns_per_frame);
 
 /* Fades every voice of `slot` out (its definition was removed). Returns
  * LE_OK, LE_ERR_INVALID or LE_ERR_NOT_RUNNING. */
@@ -7221,7 +7458,8 @@ LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t 
  * all off the audio thread and from one thread at a time:
  * le_engine_begin_instrument_samples starts a new set (dropping a set begun
  * and not committed), le_engine_add_instrument_sample copies one zone into
- * it, and le_engine_commit_instrument_samples hands it to the audio thread,
+ * it, le_engine_share_instrument_sample adds one that plays the sample of an
+ * earlier zone of the set (`of`, counted from 0) and copies nothing, and le_engine_commit_instrument_samples hands it to the audio thread,
  * which takes it at the slot's next block (the voices of the set it played
  * fade). A committed set with no zones plays silence, as does a slot that
  * was never given one. The slot keeps its set until another is committed,
@@ -7248,12 +7486,19 @@ LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slo
                                                   const int32_t* markers,
                                                   int32_t marker_count,
                                                   const le_sampler_warp* warp);
+LE_EXPORT int32_t le_engine_share_instrument_sample(le_engine* engine, int32_t slot,
+                                                    int32_t chain, const float* zone, int32_t of,
+                                                    const int32_t* markers,
+                                                    int32_t marker_count,
+                                                    const le_sampler_warp* warp);
 LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot, int32_t chain);
 
 /* The samples `device` (LE_INST_DEVICE_IMPULSE or _DRUM_SAMPLER) plays on
  * slot `slot` or a chain of its rack, handed over as the sample player's are
  * (le_engine_begin_instrument_samples): begin, one add for each pad that has
  * a sample, commit. A pad given no sample is silent.
+ * le_engine_share_pad_sample gives a pad the sample pad `of` was given, and
+ * copies nothing.
  * `zone` holds the LE_PAD_SAMPLE_SETTINGS settings in le_pad_sample_setting
  * order; a pad given two samples plays the last. The Drum Sampler plays pad
  * 0 alone.
@@ -7272,6 +7517,9 @@ LE_EXPORT int32_t le_engine_add_pad_sample(le_engine* engine, int32_t device, in
                                            int32_t frames, int32_t channels,
                                            int32_t sample_rate, const int32_t* markers,
                                            int32_t marker_count);
+LE_EXPORT int32_t le_engine_share_pad_sample(le_engine* engine, int32_t device, int32_t slot,
+                                             int32_t chain, const double* zone, int32_t of,
+                                             const int32_t* markers, int32_t marker_count);
 LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device, int32_t slot,
                                                int32_t chain);
 
@@ -8531,12 +8779,27 @@ typedef struct le_inst_fx_sound {
  * the effects before. Reset by configure, as the slot's instrument is.
  * Allocates, so never from the audio thread; from one thread at a time.
  * Returns LE_OK, LE_ERR_INVALID (a bad slot, count, effect, sound or NaN
- * value: nothing changed), LE_ERR_CAPACITY (out of memory: nothing changed)
- * or LE_ERR_NOT_RUNNING before configure. */
+ * value: nothing changed), LE_ERR_CAPACITY (out of memory: the slot has none
+ * then) or LE_ERR_NOT_RUNNING before configure. */
 LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t slot,
                                                    const int32_t* effects, int32_t count,
                                                    const float* values,
                                                    const le_inst_fx_sound* sounds);
+
+/* Whether memory has room for `bytes` more of the instruments' sounds, with the
+ * old Undo steps that a sound takes the place of. None goes for the question. 0 for no engine and before configure. */
+LE_EXPORT int32_t le_engine_instrument_sound_fits(le_engine* engine, int64_t bytes);
+
+/* The bytes that a slot playing these effects takes (the arguments of
+ * le_engine_set_instrument_effects); 0 for none, and for arguments it refuses. */
+LE_EXPORT int64_t le_engine_instrument_effects_bytes(le_engine* engine, const int32_t* effects,
+                                                     int32_t count, const float* values,
+                                                     const le_inst_fx_sound* sounds);
+
+/* The bytes that one instance of `device` takes in a rack as it is handed over,
+ * without its samples and effects; 0 for none and for a code that is no device.
+ * Meld's Noise Loop buffers are not in it: they take memory on their first use. */
+LE_EXPORT int64_t le_engine_instrument_device_bytes(int32_t device);
 
 /* Sets every parameter of effect `index` of the slot's strip, which is an
  * `effect` (its parameter count of them), from the next block. Returns LE_OK,

@@ -306,12 +306,14 @@ class LibraryPreviewRefusals extends StatelessWidget {
         session.status != SessionStatus.failure || session.failedSessionId != id
         ? null
         : switch (session.error) {
-            SessionError.sampleRateMismatch => l10n.sessionErrorSampleRate,
             SessionError.unsupportedVersion =>
               l10n.sessionErrorUnsupportedVersion,
             SessionError.unconvertible => l10n.sessionErrorUnconvertible,
             SessionError.modeMismatch => l10n.sessionErrorModeMismatch,
             SessionError.audioDamaged => l10n.sessionErrorAudioDamaged,
+            SessionError.notEnoughMemory => l10n.sessionOpenFailed(
+              session.sessions.where((s) => s.id == id).firstOrNull?.name ?? '',
+            ),
             SessionError.corruptLayers => l10n.sessionLayersUnreadable(
               session.sessions.where((s) => s.id == id).firstOrNull?.name ?? '',
             ),
@@ -343,13 +345,11 @@ class LibraryPreviewRefusals extends StatelessWidget {
       LibraryListenRefusal.busy ||
       null => false,
     };
-    // A session this rig cannot take as it is (another rate, a newer
-    // Segno) or not yet (something else in flight) is a warning; one that
-    // did not load is red (#1562).
+    // A session this rig cannot take as it is (a newer Segno) or not yet
+    // (something else in flight) is a warning; one that did not load is red
+    // (#1562).
     final openFailed = switch (session.error) {
-      SessionError.sampleRateMismatch ||
-      SessionError.unsupportedVersion ||
-      SessionError.busy => false,
+      SessionError.unsupportedVersion || SessionError.busy => false,
       _ => true,
     };
     return Column(
@@ -734,25 +734,29 @@ Future<void> openWithConfirm(
 }) async {
   final session = context.read<SessionCubit>();
   final library = context.read<LibraryCubit>();
-  final l10n = context.l10n;
-  final interrupts = context.read<LooperBloc>().state.tracks.any(
-    (t) => t.isActive || t.pending || t.pendingLaunch != null,
-  );
-  if (interrupts) {
-    final confirmed = await showConfirmSheet(
-      context,
-      title: l10n.libraryOpenInterruptTitle(summary.name),
-      body: l10n.libraryOpenInterruptBody,
-      confirmLabel: l10n.libraryOpenConfirm,
-    );
-    if (!confirmed) {
-      if (copy != null) await session.discardCopy(copy.id);
-      return;
-    }
+  if (!await confirmOpenOver(context, summary.name)) {
+    if (copy != null) await session.discardCopy(copy.id);
+    return;
   }
   // An Open ends Listen (plan D10).
   library.stopListening();
   await (copy == null ? session.open(summary.id) : session.openCopy(copy));
+}
+
+/// Whether the session named [name] may open now: asks `Stop playback and open
+/// it?` when any track plays or captures, and is true when none does.
+Future<bool> confirmOpenOver(BuildContext context, String name) async {
+  final l10n = context.l10n;
+  final interrupts = context.read<LooperBloc>().state.tracks.any(
+    (t) => t.isActive || t.pending || t.pendingLaunch != null,
+  );
+  if (!interrupts) return true;
+  return await showConfirmSheet(
+    context,
+    title: l10n.libraryOpenInterruptTitle(name),
+    body: l10n.libraryOpenInterruptBody,
+    confirmLabel: l10n.libraryOpenConfirm,
+  );
 }
 
 /// `Listen` (160 x 64) for the selected session, `Stop` while its preview

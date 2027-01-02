@@ -1,5 +1,6 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/focus_ring.dart';
 import 'package:segno/theme/theme.dart';
 
 /// One choice in a [LoopSelect] or [LoopMenu].
@@ -118,7 +119,7 @@ class _LoopMenuState<T> extends State<LoopMenu<T>> {
 
 /// One row of a [LoopMenu]: [item]'s label, filled and checked when it is
 /// the current choice.
-class _LoopMenuRow<T> extends StatelessWidget {
+class _LoopMenuRow<T> extends StatefulWidget {
   const new({
     required this.item,
     required this.selected,
@@ -133,55 +134,80 @@ class _LoopMenuRow<T> extends StatelessWidget {
   final ValueChanged<T> onSelected;
 
   @override
+  State<_LoopMenuRow<T>> createState() => _LoopMenuRowState<T>();
+}
+
+class _LoopMenuRowState<T> extends State<_LoopMenuRow<T>> {
+  final _focus = FocusNode(debugLabel: 'LoopMenuRow');
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final surface = context.surface;
+    final item = widget.item;
+    final selected = widget.selected;
     return Semantics(
       inMutuallyExclusiveGroup: true,
       checked: selected,
-      child: MenuItemButton(
-        key: item.key,
-        autofocus: selected,
-        onPressed: item.enabled ? () => onSelected(item.value) : null,
-        style: ButtonStyle(
-          fixedSize: const WidgetStatePropertyAll(Size.fromHeight(64)),
-          padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 20),
+      child: FocusRing(
+        radius: 6,
+        gap: FocusRing.inside,
+        focusNode: _focus,
+        child: MenuItemButton(
+          key: item.key,
+          focusNode: _focus,
+          autofocus: selected,
+          onPressed: item.enabled ? () => widget.onSelected(item.value) : null,
+          style: ButtonStyle(
+            fixedSize: const WidgetStatePropertyAll(Size.fromHeight(64)),
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 20),
+            ),
+            backgroundColor: WidgetStatePropertyAll(
+              selected ? surface.accentSurface : Colors.transparent,
+            ),
+            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+            foregroundColor: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.disabled)
+                  ? surface.textPrimary.withValues(
+                      alpha: surface.disabledOpacity,
+                    )
+                  : surface.textPrimary,
+            ),
+            side: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.hovered)
+                  ? BorderSide(color: surface.encoderFocus, width: 2)
+                  : BorderSide.none,
+            ),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+            ),
           ),
-          backgroundColor: WidgetStatePropertyAll(
-            selected ? surface.accentSurface : Colors.transparent,
-          ),
-          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-          foregroundColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.disabled)
-                ? surface.textPrimary.withValues(alpha: surface.disabledOpacity)
-                : surface.textPrimary,
-          ),
-          side: WidgetStateProperty.resolveWith(
-            (states) =>
-                states.contains(WidgetState.focused) ||
-                    states.contains(WidgetState.hovered)
-                ? BorderSide(color: surface.encoderFocus, width: 2)
-                : BorderSide.none,
-          ),
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-          ),
-        ),
-        trailingIcon: selected
-            ? Padding(
-                padding: const EdgeInsets.only(left: 24),
-                child: Icon(LucideIcons.check, size: 24, color: surface.accent),
-              )
-            : null,
-        child: AppText(
-          item.label,
-          // The face is named rather than inherited, so the menu reads the
-          // same over the stage, whose theme sets the legend face, as over
-          // every page (#1524).
-          style: const TextStyle(
-            fontFamily: SurfaceTheme.displayFont,
-            fontSize: 24,
-            height: 1,
+          trailingIcon: selected
+              ? Padding(
+                  padding: const EdgeInsets.only(left: 24),
+                  child: Icon(
+                    LucideIcons.check,
+                    size: 24,
+                    color: surface.accent,
+                  ),
+                )
+              : null,
+          child: AppText(
+            item.label,
+            // The face is named rather than inherited, so the menu reads the
+            // same over the stage, whose theme sets the legend face, as over
+            // every page (#1524).
+            style: const TextStyle(
+              fontFamily: SurfaceTheme.displayFont,
+              fontSize: 24,
+              height: 1,
+            ),
           ),
         ),
       ),
@@ -259,60 +285,58 @@ class _LoopSelectState<T> extends State<LoopSelect<T>> {
           excludeSemantics: true,
           child: Opacity(
             opacity: widget.enabled ? 1 : surface.disabledOpacity,
-            child: ListenableBuilder(
-              listenable: _focus,
-              builder: (context, child) => Material(
-                color: surface.card,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: _focus.hasFocus
-                      ? BorderSide(color: surface.encoderFocus, width: 2)
-                      : BorderSide(
-                          color: open ? surface.accent : surface.borderSubtle,
-                        ),
+            child: Material(
+              color: surface.card,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(
+                  color: open ? surface.accent : surface.borderSubtle,
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: child,
               ),
+              clipBehavior: Clip.antiAlias,
               child: InkWell(
                 focusNode: _focus,
                 canRequestFocus: widget.enabled,
                 onTap: widget.enabled
                     ? () => open ? controller.close() : controller.open()
                     : null,
-                child: SizedBox(
-                  width: widget.width,
-                  height: widget.height,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          // A translation longer than the box scales down
-                          // rather than overflowing.
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: AppText(
-                              label,
-                              style: TextStyle(
-                                fontFamily: SurfaceTheme.displayFont,
-                                color: surface.textPrimary,
-                                fontSize: 24,
-                                height: 1,
+                child: FocusRing(
+                  radius: 8,
+                  gap: FocusRing.inside,
+                  child: SizedBox(
+                    width: widget.width,
+                    height: widget.height,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            // A translation longer than the box scales down
+                            // rather than overflowing.
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: AppText(
+                                label,
+                                style: TextStyle(
+                                  fontFamily: SurfaceTheme.displayFont,
+                                  color: surface.textPrimary,
+                                  fontSize: 24,
+                                  height: 1,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Icon(
-                          open
-                              ? LucideIcons.chevronUp
-                              : LucideIcons.chevronDown,
-                          size: 28,
-                          color: surface.textSecondary,
-                        ),
-                      ],
+                          const SizedBox(width: 12),
+                          Icon(
+                            open
+                                ? LucideIcons.chevronUp
+                                : LucideIcons.chevronDown,
+                            size: 28,
+                            color: surface.textSecondary,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

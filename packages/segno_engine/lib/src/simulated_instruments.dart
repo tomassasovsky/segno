@@ -13,12 +13,11 @@ import 'package:segno_engine/src/synth_catalogue.dart';
 /// origin (a note-on for an origin still held on the slot replaces it, a
 /// sustained voice rings on) and chords through [instrumentChordOn], release
 /// by origin across every slot, sustain contributors (drums and the drum
-/// sampler ignore them), the GM notes a kit plays, the voice limit with
-/// stealing, and the synth
-/// epoch. A parity test runs one script through this model and the engine.
-/// It renders nothing, so a released voice stops counting at once instead
-/// of after its release time, and it routes no MIDI: attached captures are
-/// only recorded.
+/// sampler ignore them), the GM notes a kit plays, stealing at the synth's 32
+/// voices and at each device's, and the synth epoch. A parity test runs one
+/// script through this model and the engine. It renders nothing, so a
+/// released voice stops counting at once instead of after its release time,
+/// and it routes no MIDI: attached captures are only recorded.
 mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   /// The catalogue [synthCatalogue] returns. Defaults to a copy of the
   /// engine's table, pinned against the native one by a native-library test.
@@ -50,7 +49,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   final List<List<int>> _sustain = List.generate(kMaxInstruments, (_) => []);
   List<InstrumentRoute> _routes = const [];
   final Map<int, MidiCaptureHandle> _attached = {};
-  int _voiceLimit = 32;
+  int _notesRoom = 0;
   int _stolen = 0;
   int _eventsRefused = 0;
   int _sustainRefused = 0;
@@ -79,6 +78,10 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   Map<int, MidiCaptureHandle> get simulatedAttached =>
       Map.unmodifiable(_attached);
 
+  /// The time the notes were given, in nanoseconds a frame: 0 for no limit. The
+  /// simulation measures no time, so it holds no note to it.
+  int get simulatedNotesRoom => _notesRoom;
+
   /// What the snapshot reports for the instruments.
   InstrumentsSnapshot get simulatedInstrumentsSnapshot => InstrumentsSnapshot(
     patches: List.unmodifiable(_patch),
@@ -88,7 +91,6 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     ],
     peaks: List.filled(kMaxInstruments, 0),
     monitorPeaks: List.filled(kMaxInstruments, 0),
-    voiceLimit: _voiceLimit,
     voicesStolen: _stolen,
     synthEpoch: _epoch,
     eventsRefused: _eventsRefused,
@@ -118,7 +120,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     }
     _voices.clear();
     _routes = const [];
-    _voiceLimit = 32;
+    _notesRoom = 0;
     _stolen = 0;
     _eventsRefused = 0;
     _sustainRefused = 0;
@@ -283,6 +285,21 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     return EngineResult.ok;
   }
 
+  /// Nothing is ever too large here.
+  @override
+  bool instrumentSoundFits(int bytes) => true;
+
+  @override
+  int instrumentEffectsBytes(List<InstrumentEffectValues> effects) =>
+      effects.fold(0, (sum, e) => sum + (e.sound?.samples.lengthInBytes ?? 0));
+
+  @override
+  int instrumentRackBytes(List<InstrumentRackChain> chains) => chains.fold(
+    0,
+    (sum, chain) =>
+        sum + instrumentEffectsBytes(chain.effects) + chain.sampleBytes,
+  );
+
   @override
   EngineResult setInstrumentEffectParams({
     required int slot,
@@ -403,14 +420,11 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   }
 
   @override
-  EngineResult setVoiceLimit(int limit) {
-    instrumentCalls.add('setVoiceLimit');
-    if (limit < 1 || limit > kMaxVoiceLimit) return EngineResult.invalid;
+  EngineResult setNotesRoom(int nsPerFrame) {
+    instrumentCalls.add('setNotesRoom');
+    if (nsPerFrame < 0) return EngineResult.invalid;
     if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
-    _voiceLimit = limit;
-    while (_voices.length > limit) {
-      _voices.removeAt(_stealIndex(-1));
-    }
+    _notesRoom = nsPerFrame;
     return EngineResult.ok;
   }
 
@@ -470,8 +484,9 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
 
   /// The engine's note start: a kit plays only its GM notes; with
   /// [restrike] the origin's held voices on [slot] (whatever their note)
-  /// give way, while a voice held on only by sustain rings on; at the limit
-  /// a voice is stolen.
+  /// give way, while a voice held on only by sustain rings on. The patches
+  /// have [_poolVoices] together and each slot's device as many of its own:
+  /// when they all sound, the note takes one of them.
   void _start(
     int slot,
     int origin,
@@ -486,8 +501,10 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
         (v) => v.slot == slot && v.origin == origin && !v.sustained,
       );
     }
-    if (_voices.length >= _voiceLimit) {
-      _voices.removeAt(_stealIndex(slot));
+    bool shares(SimulatedVoice v) =>
+        _device[slot] == null ? _device[v.slot] == null : v.slot == slot;
+    if (_voices.where(shares).length >= _poolVoices) {
+      _voices.removeAt(_stealIndex(slot, shares));
       _stolen++;
     }
     _voices.add(
@@ -499,6 +516,9 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
       ),
     );
   }
+
+  /// The voices of the engine's synth, and of each device.
+  static const int _poolVoices = 32;
 
   /// The notes a kit plays (GM kick, snare, clap and closed hat).
   static const Set<int> _drumNotes = {35, 36, 38, 39, 40, 42, 44};
@@ -592,12 +612,13 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     _sustain[slot].clear();
   }
 
-  /// The voice a new note on [slot] takes when the pool is full: the oldest
-  /// sustained voice of [slot], then of any slot, then the oldest held voice
-  /// of [slot], then of any slot (the engine's order, minus the releasing
-  /// voices this model does not keep).
-  int _stealIndex(int slot) {
-    int find(bool Function(SimulatedVoice v) test) => _voices.indexWhere(test);
+  /// The voice a new note on [slot] takes when those it [shares] all sound:
+  /// the oldest sustained voice of [slot], then of any slot, then the oldest
+  /// held voice of [slot], then of any slot (the engine's order, minus the
+  /// releasing voices this model does not keep).
+  int _stealIndex(int slot, bool Function(SimulatedVoice v) shares) {
+    int find(bool Function(SimulatedVoice v) test) =>
+        _voices.indexWhere((v) => shares(v) && test(v));
     for (final i in [
       find((v) => v.sustained && v.slot == slot),
       find((v) => v.sustained),
@@ -605,7 +626,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     ]) {
       if (i >= 0) return i;
     }
-    return 0;
+    return _voices.indexWhere(shares);
   }
 }
 

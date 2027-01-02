@@ -237,17 +237,32 @@ float WAV the length of the take:
 | `stems/dry/track<c>-lane<l>.wav` | The lane's loop as it played, at unity: its own layers and images, with the overdub passes placed where they were heard (#1808), the Stop and Play fades, Reverse, Speed and Transpose. No volume, mute or effects. Silent wherever the track did not mix the lane (past its logged lane count). |
 | `stems/wet/track<c>-lane<l>.wav` | The same lane after its volume, its effect chain (or its heard image, #1713), its mute, the track's solo, gain and fade, and Cut: what the lane sent to the output, before its pan, folded to mono `(L + R) / 2`. |
 | `stems/wet/master.wav` | Every lane's routed contribution (after its pan and output routing) summed, then the captured destination's output chain, and under Follow output its level and mute. Not written for a take armed before capture destinations (see below). |
-| `stems/stems.json` | The index of the lane stems this render published. |
+| `stems/heard/track<c>.wav` | For a track whose Track stage (`trackChains`) held an effect at any time of the take (SEG-362): the track as it was heard, **stereo**. Its lanes at their pans, through the Track stage chain, with the track's gain, fade, mute and solo. An input the player heard through that chain (events.log 337) is not in it: it is in the input's own recording. A take too long for a stereo file has none. No output routing, All tracks chain or output chain. |
+| `stems/stems.json` | The index of the stems the take has. |
 
 ```jsonc
 { "version": 1, "lanes": [
   { "channel": 0, "lane": 0, "dry": "stems/dry/track0-lane0.wav", "wet": "stems/wet/track0-lane0.wav" },
   { "channel": 0, "lane": 1, "dry": "stems/dry/track0-lane1.wav" }
-] }
+], "tracks": [
+  { "channel": 0, "heard": "stems/heard/track0.wav" }
+], "renderer": 1 }
 ```
 
-Each entry names a lane and the stems of it that rendered; a stem that
-failed is left out, and so is a lane with neither. A take with no looper
+Each entry names a lane and the stems of it that are there; one that is
+missing is left out, and so is a lane with neither. `tracks` lists the heard
+stems, and is there with none in it too: an index without `tracks` is from a
+render before SEG-362, whose tracks may lack one. When a stem is missing the
+index also has `"partial": true`; a render before SEG-295 did not say so. A
+companion is lent the stems only from an index without it. With
+`"final": true` beside it, the take does not hold what the missing stems are
+made of (a layer lost in a crash), and no render can bring them. Without it,
+the render could not write them or the master, as on a full drive, and the DAW
+project and the DAW package render the take again first (SEG-327): that render
+writes what is missing and leaves the other stems. `renderer` is the number of
+the render that made the stems (`LE_PR_RENDERER` in `perf_render.c`, raised
+with any change to their sound); an index without it, or with another number,
+has every stem written again by the next render. A take with no looper
 track gets an index with no lanes, so a take with no index at all is one
 that was never rendered this way (it failed, or predates #1824): the DAW
 project and the DAW package render its stems before they write its set, and
@@ -255,7 +270,12 @@ never replace its `project.als` with one that has no stems. A reader lists the l
 stems from the index and never from the file names. A render writes the
 index once it has sealed its stems, under `stems/stems.json.part` and
 renamed into place, so an index on disk always describes one whole render.
-A render cancelled part way leaves the previous render's stems and index.
+A render cancelled part way leaves the previous render's stems and index. So
+does one that fails: a stem it could not write stays as an earlier render
+left it, when that is a whole one of the take's rate and length, and the index
+names it. The index is still `partial`, under the earlier `renderer`, when that
+render was another one. A master is written only with every track that the take
+still holds, and an index that cannot be written leaves the earlier one.
 
 The lanes a track renders run up to the last lane that holds material: a
 take in either snapshot (`pcmRef`) or a lane of a layer. A lane that neither
@@ -267,8 +287,33 @@ index cannot be written, the render reports every track failed. The lanes
 share the track's transport, so every lane is rebuilt from the same facts
 with its own images: lane `l` of each layer and snapshot. A lane a snapshot
 does not list while lane 0 has a take held nothing, and reads as silence
-there. The Track stage chain the lanes sum
-into (`trackChains`) is not replayed; its commands are manifest-only.
+there. The Track stage chain the lanes sum into (`trackChains`) is in the
+heard stem alone: a DAW set has it as devices on the track's group, over the
+lane stems.
+
+## Picture (`picture.bin`, SEG-295)
+
+`PerformanceRepository.takePicture` keeps the main output's peaks in the
+bundle: 512 bytes, one a column over the whole take, each 0 to 255. The file
+is there only once someone asked for the picture. It is in no export, and it
+can be deleted: the next ask makes it again. A take with a listening copy
+keeps the picture of that copy in `listening/`.
+
+## Listening copy (`listening/`, SEG-350)
+
+What is heard, exported and shared as the recording: the main output at
+-12 LUFS (ITU-R BS.1770, gated) with no true peak over -1 dBTP. One 24-bit PCM
+WAV for each main part, with that part's name, channels, rate and frames. The
+parts themselves stay as they were played, and are what the DAW package, the
+Live Set and the stems use.
+
+The sidecar does not mention the copy: a take has one when `listening/` holds a
+regular file for each of its main parts. The engine
+(`le_perf_loudness_begin`) writes the files into `listening.part/` and renames
+that folder once all of them are complete and on the disk, so `listening/` is
+never half written, and `listening.part/` is never to be read. Both can be
+deleted: the app makes a missing copy again while nothing is recorded, the
+newest take first.
 
 ## `armSnapshot`
 
@@ -434,9 +479,9 @@ reads it; absent reads as 0, the placement every capture before #854 used.
 | `effects` | The lane's effect chain, in order, **only on an arm-time snapshot** ("chain at t=0"). Each entry is a `TrackEffect.toJson()` map verbatim: `{type, params}` for a built-in effect (`type` = the native `le_fx_type` code, `params` = up to 4 normalized `0..1` values), or `{type: 8, plugin: {...}, paramValues?, state?, name?}` for a hosted VST3/CLAP plugin (`PluginRef` identity — `daw_export`'s `fx-chains.txt`, part 10, reads this for third-party plugin identity + passthrough notes). Any entry may also carry `"enabled": false` (its own bypass; absent = audible) and `"slotId"` (its stable per-slot identity, the same id pedal bindings address). Absent (not an empty array) when there is nothing to report. |
 
 A `disarmSnapshot` lane entry never carries `effects` **or `chainEnabled`** —
-chain changes made during the performance are already in `events.log` (D-LOG),
-not re-snapshotted; re-deriving "the chain at disarm" from the log plus the arm
-snapshot is a downstream reader's job if it ever needs it.
+chain changes made during the performance are already in `events.log` (D-LOG).
+The log has the kinds, settings and switches, but not which pedal each entry is:
+`disarmSnapshot.chains` says that (below).
 
 This matters for the reconciliation rule below: a reader that prefers the
 disarm entry (correct for **PCM**) must still read `effects` and `chainEnabled`
@@ -463,6 +508,7 @@ need a second capture:
 | Field | Notes |
 |---|---|
 | `tempoBpm` | The engine tempo at disarm, verbatim (`0` = unset; absent = pre-field bundle). The **authoritative** tempo for DAW exports (`daw_export` prefers it over `armSnapshot.tempoBpm`, and over any caller-supplied live tempo): D6's tempo lock has engaged by disarm in every case where the take has a grid at all, whereas the arm-time read can predate a tempo dialed in — or derived by the first loop — during the take. The arm-time copy exists for crash salvage, which never gets this pass. |
+| `chains` | The pedals of the tracks as the take ended (SEG-349), so that a reader can name and draw those of a track that was recorded in the take. A list of `{ "channel": 0, "lane": 1, "input": 2, "effects": [ /* see FX entries */ ] }`; no `lane` = the track's own chain. `input` is what the sound in the lane was recorded from, absent when it holds none or that is not known. A lane with neither is left out, and so is the field when nothing is in it. Which switches and settings the take heard is in the log, not here. |
 
 ## Reconciling `armSnapshot` and `disarmSnapshot` for `loops/`
 
@@ -525,8 +571,8 @@ After an app crash on a volume that stayed mounted nothing written is lost.
 **How one is written.** A checkpoint thread, started and stopped with the
 take, never makes the drain wait on the device. After each cycle's flush the
 drain publishes its progress (each stream's open part, how many parts are
-sealed, how many layer files are written, `events.log`'s length, the frames
-every stream holds). Every interval the thread copies that, syncs (fdatasync) every
+sealed, how many layer files are written, `events.log`'s length and how many
+entries a full log ring lost, the frames every stream holds). Every interval the thread copies that, syncs (fdatasync) every
 file it names, syncs the take directory, then rewrites one slot file in
 place: truncate, write, fsync. The slots alternate, and a slot whose write
 fails is written again next time, so the other slot always stands. Neither
@@ -540,7 +586,7 @@ the audio device changing. A failed sync or slot write is counted in
 
 ```jsonc
 {
-  "version": 1,
+  "version": 2,
   "sequence": 12,
   "take_id": "000102030405060708090a0b0c0d0e0f",
   "boot_id": "b5c4b7e5-6f0f-4f69-9d7f-6a9a3a8d2c11",
@@ -554,7 +600,9 @@ the audio device changing. A failed sync or slot write is counted in
       {"index": 1, "file": "master-001.wav", "frames": 2000, "bytes": 16084, "overs": 0}]}
   ],
   "events_bytes": 40,
-  "layers": ["layer-1-4800-4.pcm"],
+  "log_overruns": 0,
+  "layers": [
+    {"channel": 1, "slot": 4, "generation": 2, "frame": 4800, "frame_count": 96000, "lane_count": 1, "kind": 0, "restore_id": 0, "filename": "layer-1-4800-4.pcm"}],
   "written_at_ms": 1791244800000,
   "checksum": "…"
 }
@@ -565,7 +613,15 @@ the audio device changing. A failed sync or slot write is counted in
 parses) with the higher `sequence`; a torn slot fails its checksum and the
 other one stands. A sealed part carries its `sha256`; the open part does not.
 `frames` per part is what the device is known to hold; `boot_id` is the boot
-the slot was written in (empty where the platform has none).
+the slot was written in (empty where the platform has none). `layers` has the
+same entries as `performance.json`, but only for files already synced: nothing
+syncs `performance.json` while a take runs, so after a power cut it can be older
+than the slot, or gone. A take can list 2,048 layers, about 430 KB.
+
+Version 2 (SEG-327) gives the layers' entries and `log_overruns`; version 1 had
+only the layers' file names. A slot of another version is not read, so a take
+cut under a build that wrote version 1 is recovered as one with no valid slot
+(below): from its files and its `performance.json`, with nothing deleted.
 
 **The mirror.** A take on a removable volume names an Internal `mirror_dir`:
 each checkpoint goes to the same slot there, from the same bytes, after the
@@ -574,7 +630,9 @@ written second), and the live `performance.json` is kept there too, so the
 stick's take directory receives no per-cycle file.
 
 **What recovery trusts.** The files as written (every whole frame present in
-every stream) only when the slot's `boot_id` is the current boot, the volume
+every stream) only when `performance.json` reads (without it nothing says which
+layers and lost log entries belong to what came after the slot), the slot's
+`boot_id` is the current boot, the volume
 stayed mounted for the whole take (Internal, or the same
 `volume_generation`), and recovery is not reading the mirror alone.
 Otherwise only the checkpoint's counts: after a power cut or a pulled stick,
@@ -587,8 +645,8 @@ recovered. Audio after it may be unavailable."
 Finalize brings a take's parts to one sealed, consistent state before it
 writes `finalized: true`, on a background isolate:
 
-- **How much counts.** At a Stop (the drain has just stopped, in this boot)
-  every whole frame the files hold. At recovery after a crash, the same only
+- **How much counts.** At a Stop (the drain has just stopped, in this boot,
+  and `performance.json` reads) every whole frame the files hold. At recovery after a crash, the same only
   when the trust rule above holds for a take on Internal (the newest slot's
   `boot_id` is this boot and its `volume_generation` is -1); otherwise only
   the checkpoint's per-stream frames. A take on a USB drive counts only
@@ -613,18 +671,18 @@ writes `finalized: true`, on a background isolate:
 - **The manifest.** `parts` lists the kept parts, `overs` their total, and
   `capture_frames` the frames every stream holds, so a render or an export
   never lays out more than the audio (#727). When only the checkpoint was
-  trusted, `events.log` is cut back to `events_bytes`, and a `layers` entry
-  whose file the checkpoint does not list is removed and counted in
-  `layers_dropped`.
+  trusted, `events.log` is cut back to `events_bytes`, and `layers` and
+  `log_overruns` are the checkpoint's. An entry that only `performance.json`
+  lists is counted in `layers_dropped`.
 - **A short part ends its stream.** A part still open, or sealed with frames
   that never reached it, is where its stream stops; a later part of that
   stream is not joined on (it would play early) and is left untouched.
 - **A lost sidecar.** A take with checkpoint slots but no readable
   `performance.json` is still found and recovered: the fields come from the
-  checkpoint (`sample_rate`, the streams as `channel_layout`, `take_id`),
-  `overrun_count`, `zero_filled_frames`, `overrun_gaps` and `layers` are
-  empty, and the checkpoint's layer files are counted in `layers_dropped`
-  (their details were in the sidecar). A hidden directory (a delete or a
+  checkpoint (`sample_rate`, the streams as `channel_layout`, `take_id`,
+  `layers`, `log_overruns`), the take ends at the checkpoint even in the same
+  boot, and `overrun_count`, `zero_filled_frames` and
+  `overrun_gaps` are empty. A hidden directory (a delete or a
   discard in progress, which renames the take to `.<slug>.deleting` first)
   is never found as a take.
 - **Left as it is** (unfinalized, every file kept, reported as not

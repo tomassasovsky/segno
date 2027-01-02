@@ -1,3 +1,5 @@
+apksigner
+appbundle
 blazingly
 changelog's
 codegen
@@ -9,6 +11,10 @@ firestore
 formz
 gcloud
 genhtml
+genkeypair
+keyalg
+keysize
+keytool
 lcov
 livestream
 minimalistic
@@ -35,3 +41,4 @@ xctemplate
 xcodeproj
 xcodeb
 xcode
+zxing

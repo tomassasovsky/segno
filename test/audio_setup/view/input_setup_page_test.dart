@@ -191,6 +191,11 @@ void main() {
       AppLocalizations.delegate.load(const Locale('en'));
 
   group('the list', () {
+    testWidgets('the knob reaches and marks everything', (tester) async {
+      await pump(tester);
+      expectKnobReachesEveryTap(tester);
+    });
+
     testWidgets('has one row per input, under the device and its count', (
       tester,
     ) async {

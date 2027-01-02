@@ -99,7 +99,8 @@ void main() {
       engine.setInstrumentParam(slot: 0, param: 2, value: 0),
       EngineResult.ok,
     );
-    expect(engine.setVoiceLimit(16), EngineResult.ok);
+    expect(engine.setNotesRoom(-1), EngineResult.invalid);
+    expect(engine.setNotesRoom(1250), EngineResult.ok);
     expect(
       engine.instrumentNoteOn(slot: 0, origin: 1, note: 60, velocity: 100),
       EngineResult.ok,
@@ -108,7 +109,6 @@ void main() {
     var instruments = engine.snapshot().instruments;
     expect(instruments.patches[0], pad);
     expect(instruments.voices[0], 1);
-    expect(instruments.voiceLimit, 16);
     expect(instruments.peaks[0], greaterThan(0));
     expect(engine.instrumentRelease(1), EngineResult.ok);
     // Release 0 is the shortest release (0.08 s): well within 0.5 s.
@@ -257,6 +257,71 @@ void main() {
     );
   });
 
+  test('tells whether a sound fits, and what effects take', () {
+    final engine = configured();
+    InstrumentEffectValues reverb({InstrumentEffectSound? sound}) =>
+        InstrumentEffectValues(
+          InstrumentEffect.hybridReverb,
+          engine.instrumentEffectDefaults(InstrumentEffect.hybridReverb),
+          sound: sound,
+        );
+    final dry = engine.instrumentEffectsBytes([reverb()]);
+    final wet = engine.instrumentEffectsBytes([
+      reverb(
+        sound: InstrumentEffectSound(
+          samples: Float32List(96000)..[0] = 1,
+          channels: 2,
+          sampleRate: 48000,
+        ),
+      ),
+    ]);
+    expect(dry, greaterThan(0));
+    expect(wet, greaterThan(dry));
+    expect(engine.instrumentEffectsBytes(const []), 0);
+    expect(
+      engine.instrumentEffectsBytes(const [
+        InstrumentEffectValues(InstrumentEffect.mixer, [1]),
+      ]),
+      0,
+    );
+    // A rack is its chains' instruments, effects and samples; the zones of one
+    // chain that play one file hold it once.
+    InstrumentRackChain sampler(List<InstrumentSampleZone> zones) =>
+        InstrumentRackChain(
+          device: InstrumentDevice.sampler,
+          effects: [reverb()],
+          zones: zones,
+        );
+    final file = Int16List(4800);
+    final zone = InstrumentSampleZone(
+      settings: List.filled(kSamplerZoneSettings, 0),
+      int16: file,
+      channels: 1,
+      sampleRate: 48000,
+    );
+    final bare = engine.instrumentRackBytes([sampler(const [])]);
+    expect(bare, greaterThan(dry));
+    expect(
+      engine.instrumentRackBytes([
+        sampler([zone, zone]),
+        const InstrumentRackChain.returning(),
+      ]),
+      bare + file.lengthInBytes,
+    );
+    expect(engine.instrumentRackBytes(const []), 0);
+    // What an instrument only fills on first use is not in it, so a rack of
+    // many is not refused while there is room.
+    final melds = List.filled(
+      32,
+      const InstrumentRackChain(device: InstrumentDevice.meld),
+    );
+    expect(engine.instrumentRackBytes(melds), lessThan(100 << 20));
+    expect(engine.instrumentSoundFits(1), isTrue);
+    final idle = PumpedNativeEngine();
+    addTearDown(idle.dispose);
+    expect(idle.instrumentSoundFits(1), isFalse);
+  });
+
   test('every device gives one default per parameter, and takes '
       'them back', () {
     final engine = configured();
@@ -363,6 +428,107 @@ void main() {
       engine.pump();
     }
     expect(engine.snapshot().instruments.peaks[0], 0);
+  });
+
+  group('samples that are handed over more than once (SEG-333)', () {
+    const frames = 24000;
+    final silent = Float32List(frames);
+    final loud = Float32List.fromList([
+      for (var i = 0; i < frames; i++)
+        0.5 * math.sin(2 * math.pi * 220 * i / 48000),
+    ]);
+
+    /// Whether each of [notes] sounds, on an engine of its own that [handOver]
+    /// gives the samples.
+    List<bool> sounds(
+      InstrumentDevice device,
+      List<int> notes,
+      EngineResult Function(PumpedNativeEngine engine) handOver,
+    ) => [
+      for (final note in notes)
+        () {
+          final engine = configured();
+          expect(handOver(engine), EngineResult.ok);
+          expect(
+            engine.setInstrumentDevice(
+              slot: 0,
+              device: device,
+              values: engine.instrumentDeviceDefaults(device),
+            ),
+            EngineResult.ok,
+          );
+          engine
+            ..instrumentNoteOn(slot: 0, origin: 1, note: note, velocity: 100)
+            ..pump(frames: 256);
+          return engine.snapshot().instruments.peaks[0] > 0;
+        }(),
+    ];
+
+    test('sound in every zone that plays them', () {
+      InstrumentSampleZone zone(
+        int key,
+        Float32List sample, {
+        InstrumentSampleWarp? warp,
+      }) => InstrumentSampleZone(
+        settings: sampleZoneSettings(frames, key: key),
+        float32: sample,
+        channels: 1,
+        sampleRate: 48000,
+        markers: [key, frames],
+        warp: warp,
+      );
+      final played = sounds(
+        InstrumentDevice.sampler,
+        [60, 61, 62, 63, 64],
+        (engine) => engine.setInstrumentSamples(
+          slot: 0,
+          zones: [
+            zone(60, silent),
+            zone(61, loud),
+            zone(62, silent),
+            zone(
+              63,
+              loud,
+              warp: const InstrumentSampleWarp(
+                mode: SampleWarpMode.rePitch,
+                frames: [0, 1000],
+                beats: [0, 0.25],
+              ),
+            ),
+          ],
+        ),
+      );
+      expect(played, [false, true, false, true, false]);
+    });
+
+    test('sound on every pad that plays them, also once the pad that had them '
+        'first plays another', () {
+      PadSample pad(int pad, Float32List sample) => PadSample(
+        pad: pad,
+        start: 0,
+        end: frames.toDouble(),
+        float32: sample,
+        channels: 1,
+        sampleRate: 48000,
+      );
+      // The pads are on the white keys from 60.
+      final played = sounds(
+        InstrumentDevice.impulse,
+        [60, 62, 64, 65],
+        (engine) => engine.setPadSamples(
+          slot: 0,
+          device: InstrumentDevice.impulse,
+          samples: [
+            pad(0, loud),
+            pad(1, loud),
+            pad(0, silent),
+            pad(2, loud),
+            pad(3, silent),
+          ],
+        ),
+      );
+      expect(played, [false, true, true, false]);
+    });
   });
 
   test('the drum sampler plays the pad samples it is handed', () {
@@ -638,10 +804,12 @@ void main() {
 
 /// A zone over every key and velocity, rooted at middle C, playing the whole
 /// of [frames] frames.
-List<double> sampleZoneSettings(int frames) {
+List<double> sampleZoneSettings(int frames, {int? key}) {
   final s = List<double>.filled(kSamplerZoneSettings, 0);
-  s[1] = 127; // key max
-  s[3] = 127; // key fade max
+  s[0] = key?.toDouble() ?? 0; // key min
+  s[1] = key?.toDouble() ?? 127; // key max
+  s[2] = s[0]; // key fade min
+  s[3] = s[1]; // key fade max
   s[4] = 1; // velocity min
   s[5] = 127; // velocity max
   s[6] = 1; // velocity fade min

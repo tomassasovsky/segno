@@ -660,6 +660,99 @@ void main() {
       expect(engine.perfArmed, isFalse);
     });
 
+    test('keeps the pedals as they are when the take ends', () async {
+      final [arm, end, own] = [
+        for (final type in [
+          TrackEffectType.drive,
+          TrackEffectType.delay,
+          TrackEffectType.reverb,
+        ])
+          EffectSnapshot(BuiltInEffect(type: type).toJson()),
+      ];
+      var chains = PerformanceChains(
+        laneChains: [
+          PerformanceLaneChain(channel: 0, lane: 0, effects: [arm]),
+        ],
+      );
+      expect(await repo.arm(chains: () => chains), EngineResult.ok);
+      final dir = repo.armedDirectory!;
+      writeNativeSidecar(dir, captureFrames: 128);
+      chains = PerformanceChains(
+        laneChains: [
+          PerformanceLaneChain(channel: 0, lane: 0, effects: [end], input: 4),
+          const PerformanceLaneChain(
+            channel: 0,
+            lane: 1,
+            effects: [],
+            input: 5,
+          ),
+          const PerformanceLaneChain(channel: 0, lane: 2, effects: []),
+        ],
+        trackChains: [
+          PerformanceTrackChain(channel: 0, effects: [own]),
+          const PerformanceTrackChain(channel: 1, chainEnabled: false),
+        ],
+      );
+      expect(await repo.disarmAndFinalize(), EngineResult.ok);
+
+      expect(
+        [
+          for (final c in repo.readManifest(dir)!.disarmSnapshot!.chains)
+            (
+              c.channel,
+              c.lane,
+              c.input,
+              [for (final e in c.effects) e.toJson()['type']].join(),
+            ),
+        ],
+        [
+          (0, 0, 4, '${TrackEffectType.delay.code}'),
+          (0, 1, 5, ''),
+          (0, null, null, '${TrackEffectType.reverb.code}'),
+        ],
+      );
+    });
+
+    test('reads which pedals the tracks of a finished take had', () async {
+      EffectSnapshot pedal(TrackEffectType type, String slot) =>
+          EffectSnapshot(BuiltInEffect(type: type, slotId: slot).toJson());
+      engine.seedLane(0, 0, Float32List(128));
+      final chains = PerformanceChains(
+        laneChains: [
+          PerformanceLaneChain(
+            channel: 0,
+            lane: 0,
+            effects: [pedal(TrackEffectType.drive, 'a')],
+            input: 4,
+          ),
+        ],
+        trackChains: [
+          PerformanceTrackChain(
+            channel: 0,
+            effects: [pedal(TrackEffectType.reverb, 'r')],
+          ),
+        ],
+      );
+      expect(await repo.arm(chains: () => chains), EngineResult.ok);
+      writeNativeSidecar(repo.armedDirectory!, captureFrames: 128);
+      expect(await repo.disarmAndFinalize(), EngineResult.ok);
+
+      final take = (await repo.listCaptures()).single;
+      final track = (await repo.readPedals(take)).single as TakeTrackPedals;
+      expect(track.channel, 0);
+      expect(
+        [
+          for (final lane in track.lanes)
+            (lane.lane, lane.input, lane.pedals.single.entry['slotId']),
+        ],
+        [(0, 4, 'a')],
+      );
+      expect(track.own.single.entry['slotId'], 'r');
+
+      File('${take.path}/performance.json').deleteSync();
+      expect(await repo.readPedals(take), isEmpty);
+    });
+
     test(
       'empty arm lanes preserve settings without PCM through finalize',
       () async {
@@ -4458,9 +4551,25 @@ void main() {
       Directory(dir).createSync(recursive: true);
     });
 
-    void writeIndex() => (File(
-      '$dir/stems/stems.json',
-    )..createSync(recursive: true)).writeAsStringSync('{"lanes":[]}');
+    void writeIndex([String index = '{"lanes":[]}', String? of]) => (File(
+      '${of ?? dir}/stems/stems.json',
+    )..createSync(recursive: true)).writeAsStringSync(index);
+
+    test('a take that lost a stem to a full drive still needs its render, '
+        'until one brings it (SEG-327)', () async {
+      writeIndex('{"lanes":[],"partial":true}');
+      expect(repo.stemsRendered(dir), isFalse);
+      expect(await repo.renderStems(dir), isFalse);
+
+      writeIndex();
+      expect(await repo.renderStems(dir), isTrue);
+    });
+
+    test('a take that can never have all its stems is not rendered for them '
+        'again (SEG-327)', () {
+      writeIndex('{"lanes":[],"partial":true,"final":true}');
+      expect(repo.stemsRendered(dir), isTrue);
+    });
 
     test('renders a take with no stem index and waits for the render, '
         'telling its progress', () async {
@@ -4511,6 +4620,301 @@ void main() {
       );
       expect(await repo.renderStems(dir, cancelled: () => true), isFalse);
       expect(engine.renderCancelCalls, 1);
+    });
+
+    group('held for a session that opens (SEG-288)', () {
+      const running = PerformanceRenderProgress(
+        done: false,
+        progressPercent: 40,
+      );
+
+      test('is stopped and begun again, and runs on for whoever waits for '
+          'it', () async {
+        engine.renderProgressAfterBegin = running;
+        final rendered = repo.renderStems(dir, poll: Duration.zero);
+
+        repo
+          ..holdRender()
+          ..holdRender();
+        expect(engine.renderCancelCalls, 1);
+        expect(engine.renderPoll().done, isTrue);
+        expect(repo.renderProgress, (
+          done: false,
+          progressPercent: 40,
+          failed: false,
+        ));
+        expect(repo.renderingTake, dir);
+        await pumpEventQueue();
+
+        repo.resumeRender();
+        expect(engine.renderBeginCalls, 2);
+        expect(engine.lastRenderCaptureDir, dir);
+        await pumpEventQueue();
+        writeIndex();
+        engine.renderProgress = PerformanceRenderProgress.empty;
+        expect(await rendered, isTrue);
+      });
+
+      test('is not begun again once it was cancelled', () async {
+        engine.renderProgressAfterBegin = running;
+        var cancelled = false;
+        final rendered = repo.renderStems(
+          dir,
+          poll: Duration.zero,
+          cancelled: () => cancelled,
+        );
+        repo.holdRender();
+        cancelled = true;
+        expect(await rendered, isFalse);
+
+        repo.resumeRender();
+        expect(engine.renderBeginCalls, 1);
+        expect(repo.rendering, isFalse);
+      });
+
+      group('and owed its stems after that', () {
+        late PerformanceRepository owing;
+
+        setUp(() {
+          owing = PerformanceRepository(
+            bootId: () => '',
+            storageIo: fakeStorageIo,
+            engine: engine,
+            exportsRoot: () async => '${tempDir.path}/exports',
+            now: () => clock,
+            guards: GuardRegistry(),
+            bootRecoveryPollInterval: const Duration(milliseconds: 1),
+            owedRenderInterval: const Duration(milliseconds: 2),
+          );
+          addTearDown(owing.dispose);
+          engine.renderProgressAfterBegin = running;
+        });
+
+        Future<void> settle() =>
+            Future<void>.delayed(const Duration(milliseconds: 60));
+
+        test('is rendered again until it has them, and has none of them '
+            'before', () async {
+          final rendered = owing.renderStems(dir, poll: Duration.zero);
+          owing.holdRender();
+          expect(owing.stemsRendered(dir), isFalse);
+
+          // Still too little memory: the render does not start.
+          engine.renderBeginResult = le.EngineResult.device;
+          owing.resumeRender();
+          expect(await rendered, isFalse);
+          expect(owing.stemsRendered(dir), isFalse);
+
+          // It starts, and loses a stem.
+          engine.renderBeginResult = le.EngineResult.ok;
+          await settle();
+          expect(owing.renderingTake, dir);
+          writeIndex('{"lanes":[],"partial":true}');
+          expect(owing.stemsRendered(dir), isFalse);
+          final begun = engine.renderBeginCalls;
+          engine.renderProgress = PerformanceRenderProgress.empty;
+          await settle();
+          expect(engine.renderBeginCalls, begun + 1);
+          expect(engine.lastRenderCaptureDir, dir);
+
+          writeIndex();
+          engine.renderProgress = PerformanceRenderProgress.empty;
+          await settle();
+          expect(owing.stemsRendered(dir), isTrue);
+          expect(engine.renderBeginCalls, begun + 1);
+        });
+
+        test(
+          'is not tried while a session opens, and is right after',
+          () async {
+            owing.holdRender();
+            expect(engine.renderCancelCalls, 0);
+            expect(owing.rendering, isFalse);
+
+            // A take that ends meanwhile waits for its render.
+            final rendered = owing.renderStems(dir, poll: Duration.zero);
+            expect(engine.renderBeginCalls, 0);
+            expect(owing.renderingTake, dir);
+            await settle();
+            expect(engine.renderBeginCalls, 0);
+
+            owing.resumeRender();
+            expect(engine.renderBeginCalls, 1);
+            writeIndex();
+            engine.renderProgress = PerformanceRenderProgress.empty;
+            expect(await rendered, isTrue);
+          },
+        );
+
+        /// Has the take owed its stems, with a later try of them running.
+        Future<void> retrying() async {
+          unawaited(owing.renderStems(dir, poll: Duration.zero));
+          owing.holdRender();
+          engine.renderBeginResult = le.EngineResult.device;
+          owing.resumeRender();
+          engine.renderBeginResult = le.EngineResult.ok;
+          await settle();
+          expect(owing.renderingTake, dir);
+        }
+
+        test('gives way to a new take, and is tried again after it', () async {
+          await retrying();
+          final cancelled = engine.renderCancelCalls;
+          expect(owing.armBusy, isNull);
+
+          expect((await owing.arm()).isOk, isTrue);
+          expect(engine.renderCancelCalls, cancelled + 1);
+          final begun = engine.renderBeginCalls;
+          await settle();
+          expect(engine.renderBeginCalls, begun);
+
+          await owing.disarm();
+          engine.renderProgress = PerformanceRenderProgress.empty;
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          expect(engine.lastRenderCaptureDir, dir);
+        });
+
+        for (final held in [false, true]) {
+          test('gives way to a render that is asked for'
+              '${held ? ' while a session opens' : ''}', () async {
+            await retrying();
+            final other = '${tempDir.path}/exports/perf-other';
+            Directory(other).createSync(recursive: true);
+            final cancelled = engine.renderCancelCalls;
+
+            if (held) owing.holdRender();
+            unawaited(owing.renderStems(other, poll: Duration.zero));
+            expect(engine.renderCancelCalls, cancelled + 1);
+            expect(owing.renderingTake, other);
+            if (held) owing.resumeRender();
+            expect(engine.lastRenderCaptureDir, other);
+            expect(owing.armBusy, PerformanceArmBusy.rendering);
+
+            writeIndex('{"lanes":[]}', other);
+            engine.renderProgress = PerformanceRenderProgress.empty;
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+            expect(engine.lastRenderCaptureDir, dir);
+          });
+        }
+
+        test('gives way to the recovery of a take', () async {
+          await retrying();
+          final crashed = '${tempDir.path}/exports/perf-crashed';
+          Directory(crashed).createSync();
+          File('$crashed/performance.json')
+              .writeAsStringSync('{"finalized":true}');
+          File('$crashed/${PerformanceRepository.recoveryMarkerName}')
+              .writeAsStringSync('');
+
+          final recovering = owing.runBootRecovery();
+          await settle();
+          expect(engine.lastRenderCaptureDir, crashed);
+
+          engine.renderProgress = PerformanceRenderProgress.empty;
+          await recovering;
+          expect(Directory(crashed).existsSync(), isFalse);
+        });
+
+        test('does not count a recovery that failed meanwhile as one the app '
+            'stopped in', () async {
+          await retrying();
+          final crashed = '${tempDir.path}/exports/perf-crashed';
+          Directory(crashed).createSync();
+          File('$crashed/performance.json')
+              .writeAsStringSync('{"finalized":false}');
+          File('$crashed/arm-snapshot.json').writeAsStringSync('{not json');
+
+          await owing.runBootRecovery();
+
+          expect(owing.rendering, isTrue);
+          expect(Directory(crashed).existsSync(), isTrue);
+          expect(
+            File('$crashed/${PerformanceRepository.recoveryAttemptName}')
+                .existsSync(),
+            isFalse,
+          );
+        });
+
+        test('keeps a render that is waited for from a new take when two '
+            'sessions open during it', () async {
+          unawaited(owing.renderStems(dir, poll: Duration.zero));
+          for (var i = 0; i < 2; i++) {
+            owing
+              ..holdRender()
+              ..resumeRender();
+          }
+          expect(owing.armBusy, PerformanceArmBusy.rendering);
+        });
+
+        test('keeps its first render from a new take', () async {
+          unawaited(owing.renderStems(dir, poll: Duration.zero));
+          owing
+            ..holdRender()
+            ..resumeRender();
+          expect(owing.armBusy, PerformanceArmBusy.rendering);
+        });
+
+        test('is where the take was renamed to', () async {
+          File('$dir/performance.json')
+              .writeAsStringSync('{"finalized":true,"slug":"perf-old"}');
+          unawaited(owing.renderStems(dir, poll: Duration.zero));
+          owing.holdRender();
+          engine.renderBeginResult = le.EngineResult.device;
+          owing.resumeRender();
+          final take = (await owing.listCaptures()).single;
+          final moved = await owing.renameCapture(take, 'Evening');
+          expect(moved.path, isNot(dir));
+          engine.renderBeginResult = le.EngineResult.ok;
+          await settle();
+          expect(engine.lastRenderCaptureDir, moved.path);
+        });
+
+        test('is not when it had them before it could be stopped', () async {
+          unawaited(owing.renderStems(dir, poll: Duration.zero));
+          owing.holdRender();
+          writeIndex();
+          owing.resumeRender();
+          await settle();
+          expect(engine.renderBeginCalls, 1);
+          expect(owing.rendering, isFalse);
+        });
+
+        test('is not once its render was cancelled', () async {
+          var cancelled = false;
+          final rendered = owing.renderStems(
+            dir,
+            poll: Duration.zero,
+            cancelled: () => cancelled,
+          );
+          owing
+            ..holdRender()
+            ..resumeRender();
+          cancelled = true;
+          expect(await rendered, isFalse);
+          final begun = engine.renderBeginCalls;
+          await settle();
+          expect(engine.renderBeginCalls, begun);
+        });
+
+        test('is not once the take is gone', () async {
+          unawaited(owing.renderStems(dir, poll: Duration.zero));
+          owing.holdRender();
+          engine.renderBeginResult = le.EngineResult.device;
+          owing.resumeRender();
+          Directory(dir).deleteSync(recursive: true);
+          final begun = engine.renderBeginCalls;
+          await settle();
+          expect(engine.renderBeginCalls, lessThanOrEqualTo(begun + 1));
+        });
+      });
+
+      test('does nothing with no render', () {
+        repo
+          ..holdRender()
+          ..resumeRender();
+        expect(engine.renderCancelCalls, 0);
+        expect(engine.renderBeginCalls, 0);
+      });
     });
   });
 
@@ -4789,6 +5193,7 @@ class _PlayedEngine extends FakePerformanceEngine {
     int hold,
     int lane, {
     bool heard = false,
+    bool recorded = false,
     int offset = 0,
     Float32List? into,
   }) {
@@ -4801,6 +5206,7 @@ class _PlayedEngine extends FakePerformanceEngine {
       hold,
       lane,
       heard: heard,
+      recorded: recorded,
       offset: offset,
       into: into,
     );

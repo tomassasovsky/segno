@@ -325,8 +325,11 @@ void main() {
     looperStates = StreamController<LooperState>.broadcast();
     when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
     when(() => looper.sessionRevision).thenReturn(0);
+    when(() => looper.recordRetryPending(any())).thenReturn(false);
     when(() => looper.stopMutedLanes).thenReturn(const {});
     when(() => looper.mixGeneration).thenReturn(0);
+    when(() => looper.loopsFit(any(), freed: any(named: 'freed')))
+        .thenReturn(true);
     addTearDown(looperStates.close);
     settings = SettingsRepository(store: FakeKeyValueStore());
     fade = FadeSettings(
@@ -573,21 +576,6 @@ void main() {
     );
 
     blocTest<SessionCubit, SessionState>(
-      'open classifies a sample-rate mismatch',
-      setUp: () => stubRead(
-        const SessionSampleRateMismatch(sessionRate: 44100, deviceRate: 48000),
-      ),
-      build: build,
-      act: (cubit) => cubit.open('X'),
-      expect: () => [
-        const SessionState(status: SessionStatus.working),
-        isA<SessionState>()
-            .having((s) => s.status, 'status', SessionStatus.failure)
-            .having((s) => s.error, 'error', SessionError.sampleRateMismatch),
-      ],
-    );
-
-    blocTest<SessionCubit, SessionState>(
       'open rejects a newer version without replacing the open rig',
       setUp: () =>
           stubRead(const SessionUnsupportedVersion(version: 13, supported: 12)),
@@ -669,9 +657,9 @@ void main() {
         SessionError.unknown,
       ),
       (
-        'is at another rate',
-        const SessionSampleRateMismatch(sessionRate: 44100, deviceRate: 48000),
-        SessionError.sampleRateMismatch,
+        'is from a newer version',
+        const SessionUnsupportedVersion(version: 13, supported: 12),
+        SessionError.unsupportedVersion,
       ),
     ]) {
       test('a copy that $what is deleted, and asks for nothing '
@@ -779,9 +767,9 @@ void main() {
                   ),
                 ],
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: {
-                (0, 0): [Float32List(128)],
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{
+                (0, 0): [RecordedSamples(Float32List(128))],
               },
             ),
           ),
@@ -832,8 +820,8 @@ void main() {
             _opened(
               (_) async => (
                 session: _session,
-                heardStems: const <(int, int), List<Float32List>>{},
-                laneStems: <(int, int), List<Float32List>>{},
+                heardStems: const <(int, int), List<RecordedAudio>>{},
+                laneStems: <(int, int), List<RecordedAudio>>{},
               ),
             ),
           );
@@ -877,8 +865,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -905,8 +893,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -939,8 +927,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -979,8 +967,8 @@ void main() {
         (_) async => (
           bundle: (
             session: _session,
-            heardStems: const <(int, int), List<Float32List>>{},
-            laneStems: <(int, int), List<Float32List>>{},
+            heardStems: const <(int, int), List<RecordedAudio>>{},
+            laneStems: <(int, int), List<RecordedAudio>>{},
           ),
           conversion: null,
         ),
@@ -1029,8 +1017,8 @@ void main() {
         (_) async => (
           bundle: (
             session: _session,
-            heardStems: const <(int, int), List<Float32List>>{},
-            laneStems: <(int, int), List<Float32List>>{},
+            heardStems: const <(int, int), List<RecordedAudio>>{},
+            laneStems: <(int, int), List<RecordedAudio>>{},
           ),
           conversion: null,
         ),
@@ -1188,8 +1176,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -1238,8 +1226,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -1531,8 +1519,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -1579,8 +1567,8 @@ void main() {
         _opened(
           (_) async => (
             session: _session,
-            heardStems: const <(int, int), List<Float32List>>{},
-            laneStems: <(int, int), List<Float32List>>{},
+            heardStems: const <(int, int), List<RecordedAudio>>{},
+            laneStems: <(int, int), List<RecordedAudio>>{},
           ),
         ),
       );
@@ -1622,8 +1610,8 @@ void main() {
           (_) async => (
             bundle: (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
             conversion: _conversion,
           ),
@@ -1744,8 +1732,8 @@ void main() {
           _opened(
             (_) => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -2272,10 +2260,7 @@ void main() {
             liveSettings: any(named: 'liveSettings'),
           ),
         ).thenThrow(
-          const SessionSampleRateMismatch(
-            sessionRate: 44100,
-            deviceRate: 48000,
-          ),
+          const SessionUnsupportedVersion(version: 13, supported: 12),
         );
         final cubit = build();
         addTearDown(cubit.close);
@@ -2295,7 +2280,7 @@ void main() {
         await cubit.open('B');
 
         expect(cubit.state.status, SessionStatus.failure);
-        expect(cubit.state.error, SessionError.sampleRateMismatch);
+        expect(cubit.state.error, SessionError.unsupportedVersion);
         expect(cubit.state.currentSessionId, isNull);
         verifyNoSave();
         verifyNever(() => looper.cancelArm(channel: any(named: 'channel')));
@@ -2417,6 +2402,30 @@ void main() {
             expect(cubit.state.currentSessionId, 'B');
           });
         }
+
+        test('a Record that waits for a Clear is called off before the '
+            'outgoing rig is saved', () async {
+          stubOpen();
+          var waiting = true;
+          when(() => looper.state).thenReturn(
+            LooperState(
+              tracks: [for (var c = 0; c < 8; c++) Track(channel: c)],
+            ),
+          );
+          when(() => looper.laneCount(any())).thenReturn(1);
+          when(() => looper.recordRetryPending(3)).thenAnswer((_) => waiting);
+          when(() => looper.cancelArm(channel: 3)).thenAnswer((_) {
+            waiting = false;
+            return EngineResult.ok;
+          });
+          final cubit = build();
+          addTearDown(cubit.close);
+
+          await cubit.open('B');
+
+          verify(() => looper.cancelArm(channel: 3)).called(1);
+          expect(cubit.state.currentSessionId, 'B');
+        });
 
         test('an arm waiting for its boundary, and a Count-in, are withdrawn '
             'before the outgoing rig is saved (review D-1)', () async {
@@ -2946,8 +2955,8 @@ void main() {
           _opened(
             (_) => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -2987,8 +2996,8 @@ void main() {
           _opened(
             (_) => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -3421,8 +3430,8 @@ void main() {
                     '{"chainEnabled":true,"entries":['
                     '{"type":1,"placement":"sideways"}]}',
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -3469,8 +3478,8 @@ void main() {
                   ),
                 ],
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -3508,8 +3517,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -3538,8 +3547,8 @@ void main() {
           _opened(
             (_) async => (
               session: _session,
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -4274,8 +4283,8 @@ void main() {
               backing: saved,
               clickPan: -0.5,
             ),
-            heardStems: const <(int, int), List<Float32List>>{},
-            laneStems: <(int, int), List<Float32List>>{},
+            heardStems: const <(int, int), List<RecordedAudio>>{},
+            laneStems: <(int, int), List<RecordedAudio>>{},
           ),
         ),
       );
@@ -4313,6 +4322,151 @@ void main() {
       expect(current.backing, saved);
       expect(current.clickPan, -0.5);
     });
+
+    group('and the memory for the loops (SEG-288)', () {
+      late BackingAsset file;
+      late SessionCubit cubit;
+      late SessionBacking own;
+      late List<SessionTrack> tracks;
+
+      setUp(() async {
+        own = const SessionBacking();
+        tracks = const [];
+        file = await backing.asset('a.wav');
+        await backing.player.useAsBacking(file);
+        expect(backing.repository.heldBytes, isPositive);
+        when(() => repository.bundlePathOf(any()))
+            .thenAnswer((_) async => '/b/X');
+        when(
+          () =>
+              repository.open(any(), liveSettings: any(named: 'liveSettings')),
+        ).thenAnswer(
+          _opened(
+            (_) async => (
+              session: Session(
+                sampleRate: 48000,
+                channels: 1,
+                baseLengthFrames: tracks.isEmpty ? 0 : 128,
+                tracks: tracks,
+                backing: own,
+              ),
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{
+                for (final track in tracks)
+                  (track.channel, 0): [RecordedSamples(Float32List(128))],
+              },
+            ),
+          ),
+        );
+        when(() => looper.applySession(any())).thenAnswer((_) async {});
+        when(repository.listSessions).thenAnswer((_) async => const []);
+        cubit = SessionCubit(
+          controls: SessionControls(),
+          log: silentLog,
+          captureSettings: withBacking(),
+          fxPersistence: fxPersistence,
+          settings: settings,
+          repository: repository,
+          looper: looper,
+          performance: performance,
+          mixSettings: mixSettings,
+          mixPersistence: mixPersistence,
+          guards: GuardRegistry(),
+        );
+        addTearDown(cubit.close);
+      });
+
+      void fits(bool Function(int freed) answer) => when(
+        () => looper.loopsFit(any(), freed: any(named: 'freed')),
+      ).thenAnswer((call) => answer(call.namedArguments[#freed] as int? ?? 0));
+
+      test('Open gives them that of the loaded backing', () async {
+        fits((freed) => freed >= backing.repository.heldBytes);
+
+        await cubit.open('X');
+
+        expect(cubit.state.error, isNull);
+        expect(cubit.state.status, SessionStatus.success);
+        expect(backing.repository.heldBytes, 0);
+        verify(() => looper.applySession(any())).called(1);
+      });
+
+      test('and its own backing is loaded once they are in', () async {
+        final b = await backing.asset('b.wav');
+        final item = SessionBackingItem(digest: b.digest, name: 'b.wav');
+        own = SessionBacking(prepared: [item], loaded: item);
+        fits((freed) => freed >= backing.repository.heldBytes);
+
+        await cubit.open('X');
+
+        expect(cubit.state.status, SessionStatus.success);
+        expect(backing.repository.state.loaded, b.digest);
+        expect(backing.player.state.loaded?.digest, b.digest);
+      });
+
+      test('the backing is loaded again when the loops do not fit after '
+          'all', () async {
+        fits((freed) => freed > 0);
+
+        await cubit.open('X');
+
+        expect(cubit.state.error, SessionError.notEnoughMemory);
+        expect(backing.repository.state.loaded, file.digest);
+        expect(backing.player.state.loaded?.digest, file.digest);
+        verifyNever(() => looper.applySession(any()));
+      });
+
+      test('the backing stays when the loops would not fit without it '
+          'either', () async {
+        fits((_) => false);
+
+        await cubit.open('X');
+
+        expect(cubit.state.error, SessionError.notEnoughMemory);
+        expect(backing.repository.state.loaded, file.digest);
+      });
+
+      test('nothing is rendered of finished takes from before they are '
+          'looked at until the session is open', () async {
+        tracks = const [
+          SessionTrack(
+            fadeAmount: 1,
+            reversed: false,
+            channel: 0,
+            multiple: 1,
+            lengthFrames: 128,
+            lanes: [
+              SessionLane(
+                lane: 0,
+                volume: 1,
+                muted: false,
+                outputMask: 1,
+                inputChannel: 0,
+                layers: [SessionLayer(file: 'track0_lane0_L0.wav')],
+                history: TrackHistory.none,
+              ),
+            ],
+          ),
+        ];
+        when(() => looper.state).thenReturn(
+          const LooperState(
+            transport: TransportState(deviceRunning: true),
+            status: EngineStatus(devicePresent: true),
+          ),
+        );
+        fits((_) => true);
+
+        await cubit.open('X');
+
+        expect(cubit.state.status, SessionStatus.success);
+        verifyInOrder([
+          () => performance.holdRender(),
+          () => looper.loopsFit(any(), freed: any(named: 'freed')),
+          () => looper.applySession(any()),
+          () => performance.resumeRender(),
+        ]);
+      });
+    });
   });
 
   group('SessionCubit and the controls (part 6b)', () {
@@ -4336,8 +4490,8 @@ void main() {
                 baseLengthFrames: 0,
                 tracks: [],
               ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{},
             ),
           ),
         );
@@ -4387,8 +4541,8 @@ void main() {
               baseLengthFrames: 0,
               tracks: [],
             ),
-            heardStems: const <(int, int), List<Float32List>>{},
-            laneStems: <(int, int), List<Float32List>>{},
+            heardStems: const <(int, int), List<RecordedAudio>>{},
+            laneStems: <(int, int), List<RecordedAudio>>{},
           ),
         ),
       );
@@ -4432,8 +4586,8 @@ void main() {
               baseLengthFrames: 0,
               tracks: [],
             ),
-            heardStems: const <(int, int), List<Float32List>>{},
-            laneStems: <(int, int), List<Float32List>>{},
+            heardStems: const <(int, int), List<RecordedAudio>>{},
+            laneStems: <(int, int), List<RecordedAudio>>{},
           ),
         ),
       );

@@ -1,0 +1,10 @@
+{
+  "kind": "pedalOn",
+  "chain": "loop:0:1",
+  "slot": "1f2e3d4c-2",
+  "on": false,
+  "t": "do",
+  "id": 12,
+  "rev": 3,
+  "at": 81200344
+}

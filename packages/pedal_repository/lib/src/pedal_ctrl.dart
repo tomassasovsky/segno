@@ -73,3 +73,40 @@ class PedalCtrlInput extends Equatable {
   @override
   String toString() => '${jack.name}.${contact.name}';
 }
+
+/// What a CTRL control last reported.
+class PedalCtrlReading extends Equatable {
+  /// Creates a [PedalCtrlReading].
+  const new({required this.kind, required this.value});
+
+  /// What the board decided is plugged into the jack.
+  final PedalCtrlKind kind;
+
+  /// The exact `0..255` physical sample; no calibration is applied here.
+  final int value;
+
+  /// What the board read, before application calibration.
+  int get raw => value;
+
+  /// The travel as a percentage, for display.
+  int get percent => (value * 100 / 255).round();
+
+  /// The raw position as a percentage of the whole scale, for calibrating.
+  int get rawPercent => (raw * 100 / 255).round();
+
+  @override
+  List<Object?> get props => [kind, value];
+}
+
+/// What the readings of the CTRL contacts say about the jacks.
+extension PedalCtrlReadings on Map<PedalCtrlInput, PedalCtrlReading> {
+  /// What is plugged into [jack], or null while it has reported nothing.
+  ///
+  /// An expression pedal reports as soon as it is plugged in. A footswitch
+  /// reports at its first press: until then the board cannot tell it from an
+  /// empty jack, and sends nothing.
+  PedalCtrlKind? kindOn(PedalCtrlJack jack) => [
+    for (final contact in PedalCtrlContact.values)
+      ?this[PedalCtrlInput(jack, contact)]?.kind,
+  ].firstOrNull;
+}

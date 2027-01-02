@@ -75,6 +75,7 @@
 #include "json_read.h"
 #include "segno_engine_api.h" /* le_command_code, le_command, LE_MAX_LANES */
 #include "perf_log_ring.h"    /* le_perf_log_code */
+#include "perf_render.h"
 
 #if defined(_WIN32)
 #include <direct.h> /* _mkdir */
@@ -84,6 +85,10 @@
 #include <pthread.h>
 #include <sys/stat.h> /* mkdir */
 #include <unistd.h>   /* fsync */
+#endif
+#if defined(__linux__)
+#include <sys/resource.h> /* setpriority */
+#include <sys/syscall.h>  /* SYS_gettid */
 #endif
 
 /* ---- tuning ---- */
@@ -176,27 +181,66 @@ struct le_perf_render {
   le_pr_track_result results[LE_MAX_TRACKS];
 
   char capture_dir[LE_PR_PATH_MAX];
+
+  /* A remake's alone (le_perf_remake_begin): what to make, owned, NULL for a
+   * take's own render; the file it goes to; and how many of its frames can be
+   * read there. */
+  char* spec;
+  char out[LE_PR_PATH_MAX];
+  _Atomic uint64_t frames;
 };
 
 /* ---- minimal fixed-format WAV reader (this project's own WavCodec output
  * only: a 44-byte header, format code 3 = IEEE float, fmt chunk size 16, no
  * extra chunks before `data` — see packages/wav_codec/lib/src/wav.dart. Not a
  * general WAV parser. ---- */
+/* How often a render could not read sound that may be there, for want of
+ * memory or a failing drive: tells a track that another render can bring from
+ * one whose sound is gone (SEG-327). */
+static _Atomic uint32_t g_pr_starved = 0;
+
+static uint32_t le_pr_starved_count(void) {
+  return atomic_load_explicit(&g_pr_starved, memory_order_relaxed);
+}
+
+/* Passes on [memory], counted when there was none. */
+static void* le_pr_starved(void* memory) {
+  if (memory == NULL) {
+    atomic_fetch_add_explicit(&g_pr_starved, 1u, memory_order_relaxed);
+  }
+  return memory;
+}
+
+/* Opens a file of a take's sound, counted when it is there and does not. */
+static FILE* le_pr_open_sound(const char* path) {
+  errno = 0;
+  FILE* f = fopen(path, "rb");
+  if (f == NULL && errno != ENOENT) le_pr_starved(NULL);
+  return f;
+}
+
+/* Closes it, counted when the drive failed a read. */
+static void le_pr_close_sound(FILE* f) {
+  if (ferror(f)) le_pr_starved(NULL);
+  fclose(f);
+}
+
 /* Memory for [samples] of an image, old Undo steps given up for it when it is
  * short (SEG-300). The render's own thread. */
 static float* le_pr_image_alloc(size_t samples) {
   const size_t bytes = samples * sizeof(float);
-  return le_mem_wait((int64_t)bytes) ? (float*)malloc(bytes) : NULL;
+  return (float*)le_pr_starved(
+      le_mem_wait((int64_t)bytes, 0) ? malloc(bytes) : NULL);
 }
 
 /* The frame count of a WAV in the fixed format le_pr_read_wav_channel
  * reads, from its header alone; -1 when it does not read. */
 static int32_t le_pr_wav_frames(const char* path) {
-  FILE* f = fopen(path, "rb");
+  FILE* f = le_pr_open_sound(path);
   if (f == NULL) return -1;
   unsigned char header[44];
   const int ok = fread(header, 1, sizeof(header), f) == sizeof(header);
-  fclose(f);
+  le_pr_close_sound(f);
   if (!ok || memcmp(header, "RIFF", 4) != 0 ||
       memcmp(header + 36, "data", 4) != 0) {
     return -1;
@@ -212,13 +256,13 @@ static int32_t le_pr_wav_frames(const char* path) {
 static float* le_pr_read_wav_channel(const char* path, int32_t channel,
                                      int32_t* out_frames) {
   *out_frames = 0;
-  FILE* f = fopen(path, "rb");
+  FILE* f = le_pr_open_sound(path);
   if (f == NULL) return NULL;
   unsigned char header[44];
   if (fread(header, 1, sizeof(header), f) != sizeof(header) ||
       memcmp(header, "RIFF", 4) != 0 || memcmp(header + 8, "WAVE", 4) != 0 ||
       memcmp(header + 12, "fmt ", 4) != 0 || memcmp(header + 36, "data", 4) != 0) {
-    fclose(f);
+    le_pr_close_sound(f);
     return NULL;
   }
   const uint16_t format = (uint16_t)(header[20] | (header[21] << 8));
@@ -228,22 +272,23 @@ static float* le_pr_read_wav_channel(const char* path, int32_t channel,
                              ((uint32_t)header[43] << 24);
   if (format != 3 || channels == 0 || data_bytes == 0 || channel < 0 ||
       channel >= channels) {
-    fclose(f);
+    le_pr_close_sound(f);
     return NULL;
   }
   const int32_t total_samples = (int32_t)(data_bytes / sizeof(float));
   const int32_t frames = total_samples / channels;
   float* mono = le_pr_image_alloc((size_t)frames);
   if (mono == NULL) {
-    fclose(f);
+    le_pr_close_sound(f);
     return NULL;
   }
   /* A mono source reads straight through, a multi-channel one reads
    * [channel] (0 for a clean take, 0 or 1 for a heard image's side). */
-  float* scratch = (float*)malloc((size_t)channels * sizeof(float));
+  float* scratch =
+      (float*)le_pr_starved(malloc((size_t)channels * sizeof(float)));
   if (scratch == NULL) {
     free(mono);
-    fclose(f);
+    le_pr_close_sound(f);
     return NULL;
   }
   int ok = 1;
@@ -256,7 +301,7 @@ static float* le_pr_read_wav_channel(const char* path, int32_t channel,
     mono[i] = scratch[channel];
   }
   free(scratch);
-  fclose(f);
+  le_pr_close_sound(f);
   if (!ok) {
     free(mono);
     return NULL;
@@ -290,17 +335,17 @@ static float* le_pr_read_layer_lane(const char* path, int32_t frame_count,
   }
   const size_t width = (size_t)lane_count + 2 * (size_t)heard_n;
   if ((size_t)frame_count > SIZE_MAX / (sizeof(float) * width)) return NULL;
-  FILE* f = fopen(path, "rb");
+  FILE* f = le_pr_open_sound(path);
   if (f == NULL) return NULL;
   float* all = le_pr_image_alloc((size_t)frame_count * width);
   if (all == NULL) {
-    fclose(f);
+    le_pr_close_sound(f);
     return NULL;
   }
   const size_t want = (size_t)frame_count * width;
   const size_t got = fread(all, sizeof(float), want, f);
   const int complete = got == want && fgetc(f) == EOF && !ferror(f);
-  fclose(f);
+  le_pr_close_sound(f);
   if (!complete) {
     free(all);
     return NULL;
@@ -346,6 +391,7 @@ typedef struct le_pr_manifest {
   uint32_t perf_arm_fx_clock;
   const le_json_value* arm_tracks;    /* armSnapshot.tracks array, or NULL */
   const le_json_value* disarm_tracks; /* disarmSnapshot.tracks array, or NULL */
+  const le_json_value* arm_track_chains; /* armSnapshot.trackChains, or NULL */
   const le_json_value* layers;        /* layers array, or NULL */
   /* The capture lost facts to a full log ring (SEG-50): no stem of it can be
    * trusted, and every one fails. */
@@ -371,6 +417,12 @@ typedef struct le_pr_manifest {
    * output routes, so no master rebuilt from the lanes matches the captured
    * one. */
   int rebuilds_master;
+  /* A remake's spec (le_perf_remake_begin), or NULL. It is about one track,
+   * and every chain of that is read from it instead of the arm snapshot. */
+  const le_json_value* spec;
+  int spec_unmuted;           /* nothing of the track is muted */
+  int spec_centred;           /* no lane of it is panned */
+  const _Atomic int* running; /* 0 also ends the loading */
 } le_pr_manifest;
 
 /* Whether `arm` is an arm snapshot as the builds before capture destinations
@@ -402,6 +454,52 @@ static int le_pr_arm_before_destinations(const le_json_value* arm) {
   return 1;
 }
 
+/* Parses [text], [length] bytes long, into nodes that arena->nodes holds,
+ * owned by the caller even when this fails. */
+static int32_t le_pr_parse_json(const char* text, size_t length,
+                                le_json_arena* arena, le_json_value** out) {
+  size_t nodes = 1;
+  for (size_t i = 0; i < length; ++i) {
+    nodes += text[i] == ':' || text[i] == ',' || text[i] == '[';
+  }
+  if (nodes > (size_t)INT_MAX || nodes > SIZE_MAX / sizeof(le_json_value)) {
+    return LE_ERR_INVALID;
+  }
+  arena->nodes = (le_json_value*)malloc(nodes * sizeof(le_json_value));
+  arena->capacity = (int)nodes;
+  arena->used = 0;
+  if (arena->nodes == NULL) return LE_ERR_DEVICE;
+  *out = le_json_parse(text, arena);
+  return *out == NULL ? LE_ERR_INVALID : LE_OK;
+}
+
+/* Reads and parses the file [name] of the take in [dir]. [text] and
+ * arena->nodes hold it, owned by the caller even when this fails. */
+static int32_t le_pr_read_json(const char* dir, const char* name, char** text,
+                               le_json_arena* arena, le_json_value** out) {
+  char path[LE_PR_FULL_PATH_MAX];
+  snprintf(path, sizeof(path), "%s/%s", dir, name);
+  FILE* f = fopen(path, "rb");
+  if (f == NULL) return LE_ERR_INVALID;
+  long size = -1;
+  if (fseek(f, 0, SEEK_END) == 0) size = ftell(f);
+  /* json_read indexes the text with an int: keep it addressable. */
+  if (size <= 0 || size >= INT_MAX || fseek(f, 0, SEEK_SET) != 0) {
+    fclose(f);
+    return LE_ERR_INVALID;
+  }
+  *text = (char*)malloc((size_t)size + 1);
+  if (*text == NULL) {
+    fclose(f);
+    return LE_ERR_DEVICE;
+  }
+  const size_t got = fread(*text, 1, (size_t)size, f);
+  fclose(f);
+  if (got != (size_t)size) return LE_ERR_INVALID; /* a short read */
+  (*text)[got] = '\0';
+  return le_pr_parse_json(*text, got, arena, out);
+}
+
 /* Loads and validates performance.json. Returns LE_OK, LE_ERR_INVALID for a
  * missing, short, unparseable or invalid manifest, or LE_ERR_DEVICE when the
  * worker cannot allocate. The parser arena is sized from the complete text:
@@ -414,51 +512,13 @@ static int32_t le_pr_load_manifest(const char* dir, char** out_text,
                                    le_json_arena* arena,
                                    le_json_value** out_root,
                                    le_pr_manifest* out) {
-  char path[LE_PR_FULL_PATH_MAX];
-  snprintf(path, sizeof(path), "%s/performance.json", dir);
-  FILE* f = fopen(path, "rb");
-  if (f == NULL) return LE_ERR_INVALID;
-  long size = -1;
-  if (fseek(f, 0, SEEK_END) == 0) size = ftell(f);
-  /* json_read indexes the text with an int: keep it addressable. */
-  if (size <= 0 || size >= INT_MAX ||
-      fseek(f, 0, SEEK_SET) != 0) {
-    fclose(f);
-    return LE_ERR_INVALID;
-  }
-  char* text = (char*)malloc((size_t)size + 1);
-  if (text == NULL) {
-    fclose(f);
-    return LE_ERR_DEVICE;
-  }
-  const size_t got = fread(text, 1, (size_t)size, f);
-  fclose(f);
-  if (got != (size_t)size) { /* a short read is not a complete manifest */
+  char* text = NULL;
+  le_json_value* root = NULL;
+  const int32_t parsed =
+      le_pr_read_json(dir, "performance.json", &text, arena, &root);
+  if (parsed != LE_OK) {
     free(text);
-    return LE_ERR_INVALID;
-  }
-  text[got] = '\0';
-
-  size_t nodes = 1;
-  for (size_t i = 0; i < got; ++i) {
-    nodes += text[i] == ':' || text[i] == ',' || text[i] == '[';
-  }
-  if (nodes > (size_t)INT_MAX || nodes > SIZE_MAX / sizeof(le_json_value)) {
-    free(text);
-    return LE_ERR_INVALID;
-  }
-  arena->nodes = (le_json_value*)malloc(nodes * sizeof(le_json_value));
-  arena->capacity = (int)nodes;
-  arena->used = 0;
-  if (arena->nodes == NULL) {
-    free(text);
-    return LE_ERR_DEVICE;
-  }
-
-  le_json_value* root = le_json_parse(text, arena);
-  if (root == NULL) {
-    free(text);
-    return LE_ERR_INVALID;
+    return parsed;
   }
 
   out->sample_rate = (int32_t)le_json_number(le_json_get(root, "sample_rate"), 0);
@@ -485,6 +545,7 @@ static int32_t le_pr_load_manifest(const char* dir, char** out_text,
    * PERF_ARMED fact in events.log supplies it (#262). le_pr_fill_perf_armed
    * populates perf_arm_* after the log is loaded. */
   out->arm_tracks = arm != NULL ? le_json_get(arm, "tracks") : NULL;
+  out->arm_track_chains = arm != NULL ? le_json_get(arm, "trackChains") : NULL;
   const le_json_value* disarm = le_json_get(root, "disarmSnapshot");
   out->disarm_tracks = disarm != NULL ? le_json_get(disarm, "tracks") : NULL;
   out->layers = le_json_get(root, "layers");
@@ -1186,7 +1247,7 @@ static float* le_pr_snapshot_lane_image(const char* dir,
   const int32_t len = le_pr_wav_frames(path);
   if (len <= 0) return NULL;
   *frames = len;
-  return (float*)calloc((size_t)len, sizeof(float));
+  return (float*)le_pr_starved(calloc((size_t)len, sizeof(float)));
 }
 
 /* The loop phase (image index) the CURRENT last segment would play at
@@ -1297,12 +1358,53 @@ static void le_pr_apply_direction(le_pr_track_build* b, uint64_t frame,
                  turn_frames, 0);
 }
 
+/* Renders the last segment's image as the cache worker does (engine_cache.c):
+ * through the same function, preset, seed and cyclic padding. The two sides of
+ * a heard image (#1713) go through one stretcher, so that they keep their phase
+ * against each other, and with it what they sum to (SEG-372): the left side's
+ * build leaves its buffer to the right side's, opened after it with the same
+ * segments ([left], NULL in any other build), which writes both. Returns 0 when
+ * the render fails. */
+static int le_pr_render_source(const le_pr_track_build* b,
+                               const le_pr_track_build* left, int plane,
+                               int32_t sample_rate, int32_t semitones,
+                               int32_t out_len, float* rendered) {
+  const int i = b->segment_count - 1;
+  const le_pr_segment* const last = &b->segments[i];
+  const float* in[2] = {last->image, NULL};
+  float* out[2] = {rendered, NULL};
+  int32_t channels = 1;
+  if (plane > 0 && le_pr_segment_heard(b, i)) {
+    if (plane == 1) return 1;
+    /* The segment this render opens is the next one, in either build. */
+    if (left == NULL || left->segment_count <= i + 1 ||
+        left->segments[i].image_len != last->image_len ||
+        !left->segments[i + 1].owns_src ||
+        left->segments[i + 1].src_len != out_len) {
+      return 0;
+    }
+    in[0] = left->segments[i].image;
+    in[1] = last->image;
+    out[0] = left->segments[i + 1].src;
+    out[1] = rendered;
+    channels = 2;
+  }
+  const int result = le_stretch_render_loop_planar(
+      in, channels, last->image_len, out_len, sample_rate, (float)semitones,
+      8000.0f / (float)sample_rate, 1, LE_CACHE_SOURCE_SEED,
+      sample_rate * LE_CACHE_SOURCE_FOLD_MS / 1000, out);
+  if (result == LE_STRETCH_ERR_ALLOC) le_pr_starved(NULL);
+  return result == LE_STRETCH_OK;
+}
+
 /* A sounding-pitch fact (LE_PLOG_TRANSPOSE, #1179 Part 3a): the material
  * re-anchors at the logged index and reads a render of its image through the
  * same function, preset, seed and cyclic padding as the cache worker (or the
  * image itself at 0), the old source mixed out with the equal-power law.
  * Returns 0 when the render fails, which fails the stem. */
-static int le_pr_apply_transpose(le_pr_track_build* b, uint64_t frame,
+static int le_pr_apply_transpose(le_pr_track_build* b,
+                                 const le_pr_track_build* left, int plane,
+                                 uint64_t frame,
                                  const le_log_command* cmd,
                                  int32_t sample_rate) {
   if (b->segment_count == 0) return 1;
@@ -1319,12 +1421,8 @@ static int le_pr_apply_transpose(le_pr_track_build* b, uint64_t frame,
   if (st != 0 || out_len != last->image_len) {
     rendered = le_pr_image_alloc((size_t)out_len);
     if (rendered == NULL ||
-        le_stretch_render_loop(last->image, last->image_len,
-                               out_len, sample_rate,
-                               (float)st, 8000.0f / (float)sample_rate, 1,
-                               LE_CACHE_SOURCE_SEED,
-                               sample_rate * LE_CACHE_SOURCE_FOLD_MS / 1000,
-                               rendered) != LE_STRETCH_OK) {
+        !le_pr_render_source(b, left, plane, sample_rate, st, out_len,
+                             rendered)) {
       free(rendered);
       return 0;
     }
@@ -1587,6 +1685,19 @@ static int le_pr_channel_has_heard(const le_pr_manifest* m, int32_t channel,
       le_pr_find_lane(m->disarm_tracks, channel, lane);
   return (arm != NULL && le_json_get(arm, "heardPcmRef") != NULL) ||
          (disarm != NULL && le_json_get(disarm, "heardPcmRef") != NULL);
+}
+
+/* What a remake's spec says of lane [lane], or NULL: it has no pedals then. */
+static const le_json_value* le_pr_spec_lane(const le_pr_manifest* m,
+                                            int32_t lane) {
+  const le_json_value* lanes = le_json_get(m->spec, "lanes");
+  for (int i = 0; i < le_json_length(lanes); ++i) {
+    const le_json_value* entry = le_json_at(lanes, i);
+    if ((int32_t)le_json_number(le_json_get(entry, "lane"), -1) == lane) {
+      return entry;
+    }
+  }
+  return NULL;
 }
 
 /* The kind-0 `layers` entry of [channel]'s retire of (slot, generation) at
@@ -1900,6 +2011,7 @@ static int le_pr_plan_dubs(const le_pr_manifest* m, const le_pr_log_entry* log,
   p->edges = (le_pr_dub_edge*)malloc(n * sizeof(le_pr_dub_edge));
   p->take_image = (int32_t*)malloc(n * sizeof(int32_t));
   if (p->edges == NULL || p->take_image == NULL) {
+    le_pr_starved(NULL);
     le_pr_dub_plan_free(p);
     return 0;
   }
@@ -2166,16 +2278,19 @@ static int le_pr_apply_dub(le_pr_track_build* b, const char* dir,
  *
  * [plane] 0 is the clean take; 1 and 2 are the left and right sides of
  * the lane's heard image (#1713), read wherever the material has one and
- * the clean take elsewhere, through the same segments. */
+ * the clean take elsewhere, through the same segments. The right side is opened
+ * after the left, and is given it ([left], NULL for the other planes): it
+ * finishes the renders that hold both (le_pr_render_source). */
 static le_pr_track_build* le_pr_track_open(const char* dir,
                                            const le_pr_manifest* m,
                                            const le_pr_log_entry* log,
                                            int log_count, int32_t channel,
-                                           int32_t lane, int plane) {
+                                           int32_t lane, int plane,
+                                           const le_pr_track_build* left) {
   /* On the heap: LE_PR_MAX_SEGMENTS segments are more than a worker
    * thread's default stack holds with room to spare (512 KiB on macOS). */
   le_pr_track_build* build =
-      (le_pr_track_build*)calloc(1, sizeof(le_pr_track_build));
+      (le_pr_track_build*)le_pr_starved(calloc(1, sizeof(le_pr_track_build)));
   if (build == NULL) return NULL;
   build->numer = 1;
   build->denom = 1;
@@ -2283,6 +2398,11 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
   if (dubs.failed || m->log_overruns) build->load_failed = 1;
   int next_dub = 0;
   for (int i = 0; i < log_count && !build->load_failed; ++i) {
+    if (m->running != NULL &&
+        !atomic_load_explicit(m->running, memory_order_acquire)) {
+      build->load_failed = 1; /* nobody waits for it any more */
+      break;
+    }
     const le_pr_log_entry* e = &log[i];
     /* A pass's switch lands before anything logged on its frame. */
     while (next_dub < dubs.edge_count &&
@@ -2444,7 +2564,8 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
       le_pr_apply_span(build, e->frame, &e->cmd);
     } else if (e->cmd.code == LE_PLOG_TRANSPOSE &&
                e->cmd.transpose_log.channel == channel) {
-      if (!le_pr_apply_transpose(build, e->frame, &e->cmd, m->sample_rate)) {
+      if (!le_pr_apply_transpose(build, left, plane, e->frame, &e->cmd,
+                                 m->sample_rate)) {
         build->load_failed = 1;
       }
     } else if (e->cmd.code == LE_PLOG_REVERSE &&
@@ -2491,10 +2612,12 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
 /* Renders capture frames [f0, f0 + n) of [build]'s stem into out[0..n),
  * going on from where the previous call stopped (calls cover the capture in
  * order). With [heard_out], it notes each frame whose material is a heard
- * image. [runs] only from the clean pass. */
+ * image, and with [stopped_out] each at which the track has stopped sounding:
+ * where a Stop's fade-out ends, or a Cut or Clear ends it at once. [runs] only
+ * from the clean pass. */
 static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
                                int32_t n, float* out, le_pr_gate_runs* runs,
-                               uint8_t* heard_out) {
+                               uint8_t* stopped_out, uint8_t* heard_out) {
   const float gate_step = build->gate_step;
   const int32_t gate_min = build->gate_min;
   float play_gain = build->play_gain;
@@ -2506,6 +2629,7 @@ static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
   int entered = build->entered;
   le_pr_bridge_run* const bridge = &build->bridge;
   for (uint64_t f = f0; f < f0 + (uint64_t)n; ++f) {
+    const int sounded = play_gain > 0.0f || tail_gain > 0.0f;
     while (seg_index + 1 < build->segment_count &&
           build->segments[seg_index + 1].start_frame <= f) {
       seg_index++;
@@ -2542,6 +2666,9 @@ static void le_pr_track_render(le_pr_track_build* build, uint64_t f0,
     }
     play_gain = le_gate_step(play_gain, audible ? 1.0f : 0.0f, gate_step);
     tail_gain = le_gate_step(tail_gain, 0.0f, gate_step);
+    if (stopped_out != NULL) {
+      stopped_out[f - f0] = sounded && !audible && tail_gain == 0.0f;
+    }
     float x = 0.0f;
     if (audible) {
       if (seg->snap_in != LE_PR_SNAP_NEXT || f != seg->start_frame) {
@@ -2844,7 +2971,8 @@ static void le_pr_seed_channels(le_fx_state* fx, const le_json_value* effects,
  * the lane, the track-addressed LE_CMD_SET_MUTE and LE_CMD_SET_OUTPUT_MASK,
  * which map to lane 0, and the track gain LE_CMD_SET_VOLUME, which scales
  * every lane — engine_process.c). The Track stage chain (le_fx_bus) the
- * lanes sum into is not replayed (its commands are manifest-only). The
+ * lanes sum into is not in a lane's stem: the track's heard stem has it
+ * (le_pr_track_stage_render). The
  * track's transport arrives through `dry`, which replays every logged Stop
  * and Play (322/323, the snapshot source's included, #1170) with their play
  * and tail fades: content presence is this render's only audibility gate
@@ -2906,6 +3034,165 @@ static void le_pr_tempo_apply(le_fx_tempo* t, const le_log_command* cmd,
   t->den = cmd->fx_tempo_log.den;
 }
 
+/* The state a chain runs on from capture frame 0: [chain] as the arm held
+ * it, its entries' [effects] (their channel handling and racks), the hop
+ * seed and number of the live owner it stands for, and its musical time in
+ * [tempo]. NULL when it could not be allocated, or a slot's buffers. */
+static le_fx_state* le_pr_chain_open(const le_pr_manifest* m,
+                                     const le_pr_log_entry* log, int log_count,
+                                     const le_pr_fx_chain* chain,
+                                     const le_json_value* effects,
+                                     le_fx_tempo* tempo, int32_t hop_seed,
+                                     uint32_t owner_id) {
+  le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
+  if (fx == NULL) return NULL;
+  /* Set BEFORE any octaver's hop counter is seeded from it. */
+  fx->hop_seed = hop_seed;
+  fx->owner_id = owner_id;
+  /* The owner's FX clock at capture frame 0 (#941), so arm-time resets
+   * anchor octaver hops where the live chain did. */
+  fx->clock = m->perf_arm_fx_clock;
+  fx->clocked = 1;
+  le_pr_tempo_init(tempo, m);
+  fx->tempo = tempo;
+  le_pr_tempo_at_zero(tempo, m, log, log_count);
+  /* Seed the enable-crossfade runtime SETTLED at each slot's effective arm
+   * bit, as the wet cache does (le_fx_frozen_state_init): a calloc'd zero
+   * state would fade the whole chain in over the ramp window at frame 0, and
+   * an enabled seed on a slot the arm marks disabled would fade an effect out
+   * that was never heard. */
+  for (int s = 0; s < LE_FX_MAX; ++s) {
+    le_fx_enable_seed_at(fx, s, chain->chain_enabled && chain->enabled[s]);
+  }
+  /* Each entry's channel handling and the rack edges, as the live owner had
+   * them at arm: a rack's level reaches the stem. */
+  le_pr_seed_channels(fx, effects, chain->count);
+  int ok = 1;
+  for (int s = 0; s < chain->count; ++s) {
+    if (chain->type[s] == LE_FX_NONE) continue;
+    ok &= le_pr_arm_slot(fx, s, chain->type[s], chain->params[s],
+                         m->sample_rate);
+    /* An effect engaged at arm had been running when the performer heard
+     * it: it starts in its steady state (le_fx_state::steady). One engaged
+     * during the capture replays its logged reset and starts from power-on,
+     * as it did live. */
+    if (chain->chain_enabled && chain->enabled[s]) {
+      fx->steady |= (uint64_t)1 << s;
+    }
+  }
+  if (ok) return fx;
+  le_fx_state_free_buffers(fx);
+  free(fx);
+  return NULL;
+}
+
+/* Applies a logged change of the chain [channel]'s lane [lane] runs, or of
+ * the track's own (LE_PLOG_LANE_TRACK), to [chain] and its state [fx]; an
+ * entry of anything else changes nothing. Returns 0 when a slot's buffers
+ * could not be allocated. */
+static int le_pr_chain_event(le_fx_state* fx, le_pr_fx_chain* chain,
+                             const le_pr_log_entry* entry, int32_t channel,
+                             int32_t lane, int32_t sample_rate) {
+  const le_log_command* cmd = &entry->cmd;
+  int ok = 1;
+  switch (cmd->code) {
+    case LE_CMD_SET_LANE_FX:
+      if (cmd->fx.channel == channel && cmd->fx.lane == lane &&
+          cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX) {
+        /* Mirrors le_engine_set_lane_fx's control-side behavior
+         * (engine_commands.c: le_fx_prepare_entry), not just the
+         * audio-thread ring handler: a REAL type change silently reseeds
+         * that slot's default params via a direct atomic write, with NO
+         * corresponding events.log entry (defaults are seeded before the
+         * LE_CMD_SET_LANE_FX ring command is even posted, and only the
+         * type change itself is logged) — replaying just the type swap
+         * without also reseeding defaults here would leave this render
+         * holding stale params the live engine never actually used past
+         * this instant. Guarded on an ACTUAL change, matching
+         * le_fx_prepare_entry's own `!= type` check (a reorder back to
+         * the same type must not wipe a listener's tweaks). */
+        if (chain->type[cmd->fx.index] != cmd->fx.type) {
+          le_fx_defaults(cmd->fx.type, chain->params[cmd->fx.index]);
+          /* D-ENSEED mirror: an ACTUAL type change also re-seeds the
+           * slot's enabled flag to 1 on the control side (silently, like
+           * the defaults — no events.log entry of its own). */
+          chain->enabled[cmd->fx.index] = 1;
+        }
+        chain->type[cmd->fx.index] = cmd->fx.type;
+        ok = le_pr_reset_slot(fx, cmd->fx.index, cmd->fx.type, sample_rate);
+      }
+      break;
+    case LE_CMD_SET_LANE_FX_COUNT:
+      if (cmd->fxcount.channel == channel && cmd->fxcount.lane == lane) {
+        int32_t count = cmd->fxcount.count;
+        if (count < 0) count = 0;
+        if (count > LE_FX_MAX) count = LE_FX_MAX;
+        /* D-ENSEED mirror (le_fx_seed_entering_slots): a slot entering
+         * the active window re-seeds enabled=1, silently, like the
+         * defaults above. */
+        for (int32_t s = chain->count; s < count; ++s) {
+          chain->enabled[s] = 1;
+        }
+        chain->count = count;
+        const int32_t pre = cmd->fxcount.pre_count;
+        chain->pre = pre < 0 ? 0 : pre > count ? count : pre;
+        le_pr_chan_any(fx, count);
+      }
+      break;
+    case LE_PLOG_LANE_FX_ENTRY:
+      if (cmd->fx_entry_log.channel == channel &&
+          cmd->fx_entry_log.lane == (uint8_t)lane) {
+        ok = le_pr_apply_entry(fx, chain, cmd, sample_rate);
+        chain->recipe_end = entry->frame + 1;
+        le_pr_chan_any(fx, chain->count);
+      }
+      break;
+    case LE_PLOG_SET_LANE_FX_PARAM:
+      if (cmd->fx.channel == channel && cmd->fx.lane == lane) {
+        const int32_t index = LE_PLOG_FX_PARAM_INDEX(cmd->fx.index);
+        const int32_t param = LE_PLOG_FX_PARAM_PARAM(cmd->fx.index);
+        if (index >= 0 && index < LE_FX_MAX && param >= 0 &&
+            param < LE_FX_PARAMS) {
+          chain->params[index][param] =
+              le_pr_bits_to_f32((uint32_t)cmd->fx.type);
+        }
+      }
+      break;
+    case LE_PLOG_SET_LANE_FX_ENABLED:
+      if (cmd->fx.channel == channel && cmd->fx.lane == lane &&
+          cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX &&
+          entry->frame >= chain->recipe_end) {
+        chain->enabled[cmd->fx.index] = cmd->fx.type != 0;
+      }
+      break;
+    case LE_PLOG_SET_LANE_FX_CHAIN_ENABLED:
+      if (cmd->lanef.channel == channel && cmd->lanef.lane == lane &&
+          entry->frame >= chain->recipe_end) {
+        chain->chain_enabled = cmd->lanef.value != 0.0f;
+      }
+      break;
+    default:
+      break;
+  }
+  return ok;
+}
+
+/* Each slot's EFFECTIVE enable bit (D-EFFBITS), exactly as the live snapshots
+ * compute them, and their gap rule (snapshot_lane_fx): a slot that is not
+ * processed ([runs] 0: none is) settles at bypass while its bit is 0, so a
+ * later re-entry goes through the clean settled-edge reset as it does live.
+ * They cannot change between log entries. */
+static void le_pr_chain_effective(le_fx_state* fx, const le_pr_fx_chain* chain,
+                                  int runs, int32_t* effective) {
+  for (int s = 0; s < LE_FX_MAX; ++s) {
+    effective[s] = chain->chain_enabled && chain->enabled[s];
+    if ((!runs || s >= chain->count || chain->type[s] == LE_FX_NONE) &&
+        !effective[s]) {
+      le_fx_enable_force_bypass(fx, s);
+    }
+  }
+}
+
 /* A channel's wet pass between blocks (le_pr_wet_open, le_pr_wet_render):
  * its chain and the live state the replay moves, read from the arm
  * snapshot and then the log. */
@@ -2930,10 +3217,7 @@ typedef struct le_pr_wet_run {
   /* A slot whose buffers could not be allocated, at arm or at a logged type
    * change: the stem fails (see le_pr_wet_open). */
   int prepare_failed;
-  /* Per-slot EFFECTIVE enable bits (D-EFFBITS), exactly as snapshot_lane_fx
-   * computes them live. Recomputed only when a replayed log entry lands —
-   * the bits cannot change between log entries. */
-  int32_t effective[LE_FX_MAX];
+  int32_t effective[LE_FX_MAX]; /* le_pr_chain_effective */
   /* The callback's audibility fades (#1400), stepped the way
    * mix_tracks_frame steps them: the lane's mute gain and the track's solo
    * gain scale what the chain sends (tail included), and Cut's stop fades
@@ -2983,8 +3267,11 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
   const le_json_value* arm_lane =
       le_pr_find_lane(m->arm_tracks, channel, lane);
 
+  const le_json_value* const pedals =
+      m->spec != NULL ? le_pr_spec_lane(m, lane) : arm_lane;
+
   le_pr_fx_chain* const chain = &w->chain;
-  le_pr_fx_chain_init_from_lane(chain, arm_lane);
+  le_pr_fx_chain_init_from_lane(chain, pedals);
   w->fade = (le_fade){1, 1, 0};
   w->track_gain = (float)le_json_number(
       arm_track != NULL ? le_json_get(arm_track, "volume") : NULL, 1.0);
@@ -2993,7 +3280,9 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
   w->muted = le_json_bool(
       le_json_get(arm_lane, "muted"),
       lane == 0 ? le_json_bool(le_json_get(arm_track, "muted"), 0) : 0);
-  w->pan = (float)le_json_number(le_json_get(arm_lane, "pan"), 0);
+  w->pan = m->spec_centred
+               ? 0.0f
+               : (float)le_json_number(le_json_get(arm_lane, "pan"), 0);
   /* A lane the arm did not list starts as le_lane_reset leaves it: routed
    * to the first pair. (The snapshot writes every listed lane's mask; a
    * listed lane without one reads output 0, as it always has.) */
@@ -3007,66 +3296,24 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
                               0);
   }
 
-  le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
-  if (fx == NULL) {
-    free(w);
-    return NULL;
-  }
-  w->fx = fx;
   /* The live lane's hop-stagger seed (#915; this render reconstructs lane
-   * [lane] of track [channel]), set BEFORE any octaver's hop counter is seeded from
-   * it. EXACT for an octaver that lands during the capture through a logged
-   * command (LE_CMD_SET_LANE_FX): the replay below runs le_fx_entry_reset at
-   * the logged frame the audio thread ran it, so both chains start the counter
-   * from this lane's phase at the same instant. An entry a recipe published
-   * (LE_PLOG_LANE_FX_ENTRY) does the same.
+   * [lane] of track [channel]). EXACT for an octaver that lands during the
+   * capture through a logged command (LE_CMD_SET_LANE_FX): the replay runs
+   * le_fx_entry_reset at the logged frame the audio thread ran it, so both
+   * chains start the counter from this lane's phase at the same instant. An
+   * entry a recipe published (LE_PLOG_LANE_FX_ENTRY) does the same.
    * An octaver already in the chain at arm keeps the live hop schedule (its
-   * heavy ticks follow the clock set below); its signal history is
-   * approximated, like every arm-time slot here (an empty delay ring, a cold
-   * reverb). */
-  fx->hop_seed = le_fx_lane_hop_seed(channel, lane);
-  fx->owner_id = le_fx_lane_owner_id(channel, lane);
-  /* ...and its FX clock at capture frame 0 (#941), so arm-time resets
-   * anchor octaver hops where the live chain did. */
-  fx->clock = m->perf_arm_fx_clock;
-  fx->clocked = 1;
-  le_pr_tempo_init(&w->tempo, m);
-  fx->tempo = &w->tempo;
-  le_pr_tempo_at_zero(&w->tempo, m, log, log_count);
-  /* Seed the enable-crossfade runtime SETTLED at each slot's effective arm
-   * bit, as the wet cache does (le_fx_frozen_state_init): a calloc'd zero
-   * state would fade the whole chain in over the ramp window at frame 0, and
-   * an enabled seed on a slot the arm marks disabled would fade an effect out
-   * that was never heard. */
-  for (int s = 0; s < LE_FX_MAX; ++s) {
-    le_fx_enable_seed_at(fx, s, chain->chain_enabled && chain->enabled[s]);
-  }
-  /* Each entry's channel handling and the rack edges, as the live lane had
-   * them at arm: a rack's level reaches the stem. */
-  le_pr_seed_channels(fx, arm_lane != NULL ? le_json_get(arm_lane, "effects")
-                                           : NULL,
-                      chain->count);
-  for (int s = 0; s < chain->count; ++s) {
-    if (chain->type[s] == LE_FX_NONE) continue;
-    if (!le_pr_arm_slot(fx, s, chain->type[s], chain->params[s],
-                        m->sample_rate)) {
-      w->prepare_failed = 1;
-    }
-  }
-  if (w->prepare_failed) {
+   * heavy ticks follow the clock); its signal history is approximated, like
+   * every arm-time slot here (an empty delay ring, a cold reverb). */
+  w->fx = le_pr_chain_open(m, log, log_count, chain,
+                           le_json_get(pedals, "effects"), &w->tempo,
+                           le_fx_lane_hop_seed(channel, lane),
+                           le_fx_lane_owner_id(channel, lane));
+  if (w->fx == NULL) {
     le_pr_wet_close(w);
     return NULL;
   }
-  for (int s = 0; s < LE_FX_MAX; ++s) {
-    w->effective[s] = chain->chain_enabled && chain->enabled[s];
-    /* An effect engaged at arm had been running when the performer heard
-     * it: it starts in its steady state (le_fx_state::steady). One engaged
-     * during the capture replays its logged reset and starts from power-on,
-     * as it did live. */
-    if (w->effective[s] && chain->type[s] != LE_FX_NONE) {
-      fx->steady |= (uint64_t)1 << s;
-    }
-  }
+  le_pr_chain_effective(w->fx, chain, 1, w->effective);
   w->gate_step = le_gate_step_size(m->sample_rate);
   w->mute_gain = 1.0f;
   w->solo_gain = 1.0f;
@@ -3082,11 +3329,24 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
   return w;
 }
 
-/* Ends every tail of [chain], as the callback does (le_fx_state_clear_tails):
- * an empty slot is left alone. */
+/* A block of what a track's lanes send its own chain, the Track stage: their
+ * stereo sum at their pans and mute gains, before the track's gain; the
+ * loudest mute gain among them; and the track's gain and solo gain, which
+ * every lane of it replays alike. */
+typedef struct le_pr_track_feed {
+  float* sum; /* stereo */
+  float* gate;
+  float* gain;
+  float* solo;
+  uint8_t* stopped; /* where the track stops sounding (le_pr_track_render) */
+} le_pr_track_feed;
+
+/* Ends the tails of [chain]'s first [slots] slots, as the callback does
+ * (le_fx_state_clear_tails_range): an empty slot is left alone. A Stop ends
+ * those of the Pre run, a Cut all of them. */
 static void le_pr_cut_tails(le_fx_state* fx, const le_pr_fx_chain* chain,
-                            int32_t sample_rate) {
-  for (int s = 0; s < LE_FX_MAX; ++s) {
+                            int slots, int32_t sample_rate) {
+  for (int s = 0; s < slots; ++s) {
     if (chain->type[s] == LE_FX_NONE) continue;
     le_fx_entry_reset(fx, s, chain->type[s]);
     le_fx_entry_clear_rings(fx, s, sample_rate, chain->type[s]);
@@ -3102,7 +3362,8 @@ static void le_pr_cut_tails(le_fx_state* fx, const le_pr_fx_chain* chain,
  * at unity gain; [heard_l], [heard_r] and [heard] its heard image's sides
  * and where one sounds, or NULL; [active] whether the lane is among the
  * track's active lanes at each frame (le_pr_lane_activity), or NULL for
- * always. A slot that cannot be prepared at a logged type change sets
+ * always; [stopped] where the track stops sounding; [feed] what the track's own chain is fed, to add this lane to, or
+ * NULL. A slot that cannot be prepared at a logged type change sets
  * w->prepare_failed, which fails the stem. */
 static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
                              const le_pr_log_entry* log, int log_count,
@@ -3110,8 +3371,9 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
                              const float* dry, const float* heard_l,
                              const float* heard_r, const uint8_t* heard,
                              const le_pr_gate_runs* runs,
-                             const uint8_t* active, float* wet_out,
-                             float* routed_out) {
+                             const uint8_t* active, const uint8_t* stopped,
+                             float* wet_out,
+                             float* routed_out, le_pr_track_feed* feed) {
   const int32_t lane = w->lane;
   le_pr_fx_chain* const chain = &w->chain;
   le_fx_state* const fx = w->fx;
@@ -3130,90 +3392,16 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
      * per-block) re-read of lane volume/mute/FX state. */
     while (w->log_index < log_count && log[w->log_index].frame <= f) {
       const le_log_command* cmd = &log[w->log_index].cmd;
+      if (!le_pr_chain_event(fx, chain, &log[w->log_index], channel, lane,
+                             m->sample_rate)) {
+        w->prepare_failed = 1;
+      }
       switch (cmd->code) {
-        case LE_CMD_SET_LANE_FX:
-          if (cmd->fx.channel == channel && cmd->fx.lane == lane &&
-              cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX) {
-            /* Mirrors le_engine_set_lane_fx's control-side behavior
-             * (engine_commands.c: le_fx_prepare_entry), not just the
-             * audio-thread ring handler: a REAL type change silently reseeds
-             * that slot's default params via a direct atomic write, with NO
-             * corresponding events.log entry (defaults are seeded before the
-             * LE_CMD_SET_LANE_FX ring command is even posted, and only the
-             * type change itself is logged) — replaying just the type swap
-             * without also reseeding defaults here would leave this render
-             * holding stale params the live engine never actually used past
-             * this instant. Guarded on an ACTUAL change, matching
-             * le_fx_prepare_entry's own `!= type` check (a reorder back to
-             * the same type must not wipe a listener's tweaks). */
-            if (chain->type[cmd->fx.index] != cmd->fx.type) {
-              le_fx_defaults(cmd->fx.type, chain->params[cmd->fx.index]);
-              /* D-ENSEED mirror: an ACTUAL type change also re-seeds the
-               * slot's enabled flag to 1 on the control side (silently, like
-               * the defaults — no events.log entry of its own). */
-              chain->enabled[cmd->fx.index] = 1;
-            }
-            chain->type[cmd->fx.index] = cmd->fx.type;
-            if (!le_pr_reset_slot(fx, cmd->fx.index, cmd->fx.type,
-                                  m->sample_rate)) {
-              w->prepare_failed = 1;
-            }
-          }
-          break;
-        case LE_CMD_SET_LANE_FX_COUNT:
-          if (cmd->fxcount.channel == channel && cmd->fxcount.lane == lane) {
-            int32_t count = cmd->fxcount.count;
-            if (count < 0) count = 0;
-            if (count > LE_FX_MAX) count = LE_FX_MAX;
-            /* D-ENSEED mirror (le_fx_seed_entering_slots): a slot entering
-             * the active window re-seeds enabled=1, silently, like the
-             * defaults above. */
-            for (int32_t s = chain->count; s < count; ++s) {
-              chain->enabled[s] = 1;
-            }
-            chain->count = count;
-            const int32_t pre = cmd->fxcount.pre_count;
-            chain->pre = pre < 0 ? 0 : pre > count ? count : pre;
-            le_pr_chan_any(fx, count);
-          }
-          break;
-        case LE_PLOG_LANE_FX_ENTRY:
-          if (cmd->fx_entry_log.channel == channel &&
-              cmd->fx_entry_log.lane == lane) {
-            if (!le_pr_apply_entry(fx, chain, cmd, m->sample_rate)) {
-              w->prepare_failed = 1;
-            }
-            chain->recipe_end = log[w->log_index].frame + 1;
-            le_pr_chan_any(fx, chain->count);
-          }
-          break;
-        case LE_PLOG_SET_LANE_FX_PARAM:
-          if (cmd->fx.channel == channel && cmd->fx.lane == lane) {
-            const int32_t index = LE_PLOG_FX_PARAM_INDEX(cmd->fx.index);
-            const int32_t param = LE_PLOG_FX_PARAM_PARAM(cmd->fx.index);
-            if (index >= 0 && index < LE_FX_MAX && param >= 0 &&
-                param < LE_FX_PARAMS) {
-              chain->params[index][param] =
-                  le_pr_bits_to_f32((uint32_t)cmd->fx.type);
-            }
-          }
-          break;
-        case LE_PLOG_SET_LANE_FX_ENABLED:
-          if (cmd->fx.channel == channel && cmd->fx.lane == lane &&
-              cmd->fx.index >= 0 && cmd->fx.index < LE_FX_MAX &&
-              log[w->log_index].frame >= chain->recipe_end) {
-            chain->enabled[cmd->fx.index] = cmd->fx.type != 0;
-          }
-          break;
-        case LE_PLOG_SET_LANE_FX_CHAIN_ENABLED:
-          if (cmd->lanef.channel == channel && cmd->lanef.lane == lane &&
-              log[w->log_index].frame >= chain->recipe_end) {
-            chain->chain_enabled = cmd->lanef.value != 0.0f;
-          }
-          break;
         case LE_CMD_SET_LANE_PAN:
-          if (cmd->lanef.channel == channel && cmd->lanef.lane == lane)
+          if (!m->spec_centred && cmd->lanef.channel == channel &&
+              cmd->lanef.lane == lane) {
             w->pan = cmd->lanef.value;
+          }
           break;
         case LE_CMD_SET_OUTPUT_MASK: /* lane 0's */
           if (lane == 0 && cmd->trackmask.channel == channel)
@@ -3237,11 +3425,11 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
         case LE_CMD_CUT_SOUND:
           w->cut_silenced = 1;
           w->cut_gain = 0.0f; /* at once, as the callback cuts (#1400) */
-          le_pr_cut_tails(fx, chain, m->sample_rate);
+          le_pr_cut_tails(fx, chain, LE_FX_MAX, m->sample_rate);
           break;
         case LE_PLOG_TRACK_TAILS_CUT:
           if (cmd->arg_i == channel) {
-            le_pr_cut_tails(fx, chain, m->sample_rate);
+            le_pr_cut_tails(fx, chain, LE_FX_MAX, m->sample_rate);
           }
           break;
         case LE_CMD_SET_LANE_VOLUME:
@@ -3284,17 +3472,12 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
           break;
       }
       w->log_index++;
-      for (int s = 0; s < LE_FX_MAX; ++s) {
-        effective[s] = chain->chain_enabled && chain->enabled[s];
-        /* Mirror of the live snapshots' gap rule (snapshot_lane_fx): a slot
-         * the chain no longer processes settles at bypass while its
-         * effective bit is 0, so a later re-entry goes through the clean
-         * settled-edge reset exactly as it does live. */
-        if ((s >= chain->count || chain->type[s] == LE_FX_NONE) &&
-            !effective[s]) {
-          le_fx_enable_force_bypass(fx, s);
-        }
-      }
+      le_pr_chain_effective(fx, chain, 1, effective);
+    }
+
+    if (stopped[i]) {
+      le_pr_cut_tails(fx, chain, chain->pre, m->sample_rate);
+      if (feed != NULL) feed->stopped[i] = 1;
     }
 
     int any_solo = 0;
@@ -3304,8 +3487,9 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
       w->gates_fade = runs->on[++w->run_index];
     }
     const int gates_fade = w->gates_fade;
-    const float mute_target = w->muted ? 0.0f : 1.0f;
-    const float solo_target = !any_solo || solo[channel] ? 1.0f : 0.0f;
+    const float mute_target = w->muted && !m->spec_unmuted ? 0.0f : 1.0f;
+    const float solo_target =
+        !any_solo || solo[channel] || m->spec_unmuted ? 1.0f : 0.0f;
     const float cut_target = w->cut_silenced ? 0.0f : 1.0f;
     const int lane_on = active == NULL || active[i];
     if (f == 0 || !gates_fade) {
@@ -3319,11 +3503,16 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
       w->solo_gain = le_gate_step(w->solo_gain, solo_target, gate_step);
     }
     if (gates_fade) w->cut_gain = le_gate_step(w->cut_gain, cut_target, gate_step);
+    const float track_gain =
+        w->track_gain * le_fade_tick(&w->fade, m->sample_rate);
+    if (feed != NULL) {
+      feed->gain[i] = track_gain;
+      feed->solo[i] = w->solo_gain;
+    }
     if (!lane_on) {
       /* A lane past the track's lane count is not mixed (#1824): no chain
        * runs and nothing routes, and its mute gain holds, as the
        * callback's lane loop leaves it. The track's gains go on. */
-      (void)le_fade_tick(&w->fade, m->sample_rate);
       w->was_image = 0;
       wet_out[i] = 0.0f;
       continue;
@@ -3386,13 +3575,18 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
                           post_from, chain->count, chain->type, chain->params,
                           effective, heard_mix < 1.0f);
     }
-    const float gain =
-        w->track_gain * le_fade_tick(&w->fade, m->sample_rate) * gate;
+    const float pan = w->pan;
+    const float far = fabsf(pan) >= 1 ? 0 : cosf(fabsf(pan) * 1.57079632679f);
+    /* A lane that is not heard sends nothing on, its tail included. */
+    if (feed != NULL && gate > 0.0f) {
+      feed->sum[2*i] += l * (pan > 0 ? far : 1) * w->mute_gain;
+      feed->sum[2*i+1] += r * (pan < 0 ? far : 1) * w->mute_gain;
+      if (w->mute_gain > feed->gate[i]) feed->gate[i] = w->mute_gain;
+    }
+    const float gain = track_gain * gate;
     l *= gain;
     r *= gain;
     wet_out[i] = 0.5f * (l + r);
-    const float pan = w->pan;
-    const float far = fabsf(pan) >= 1 ? 0 : cosf(fabsf(pan) * 1.57079632679f);
     l *= pan > 0 ? far : 1;
     r *= pan < 0 ? far : 1;
     const uint32_t mask = w->route & w->output_enabled;
@@ -3405,6 +3599,163 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
       if (c / 2 == m->arm_capture_bus) routed_out[2*i + c%2] += value;
       index++;
     }
+  }
+}
+
+/* A track's own chain, its Track stage, between blocks
+ * (le_pr_track_stage_open, le_pr_track_stage_render). */
+typedef struct le_pr_track_stage {
+  le_pr_fx_chain chain;
+  le_fx_state* fx;
+  le_fx_tempo tempo; /* fx->tempo points here */
+  int32_t effective[LE_FX_MAX];
+  int runs; /* the chain holds something: the callback's trk_has_fx */
+  int log_index;
+  int prepare_failed;
+} le_pr_track_stage;
+
+static void le_pr_track_stage_close(le_pr_track_stage* t) {
+  if (t == NULL) return;
+  if (t->fx != NULL) le_fx_state_free_buffers(t->fx);
+  free(t->fx);
+  free(t);
+}
+
+/* [channel]'s entry in the arm snapshot's `trackChains`, or NULL; in a remake,
+ * the track's own chain in the spec. */
+static const le_json_value* le_pr_arm_track_chain(const le_pr_manifest* m,
+                                                  int32_t channel) {
+  if (m->spec != NULL) return le_json_get(m->spec, "track");
+  for (int i = 0; i < le_json_length(m->arm_track_chains); ++i) {
+    const le_json_value* entry = le_json_at(m->arm_track_chains, i);
+    if ((int32_t)le_json_number(le_json_get(entry, "channel"), -1) == channel) {
+      return entry;
+    }
+  }
+  return NULL;
+}
+
+/* Whether [channel]'s Track stage ever held an effect: at the arm, or by
+ * the log. */
+static int le_pr_has_track_stage(const le_pr_manifest* m,
+                                 const le_pr_log_entry* log, int log_count,
+                                 int32_t channel) {
+  if (le_json_length(le_json_get(le_pr_arm_track_chain(m, channel),
+                                 "effects")) > 0) {
+    return 1;
+  }
+  for (int i = 0; i < log_count; ++i) {
+    const le_log_command* cmd = &log[i].cmd;
+    if (cmd->code == LE_CMD_SET_LANE_FX && cmd->fx.channel == channel &&
+        cmd->fx.lane == LE_PLOG_LANE_TRACK && cmd->fx.type != LE_FX_NONE) {
+      return 1;
+    }
+    if (cmd->code == LE_PLOG_LANE_FX_ENTRY &&
+        cmd->fx_entry_log.channel == channel &&
+        cmd->fx_entry_log.lane == (uint8_t)LE_PLOG_LANE_TRACK &&
+        cmd->fx_entry_log.type != LE_FX_NONE) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* Reads the chain's switches and whether it runs at all, by the callback's
+ * rule (snapshot_bus_fx's bus_has_fx). */
+static void le_pr_track_stage_settle(le_pr_track_stage* t) {
+  t->runs = t->fx->chan_any != 0;
+  for (int32_t s = 0; s < t->chain.count; ++s) {
+    if (t->chain.type[s] != LE_FX_NONE) t->runs = 1;
+  }
+  le_pr_chain_effective(t->fx, &t->chain, t->runs, t->effective);
+}
+
+/* Sets up [channel]'s Track stage at capture frame 0, or NULL when it cannot
+ * run. A log older than version 30 has none of its changes: the chain stays
+ * as the arm held it. */
+static le_pr_track_stage* le_pr_track_stage_open(const le_pr_manifest* m,
+                                                 const le_pr_log_entry* log,
+                                                 int log_count,
+                                                 int32_t channel) {
+  le_pr_track_stage* t =
+      (le_pr_track_stage*)calloc(1, sizeof(le_pr_track_stage));
+  if (t == NULL) return NULL;
+  const le_json_value* arm = le_pr_arm_track_chain(m, channel);
+  le_pr_fx_chain_init_from_lane(&t->chain, arm);
+  t->fx = le_pr_chain_open(m, log, log_count, &t->chain,
+                           le_json_get(arm, "effects"), &t->tempo,
+                           le_fx_bus_hop_seed(channel),
+                           le_fx_bus_owner_id(channel));
+  if (t->fx == NULL) {
+    le_pr_track_stage_close(t);
+    return NULL;
+  }
+  le_pr_track_stage_settle(t);
+  return t;
+}
+
+/* Renders capture frames [f0, f0 + n) of [channel] as it was heard into
+ * out[0..2n), from what its lanes fed it, as mix_tracks_frame does: with an
+ * empty chain the lanes' sum at the track's gain and solo; otherwise the
+ * chain over the sum, the track's gain between its Pre run and the rest, and
+ * then the lanes' loudest mute gain and the solo. */
+static void le_pr_track_stage_render(le_pr_track_stage* t,
+                                     const le_pr_manifest* m,
+                                     const le_pr_log_entry* log, int log_count,
+                                     int32_t channel, uint64_t f0, int32_t n,
+                                     const le_pr_track_feed* feed,
+                                     float* out) {
+  le_fx_state* const fx = t->fx;
+  for (int32_t i = 0; i < n; ++i) {
+    const uint64_t f = f0 + (uint64_t)i;
+    fx->clock = m->perf_arm_fx_clock + (uint32_t)f;
+    int moved = 0;
+    for (; t->log_index < log_count && log[t->log_index].frame <= f;
+         ++t->log_index) {
+      const le_log_command* cmd = &log[t->log_index].cmd;
+      if (!le_pr_chain_event(fx, &t->chain, &log[t->log_index], channel,
+                             LE_PLOG_LANE_TRACK, m->sample_rate)) {
+        t->prepare_failed = 1;
+      }
+      switch (cmd->code) {
+        case LE_CMD_CUT_SOUND:
+          le_pr_cut_tails(fx, &t->chain, LE_FX_MAX, m->sample_rate);
+          break;
+        case LE_PLOG_TRACK_TAILS_CUT:
+          if (cmd->arg_i == channel) {
+            le_pr_cut_tails(fx, &t->chain, LE_FX_MAX, m->sample_rate);
+          }
+          break;
+        case LE_PLOG_FX_TEMPO:
+          le_pr_tempo_apply(&t->tempo, cmd, fx->clock);
+          break;
+        case LE_PLOG_FX_CHORDS:
+          t->tempo.chords = (uint32_t)cmd->arg_i;
+          break;
+        default:
+          break;
+      }
+      moved = 1;
+    }
+    if (moved) le_pr_track_stage_settle(t);
+    if (feed->stopped[i]) {
+      le_pr_cut_tails(fx, &t->chain, t->chain.pre, m->sample_rate);
+    }
+    float l = feed->sum[2 * i];
+    float r = feed->sum[2 * i + 1];
+    float gate = feed->solo[i];
+    if (t->runs) {
+      const int32_t pre =
+          t->chain.pre < t->chain.count ? t->chain.pre : t->chain.count;
+      fx_apply_chain_with_gain(fx, m->sample_rate, m->sample_rate, &l, &r,
+                               t->chain.count, t->chain.type, t->chain.params,
+                               t->effective, pre, feed->gain[i]);
+      gate *= feed->gate[i];
+    } else {
+      gate *= feed->gain[i];
+    }
+    out[2 * i] = l * gate;
+    out[2 * i + 1] = r * gate;
   }
 }
 
@@ -3579,8 +3930,9 @@ void le_perf_render_force_dry_write_failure_for_test(int32_t channel) {
                         memory_order_relaxed);
 }
 
-/* Test-only: while set, the render worker waits after each block (a cancel
- * still ends it), so a test acts on a render known to be mid-way.
+/* Test-only: the render worker waits after each block while this is 1, and
+ * before it seals the files of its nth lane while it is 2 + n (a cancel still
+ * ends it), so a test acts on a render known to be there.
  * g_pr_held_for_test reads 1 once a worker is waiting. */
 static _Atomic int g_pr_hold_for_test = 0;
 static _Atomic int g_pr_held_for_test = 0;
@@ -3615,7 +3967,10 @@ static void le_pr_sleep_ms(int ms) {
 typedef struct le_pr_stem_file {
   le_wav_writer w;
   int open;
-  int published; /* this render's stem is at `path` */
+  int made;  /* this render's stem is at `path`, or an earlier one's that is
+              * the same */
+  int there; /* a whole stem is, an older renderer's too (le_pr_stem_find) */
+  int unread; /* what is there cannot be read now, so it may be a whole one */
   char path[LE_PR_FULL_PATH_MAX];
   char part[LE_PR_FULL_PATH_MAX + 8];
 } le_pr_stem_file;
@@ -3650,15 +4005,56 @@ static int le_pr_stem_seal(le_pr_stem_file* s) {
     remove(s->part);
     return 0;
   }
-  s->published = 1;
+  s->made = 1;
   return 1;
 }
 
-/* After a render that ran to its end: a stem it did not publish is removed,
- * so what is on disk is this render's alone, never an earlier render's stem
- * beside this one's. */
+/* Whether a file is at [path] that the drive does not let it read. */
+static int le_pr_stem_unread(const char* path) {
+  FILE* f = fopen(path, "rb");
+  if (f == NULL) return errno != ENOENT;
+  (void)fgetc(f);
+  const int unread = ferror(f);
+  fclose(f);
+  return unread;
+}
+
+/* Whether a whole stem is at [path], of the take's rate and length. */
+static int le_pr_stem_whole(const char* path, const le_pr_manifest* m,
+                            int32_t channels) {
+  le_wav_reader r;
+  if (!le_wav_open_reader(&r, path)) return 0;
+  fclose(r.file);
+  return r.frames == m->capture_frames && r.sample_rate == m->sample_rate &&
+         r.channels == channels;
+}
+
+/* Opens a stem, unless an earlier render made it ([kept]) and it is there:
+ * then there is nothing to write. Returns 0 when it does not open. */
+static int le_pr_stem_begin(le_pr_stem_file* s, const char* path,
+                            const le_pr_manifest* m, int32_t channels,
+                            int kept) {
+  if (kept && le_pr_stem_whole(path, m, channels)) {
+    s->made = 1;
+    return 1;
+  }
+  return le_pr_stem_open(s, path, m->sample_rate, channels);
+}
+
+/* After a render that ran to its end: looks for the stem that it could not
+ * write, which an earlier one may have left (SEG-327). [same] says whether
+ * that one's are what this one would write. */
+static void le_pr_stem_find(le_pr_stem_file* s, const char* path,
+                            const le_pr_manifest* m, int32_t channels,
+                            int same) {
+  s->there = s->made || le_pr_stem_whole(path, m, channels);
+  s->made = s->there && (s->made || same);
+  s->unread = !s->there && le_pr_stem_unread(path);
+}
+
+/* Removes what is at [path] when it is no stem of the take. */
 static void le_pr_stem_settle(const le_pr_stem_file* s, const char* path) {
-  if (!s->published) remove(path);
+  if (!s->there && !s->unread) remove(path);
 }
 
 /* Which of a track's lanes the callback mixes (#1824): those below its
@@ -3720,8 +4116,9 @@ typedef struct le_pr_channel_run {
   char dry_path[LE_PR_FULL_PATH_MAX]; /* where its stems go, opened or not */
   char wet_path[LE_PR_FULL_PATH_MAX];
   int ok;        /* both stems are on course */
+  int gone;      /* not ok, and no render can make it so: the take does not
+                  * hold what the lane played */
   int in_master; /* its routed contribution is summed into the master */
-  int summed;    /* and some of it already is */
   float* dry_buf;
   float* heard_l_buf;
   float* heard_r_buf;
@@ -3729,6 +4126,7 @@ typedef struct le_pr_channel_run {
   float* routed_buf; /* stereo */
   uint8_t* heard_buf;
   uint8_t* active_buf;
+  uint8_t* stopped_buf;
   void* block; /* the one allocation the buffers above point into */
 } le_pr_channel_run;
 
@@ -3736,36 +4134,51 @@ typedef struct le_pr_channel_run {
  * stem that cannot start (its material does not read, a file does not open,
  * a slot cannot be prepared) leaves the lane failed and out of the master;
  * the other stem still renders where it can, as each did when they were
- * rendered whole. */
+ * rendered whole. With [kept] the stems that are there stand, and only the
+ * others are written. With no [dry_dir] the lane has no files: a remake wants
+ * only what it feeds its track. */
 static void le_pr_channel_open(le_pr_channel_run* c, const char* dir,
                                const char* dry_dir, const char* wet_dir,
                                const le_pr_manifest* m,
                                const le_pr_log_entry* log, int log_count,
-                               int32_t channel, int32_t lane) {
+                               int32_t channel, int32_t lane, int kept) {
   memset(c, 0, sizeof(*c));
   c->channel = channel;
   c->lane = lane;
   le_pr_lane_activity_init(&c->activity, log, log_count, channel, lane);
-  snprintf(c->dry_path, sizeof(c->dry_path), "%s/track%d-lane%d.wav",
-           dry_dir, channel, lane);
-  snprintf(c->wet_path, sizeof(c->wet_path), "%s/track%d-lane%d.wav",
-           wet_dir, channel, lane);
+  const int files = dry_dir != NULL;
+  if (files) {
+    snprintf(c->dry_path, sizeof(c->dry_path), "%s/track%d-lane%d.wav",
+             dry_dir, channel, lane);
+    snprintf(c->wet_path, sizeof(c->wet_path), "%s/track%d-lane%d.wav",
+             wet_dir, channel, lane);
+  }
   c->runs = (le_pr_gate_runs*)calloc(1, sizeof(le_pr_gate_runs));
+  const uint32_t starved = le_pr_starved_count();
   c->dry = c->runs == NULL
                ? NULL
-               : le_pr_track_open(dir, m, log, log_count, channel, lane, 0);
-  if (c->dry == NULL) return;
+               : le_pr_track_open(dir, m, log, log_count, channel, lane, 0,
+                                  NULL);
+  if (c->dry == NULL) {
+    c->gone = c->runs != NULL && starved == le_pr_starved_count();
+    return;
+  }
   /* The heard images' two sides (#1713) through the same reconstruction,
    * and the frames where one sounds, for a lane that recorded any. */
-  const int has_heard = le_pr_channel_has_heard(m, channel, lane);
+  const int has_heard =
+      le_pr_channel_has_heard(m, channel, lane) &&
+      !le_json_bool(le_json_get(le_pr_spec_lane(m, lane), "clean"), 0);
   int heard_failed = 0;
   if (has_heard) {
-    c->heard_l = le_pr_track_open(dir, m, log, log_count, channel, lane, 1);
+    c->heard_l =
+        le_pr_track_open(dir, m, log, log_count, channel, lane, 1, NULL);
     c->heard_r =
         c->heard_l == NULL
             ? NULL
-            : le_pr_track_open(dir, m, log, log_count, channel, lane, 2);
+            : le_pr_track_open(dir, m, log, log_count, channel, lane, 2,
+                               c->heard_l);
     heard_failed = c->heard_r == NULL;
+    c->gone = heard_failed && starved == le_pr_starved_count();
     if (heard_failed) {
       le_pr_track_close(c->heard_l);
       c->heard_l = NULL;
@@ -3773,8 +4186,10 @@ static void le_pr_channel_open(le_pr_channel_run* c, const char* dir,
   }
   const size_t b = LE_PR_BLOCK_FRAMES;
   const int heard = c->heard_l != NULL;
-  c->block = malloc(b * sizeof(float) * (heard ? 6 : 4) + (heard ? b : 0) + b);
+  c->block = malloc(b * sizeof(float) * (heard ? 6 : 4) + (heard ? b : 0) +
+                    2 * b);
   if (c->block == NULL) {
+    c->gone = 0;
     le_pr_track_close(c->heard_r);
     le_pr_track_close(c->heard_l);
     le_pr_track_close(c->dry);
@@ -3791,30 +4206,24 @@ static void le_pr_channel_open(le_pr_channel_run* c, const char* dir,
     c->heard_buf = (uint8_t*)(p + 6 * b);
   }
   c->active_buf = (uint8_t*)(p + (heard ? 6 : 4) * b) + (heard ? b : 0);
-  int dry_ok = 0;
-  if (atomic_load_explicit(&g_pr_force_dry_write_failure_channel,
+  c->stopped_buf = c->active_buf + b;
+  int dry_ok = !files;
+  if (files && atomic_load_explicit(&g_pr_force_dry_write_failure_channel,
                            memory_order_relaxed) != channel) {
-    dry_ok = le_pr_stem_open(&c->dry_file, c->dry_path, m->sample_rate, 1);
+    dry_ok = le_pr_stem_begin(&c->dry_file, c->dry_path, m, 1, kept);
   }
   /* else test-only: a dry-write I/O failure on this one channel without
    * touching the filesystem (le_perf_render_force_dry_write_failure_for_test,
    * above). */
+  if (!dry_ok) c->gone = 0;
   if (!heard_failed) c->wet = le_pr_wet_open(m, log, log_count, channel, lane);
-  if (c->wet != NULL) {
-    if (!le_pr_stem_open(&c->wet_file, c->wet_path, m->sample_rate, 1)) {
-      le_pr_wet_close(c->wet);
-      c->wet = NULL;
-    }
+  if (c->wet != NULL && files &&
+      !le_pr_stem_begin(&c->wet_file, c->wet_path, m, 1, kept)) {
+    le_pr_wet_close(c->wet);
+    c->wet = NULL;
   }
-  /* Either stem failing (dry OR wet) leaves this channel out of the master
-   * sum with no separate flag on master.wav itself — the signal is `ok`,
-   * surfaced via this channel's own `le_perf_render_track_status.succeeded
-   * == 0`, the same partial-success contract every other per-stem failure in
-   * this file uses; a consumer checking every track's status before trusting
-   * master.wav as complete already has everything it needs. A dry failure
-   * excludes the channel's wet content from master.wav too, even though the
-   * wet stem itself is written, so master.wav never holds audio for a
-   * channel the render reports as failed. */
+  /* A lane whose sound is gone is left out of the master; any other that
+   * fails leaves no master, since another render can bring them both. */
   c->ok = dry_ok && c->wet != NULL;
   /* With no master to rebuild (#1855), nothing is summed. */
   c->in_master = c->ok && m->rebuilds_master;
@@ -3833,14 +4242,16 @@ static void le_pr_channel_close(le_pr_channel_run* c) {
   memset(c, 0, sizeof(*c));
 }
 
-/* Renders and writes capture frames [f0, f0 + n) of lane [c]'s stems. A
+/* Renders and writes capture frames [f0, f0 + n) of lane [c]'s stems, and
+ * adds the lane to what its track's own chain is fed ([feed], or NULL). A
  * stem that fails here (a write, or a slot a logged type change could not
  * prepare) is dropped and fails the lane. */
 static void le_pr_channel_render(le_pr_channel_run* c, const le_pr_manifest* m,
                                  const le_pr_log_entry* log, int log_count,
-                                 uint64_t f0, int32_t n) {
+                                 uint64_t f0, int32_t n,
+                                 le_pr_track_feed* feed) {
   if (!c->dry_file.open && c->wet == NULL) return; /* nothing left to write */
-  le_pr_track_render(c->dry, f0, n, c->dry_buf, c->runs, NULL);
+  le_pr_track_render(c->dry, f0, n, c->dry_buf, c->runs, c->stopped_buf, NULL);
   /* A lane the track does not mix sounds nothing (#1824). */
   le_pr_lane_activity_render(&c->activity, log, log_count, c->channel, f0, n,
                              c->active_buf);
@@ -3851,17 +4262,21 @@ static void le_pr_channel_render(le_pr_channel_run* c, const le_pr_manifest* m,
       !le_wav_append(&c->dry_file.w, c->dry_buf, (uint64_t)n)) {
     le_pr_stem_drop(&c->dry_file);
     c->ok = 0;
+    c->gone = 0;
   }
   if (c->wet == NULL) return;
   if (c->heard_l != NULL) {
-    le_pr_track_render(c->heard_l, f0, n, c->heard_l_buf, NULL, c->heard_buf);
-    le_pr_track_render(c->heard_r, f0, n, c->heard_r_buf, NULL, NULL);
+    le_pr_track_render(c->heard_l, f0, n, c->heard_l_buf, NULL, NULL,
+                       c->heard_buf);
+    le_pr_track_render(c->heard_r, f0, n, c->heard_r_buf, NULL, NULL, NULL);
   }
   le_pr_wet_render(c->wet, m, log, log_count, c->channel, f0, n, c->dry_buf,
                    c->heard_l_buf, c->heard_r_buf, c->heard_buf, c->runs,
-                   c->active_buf, c->wet_buf, c->routed_buf);
+                   c->active_buf, c->stopped_buf, c->wet_buf, c->routed_buf,
+                   feed);
   if (c->wet->prepare_failed ||
-      !le_wav_append(&c->wet_file.w, c->wet_buf, (uint64_t)n)) {
+      (c->wet_file.open &&
+       !le_wav_append(&c->wet_file.w, c->wet_buf, (uint64_t)n))) {
     le_pr_stem_drop(&c->wet_file);
     le_pr_wet_close(c->wet);
     c->wet = NULL;
@@ -3872,48 +4287,182 @@ static void le_pr_channel_render(le_pr_channel_run* c, const le_pr_manifest* m,
 /* Seals and publishes lane [c]'s stems; one that does not is dropped and
  * fails the lane. */
 static void le_pr_channel_seal(le_pr_channel_run* c) {
-  if (c->dry_file.open && !le_pr_stem_seal(&c->dry_file)) c->ok = 0;
-  if (c->wet_file.open && !le_pr_stem_seal(&c->wet_file)) c->ok = 0;
-  le_pr_stem_settle(&c->dry_file, c->dry_path);
-  le_pr_stem_settle(&c->wet_file, c->wet_path);
+  if (c->dry_file.open && !le_pr_stem_seal(&c->dry_file)) c->ok = c->gone = 0;
+  if (c->wet_file.open && !le_pr_stem_seal(&c->wet_file)) c->ok = c->gone = 0;
+}
+
+/* One track's heard stem while the render runs (SEG-362): the track as it
+ * was played, its lanes at their pans through its own chain, for a track
+ * whose Track stage held an effect. Stereo, `stems/heard/track<c>.wav`. */
+typedef struct le_pr_heard_run {
+  int32_t channel;
+  int wanted; /* the track gets one */
+  int ok;     /* and it is on course */
+  int gone;   /* a lane of the track is, so no render can make it */
+  le_pr_track_stage* stage;
+  le_pr_stem_file file;
+  char path[LE_PR_FULL_PATH_MAX];
+  le_pr_track_feed feed;
+  float* out; /* stereo */
+  float* block; /* the one allocation the buffers above point into */
+} le_pr_heard_run;
+
+static void le_pr_heard_open(le_pr_heard_run* h, const char* path,
+                             const le_pr_manifest* m,
+                             const le_pr_log_entry* log, int log_count,
+                             int32_t channel, int kept) {
+  memset(h, 0, sizeof(*h));
+  h->channel = channel;
+  snprintf(h->path, sizeof(h->path), "%s", path);
+  /* One past the 32-bit WAV sizes could not be sealed: the take's length was
+   * held to its master's, which can be mono. The lane stems stand then. */
+  h->wanted = (m->spec != NULL ||
+               le_pr_has_track_stage(m, log, log_count, channel)) &&
+              m->capture_frames <= le_wav_sealable_frames(2);
+  if (!h->wanted) return;
+  const size_t b = LE_PR_BLOCK_FRAMES;
+  h->block = (float*)malloc(b * 7 * sizeof(float) + b);
+  h->stage = h->block != NULL
+                 ? le_pr_track_stage_open(m, log, log_count, channel)
+                 : NULL;
+  if (h->stage == NULL) return;
+  h->out = h->block;
+  h->feed = (le_pr_track_feed){h->block + 2 * b, h->block + 4 * b,
+                               h->block + 5 * b, h->block + 6 * b,
+                               (uint8_t*)(h->block + 7 * b)};
+  h->ok = le_pr_stem_begin(&h->file, h->path, m, 2, kept);
+}
+
+/* Clears what the lanes feed the track over the next n frames. */
+static void le_pr_heard_begin(le_pr_heard_run* h, int32_t n) {
+  memset(h->feed.sum, 0, (size_t)n * 2 * sizeof(float));
+  memset(h->feed.gate, 0, (size_t)n * sizeof(float));
+  memset(h->feed.stopped, 0, (size_t)n);
+}
+
+static void le_pr_heard_fail(le_pr_heard_run* h) {
+  le_pr_stem_drop(&h->file);
+  h->ok = 0;
+}
+
+/* Renders and writes the track's next n frames from what its lanes fed. */
+static void le_pr_heard_render(le_pr_heard_run* h, const le_pr_manifest* m,
+                               const le_pr_log_entry* log, int log_count,
+                               uint64_t f0, int32_t n) {
+  le_pr_track_stage_render(h->stage, m, log, log_count, h->channel, f0, n,
+                           &h->feed, h->out);
+  if (h->stage->prepare_failed ||
+      (h->file.open && !le_wav_append(&h->file.w, h->out, (uint64_t)n))) {
+    le_pr_heard_fail(h);
+  }
+}
+
+static void le_pr_heard_close(le_pr_heard_run* h) {
+  le_pr_stem_drop(&h->file);
+  le_pr_track_stage_close(h->stage);
+  free(h->block);
+  memset(h, 0, sizeof(*h));
+}
+
+/* The number of this render. Raise it with any change to what a take's stems
+ * sound like: a stem of another number does not stand for one of this. */
+#define LE_PR_RENDERER 1
+
+/* What the index of an earlier render says of its stems. */
+typedef struct le_pr_stem_index {
+  int32_t renderer; /* the number of the render that wrote them; 0: unknown */
+  int partial;
+  int final;
+} le_pr_stem_index;
+
+static le_pr_stem_index le_pr_read_stem_index(const char* capture_dir) {
+  le_pr_stem_index index = {0};
+  char* text = NULL;
+  le_json_arena arena = {0};
+  le_json_value* root = NULL;
+  if (le_pr_read_json(capture_dir, "stems/stems.json", &text, &arena, &root) ==
+      LE_OK) {
+    index.renderer = (int32_t)le_json_number(le_json_get(root, "renderer"), 0);
+    index.partial = le_json_bool(le_json_get(root, "partial"), 0);
+    index.final = le_json_bool(le_json_get(root, "final"), 0);
+  }
+  free(arena.nodes);
+  free(text);
+  return index;
 }
 
 /* Writes `stems/stems.json` (#1824, docs/formats/performance-manifest-
- * format.md): every lane stem this render published, by track and lane, so
- * a reader lists them rather than guessing which lanes a track had. Written
+ * format.md): every lane stem the take has, by track and lane, so
+ * a reader lists them rather than guessing which lanes a track had, every
+ * track's heard stem (SEG-362; the list is there with none in it too), and
+ * `partial` when a stem it should have, or the [master] (NULL: the take has
+ * none), is missing or an older renderer's, with `final` when another render
+ * would change nothing (SEG-327). `renderer` is [earlier] while one of that
+ * render's stems stands for one that could not be written: then the next
+ * render writes all. Written
  * under `.part`, synced and published like a stem. Returns 0 when it could
- * not be written: then there is none, a reader finds no stems, and the
- * render reports every track failed. */
+ * not be written: then an earlier render's stays, with every stem it names,
+ * and the render reports every track failed. */
 static int le_pr_write_stem_index(const char* capture_dir,
-                                  const le_pr_channel_run* runs, int count) {
+                                  const le_pr_channel_run* runs, int count,
+                                  const le_pr_heard_run* heard, int heard_count,
+                                  const le_pr_stem_file* master,
+                                  int32_t earlier) {
   char path[LE_PR_FULL_PATH_MAX];
   char part[LE_PR_FULL_PATH_MAX + 8];
   snprintf(path, sizeof(path), "%s/stems/stems.json", capture_dir);
   snprintf(part, sizeof(part), "%s.part", path);
   FILE* f = fopen(part, "wb");
-  if (f == NULL) {
-    remove(path);
-    return 0;
-  }
+  if (f == NULL) return 0;
   int ok = fprintf(f, "{\"version\":1,\"lanes\":[") > 0;
   int first = 1;
+  int partial = master != NULL && !master->made;
+  int final = !partial;
+  int older = partial && master->there;
   for (int i = 0; i < count && ok; ++i) {
     const le_pr_channel_run* c = &runs[i];
-    if (!c->dry_file.published && !c->wet_file.published) continue;
+    const le_pr_stem_file* dry = &c->dry_file;
+    const le_pr_stem_file* wet = &c->wet_file;
+    /* The master lacks one that is gone, its earlier stems there or not. */
+    if (!dry->made || !wet->made || c->gone) {
+      partial = 1;
+      final &= c->gone && !dry->unread && !wet->unread;
+    }
+    older |= dry->there > dry->made || wet->there > wet->made;
+    if (!dry->there && !wet->there) continue;
     ok = fprintf(f, "%s{\"channel\":%d,\"lane\":%d", first ? "" : ",",
                  c->channel, c->lane) > 0;
-    if (ok && c->dry_file.published) {
+    if (ok && dry->there) {
       ok = fprintf(f, ",\"dry\":\"stems/dry/track%d-lane%d.wav\"",
                    c->channel, c->lane) > 0;
     }
-    if (ok && c->wet_file.published) {
+    if (ok && wet->there) {
       ok = fprintf(f, ",\"wet\":\"stems/wet/track%d-lane%d.wav\"",
                    c->channel, c->lane) > 0;
     }
     ok = ok && fputc('}', f) != EOF;
     first = 0;
   }
-  ok = ok && fprintf(f, "]}\n") > 0 && fflush(f) == 0;
+  ok = ok && fprintf(f, "],\"tracks\":[") > 0;
+  first = 1;
+  for (int i = 0; i < heard_count && ok; ++i) {
+    const le_pr_heard_run* h = &heard[i];
+    if (h->wanted && !h->file.made) {
+      partial = 1;
+      final &= h->gone && !h->file.unread;
+    }
+    older |= h->file.there > h->file.made;
+    if (!h->file.there) continue;
+    ok = fprintf(f,
+                 "%s{\"channel\":%d,\"heard\":\"stems/heard/track%d.wav\"}",
+                 first ? "" : ",", h->channel, h->channel) > 0;
+    first = 0;
+  }
+  ok = ok && fprintf(f, "],\"renderer\":%d%s%s}\n",
+                     older ? earlier : LE_PR_RENDERER,
+                     partial ? ",\"partial\":true" : "",
+                     partial && final ? ",\"final\":true" : "") > 0 &&
+       fflush(f) == 0;
 #if defined(_WIN32)
   ok = ok && _commit(_fileno(f)) == 0;
 #else
@@ -3922,14 +4471,571 @@ static int le_pr_write_stem_index(const char* capture_dir,
   ok = fclose(f) == 0 && ok;
   if (!ok || le_wav_publish(part, path) == 0) {
     remove(part);
-    remove(path);
     return 0;
   }
   return 1;
 }
 
+/* ---- a remake: one track, or one input, with other pedals (SEG-349) ---- */
+
+/* What a remake makes again: track [index], or input [index]. */
+typedef struct le_pr_remade {
+  int input;
+  int32_t index;
+} le_pr_remade;
+
+/* Whether [log] entry is a change of a chain of [what]: a lane's or the
+ * track's own, or the input's (le_pr_chain_event reads the same ones). */
+static int le_pr_changes_pedals(const le_log_command* cmd, le_pr_remade what) {
+  int32_t channel, lane;
+  switch (cmd->code) {
+    case LE_CMD_SET_LANE_FX:
+    case LE_PLOG_SET_LANE_FX_PARAM:
+    case LE_PLOG_SET_LANE_FX_ENABLED:
+      channel = cmd->fx.channel;
+      lane = cmd->fx.lane;
+      break;
+    case LE_CMD_SET_LANE_FX_COUNT:
+      channel = cmd->fxcount.channel;
+      lane = cmd->fxcount.lane;
+      break;
+    case LE_PLOG_LANE_FX_ENTRY:
+      channel = cmd->fx_entry_log.channel;
+      lane = (int8_t)cmd->fx_entry_log.lane;
+      break;
+    case LE_PLOG_SET_LANE_FX_CHAIN_ENABLED:
+      channel = cmd->lanef.channel;
+      lane = cmd->lanef.lane;
+      break;
+    default:
+      return 0;
+  }
+  return channel == what.index && (lane == LE_PLOG_LANE_INPUT) == what.input;
+}
+
+/* Whether [value] is a whole number of [low] to [high]. */
+static int le_pr_is_index(const le_json_value* value, int32_t low,
+                          int32_t high) {
+  if (value == NULL || value->type != LE_JSON_NUMBER) return 0;
+  const double n = value->number_value;
+  return n >= low && n <= high && n == (double)(int32_t)n;
+}
+
+/* Whether [value] is a setting an effect can take. The live setters hold
+ * every one to 0..1, and the effects index their buffers by that. */
+static int le_pr_is_setting(double value) {
+  return value >= 0.0 && value <= 1.0; /* not for NaN */
+}
+
+/* Whether the pedals of one of the spec's chains can be played. */
+static int le_pr_check_chain(const le_json_value* chain) {
+  const le_json_value* effects = le_json_get(chain, "effects");
+  if (effects == NULL) return 1;
+  if (effects->type != LE_JSON_ARRAY || le_json_length(effects) > LE_FX_MAX) {
+    return 0;
+  }
+  for (const le_json_value* e = effects->first_child; e != NULL;
+       e = e->next_sibling) {
+    const le_json_value* type = le_json_get(e, "type");
+    if (!le_pr_is_index(type, LE_FX_NONE, LE_FX_WIDTHS - 1)) return 0;
+    const le_json_value* params = le_json_get(e, "params");
+    for (const le_json_value* p = params != NULL ? params->first_child : NULL;
+         p != NULL; p = p->next_sibling) {
+      if (p->type != LE_JSON_NUMBER || !le_pr_is_setting(p->number_value)) {
+        return 0;
+      }
+    }
+  }
+  return 1;
+}
+
+/* Whether the spec can be played, its moves aside (le_pr_read_move). It can
+ * come from another device, unlike the files of the take. */
+static int le_pr_check_spec(const le_json_value* spec, le_pr_remade* what) {
+  const le_json_value* input = le_json_get(spec, "input");
+  const le_json_value* channel = le_json_get(spec, "channel");
+  if ((input != NULL) == (channel != NULL)) return 0;
+  what->input = input != NULL;
+  /* Not an instrument: its raw recording is one channel, the sum of the two
+   * that its pedals played. */
+  if (!le_pr_is_index(what->input ? input : channel, 0,
+                      (what->input ? LE_INSTRUMENT_SOURCE_BASE : LE_MAX_TRACKS) -
+                          1)) {
+    return 0;
+  }
+  what->index = (int32_t)(what->input ? input : channel)->number_value;
+  if (what->input && !le_pr_check_chain(spec)) return 0;
+  const le_json_value* lanes = le_json_get(spec, "lanes");
+  if (lanes != NULL &&
+      (lanes->type != LE_JSON_ARRAY || le_json_length(lanes) > LE_MAX_LANES)) {
+    return 0;
+  }
+  for (const le_json_value* lane = lanes != NULL ? lanes->first_child : NULL;
+       lane != NULL; lane = lane->next_sibling) {
+    if (!le_pr_is_index(le_json_get(lane, "lane"), 0, LE_MAX_LANES - 1) ||
+        !le_pr_check_chain(lane)) {
+      return 0;
+    }
+  }
+  const le_json_value* moves = le_json_get(spec, "moves");
+  return (moves == NULL || moves->type == LE_JSON_ARRAY) &&
+         le_pr_check_chain(le_json_get(spec, "track"));
+}
+
+/* Reads one of the spec's moves, `[frame, lane, slot, param, value]`, as the
+ * log entry it stands for. Returns 0 when it is not one. */
+static int le_pr_read_move(const le_json_value* move, le_pr_remade what,
+                           le_pr_log_entry* out) {
+  double field[5];
+  const le_json_value* at =
+      move->type == LE_JSON_ARRAY ? move->first_child : NULL;
+  for (int i = 0; i < 5; ++i, at = at->next_sibling) {
+    if (at == NULL || at->type != LE_JSON_NUMBER) return 0;
+    field[i] = at->number_value;
+  }
+  if (at != NULL || !(field[0] >= 0) || field[0] > 9007199254740992.0 ||
+      !(field[1] >= LE_PLOG_LANE_TRACK) || !(field[1] < LE_MAX_LANES) ||
+      !(field[2] >= -1) || !(field[2] < LE_FX_MAX) || !(field[3] >= -1) ||
+      !(field[3] < LE_FX_PARAMS) || !le_pr_is_setting(field[4])) {
+    return 0;
+  }
+  if (what.input && field[1] != LE_PLOG_LANE_TRACK) return 0; /* no lanes */
+  const int32_t channel = what.index;
+  const int32_t lane = what.input ? LE_PLOG_LANE_INPUT : (int32_t)field[1];
+  const int32_t slot = (int32_t)field[2];
+  const int32_t param = (int32_t)field[3];
+  const float value = (float)field[4];
+  memset(out, 0, sizeof(*out));
+  out->frame = (uint64_t)field[0];
+  le_log_command* const cmd = &out->cmd;
+  if (slot < 0) {
+    cmd->code = LE_PLOG_SET_LANE_FX_CHAIN_ENABLED;
+    cmd->lanef.channel = channel;
+    cmd->lanef.lane = lane;
+    cmd->lanef.value = value;
+    return param < 0;
+  }
+  cmd->fx.channel = channel;
+  cmd->fx.lane = lane;
+  if (param < 0) {
+    cmd->code = LE_PLOG_SET_LANE_FX_ENABLED;
+    cmd->fx.index = slot;
+    cmd->fx.type = value != 0.0f;
+  } else {
+    cmd->code = LE_PLOG_SET_LANE_FX_PARAM;
+    cmd->fx.index = LE_PLOG_FX_PARAM_PACK(slot, param);
+    memcpy(&cmd->fx.type, &value, sizeof(value));
+  }
+  return 1;
+}
+
+/* Puts the spec's moves in the log in place of what was done to the pedals of
+ * [what] while the take was recorded. */
+static int32_t le_pr_replace_moves(const le_json_value* moves,
+                                   le_pr_remade what,
+                                   le_pr_log_entry** log, int* log_count) {
+  int kept = 0;
+  for (int i = 0; i < *log_count; ++i) {
+    if (!le_pr_changes_pedals(&(*log)[i].cmd, what)) {
+      (*log)[kept++] = (*log)[i];
+    }
+  }
+  const int added = le_json_length(moves);
+  if (added > INT_MAX - kept) return LE_ERR_INVALID;
+  le_pr_log_entry* all = (le_pr_log_entry*)realloc(
+      *log, ((size_t)kept + (size_t)added + 1) * sizeof(le_pr_log_entry));
+  if (all == NULL) return LE_ERR_DEVICE;
+  *log = all;
+  *log_count = kept + added;
+  const int first = kept > 0 ? INT_MAX - added : 0;
+  int i = 0;
+  for (const le_json_value* move = moves != NULL ? moves->first_child : NULL;
+       move != NULL; move = move->next_sibling, ++i) {
+    if (!le_pr_read_move(move, what, &all[kept + i])) return LE_ERR_INVALID;
+    all[kept + i].ordinal = first + i; /* after what else was on its frame */
+  }
+  qsort(all, (size_t)*log_count, sizeof(le_pr_log_entry), le_pr_frame_cmp);
+  return LE_OK;
+}
+
+static int le_pr_cancelled(le_perf_render* r) {
+  return !atomic_load_explicit(&r->running, memory_order_acquire);
+}
+
+/* Whether [r] was cancelled; waits here first while a test holds it [at]
+ * (le_perf_render_hold_for_test). */
+static int le_pr_stopped(le_perf_render* r, int at) {
+  while (atomic_load_explicit(&g_pr_hold_for_test, memory_order_acquire) ==
+             at &&
+         !le_pr_cancelled(r)) {
+    atomic_store_explicit(&g_pr_held_for_test, 1, memory_order_release);
+    le_pr_sleep_ms(1);
+  }
+  return le_pr_cancelled(r);
+}
+
+/* Notes that [frames] of [r]'s file can be read. */
+static void le_pr_remake_progress(le_perf_render* r, uint64_t frames) {
+  atomic_store_explicit(&r->frames, frames, memory_order_release);
+  (void)le_pr_stopped(r, 1);
+}
+
+/* Renders the track into r->out, its lanes in [lanes] and its own chain in
+ * [heard]. */
+static int32_t le_pr_remake_track(le_perf_render* r, const le_pr_manifest* m,
+                                  const le_pr_log_entry* log, int log_count,
+                                  int32_t channel, le_pr_channel_run* lanes,
+                                  int32_t lane_count, le_pr_heard_run* heard) {
+  for (int32_t l = 0; l < lane_count; ++l) {
+    le_pr_channel_open(&lanes[l], r->capture_dir, NULL, NULL, m, log,
+                       log_count, channel, l, 0);
+    if (!lanes[l].ok) return LE_ERR_INVALID;
+  }
+  le_pr_heard_open(heard, r->out, m, log, log_count, channel, 0);
+  if (!heard->wanted) return LE_ERR_INVALID; /* too long for one file */
+  if (!heard->ok) return LE_ERR_DEVICE;
+  const uint64_t total = m->capture_frames;
+  for (uint64_t f0 = 0; f0 < total;) {
+    if (!atomic_load_explicit(&r->running, memory_order_acquire)) {
+      return LE_ERR_NOT_READY;
+    }
+    const int32_t n = total - f0 < LE_PR_BLOCK_FRAMES ? (int32_t)(total - f0)
+                                                      : LE_PR_BLOCK_FRAMES;
+    le_pr_heard_begin(heard, n);
+    for (int32_t l = 0; l < lane_count; ++l) {
+      le_pr_channel_render(&lanes[l], m, log, log_count, f0, n, &heard->feed);
+      if (lanes[l].wet == NULL) return LE_ERR_DEVICE;
+    }
+    le_pr_heard_render(heard, m, log, log_count, f0, n);
+    if (!heard->ok || !le_wav_flush(&heard->file.w)) return LE_ERR_DEVICE;
+    f0 += (uint64_t)n;
+    le_pr_remake_progress(r, f0);
+  }
+  return le_pr_stem_seal(&heard->file) ? LE_OK : LE_ERR_DEVICE;
+}
+
+/* An input as it is made again, between blocks: its raw recording, its chain
+ * and how it was heard, as the log says so far. */
+typedef struct le_pr_input_run {
+  int32_t input;
+  const char* dir;
+  const le_json_value* part; /* the next one of the take's to look at */
+  le_wav_reader raw;         /* the open part; its file is NULL without one */
+  uint64_t left;             /* frames of it that are not read yet */
+  le_pr_fx_chain chain;
+  le_fx_state* fx;
+  le_fx_tempo tempo; /* fx->tempo points here */
+  int32_t effective[LE_FX_MAX];
+  int has_fx;
+  float volume, pan_l, pan_r;
+  int centred;
+  float gain, gate_step; /* LE_PLOG_INPUT_HEARD */
+  int open, runs;
+  int log_index;
+  float* in;  /* a block of the recording, both sides */
+  float* out; /* and of what it becomes */
+  le_pr_stem_file file;
+} le_pr_input_run;
+
+/* Opens the next part of the input's raw recording. Returns 0 when there is
+ * none, or it cannot be read (then *ok is 0). */
+static int le_pr_input_next_part(le_pr_input_run* c, int32_t sample_rate,
+                                 int* ok) {
+  if (c->raw.file != NULL) fclose(c->raw.file);
+  c->raw.file = NULL;
+  for (; c->part != NULL; c->part = c->part->next_sibling) {
+    if (le_json_number(le_json_get(c->part, "stream"), -1) !=
+        LE_PERF_RAW_STREAM_BASE + c->input) {
+      continue;
+    }
+    char name[LE_PR_PATH_MAX], path[LE_PR_FULL_PATH_MAX];
+    *ok = le_json_string(le_json_get(c->part, "file"), name, sizeof(name)) &&
+          strchr(name, '/') == NULL;
+    c->part = c->part->next_sibling;
+    if (!*ok) return 0;
+    snprintf(path, sizeof(path), "%s/%s", c->dir, name);
+    *ok = le_wav_open_reader(&c->raw, path);
+    if (!*ok) {
+      c->raw.file = NULL;
+      return 0;
+    }
+    *ok = c->raw.sample_rate == sample_rate && c->raw.channels >= 1 &&
+          c->raw.channels <= 2;
+    c->left = c->raw.frames;
+    return *ok;
+  }
+  return 0;
+}
+
+/* Reads the input's next [n] frames into c->in, silence past the end of its
+ * recording. Returns 0 when a part of it cannot be read. */
+static int le_pr_input_read(le_pr_input_run* c, int32_t sample_rate,
+                            int32_t n) {
+  int32_t done = 0;
+  while (done < n) {
+    if (c->left == 0) {
+      int ok = 1;
+      if (!le_pr_input_next_part(c, sample_rate, &ok)) {
+        if (!ok) return 0;
+        break;
+      }
+      continue;
+    }
+    const int32_t want = n - done;
+    const int32_t now = c->left < (uint64_t)want ? (int32_t)c->left : want;
+    float* const to = c->in + 2 * (size_t)done;
+    const size_t samples = (size_t)now * (size_t)c->raw.channels;
+    if (fread(to, sizeof(float), samples, c->raw.file) != samples) return 0;
+    if (c->raw.channels == 1) {
+      for (int32_t i = now - 1; i >= 0; --i) to[2 * i] = to[2 * i + 1] = to[i];
+    }
+    c->left -= (uint64_t)now;
+    done += now;
+  }
+  memset(c->in + 2 * (size_t)done, 0, (size_t)(n - done) * 2 * sizeof(float));
+  return 1;
+}
+
+/* Reads whether the chain does anything and its switches, by the callback's
+ * rule (snapshot_monitor_fx). */
+static void le_pr_input_settle(le_pr_input_run* c) {
+  c->has_fx = c->fx->chan_any != 0;
+  for (int32_t s = 0; s < c->chain.count; ++s) {
+    if (c->chain.type[s] != LE_FX_NONE) c->has_fx = 1;
+  }
+  le_pr_chain_effective(c->fx, &c->chain, c->runs && c->has_fx, c->effective);
+}
+
+/* Applies the log up to capture frame [f]. Returns 0 when a slot could not be
+ * prepared. */
+static int le_pr_input_events(le_pr_input_run* c, const le_pr_manifest* m,
+                              const le_pr_log_entry* log, int log_count,
+                              uint64_t f) {
+  int ok = 1;
+  int gained = 0;
+  int restarted = 0;
+  const int first = c->log_index;
+  for (; c->log_index < log_count && log[c->log_index].frame <= f;
+       ++c->log_index) {
+    const le_log_command* cmd = &log[c->log_index].cmd;
+    ok &= le_pr_chain_event(c->fx, &c->chain, &log[c->log_index], c->input,
+                            LE_PLOG_LANE_INPUT, m->sample_rate);
+    switch (cmd->code) {
+      case LE_CMD_SET_MONITOR_INPUT_VOLUME:
+        if (cmd->arg_i == c->input) {
+          c->volume = cmd->arg_f < 0.0f            ? 0.0f
+                      : cmd->arg_f > LE_MAX_GAIN ? LE_MAX_GAIN
+                                                   : cmd->arg_f;
+        }
+        break;
+      case LE_CMD_SET_MONITOR_INPUT_PAN:
+        if (cmd->lanef.channel == c->input && !c->centred) {
+          le_pan_gains(cmd->lanef.value, &c->pan_l, &c->pan_r);
+        }
+        break;
+      case LE_PLOG_INPUT_HEARD:
+        if (cmd->input_log.input != c->input) break;
+        c->runs = (cmd->input_log.flags & LE_PLOG_INPUT_RUNS) != 0;
+        c->open = (cmd->input_log.flags & LE_PLOG_INPUT_OPEN) != 0;
+        restarted |= (cmd->input_log.flags & LE_PLOG_INPUT_RESTARTED) != 0;
+        c->gain = cmd->input_log.gain;
+        gained = 1;
+        break;
+      case LE_CMD_CUT_SOUND:
+        le_pr_cut_tails(c->fx, &c->chain, LE_FX_MAX, m->sample_rate);
+        break;
+      case LE_PLOG_FX_TEMPO:
+        le_pr_tempo_apply(&c->tempo, cmd, c->fx->clock);
+        break;
+      case LE_PLOG_FX_CHORDS:
+        c->tempo.chords = (uint32_t)cmd->arg_i;
+        break;
+      default:
+        break;
+    }
+  }
+  if (!gained) {
+    c->gain = le_gate_step(c->gain, c->open ? 1.0f : 0.0f, c->gate_step);
+  }
+  if (restarted) le_pr_settle_chain(c->fx, c->chain.count);
+  if (c->log_index != first) le_pr_input_settle(c);
+  return ok;
+}
+
+/* Renders the input into r->out as mix_monitors_frame played it: the chain
+ * while it runs, then its level, its place and its gate. */
+static int32_t le_pr_remake_input(le_perf_render* r, const le_pr_manifest* m,
+                                  const le_json_value* parts,
+                                  const le_pr_log_entry* log, int log_count,
+                                  int32_t input, le_pr_input_run* c) {
+  /* A log from before version 31, or an input that nobody heard. */
+  int heard = 0;
+  for (int i = 0; i < log_count && !heard; ++i) {
+    heard = log[i].cmd.code == LE_PLOG_INPUT_HEARD &&
+            log[i].cmd.input_log.input == input;
+  }
+  const uint64_t total = m->capture_frames;
+  if (!heard || m->log_overruns || total > le_wav_sealable_frames(2)) {
+    return LE_ERR_INVALID;
+  }
+  c->input = input;
+  c->dir = r->capture_dir;
+  c->part = parts != NULL ? parts->first_child : NULL;
+  int ok = 1;
+  if (!le_pr_input_next_part(c, m->sample_rate, &ok)) return LE_ERR_INVALID;
+  c->volume = c->pan_l = c->pan_r = 1.0f;
+  c->centred = m->spec_centred;
+  c->gate_step = le_gate_step_size(m->sample_rate);
+  le_pr_fx_chain_init_from_lane(&c->chain, m->spec);
+  c->fx = le_pr_chain_open(m, log, log_count, &c->chain,
+                           le_json_get(m->spec, "effects"), &c->tempo,
+                           le_fx_monitor_hop_seed(input),
+                           (uint32_t)le_fx_monitor_owner_id(input));
+  c->in = (float*)malloc((size_t)LE_PR_BLOCK_FRAMES * 4 * sizeof(float));
+  if (c->fx == NULL || c->in == NULL ||
+      !le_pr_stem_open(&c->file, r->out, m->sample_rate, 2)) {
+    return LE_ERR_DEVICE;
+  }
+  c->out = c->in + (size_t)LE_PR_BLOCK_FRAMES * 2;
+  le_pr_input_settle(c);
+  for (uint64_t f0 = 0; f0 < total;) {
+    if (!atomic_load_explicit(&r->running, memory_order_acquire)) {
+      return LE_ERR_NOT_READY;
+    }
+    const int32_t n = total - f0 < LE_PR_BLOCK_FRAMES ? (int32_t)(total - f0)
+                                                      : LE_PR_BLOCK_FRAMES;
+    if (!le_pr_input_read(c, m->sample_rate, n)) return LE_ERR_INVALID;
+    for (int32_t i = 0; i < n; ++i) {
+      const uint64_t f = f0 + (uint64_t)i;
+      c->fx->clock = m->perf_arm_fx_clock + (uint32_t)f;
+      if (!le_pr_input_events(c, m, log, log_count, f)) return LE_ERR_DEVICE;
+      float left = c->in[2 * i];
+      float right = c->in[2 * i + 1];
+      if (c->runs && c->has_fx) {
+        fx_apply_chain(c->fx, m->sample_rate, m->sample_rate, &left, &right,
+                       c->chain.count, c->chain.type, c->chain.params,
+                       c->effective);
+      }
+      c->out[2 * i] = left * (c->volume * c->pan_l) * c->gain;
+      c->out[2 * i + 1] = right * (c->volume * c->pan_r) * c->gain;
+    }
+    if (!le_wav_append(&c->file.w, c->out, (uint64_t)n) ||
+        !le_wav_flush(&c->file.w)) {
+      return LE_ERR_DEVICE;
+    }
+    f0 += (uint64_t)n;
+    le_pr_remake_progress(r, f0);
+  }
+  return le_pr_stem_seal(&c->file) ? LE_OK : LE_ERR_DEVICE;
+}
+
+static void le_pr_input_close(le_pr_input_run* c) {
+  le_pr_stem_drop(&c->file);
+  if (c->raw.file != NULL) fclose(c->raw.file);
+  if (c->fx != NULL) le_fx_state_free_buffers(c->fx);
+  free(c->fx);
+  free(c->in);
+}
+
+/* What le_perf_remake_poll reports once the worker of [r] is done. */
+static int32_t le_pr_remake(le_perf_render* r) {
+  le_json_arena spec_arena = {0};
+  const le_json_value* spec = NULL;
+  int32_t status = le_pr_parse_json(r->spec, strlen(r->spec), &spec_arena,
+                                    (le_json_value**)&spec);
+  le_pr_remade what = {0, -1};
+  if (status == LE_OK && !le_pr_check_spec(spec, &what)) {
+    status = LE_ERR_INVALID;
+  }
+
+  char* text = NULL;
+  le_json_value* root = NULL;
+  le_json_arena arena = {0};
+  le_pr_manifest manifest = {0};
+  le_pr_log_entry* log = NULL;
+  int log_count = 0;
+  if (status == LE_OK) {
+    status = le_pr_load_manifest(r->capture_dir, &text, &arena, &root,
+                                 &manifest);
+  }
+  if (status == LE_OK) {
+    log_count = le_pr_load_log(r->capture_dir, &log);
+    le_pr_fill_perf_armed(log, log_count, &manifest);
+  }
+  if (status == LE_OK && !what.input) {
+    int32_t channels[LE_MAX_TRACKS];
+    const int count = le_pr_collect_channels(&manifest, log, log_count,
+                                             channels, LE_MAX_TRACKS);
+    status = LE_ERR_INVALID;
+    for (int i = 0; i < count; ++i) {
+      if (channels[i] == what.index) status = LE_OK;
+    }
+  }
+  if (status == LE_OK) {
+    status = le_pr_replace_moves(le_json_get(spec, "moves"), what, &log,
+                                 &log_count);
+  }
+  if (status == LE_OK) {
+    manifest.spec = spec;
+    manifest.spec_unmuted = le_json_bool(le_json_get(spec, "unmuted"), 0);
+    manifest.spec_centred = le_json_bool(le_json_get(spec, "centred"), 0);
+    manifest.running = &r->running;
+  }
+  if (status == LE_OK && what.input) {
+    le_pr_input_run run = {0};
+    status = le_pr_remake_input(r, &manifest, le_json_get(root, "parts"), log,
+                                log_count, what.index, &run);
+    le_pr_input_close(&run);
+  } else if (status == LE_OK) {
+    const int32_t lane_count = le_pr_channel_lanes(&manifest, what.index);
+    le_pr_channel_run* lanes = (le_pr_channel_run*)calloc(
+        (size_t)lane_count, sizeof(le_pr_channel_run));
+    le_pr_heard_run heard;
+    memset(&heard, 0, sizeof(heard));
+    status = lanes == NULL
+                 ? LE_ERR_DEVICE
+                 : le_pr_remake_track(r, &manifest, log, log_count, what.index,
+                                      lanes, lane_count, &heard);
+    le_pr_heard_close(&heard);
+    for (int32_t l = 0; lanes != NULL && l < lane_count; ++l) {
+      le_pr_channel_close(&lanes[l]);
+    }
+    free(lanes);
+  }
+  free(log);
+  free(text);
+  free(arena.nodes);
+  free(spec_arena.nodes);
+  /* What a stop left unread is no fault of the take. */
+  if (status != LE_OK &&
+      !atomic_load_explicit(&r->running, memory_order_acquire)) {
+    return LE_ERR_NOT_READY;
+  }
+  return status;
+}
+
+static void le_pr_remake_main(le_perf_render* r) {
+  le_platform_name_thread("segno-remake");
+  le_flush_denormals();
+#if defined(__linux__)
+  /* Behind the screen; the audio thread is ahead of both. */
+  setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);
+#endif
+  const int32_t result = le_pr_remake(r);
+  if (result != LE_OK) {
+    /* Its frames went with the file. */
+    atomic_store_explicit(&r->frames, 0, memory_order_release);
+  }
+  atomic_store_explicit(&r->result, result, memory_order_relaxed);
+  atomic_store_explicit(&r->done, 1, memory_order_release);
+}
+
 static void le_pr_worker_main(void* arg) {
   le_perf_render* r = (le_perf_render*)arg;
+  if (r->spec != NULL) {
+    le_pr_remake_main(r);
+    return;
+  }
   le_platform_name_thread("segno-render");
   le_flush_denormals(); /* stems round as the callback does */
 
@@ -3967,6 +5073,8 @@ static void le_pr_worker_main(void* arg) {
           ? (le_pr_channel_run*)calloc((size_t)run_count,
                                        sizeof(le_pr_channel_run))
           : NULL;
+  le_pr_heard_run heard[LE_MAX_TRACKS]; /* by channels[] */
+  memset(heard, 0, sizeof(heard));
   float* master_buf =
       runs != NULL
           ? (float*)malloc((size_t)LE_PR_BLOCK_FRAMES * 2 * sizeof(float))
@@ -3987,17 +5095,41 @@ static void le_pr_worker_main(void* arg) {
     /* A new directory's entry is durable once its parent is synced: on a
      * vfat stick it is otherwise written back about 30 s later, and a stick
      * pulled before that loses the stems with it (#1801). Each stem's own
-     * publication syncs dry/ or wet/. */
+     * publication syncs dry/, wet/ or heard/. */
+    char heard_dir[LE_PR_FULL_PATH_MAX];
+    snprintf(heard_dir, sizeof(heard_dir), "%s/stems/heard", r->capture_dir);
+    for (int i = 0; i < channel_count; ++i) {
+      if (!le_pr_has_track_stage(&manifest, log, log_count, channels[i])) {
+        continue;
+      }
+      le_pr_mkdir_recursive(heard_dir);
+      break;
+    }
     char stems_dir[LE_PR_FULL_PATH_MAX];
     snprintf(stems_dir, sizeof(stems_dir), "%s/stems", r->capture_dir);
     le_fs_sync_dir(stems_dir);
     le_fs_sync_dir(r->capture_dir);
 
+    /* A render that brings what an earlier one could not write leaves what
+     * that one did write, so that it needs no room for it again. */
+    const le_pr_stem_index earlier = le_pr_read_stem_index(r->capture_dir);
+    const int same = earlier.renderer == LE_PR_RENDERER;
+    const int kept = same && earlier.partial;
+    /* A cancel joins this thread, on the one that draws the screen: nothing
+     * more is loaded, and no further stem is sealed. */
+    manifest.running = &r->running;
     for (int i = 0, k = 0; i < channel_count; ++i) {
+      if (le_pr_cancelled(r)) break;
       for (int32_t l = 0; l < lane_counts[i]; ++l, ++k) {
+        if (le_pr_cancelled(r)) break;
         le_pr_channel_open(&runs[k], r->capture_dir, dry_dir, wet_dir,
-                           &manifest, log, log_count, channels[i], l);
+                           &manifest, log, log_count, channels[i], l, kept);
       }
+      char heard_path[LE_PR_FULL_PATH_MAX];
+      snprintf(heard_path, sizeof(heard_path), "%s/stems/heard/track%d.wav",
+               r->capture_dir, channels[i]);
+      le_pr_heard_open(&heard[i], heard_path, &manifest, log, log_count,
+                       channels[i], kept);
     }
 
     const uint64_t total = manifest.capture_frames;
@@ -4012,6 +5144,11 @@ static void le_pr_worker_main(void* arg) {
      * tighter), and so does one an earlier build stopped at the RIFF limit,
      * whose master a re-render must not lose. */
     const int master_fits = total <= le_wav_sealable_frames(master_channels);
+    /* One whose output chain does not read cannot be made either. */
+    const int master_wanted =
+        manifest.rebuilds_master && master_fits &&
+        le_json_length(le_json_get(manifest.arm_output, "outputEffects")) <=
+            LE_FX_MAX;
     le_pr_master_run* master =
         manifest.rebuilds_master ? le_pr_master_open(&manifest, log, log_count)
                                  : NULL;
@@ -4021,11 +5158,16 @@ static void le_pr_worker_main(void* arg) {
     /* An output chain that could not be set up fails the master from the
      * start: it is not rendered only to be thrown away. */
     if (master != NULL && master->ok && master_fits) {
-      le_pr_stem_open(&master_file, master_path, manifest.sample_rate,
-                      master_channels);
+      /* An earlier one stays when a lane is gone, which it may hold, and when
+       * the render brings other stems: none is written without a lane that
+       * another render can bring. */
+      int keep_master = kept && !earlier.final;
+      for (int i = 0; i < run_count; ++i) keep_master |= same && runs[i].gone;
+      le_pr_stem_begin(&master_file, master_path, &manifest, master_channels,
+                       keep_master);
     }
 
-    int cancelled = 0;
+    int cancelled = le_pr_cancelled(r);
     for (uint64_t f0 = 0; f0 < total;) {
       if (!atomic_load_explicit(&r->running, memory_order_acquire)) {
         cancelled = 1;
@@ -4035,23 +5177,28 @@ static void le_pr_worker_main(void* arg) {
                             ? (int32_t)(total - f0)
                             : LE_PR_BLOCK_FRAMES;
       memset(master_buf, 0, (size_t)n * 2 * sizeof(float));
-      for (int i = 0; i < run_count; ++i) {
+      for (int i = 0; i < channel_count; ++i) {
+        if (heard[i].ok) le_pr_heard_begin(&heard[i], n);
+      }
+      for (int i = 0, k = 0; i < run_count; ++i) {
         le_pr_channel_run* c = &runs[i];
-        le_pr_channel_render(c, &manifest, log, log_count, f0, n);
-        if (c->in_master && !c->ok) {
-          /* A channel that fails after some of its audio is in the master
-           * (a write, or a slot a logged type change could not prepare)
-           * leaves no master: it cannot be told apart from one that holds
-           * a failed channel. One that fails before any is summed is just
-           * left out, as when the stems were rendered whole. */
-          c->in_master = 0;
-          if (c->summed) le_pr_stem_drop(&master_file);
-        }
-        if (!c->in_master) continue;
-        c->summed = 1;
+        while (channels[k] != c->channel) ++k; /* its track's place */
+        le_pr_channel_render(c, &manifest, log, log_count, f0, n,
+                             heard[k].ok ? &heard[k].feed : NULL);
+        /* A track that lacks a lane is not as it was heard. */
+        if (c->wet == NULL) le_pr_heard_fail(&heard[k]);
+        /* A master that lacks a lane cannot be told from a whole one: there
+         * is none, unless no render can bring the lane. */
+        if (!c->ok && !c->gone) le_pr_stem_drop(&master_file);
+        if (!c->in_master || !c->ok) continue;
         for (int32_t j = 0; j < n; ++j) {
           master_buf[2*j] += c->routed_buf[2*j];
           master_buf[2*j+1] += c->routed_buf[2*j+1];
+        }
+      }
+      for (int i = 0; i < channel_count; ++i) {
+        if (heard[i].ok) {
+          le_pr_heard_render(&heard[i], &manifest, log, log_count, f0, n);
         }
       }
       if (master_file.open) {
@@ -4070,25 +5217,52 @@ static void le_pr_worker_main(void* arg) {
       f0 += (uint64_t)n;
       atomic_store_explicit(&r->progress_pct, (int)(f0 * 100 / total),
                             memory_order_relaxed);
-      /* Test-only: stop between blocks while a test holds the render. */
-      while (atomic_load_explicit(&g_pr_hold_for_test, memory_order_acquire) &&
-             atomic_load_explicit(&r->running, memory_order_acquire)) {
-        atomic_store_explicit(&g_pr_held_for_test, 1, memory_order_release);
-        le_pr_sleep_ms(1);
-      }
+      (void)le_pr_stopped(r, 1);
     }
 
+    for (int i = 0, k = 0; i < run_count && !cancelled; ++i) {
+      cancelled = le_pr_stopped(r, 2 + i);
+      if (cancelled) break;
+      le_pr_channel_run* c = &runs[i];
+      while (channels[k] != c->channel) ++k; /* its track's place */
+      le_pr_channel_seal(c);
+      if (!c->ok && !c->gone) le_pr_stem_drop(&master_file);
+      heard[k].gone |= c->gone;
+      le_pr_stem_find(&c->dry_file, c->dry_path, &manifest, 1, same);
+      le_pr_stem_find(&c->wet_file, c->wet_path, &manifest, 1, same);
+    }
+    for (int i = 0; i < channel_count && !cancelled; ++i) {
+      cancelled = le_pr_cancelled(r);
+      le_pr_heard_run* h = &heard[i];
+      if (cancelled || !h->wanted) continue;
+      if (h->file.open && !le_pr_stem_seal(&h->file)) h->ok = 0;
+      le_pr_stem_find(&h->file, h->path, &manifest, 2, same);
+    }
+    if (!cancelled) cancelled = le_pr_cancelled(r);
     if (!cancelled) {
-      for (int i = 0; i < run_count; ++i) {
-        le_pr_channel_seal(&runs[i]);
-        if (runs[i].summed && !runs[i].ok) le_pr_stem_drop(&master_file);
+      le_pr_stem_seal(&master_file);
+      if (manifest.rebuilds_master) {
+        le_pr_stem_find(&master_file, master_path, &manifest, master_channels,
+                        same);
       }
       const int indexed =
-          le_pr_write_stem_index(r->capture_dir, runs, run_count);
-      /* A track succeeds when every one of its lanes does, and the index
-       * names them. */
+          le_pr_write_stem_index(r->capture_dir, runs, run_count, heard,
+                                 channel_count, master_wanted ? &master_file : NULL,
+                                 earlier.renderer);
+      /* Only behind an index that does not name them. Also removes the master
+       * an earlier build rebuilt for a take that has none (#1855). */
+      for (int i = 0; indexed && i < run_count; ++i) {
+        le_pr_stem_settle(&runs[i].dry_file, runs[i].dry_path);
+        le_pr_stem_settle(&runs[i].wet_file, runs[i].wet_path);
+      }
+      for (int i = 0; indexed && i < channel_count; ++i) {
+        le_pr_stem_settle(&heard[i].file, heard[i].path);
+      }
+      if (indexed) le_pr_stem_settle(&master_file, master_path);
+      /* A track succeeds when every one of its lanes does, its heard stem
+       * where it has one, and the index names them. */
       for (int i = 0, k = 0; i < channel_count; ++i) {
-        int ok = indexed;
+        int ok = indexed && (!heard[i].wanted || heard[i].ok);
         for (int32_t l = 0; l < lane_counts[i]; ++l, ++k) ok &= runs[k].ok;
         const int index =
             atomic_load_explicit(&r->track_count, memory_order_relaxed);
@@ -4105,27 +5279,25 @@ static void le_pr_worker_main(void* arg) {
        * could not be written is left out and the stems stand. */
       const int master_rendered =
           !manifest.rebuilds_master || (master != NULL && master->ok);
-      if (master_file.open) le_pr_stem_seal(&master_file);
-      /* Also removes the master an earlier build rebuilt for a take that
-       * has none (#1855). */
-      le_pr_stem_settle(&master_file, master_path);
       if (!master_rendered) {
         for (int i = 0; i < channel_count; ++i)
           atomic_store_explicit(&r->results[i].succeeded, 0,
                                 memory_order_release);
       }
     }
-    /* Cancelled, or the master failed: nothing partial stays on disk. */
+    /* Cancelled, or the master failed: nothing partial stays on disk. Stems
+     * sealed before a cancel are whole, and no index names them yet. */
     le_pr_stem_drop(&master_file);
     le_pr_master_close(master);
     for (int i = 0; i < run_count; ++i) le_pr_channel_close(&runs[i]);
+    for (int i = 0; i < channel_count; ++i) le_pr_heard_close(&heard[i]);
   } else if (loaded && run_count == 0) {
     /* A take with no looper track has no stems, and its index says so: a
      * reader tells it from a take that was never rendered. */
     char stems_dir[LE_PR_FULL_PATH_MAX];
     snprintf(stems_dir, sizeof(stems_dir), "%s/stems", r->capture_dir);
     le_pr_mkdir_recursive(stems_dir);
-    if (!le_pr_write_stem_index(r->capture_dir, NULL, 0)) {
+    if (!le_pr_write_stem_index(r->capture_dir, NULL, 0, NULL, 0, NULL, 0)) {
       status = LE_ERR_DEVICE;
     }
   }
@@ -4230,4 +5402,74 @@ int32_t le_perf_render_cancel(le_engine* engine) {
   free(r);
   engine->perf_render = NULL;
   return LE_OK;
+}
+
+/* ---- le_perf_remake_* ---- */
+
+int32_t le_perf_remake_begin(le_engine* engine, const char* capture_dir,
+                             const char* spec, const char* out) {
+  if (engine == NULL || capture_dir == NULL || capture_dir[0] == '\0' ||
+      spec == NULL || out == NULL || out[0] == '\0' ||
+      strlen(capture_dir) >= LE_PR_PATH_MAX || strlen(out) >= LE_PR_PATH_MAX) {
+    return LE_ERR_INVALID;
+  }
+  if (engine->perf_remake != NULL) {
+    if (!atomic_load_explicit(&engine->perf_remake->done,
+                              memory_order_acquire)) {
+      return LE_ERR_ALREADY_RUNNING;
+    }
+    le_perf_remake_shutdown(engine);
+  }
+  le_perf_render* r = (le_perf_render*)calloc(1, sizeof(le_perf_render));
+  if (r == NULL) return LE_ERR_DEVICE;
+  r->engine = engine;
+  snprintf(r->capture_dir, sizeof(r->capture_dir), "%s", capture_dir);
+  snprintf(r->out, sizeof(r->out), "%s", out);
+  const size_t bytes = strlen(spec) + 1;
+  r->spec = (char*)malloc(bytes);
+  if (r->spec != NULL) memcpy(r->spec, spec, bytes);
+  remove(r->out); /* an earlier one is not this one's result */
+  atomic_store_explicit(&r->running, 1, memory_order_relaxed);
+  if (r->spec == NULL || !le_pr_thread_start(&r->thread, r)) {
+    free(r->spec);
+    free(r);
+    return LE_ERR_DEVICE;
+  }
+  engine->perf_remake = r;
+  return LE_OK;
+}
+
+int32_t le_perf_remake_poll(le_engine* engine, int32_t* done,
+                            uint64_t* frames) {
+  if (engine == NULL) return LE_ERR_INVALID;
+  le_perf_render* r = engine->perf_remake;
+  const int finished =
+      r == NULL || atomic_load_explicit(&r->done, memory_order_acquire);
+  if (done != NULL) *done = finished;
+  if (frames != NULL) {
+    *frames = r != NULL
+                  ? atomic_load_explicit(&r->frames, memory_order_acquire)
+                  : 0;
+  }
+  return r != NULL && finished
+             ? atomic_load_explicit(&r->result, memory_order_relaxed)
+             : LE_OK;
+}
+
+int32_t le_perf_remake_cancel(le_engine* engine) {
+  if (engine == NULL) return LE_ERR_INVALID;
+  if (engine->perf_remake != NULL) {
+    atomic_store_explicit(&engine->perf_remake->running, 0,
+                          memory_order_release);
+  }
+  return LE_OK;
+}
+
+void le_perf_remake_shutdown(le_engine* engine) {
+  if (engine->perf_remake == NULL) return;
+  le_perf_remake_cancel(engine);
+  le_pr_thread_join(engine->perf_remake->thread);
+  free(engine->perf_remake->spec);
+  free(engine->perf_remake);
+  engine->perf_remake = NULL;
 }

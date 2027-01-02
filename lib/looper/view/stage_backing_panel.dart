@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:audio_values/audio_values.dart'
+    show mixerGainAt, mixerTravelFor;
 import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,7 +10,6 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/common/question_sheet.dart';
 import 'package:segno/common/reorder_grip.dart';
-import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';

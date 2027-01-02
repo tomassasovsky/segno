@@ -21,9 +21,12 @@ import 'package:segno_engine/src/output_fx_snapshot.dart';
 import 'package:segno_engine/src/perf_target.dart';
 import 'package:segno_engine/src/performance_render_progress.dart';
 import 'package:segno_engine/src/plugin_descriptor.dart';
+import 'package:segno_engine/src/recorded_rate.dart';
 import 'package:segno_engine/src/selected_render.dart';
 import 'package:segno_engine/src/simulated_clock_sync.dart';
 import 'package:segno_engine/src/simulated_instruments.dart';
+import 'package:segno_engine/src/simulated_listening_copy.dart';
+import 'package:segno_engine/src/simulated_remake.dart';
 import 'package:segno_engine/src/testing/copied_holds.dart';
 import 'package:segno_engine/src/track_effect.dart';
 import 'package:segno_engine/src/volume_space.dart';
@@ -36,7 +39,12 @@ import 'package:segno_engine/src/volume_space.dart';
 /// Instrument slots follow [SimulatedInstruments]: events are recorded and
 /// voices reported, no audio is made.
 class MockAudioEngine
-    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
+    with
+        SimulatedInstruments,
+        SimulatedClockSync,
+        SimulatedListeningCopy,
+        SimulatedRemake,
+        CopiedHolds
     implements AudioEngine {
   /// Creates a [MockAudioEngine].
   new({
@@ -1137,6 +1145,10 @@ class MockAudioEngine
   @override
   bool clearRestorePending({int channel = 0}) => false;
 
+  /// The mock applies every command at once.
+  @override
+  bool emptyPending({int channel = 0}) => false;
+
   /// The mock keeps no history that could conflict with the current mode.
   @override
   EngineResult historyModeGate({required int channels, required bool redo}) =>
@@ -2110,20 +2122,33 @@ class MockAudioEngine
   int trackAudioRev(int channel) => 0;
 
   @override
-  EngineResult importLayer(
+  EngineResult beginLayer(
     int channel,
     int lane,
-    int ordinal,
-    Float32List pcm,
-  ) => _requireRunning();
+    int ordinal, {
+    required int frames,
+    RecordedRate? recordedAt,
+    bool heard = false,
+  }) => _requireRunning();
 
   @override
-  EngineResult importLayerHeard(
+  EngineResult writeLayer(
     int channel,
     int lane,
     int ordinal,
-    Float32List pcm,
-  ) => _requireRunning();
+    Float32List pcm, {
+    bool heard = false,
+  }) => _requireRunning();
+
+  @override
+  EngineResult releaseLoops() => _requireRunning();
+
+  @override
+  int? sessionRoom({bool loops = false}) => null;
+
+  @override
+  int importBytes(int frames, {RecordedRate? recordedAt, bool heard = false}) =>
+      0;
 
   @override
   TrackHistory exportHistory(int channel) => TrackHistory.none;
@@ -2250,6 +2275,10 @@ class MockAudioEngine
 
   @override
   RequestAdmission bounce(BounceRequest request) =>
+      (result: EngineResult.unsupported, request: 0);
+
+  @override
+  RequestAdmission importAudio(ImportRequest request) =>
       (result: EngineResult.unsupported, request: 0);
 
   @override

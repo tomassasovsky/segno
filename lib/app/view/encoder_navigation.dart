@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/knob_pointer.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
 
@@ -24,6 +26,8 @@ import 'package:segno/pedal/cubit/encoder_cubit.dart';
 /// accepted rule: a turn adjusts the focused control's open draft, or else
 /// moves focus to the next or previous control; a press activates the focused
 /// control, which is how a slider or stepper enters and commits its draft.
+///
+/// The focused control carries the mark [KnobPointer] shows and a touch hides.
 class EncoderNavigation extends StatefulWidget {
   /// Creates an [EncoderNavigation] around [child].
   const new({
@@ -43,6 +47,22 @@ class EncoderNavigation extends StatefulWidget {
 }
 
 class _EncoderNavigationState extends State<EncoderNavigation> {
+  @override
+  void initState() {
+    super.initState();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+  }
+
+  @override
+  void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    super.dispose();
+  }
+
+  void _onPointer(PointerEvent event) {
+    if (event is PointerDownEvent) KnobPointer.touched();
+  }
+
   void _onGesture(EncoderGesture gesture) {
     // The startup screen hides the stage: a turn or a press there would
     // change what the player cannot see.
@@ -81,26 +101,12 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
         intent: intent,
       );
       if (action != null && action.isEnabled(intent)) {
+        KnobPointer.show();
         Actions.invoke(target, intent);
         return;
       }
     }
-    for (var step = 0; step < delta.abs(); step++) {
-      final node = FocusManager.instance.primaryFocus;
-      if (node == null) return;
-      delta > 0 ? node.nextFocus() : node.previousFocus();
-      // Moving focus scrolls only the way the turn goes. From the last
-      // control round to the first, or back, the page scrolls the other way.
-      final next = node.nearestScope?.focusedChild?.context;
-      if (next != null) {
-        Scrollable.ensureVisible(
-          next,
-          alignmentPolicy: delta > 0
-              ? ScrollPositionAlignmentPolicy.keepVisibleAtStart
-              : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-        );
-      }
-    }
+    KnobPointer.move(delta);
   }
 
   /// Offers [intent] to a layer that holds focus (the stage menu, the locked
@@ -110,7 +116,9 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
     if (target == null) return false;
     final action = Actions.maybeFind<T>(target, intent: intent);
     if (action == null || !action.isEnabled(intent)) return false;
+    // The layer sees whether the mark was hidden, and shows it if it did not.
     Actions.invoke<T>(target, intent);
+    KnobPointer.show();
     return true;
   }
 
@@ -120,6 +128,7 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
       unawaited(widget.onStagePress());
       return;
     }
+    if (KnobPointer.reveals()) return;
     final target = FocusManager.instance.primaryFocus?.context;
     if (target == null) return;
     Actions.maybeInvoke(target, const ActivateIntent());

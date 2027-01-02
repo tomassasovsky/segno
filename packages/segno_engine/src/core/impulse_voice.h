@@ -95,6 +95,9 @@ float le_impulse_clamp(int32_t param, float value);
 int32_t le_impulse_init(le_impulse* d, int32_t sample_rate);
 void le_impulse_set_values(le_impulse* d, const float* values);
 
+/* Audio thread: takes the samples last committed and lets go of those before,
+ * as a render or a note does too: for an instance that plays nothing. */
+void le_impulse_take_samples(le_impulse* d);
 int32_t le_impulse_note_on(le_impulse* d, uint32_t origin, int32_t note, float velocity,
                            int chord);
 void le_impulse_note_off(le_impulse* d, uint32_t origin);
@@ -111,6 +114,9 @@ void le_impulse_set_tempo(le_impulse* d, float bpm);
 void le_impulse_render(le_impulse* d, float* left, float* right, int32_t frames);
 int32_t le_impulse_active(const le_impulse* d);
 int32_t le_impulse_fading(const le_impulse* d);
+/* instrument_devices.h: the voices `note` adds, and those that play on. */
+int32_t le_impulse_voices_added(const le_impulse* d, int32_t more, int32_t note, float velocity);
+int32_t le_impulse_voices_kept(const le_impulse* d);
 
 #ifdef __cplusplus
 }

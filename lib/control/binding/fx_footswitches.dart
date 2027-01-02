@@ -63,6 +63,9 @@ class FxFootswitches extends Equatable {
   PedalBinding? _binding(PedalBindingKey key) =>
       bindings.lookup(key.button, bank: key.bank ?? 0);
 
+  /// What was put on [on], or null when it is as it came.
+  PedalBinding? putOn(ConsoleFootswitch on) => _binding(on.key);
+
   ExternalSwitchSetup? _button(JackFootswitch on) =>
       external.forJack(on.jack).switchAt(on.index);
 
@@ -107,15 +110,23 @@ class FxFootswitches extends Equatable {
     ],
   };
 
+  /// What [on] turns on and off, by a press or a hold.
+  List<FxBindingTarget> reachedBy(FxFootswitch on) => [
+    ...turnedBy(on),
+    if (on is ConsoleFootswitch) ?_binding(on.key)?.decodeHoldTarget(),
+  ];
+
+  /// Every footswitch: the console's, then those the CTRL jacks are set up
+  /// for.
+  List<FxFootswitch> get all => [
+    ...ConsoleFootswitch.all,
+    for (final jack in PedalCtrlJack.values) ...onJack(jack),
+  ];
+
   /// The footswitches that turn [target] on and off, by a press or a hold.
   List<FxFootswitch> of(FxBindingTarget target) => [
-    for (final on in ConsoleFootswitch.all)
-      if (turnedBy(on).contains(target) ||
-          _binding(on.key)?.decodeHoldTarget() == target)
-        on,
-    for (final jack in PedalCtrlJack.values)
-      for (final on in onJack(jack))
-        if (turnedBy(on).contains(target)) on,
+    for (final on in all)
+      if (reachedBy(on).contains(target)) on,
   ];
 
   /// Has [to] alone turn [target] on and off, or nothing. A footswitch of the
@@ -180,6 +191,25 @@ class FxFootswitches extends Equatable {
       }
     }
     return FxFootswitches(next, jacks);
+  }
+
+  /// Has every footswitch that turns [from] turn [to] instead, in the same way.
+  FxFootswitches repointed(FxBindingTarget from, FxBindingTarget to) {
+    var jacks = external;
+    for (final on in of(from).whereType<JackFootswitch>()) {
+      final jack = jacks.forJack(on.jack);
+      final button = jack.switchAt(on.index)!;
+      jacks = jacks.withJack(
+        on.jack,
+        jack.withSwitch(
+          on.index,
+          button.copyWith(
+            controls: button.controls.repointActivation(from, to),
+          ),
+        ),
+      );
+    }
+    return FxFootswitches(bindings.repointed(from, to), jacks);
   }
 
   static ExternalPedalSetup _with(

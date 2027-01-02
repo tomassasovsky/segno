@@ -429,19 +429,31 @@ class InstrumentSettings {
       _edit(id, (i) => i.copyWith(name: name));
 
   /// Commits [soundId] for [id] with that sound's default parameters (the
-  /// audition's Apply); the audition ends with the write.
-  Future<SettingOutcome> chooseSound(String id, String soundId) {
+  /// audition's Apply); the audition ends with the write. When that comes,
+  /// [replaces] hears the sound that [id] plays then, which an earlier write
+  /// may have just set, and says whether to go on.
+  Future<SettingOutcome> chooseSound(
+    String id,
+    String soundId, {
+    bool Function(Sound current)? replaces,
+  }) {
     final defaults = repository.soundDefaults(soundId);
     if (defaults == null) {
       return Future.syncValue(const SettingOutcome(SettingStatus.rejected));
     }
     return _edit(
       id,
-      (i) => i.copyWith(
-        sound: PatchSound(id: soundId, params: defaults),
-      ),
+      (i) => replaces?.call(i.sound) ?? true
+          ? i.copyWith(
+              sound: PatchSound(id: soundId, params: defaults),
+            )
+          : i,
     );
   }
+
+  /// Puts back the [sound] that [id] played, with its parameters.
+  Future<SettingOutcome> restoreSound(String id, PatchSound sound) =>
+      _edit(id, (i) => i.copyWith(sound: sound));
 
   /// Commits a Live device preset's [sound] for [id]: every value it holds
   /// is applied. Rejected when this build cannot play it.

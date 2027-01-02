@@ -372,7 +372,12 @@ void main() {
         await store.setInt('a', 2);
 
         drive.gate!.complete();
-        await Future<void>.delayed(JsonFileKeyValueStore.writeDelay * 3);
+        // No flush: it gets there unasked, on a busy machine a little later.
+        final waited = Stopwatch()..start();
+        while (await open().getInt('a') != 2 &&
+            waited.elapsed < const Duration(seconds: 10)) {
+          await Future<void>.delayed(JsonFileKeyValueStore.writeDelay);
+        }
         expect(await open().getInt('a'), 2);
         expect(drive.writes, 1);
       });

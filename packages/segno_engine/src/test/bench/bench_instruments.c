@@ -459,10 +459,11 @@ static void route_load_post(le_engine* e, bench_capture* caps, size_t k,
 
 /* The joint worst case: everything the period may have to carry at once. With
  * [chords], input 1 also runs a Harmonizer that sings on MIDI's chord, and a
- * burst's notes keep changing it. */
+ * burst's notes keep changing it. With [room] the notes have a time to fit
+ * (SEG-341), so long that all do: their line stays full under a burst. */
 static stats run_joint(const bench_opts* o, int32_t patch, int32_t voices,
-                       midi_load midi, int chords, const float* src,
-                       int32_t frames) {
+                       midi_load midi, int chords, int32_t room,
+                       const float* src, int32_t frames) {
   enum { kInputs = 8, kLanesPerTrack = 8 };
   rig r;
   if (!rig_create_io(&r, o, kLanesPerTrack, src, frames, kInputs)) {
@@ -500,6 +501,7 @@ static stats run_joint(const bench_opts* o, int32_t patch, int32_t voices,
   }
   float* acc = (float*)calloc((size_t)o->period, sizeof(float));
   if (voices > 0) hold_engine_voices(r.e, o, &r, patch, voices);
+  if (room > 0) le_engine_set_notes_room(r.e, room);
   bench_capture caps[kRoutePorts];
   if (midi != kMidiNone) route_load_setup(r.e, caps, patch);
   const int32_t per_port = midi == kMidiBurst ? (int32_t)LE_MIDI_PORT_RING_CAP - 1
@@ -723,27 +725,36 @@ int main(int argc, char** argv) {
   printf("\n## joint (8 x 8 lanes + 8 monitored inputs with reverb + read head 8x\n"
          "## + 32 voices + dense MIDI; the burst adds a full ring on every port)\n\n");
   print_tail_header();
-  const stats joint_base = run_joint(&o, costliest_melodic, 0, kMidiNone, 0, src, frames);
+  const stats joint_base = run_joint(&o, costliest_melodic, 0, kMidiNone, 0, 0, src, frames);
   print_tail_row("joint without instruments", joint_base);
-  const stats joint = run_joint(&o, costliest_melodic, 32, kMidiDense, 0, src, frames);
+  const stats joint = run_joint(&o, costliest_melodic, 32, kMidiDense, 0, 0, src, frames);
   print_tail_row("joint worst case", joint);
-  const stats joint_burst = run_joint(&o, costliest_melodic, 32, kMidiBurst, 0, src, frames);
+  const stats joint_burst = run_joint(&o, costliest_melodic, 32, kMidiBurst, 0, 0, src, frames);
   print_tail_row("joint + ring-full MIDI burst", joint_burst);
-  const stats sung = run_joint(&o, costliest_melodic, 32, kMidiDense, 1, src, frames);
+  const stats sung = run_joint(&o, costliest_melodic, 32, kMidiDense, 1, 0, src, frames);
   print_tail_row("joint + Harmonizer on MIDI", sung);
-  const stats sung_burst = run_joint(&o, costliest_melodic, 32, kMidiBurst, 1, src, frames);
+  const stats sung_burst = run_joint(&o, costliest_melodic, 32, kMidiBurst, 1, 0, src, frames);
   print_tail_row("the same + ring-full burst", sung_burst);
+  enum { kRoom = 1000000 };
+  const stats timed = run_joint(&o, costliest_melodic, 32, kMidiDense, 0, kRoom, src, frames);
+  print_tail_row("joint, the notes timed", timed);
+  const stats timed_burst = run_joint(&o, costliest_melodic, 32, kMidiBurst, 0, kRoom, src, frames);
+  print_tail_row("the same + ring-full burst", timed_burst);
   const double share_p50 = joint.p50 - joint_base.p50;
   const double burst_p50 = joint_burst.p50 - joint.p50;
   const double burst_p999 = joint_burst.p999 - joint.p999;
   const double sung_p50 = sung_burst.p50 - sung.p50;
   const double sung_p999 = sung_burst.p999 - sung.p999;
+  const double timed_p50 = timed_burst.p50 - timed.p50;
+  const double timed_p999 = timed_burst.p999 - timed.p999;
   printf("\n- instruments' share of the joint period, p50: %.1f us (%.1f%%)\n"
          "- the MIDI burst's increment, p50: %.1f us (%.1f%%), p99.9: %.1f us\n"
-         "- the same with a Harmonizer on MIDI, p50: %.1f us (%.1f%%), p99.9: %.1f us\n",
+         "- the same with a Harmonizer on MIDI, p50: %.1f us (%.1f%%), p99.9: %.1f us\n"
+         "- the same with the notes timed, p50: %.1f us (%.1f%%), p99.9: %.1f us\n",
          share_p50, 100.0 * share_p50 / g_budget_us, burst_p50,
          100.0 * burst_p50 / g_budget_us, burst_p999, sung_p50,
-         100.0 * sung_p50 / g_budget_us, sung_p999);
+         100.0 * sung_p50 / g_budget_us, sung_p999, timed_p50,
+         100.0 * timed_p50 / g_budget_us, timed_p999);
   free(src);
   printf("\n- peak RSS: %.0f MiB\n\n", peak_rss_bytes() / 1048576.0);
 
@@ -763,6 +774,8 @@ int main(int argc, char** argv) {
             100.0 * burst_p50 / g_budget_us, 10.0, 1);
       judge("MIDI burst increment with a Harmonizer on MIDI p50 <= 10% of period",
             100.0 * sung_p50 / g_budget_us, 10.0, 1);
+      judge("MIDI burst increment with the notes timed p50 <= 10% of period",
+            100.0 * timed_p50 / g_budget_us, 10.0, 1);
     } else {
       judge("32 voices p99.9 <= 15% of period", 100.0 * p999_32 / g_budget_us, 15.0, 1);
       judge("64 voices p99.9 <= 30% of period", 100.0 * p999_64 / g_budget_us, 30.0, 1);
@@ -773,6 +786,8 @@ int main(int argc, char** argv) {
             100.0 * burst_p999 / g_budget_us, 20.0, 1);
       judge("MIDI burst increment with a Harmonizer on MIDI p99.9 <= 20% of period",
             100.0 * sung_p999 / g_budget_us, 20.0, 1);
+      judge("MIDI burst increment with the notes timed p99.9 <= 20% of period",
+            100.0 * timed_p999 / g_budget_us, 20.0, 1);
     }
     printf("## verdict (%s thresholds)\n\n", o.proxy ? "arm64 proxy" : "Pi 5");
     int failed = 0;

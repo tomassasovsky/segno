@@ -81,12 +81,20 @@ _Static_assert(LE_PERF_LOG_RING_CAPACITY >
  * exactly (#1179 Part 4a M1): the MIDI clock plan's real-change threshold. */
 #define LE_TEMPO_SNAP_BPM 0.05f
 
+/* How far past the longest loop a retime may come out and still stop there: a
+ * frame of the slowest device rate is a little over two of the fastest, or over
+ * four at 192 kHz. */
+#define LE_RETIME_SLACK_FRAMES 5
+
 /* Per-track buffer pool size: one live buffer plus up to LE_POOL_SLOTS-1 undo/
  * redo layers (one per overdub pass). Buffers are allocated lazily, so memory
  * grows only as deep as the user actually overdubs; past the cap the oldest
  * undo layer is evicted and its slot recycled. Only the slot POINTER tables are
  * sized by this (2 KB per lane), not audio. */
 #define LE_POOL_SLOTS 256
+
+/* One slot of le_track.a_dub_idle: 0 to LE_POOL_SLOTS. */
+#define LE_DUB_IDLE_BITS 10
 
 /* grid_prev_beat: sound the beat under way at the next frame (an external
  * Start whose downbeat is less than a beat old). */
@@ -1795,11 +1803,22 @@ typedef struct le_track {
   uint32_t* dub_map;        /* the chunks dub_slot holds, one bit each */
   uint32_t* dub_retire_map; /* the chunks dub_retire_slot holds */
   int32_t dub_spare; /* next shadow, pre-posted by control (-1 = none) */
+  /* The one after it: both come during a pass that runs without a shadow, when
+   * two passes ended between two polls (-1 = none). */
+  int32_t dub_second_spare;
+  /* The three above while no overdub runs or waits to start (SEG-343). Each is
+   * its slot plus one in LE_DUB_IDLE_BITS. Who swaps the word for 0 has them:
+   * the callback for the next overdub, or control, for which they are buffers
+   * again that no step uses. */
+  _Atomic uint32_t a_dub_idle;
   int32_t dub_held;  /* how many chunks dub_slot holds: 0 until the pass's
                       * first write */
   int32_t dub_ended; /* 1: the pass dub_slot backed up is over, but its layer
                       * could not leave yet (le_dub_close). What is written
                       * meanwhile merges into it */
+  int32_t dub_played; /* 1: a frame of dub_slot's pass was overdubbed. 0: what
+                       * it holds so far is the fade of a punch-out at the end
+                       * of the lap before (SEG-344) */
   int32_t dub_phase; /* frames written since the last pass boundary; wraps at
                       * dub_len, where the next pass begins */
   int32_t dub_len;   /* pass length (track len), latched at session start;
@@ -1807,6 +1826,7 @@ typedef struct le_track {
   int32_t dub_offset; /* record offset latched for the whole dub session, so a
                        * mid-dub offset change cannot tear the pass */
   int32_t dub_retire_slot; /* the layer on its way out (-1 = none) */
+  int32_t dub_retire_fade; /* 1: dub_retire_slot's pass is such a fade alone */
   int32_t dub_retire_at;   /* the chunk its fill goes on at; the loop's chunk
                             * count once it holds them all, and then it only
                             * waits for space in the event ring */
@@ -1832,6 +1852,9 @@ typedef struct le_track {
 
   /* ---- control-thread-owned undo bookkeeping ---- */
   int32_t outstanding_slots[4]; /* shadow slots posted, not yet retired */
+  /* The shadow slot, plus one, that the take was given ahead
+   * (le_capture_may_overdub); 0 for none. */
+  int32_t ahead_slot;
   /* A Bounce install in flight (#1202), until its outcome is filed. Every
    * other history motion on the track waits for it (LE_ERR_NOT_READY); see
    * le_bounce_busy for why no slot can be taken on the track meanwhile. */
@@ -2462,6 +2485,15 @@ typedef struct le_perf_capture {
    * arm may already differ from the arm snapshot's. Audio thread only. */
   uint8_t lane_fx_logged[LE_MAX_TRACKS];
   _Static_assert(LE_MAX_LANES <= 8, "lane_fx_logged holds a bit a lane");
+  uint32_t track_fx_logged; /* the same for the Track stage, a bit a track */
+  uint64_t input_fx_logged; /* and for the inputs, a bit an input */
+
+  /* How each captured input is heard, as the log says so far
+   * (LE_PLOG_INPUT_HEARD): the gain on the last frame, and a bit an input for
+   * where it goes and for the chains that run. Audio thread only. */
+  float input_gain[LE_MAX_MONITORED_INPUTS];
+  uint64_t input_open, input_runs;
+  float gate_step; /* le_gate_step_size at the take's rate */
 
   /* A second, control-thread-producer instance for the direct-atomic setters
    * that bypass the command ring entirely (FX/monitor params, the limiter,
@@ -2832,9 +2864,13 @@ typedef struct le_heard {
    * (SEG-198); and the one it goes to. */
   float pre_mix;
   float pre_to;
-  /* Control: the ordinal le_engine_import_layer staged last on this lane
-   * (-1: none), the only one le_engine_import_layer_heard accepts. */
+  /* Control: the session import on this lane (le_engine_import_begin). The
+   * ordinal staged last (-1: none), the only one that takes audio and a heard
+   * image; the frames its clean and its heard image still wait for; and, a bit
+   * each, the ordinals that have all of theirs since the lane began at 0. */
   int32_t import_ordinal;
+  int32_t import_left[2];
+  uint32_t import_whole[LE_POOL_SLOTS / 32];
 } le_heard;
 
 /* One record of a track's heard log, in the order the first frame loop made
@@ -3235,10 +3271,16 @@ struct le_engine {
   /* audio thread: the slots whose inst_device is not LE_INST_DEVICE_NONE, a
    * bit each, so a MIDI release visits only those */
   uint32_t inst_device_slots;
+  /* audio thread: whether the notes have a room, so they may wait in the line
+   * of instrument_budget.h. Here, as every MIDI message asks. */
+  int inst_notes_timed;
   /* audio thread: the start counter every instrument numbers its voices
    * from (le_synth_share_clock, le_drift_share_clock), so the voice budget
    * can find the oldest voice across them */
   uint64_t inst_clock;
+  /* what holds the notes to the time the app gives them (instrument_budget.h),
+   * allocated like `synth` */
+  struct le_budget* inst_budget;
   /* SEG-109: the effects each slot's bus passes (instrument_fx.h) */
   le_fx_slot inst_fx[LE_MAX_INSTRUMENTS];
   /* audio thread: whether this block's buses hold this block's audio (0 for
@@ -3285,7 +3327,6 @@ struct le_engine {
   _Atomic int32_t a_inst_patch[LE_MAX_INSTRUMENTS];
   _Atomic int32_t a_inst_voices[LE_MAX_INSTRUMENTS];
   _Atomic uint32_t a_inst_peak_bits[LE_MAX_INSTRUMENTS];
-  _Atomic int32_t a_voice_limit;
   _Atomic uint32_t a_voices_stolen;
   _Atomic uint32_t a_voices_stolen_hard;
   _Atomic uint32_t a_synth_epoch;
@@ -3705,6 +3746,12 @@ struct le_engine {
    * `perf` (#1747). Opaque here (perf_render.c owns the definition). NULL
    * when no render is active; le_engine_destroy cancels it. */
   struct le_perf_render* perf_render;
+  /* The remake of one track of a take (le_perf_remake_begin), beside it and
+   * apart from the live engine in the same way. NULL until the first. */
+  struct le_perf_render* perf_remake;
+  /* The worker that writes a recording's listening copy (perf_loudness.h),
+   * apart from the live engine in the same way. NULL until the first. */
+  struct le_perf_loudness* perf_loudness;
 
   /* Tracks. */
   le_track tracks[LE_MAX_TRACKS];
@@ -3719,10 +3766,12 @@ struct le_engine {
    * The audio thread never touches this pointer — its whole cache surface is
    * le_lane.a_wet + le_track.a_audio_rev. a_fx_cache_cap is the configurable
    * memory budget in BYTES (entries at 2x frames, toggled pairs, and
-   * in-flight enqueue copies all count); 0 disables caching outright. A
-   * SETTING: seeded in le_engine_create, persists across configure. */
+   * in-flight enqueue copies all count); 0 disables caching outright.
+   * Seeded for the rate at every configure (le_cache_seed_cap), unless
+   * le_engine_set_fx_cache_cap set it: [fx_cache_cap_set]. */
   struct le_fx_cache* cache;
   _Atomic int64_t a_fx_cache_cap;
+  int fx_cache_cap_set;
 
   /* The shared render recipe (#1202, engine_render.c): at most one job.
    * render_job is control-owned; render_retired holds a cancelled job until
@@ -4424,6 +4473,8 @@ struct le_engine {
   struct le_rate_table* rate_tables;
   struct le_own_slot* own_retired;
   uint32_t own_next_id;
+  struct le_own_copier* _Atomic own_copier; /* engine_own_copy.c */
+  struct le_own_ahead* _Atomic own_ahead;   /* engine_own_ahead.c */
   /* When a pool slot may be freed (SEG-300, le_block_over in engine_core.h),
    * at the end so no field the mixer reads moves. Control raises a_block_ticket
    * when it takes a slot from the callback. A block reads it as it begins and
@@ -5254,7 +5305,7 @@ static inline int le_tempo_held(le_engine* e) {
 int32_t le_tempo_follow_now(le_engine* e);
 
 /* The shared clock's length retimed from [len] to [bpm], or 0 when it would
- * leave 1..max_loop_frames. [ref_bpm] and [ref_len] are
+ * leave 1..max_loop_frames by more than a rounding. [ref_bpm] and [ref_len] are
  * the recorded reference; near it [bpm] becomes the recorded tempo. Reads
  * only published state otherwise, so either thread may ask. */
 static inline int32_t le_retime_length(le_engine* e, float* bpm,
@@ -5291,6 +5342,12 @@ static inline int32_t le_retime_length(le_engine* e, float* bpm,
     }
   }
   to = (to + whole - 1) / whole * whole;
+  /* A loop that was as long as can be at another device rate comes out a few
+   * frames longer here (SEG-288). */
+  const int64_t over = to - e->max_loop_frames;
+  if (over > 0 && over <= whole + LE_RETIME_SLACK_FRAMES) {
+    to = e->max_loop_frames / whole * whole;
+  }
   return to < 1 || to > e->max_loop_frames ? 0 : (int32_t)to;
 }
 

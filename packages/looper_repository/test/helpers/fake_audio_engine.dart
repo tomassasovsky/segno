@@ -5,7 +5,12 @@ import 'package:segno_engine/testing.dart';
 
 /// A controllable in-memory [AudioEngine] for repository tests.
 class FakeAudioEngine
-    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
+    with
+        SimulatedInstruments,
+        SimulatedClockSync,
+        SimulatedListeningCopy,
+        SimulatedRemake,
+        CopiedHolds
     implements AudioEngine {
   // The audition voice (#1178): inert here.
   @override
@@ -502,6 +507,7 @@ class FakeAudioEngine
     }
     for (final e in image.laneFx.entries) {
       recipes[(FxOwner.lane, channel, e.key)] = e.value;
+      recipeRevisions.remove((FxOwner.lane, channel, e.key));
     }
     if (!refuseHeardImages) {
       for (final lane in image.heardLanes) {
@@ -634,6 +640,13 @@ class FakeAudioEngine
   @override
   bool clearRestorePending({int channel = 0}) =>
       clearRestorePendingChannels.contains(channel);
+
+  /// The channels a posted command empties once the callback runs.
+  Set<int> emptyPendingChannels = {};
+
+  @override
+  bool emptyPending({int channel = 0}) =>
+      emptyPendingChannels.contains(channel);
 
   @override
   bool redoReclears({int channel = 0}) {
@@ -1863,15 +1876,15 @@ class FakeAudioEngine
     return Float32List(0);
   }
 
-  /// Lane-0 live PCM passed to [importLayer], keyed by channel — kept for the
+  /// Lane-0 live PCM passed to [writeLayer], keyed by channel — kept for the
   /// single-lane assertions existing tests make.
   final Map<int, Float32List> importedTracks = {};
 
-  /// Live-buffer (ordinal 0) PCM passed to [importLayer], keyed by
+  /// Live-buffer (ordinal 0) PCM passed to [writeLayer], keyed by
   /// `(channel, lane)`. Sufficient for the single-layer restore assertions.
   final Map<(int, int), Float32List> importedLanes = {};
 
-  /// Every layer PCM passed to [importLayer], keyed by
+  /// Every layer PCM passed to [writeLayer], keyed by
   /// `(channel, lane, ordinal)`.
   final Map<(int, int, int), Float32List> importedLayers = {};
 
@@ -1881,7 +1894,7 @@ class FakeAudioEngine
   /// The image lengths passed to [finalizeHistory], keyed by channel.
   final Map<int, List<int>> finalizedLengths = {};
 
-  /// Result returned by [importLayer] once any [importFailCountdown] is spent.
+  /// Result returned by [beginLayer] once any [importFailCountdown] is spent.
   EngineResult importResult = EngineResult.ok;
 
   /// If `> 0`, the first import (lane 0, ordinal 0) returns
@@ -1916,8 +1929,10 @@ class FakeAudioEngine
   }
 
   @override
-  EngineResult importTrackLane(int channel, int lane, Float32List pcm) =>
-      importLayer(channel, lane, 0, pcm);
+  EngineResult importTrackLane(int channel, int lane, Float32List pcm) {
+    final begun = beginLayer(channel, lane, 0, frames: pcm.length);
+    return begun.isOk ? writeLayer(channel, lane, 0, pcm) : begun;
+  }
 
   @override
   int trackAudioRev(int channel) => 0;
@@ -1940,51 +1955,106 @@ class FakeAudioEngine
     return Float32List(0);
   }
 
-  /// Every heard image passed to [importLayerHeard], keyed by
+  /// Every heard image passed to [writeLayer], keyed by
   /// `(channel, lane, ordinal)`.
   final Map<(int, int, int), Float32List> importedHeard = {};
 
-  /// If `> 0`, [importLayerHeard] returns [EngineResult.notReady] this many
-  /// times (decrementing), as while a heard attach is in flight.
+  /// If `> 0`, [beginLayer] of a heard image returns [EngineResult.notReady]
+  /// this many times (decrementing), as while a heard attach is in flight.
   int importHeardNotReadyCountdown = 0;
 
+  final Map<(int, int, int, bool), List<double>> _imported = {};
+
+  /// How long each image of [importedLayers] is in its loop.
+  final Map<(int, int, int), int> _importedLengths = {};
+
+  /// What every [beginLayer] was told of the recording it takes.
+  final List<({int frames, RecordedRate? recordedAt})> begunLayers = [];
+
+  /// What every [importBytes] was asked about.
+  final List<({int frames, RecordedRate? recordedAt})> measuredLayers = [];
+
   @override
-  EngineResult importLayerHeard(
+  EngineResult beginLayer(
     int channel,
     int lane,
-    int ordinal,
-    Float32List pcm,
-  ) {
-    calls.add('importLayerHeard');
-    if (importHeardNotReadyCountdown > 0) {
+    int ordinal, {
+    required int frames,
+    RecordedRate? recordedAt,
+    bool heard = false,
+  }) {
+    calls.add(heard ? 'beginLayerHeard' : 'beginLayer');
+    begunLayers.add((frames: frames, recordedAt: recordedAt));
+    if (heard && importHeardNotReadyCountdown > 0) {
       importHeardNotReadyCountdown--;
       return EngineResult.notReady;
     }
-    if (importResult.isOk) importedHeard[(channel, lane, ordinal)] = pcm;
-    return importResult;
-  }
-
-  @override
-  EngineResult importLayer(
-    int channel,
-    int lane,
-    int ordinal,
-    Float32List pcm,
-  ) {
-    calls.add('importLayer');
     // Only the very first import (lane 0, ordinal 0) races the clear ack.
-    if (lane == 0 && ordinal == 0 && importFailCountdown > 0) {
+    if (!heard && lane == 0 && ordinal == 0 && importFailCountdown > 0) {
       importFailCountdown--;
       return EngineResult.invalid;
     }
     if (importResult.isOk) {
-      importedLayers[(channel, lane, ordinal)] = pcm;
-      if (ordinal == 0) {
-        importedLanes[(channel, lane)] = pcm;
-        if (lane == 0) importedTracks[channel] = pcm;
+      _imported[(channel, lane, ordinal, heard)] = [];
+      if (!heard) {
+        _importedLengths[(channel, lane, ordinal)] =
+            recordedAt?.length ?? frames;
       }
     }
     return importResult;
+  }
+
+  @override
+  EngineResult writeLayer(
+    int channel,
+    int lane,
+    int ordinal,
+    Float32List pcm, {
+    bool heard = false,
+  }) {
+    final image = Float32List.fromList(
+      _imported[(channel, lane, ordinal, heard)]!..addAll(pcm),
+    );
+    if (heard) {
+      importedHeard[(channel, lane, ordinal)] = image;
+      return EngineResult.ok;
+    }
+    importedLayers[(channel, lane, ordinal)] = image;
+    if (ordinal == 0) {
+      importedLanes[(channel, lane)] = image;
+      if (lane == 0) importedTracks[channel] = image;
+    }
+    return EngineResult.ok;
+  }
+
+  /// What [sessionRoom] answers.
+  int? room;
+
+  /// What it answers for the loops alone, when that is not [room].
+  int? loopRoom;
+
+  @override
+  int? sessionRoom({bool loops = false}) => loops ? loopRoom ?? room : room;
+
+  /// Four bytes a sample, without the engine's rounding.
+  @override
+  int importBytes(int frames, {RecordedRate? recordedAt, bool heard = false}) {
+    measuredLayers.add((frames: frames, recordedAt: recordedAt));
+    return frames * (heard ? 8 : 4);
+  }
+
+  /// If `> 0`, [releaseLoops] returns [EngineResult.notReady] this many times
+  /// (decrementing), as while the audio thread still reads a cleared loop.
+  int releaseNotReadyCountdown = 0;
+
+  @override
+  EngineResult releaseLoops() {
+    calls.add('releaseLoops');
+    if (releaseNotReadyCountdown > 0) {
+      releaseNotReadyCountdown--;
+      return EngineResult.notReady;
+    }
+    return EngineResult.ok;
   }
 
   @override
@@ -2032,7 +2102,7 @@ class FakeAudioEngine
         muted: false,
         // The live image's length: a length edit's images differ (#1168).
         lengthFrames:
-            importedLayers[(entry.key, 0, finalized.undoCount)]?.length ??
+            _importedLengths[(entry.key, 0, finalized.undoCount)] ??
             entry.value.length,
         undoDepth: finalized.undoCount,
         redoDepth: finalized.redoCount,
@@ -2208,6 +2278,15 @@ class FakeAudioEngine
   RequestAdmission bounce(BounceRequest request) {
     bounces.add(request);
     return _admitBounce('bounce');
+  }
+
+  /// Imports sent, in order.
+  final List<ImportRequest> imports = [];
+
+  @override
+  RequestAdmission importAudio(ImportRequest request) {
+    imports.add(request);
+    return _admitBounce('import');
   }
 
   @override

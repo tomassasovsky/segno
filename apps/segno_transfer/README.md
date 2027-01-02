@@ -24,6 +24,8 @@ Settings → Privacy & Security → Open Anyway** for Segno Transfer and confirm
 2. Click **Connect**. The newest performance's main recording is selected.
 3. Select performances in the left column. Click a performance to choose its
    main recording, individual inputs, loops, dry tracks, or tracks with effects.
+   The main recording is the console's copy of it at the loudness of released
+   music, once the console has made one; the original is what the Live set uses.
 4. Edit **Save as** for each selected file and choose a destination using **Change**.
 5. Click **Download**. **Show in Finder** reveals the verified copies.
 
@@ -112,6 +114,10 @@ The read-only helper runs through SSH without installing a service or changing
 the appliance. It serves complete WAVs and the take's own `project.als`, and
 only from inside the take's folder. The Mac reads the set itself (gzipped XML)
 to decide which files to fetch.
+
+The appliance lets in only approved computers and takes no password. Approve
+this Mac once, as `deploy/yocto/README.md` says under "Who gets in over SSH";
+until then the app says the appliance rejected the connection.
 
 The host must already be trusted by SSH. For a new Mac/appliance pairing, first
 connect using SSH to verify its identity and unlock the key if necessary.

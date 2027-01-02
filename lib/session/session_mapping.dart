@@ -468,15 +468,31 @@ String _encodedAllTracksChain(
 /// each stage's chain-enabled flag alongside, since a bypassed chain must
 /// replay bypassed (R3).
 PerformanceChains performanceChainsFromLooper(LooperRepository looper) {
+  final laneChains = looper.allLaneChains();
+  final inputs = {
+    for (final track in looper.lastState.tracks)
+      for (final (index, lane) in track.lanes.indexed)
+        if (lane.hasContent && lane.recordedInput >= 0)
+          (track.channel, index): lane.recordedInput,
+  };
   return PerformanceChains(
     laneChains: [
-      for (final entry in looper.allLaneChains().entries)
+      for (final MapEntry(:key, :value) in laneChains.entries)
         PerformanceLaneChain(
-          channel: entry.key.$1,
-          lane: entry.key.$2,
-          effects: trackEffectsSnapshot(entry.value.entries),
-          chainEnabled: entry.value.chainEnabled,
+          channel: key.$1,
+          lane: key.$2,
+          effects: trackEffectsSnapshot(value.entries),
+          chainEnabled: value.chainEnabled,
+          input: inputs[key],
         ),
+      for (final MapEntry(:key, value: input) in inputs.entries)
+        if (!laneChains.containsKey(key))
+          PerformanceLaneChain(
+            channel: key.$1,
+            lane: key.$2,
+            effects: const [],
+            input: input,
+          ),
     ],
     monitors: [
       // Every CONFIGURED monitor, not just inputs carrying an FX chain —
@@ -520,7 +536,7 @@ PerformanceChains performanceChainsFromLooper(LooperRepository looper) {
 
 /// Maps a decoded session [bundle] into the looper-domain [SessionRig] the
 /// looper repository applies, decoding the manifest's opaque chain strings back
-/// into effect models. A lane with no decoded audio is dropped; a track left
+/// into effect models. A lane with no recording is dropped; a track left
 /// with no lane is dropped whole.
 SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   baseLengthFrames: bundle.session.baseLengthFrames,
@@ -712,8 +728,8 @@ MonitorMode _monitorMode(SessionMonitor monitor) =>
     (throw FormatException('invalid monitor mode ${monitor.mode}'));
 
 /// Builds the rig's tracks from [bundle], zipping each manifest lane with its
-/// decoded PCM. A lane with no decoded audio is dropped; a track left with no
-/// lane is dropped whole.
+/// recordings. A lane with no recording is dropped; a track left with no lane
+/// is dropped whole.
 List<SessionRigTrack> _rigTracks(SessionBundle bundle) {
   final tracks = <SessionRigTrack>[];
   for (final track in bundle.session.tracks) {
