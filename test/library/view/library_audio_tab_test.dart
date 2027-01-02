@@ -19,9 +19,11 @@ import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_backing_cubit.dart';
+import 'package:segno/library/cubit/library_loop_cubit.dart';
 import 'package:segno/library/view/library_audio_tab.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
@@ -31,10 +33,13 @@ import 'package:storage_repository/testing.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/mock_backing_player.dart';
+import '../../helpers/mock_tracks_cubit.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
 class _MockSessionRepository extends Mock implements SessionRepository;
+
+class _MockLooper extends Mock implements LooperRepository;
 
 class _MockPerformance extends Mock implements PerformanceRepository;
 
@@ -189,6 +194,9 @@ void main() {
           RepositoryProvider<GuardRegistry>.value(
             value: guards ?? GuardRegistry(),
           ),
+          RepositoryProvider<BackingRepository>(
+            create: (_) => testBackingRepository(),
+          ),
           RepositoryProvider<StorageRepository>.value(value: volumes ?? drive),
         ],
         child: MultiBlocProvider(
@@ -200,6 +208,19 @@ void main() {
                 player: backing ?? mockBackingPlayer(),
                 performance: context.read<PerformanceRepository>(),
                 sessions: context.read<SessionRepository>(),
+                storage: context.read<StorageRepository>(),
+                files: context.read<BackingRepository>().store,
+                guards: context.read<GuardRegistry>(),
+              ),
+            ),
+            BlocProvider<TracksCubit>.value(value: mockTracksCubit()),
+            BlocProvider(
+              create: (context) => LibraryLoopCubit(
+                looper: _MockLooper(),
+                performance: context.read<PerformanceRepository>(),
+                sessions: context.read<SessionRepository>(),
+                storage: context.read<StorageRepository>(),
+                files: context.read<BackingRepository>().store,
                 guards: context.read<GuardRegistry>(),
               ),
             ),
