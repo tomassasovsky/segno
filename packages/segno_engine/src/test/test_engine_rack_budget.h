@@ -153,8 +153,19 @@ static void test_rack_budget_one_chain_gains_nothing(void) {
   rkb_end(&w);
 }
 
+/* The blocks until all six pads of a kit play again, struck every 20 blocks. */
+static int32_t rkb_until_six(rkb* w, uint32_t origin) {
+  int32_t blocks = 0;
+  for (; rkb_kept(w) < 6 && blocks < 4000; blocks += 20) {
+    for (int32_t i = 0; i < 6; ++i) bud_on(&w->b, 0, origin + (uint32_t)i, 40 + i);
+    bud_run(&w->b, 20);
+  }
+  return blocks;
+}
+
 /* A worker that no longer comes, and one that other work holds up: the notes
- * give way once that has been measured, and come back once it is over. */
+ * give way once that has been measured, never to fewer than without workers,
+ * and come back within 1.5 s once it is over. */
 static void test_rack_budget_late_worker_is_learned(void) {
   printf("test_rack_budget_late_worker_is_learned\n");
   for (int32_t how = 0; how < 3; ++how) {
@@ -162,35 +173,109 @@ static void test_rack_budget_late_worker_is_learned(void) {
     rkb_begin(&w, RKB_THREADS, 32);
     rkb_kit(&w, 1000.0f);
     rkb_know(&w, 6);
-    bud_room(&w.b, 2700);
+    bud_room(&w.b, 3300);
     for (int32_t i = 0; i < 6; ++i) bud_on(&w.b, 0, 1 + (uint32_t)i, 40 + i);
-    CHECK(rkb_play(&w, 60, 2700, NULL) == 0 && rkb_kept(&w) == 6);
+    CHECK(rkb_play(&w, 60, 3300, NULL) == 0 && rkb_kept(&w) == 6);
     if (how == 0) w.behind[1] = w.behind[2] = UINT64_MAX;
-    if (how == 1) w.behind[2] = 20000;
-    if (how == 2) w.taken = 20000;
+    if (how == 1) w.behind[1] = w.behind[2] = 60000;
+    if (how == 2) w.taken = 60000;
     /* three blocks tell, and the notes fade over 10 ms at the most */
-    const int32_t learns = 3 + INS_SR / 100 / 32;
-    const int32_t over = rkb_play(&w, learns, 2700, NULL);
+    const int32_t over = rkb_play(&w, 3 + INS_SR / 100 / 32, 3300, NULL);
     printf("  how %d: %d blocks over\n", how, over);
-    CHECK(how == 1 || over > 0);
-    CHECK(rkb_kept(&w) >= 1 && (how == 1 || rkb_kept(&w) < 6));
-    if (how == 0) { /* one pad alone says nothing of the others' threads */
-      for (uint32_t i = 1; i <= 6; ++i) CHECK(le_engine_instrument_note_off(w.b.e, i) == LE_OK);
-      bud_on(&w.b, 0, 19, 40);
-      bud_run(&w.b, 60);
-    }
+    CHECK(over > 0);
     for (uint32_t i = 0; i < 12; ++i) {
       bud_on(&w.b, 0, 20 + i, 40 + (int32_t)i % 6);
-      /* five pads hide how late the third thread is, six do not: each strike
-       * tells it anew */
-      CHECK(rkb_play(&w, 20, 2700, NULL) <= (how == 1 ? 4 : 0));
+      CHECK(rkb_play(&w, 20, 3300, NULL) == 0);
+      CHECK(rkb_kept(&w) == 3); /* as on one thread */
     }
     w.behind[1] = w.behind[2] = w.taken = 0;
-    bud_run(&w.b, 40);
-    for (int32_t i = 0; i < 6; ++i) bud_on(&w.b, 0, 40 + (uint32_t)i, 40 + i);
-    CHECK(rkb_play(&w, 60, 2700, NULL) == 0 && rkb_kept(&w) == 6);
+    const int32_t blocks = rkb_until_six(&w, 40);
+    printf("  all back after %d blocks\n", blocks);
+    CHECK(blocks * 32 < INS_SR * 3 / 2 && rkb_play(&w, 60, 3300, NULL) == 0);
     rkb_end(&w);
   }
+}
+
+/* The limiter is not held by what it did itself: with room for one pad on one
+ * thread, a few late rounds leave one, which makes no round, and nothing would
+ * be measured again. */
+static void test_rack_budget_late_is_forgotten_without_rounds(void) {
+  printf("test_rack_budget_late_is_forgotten_without_rounds\n");
+  rkb w;
+  rkb_begin(&w, RKB_THREADS, 32);
+  rkb_kit(&w, 2000.0f);
+  rkb_know(&w, 6);
+  bud_room(&w.b, 2500);
+  for (int32_t i = 0; i < 3; ++i) bud_on(&w.b, 0, 1 + (uint32_t)i, 40 + i);
+  bud_run(&w.b, 60);
+  CHECK(rkb_kept(&w) == 3);
+  w.taken = 100000;
+  bud_run(&w.b, 20);
+  w.taken = 0;
+  CHECK(rkb_kept(&w) == 1);
+  const int32_t rounds = w.rounds;
+  bud_run(&w.b, INS_SR * 3 / 2 / 32);
+  CHECK(w.rounds == rounds);
+  for (int32_t i = 0; i < 3; ++i) bud_on(&w.b, 0, 10 + (uint32_t)i, 40 + i);
+  CHECK(rkb_play(&w, 60, 2500, NULL) == 0 && rkb_kept(&w) == 3);
+  rkb_end(&w);
+}
+
+/* What the others are late by costs a heavy chord the same as a light one. */
+static void test_rack_budget_late_is_no_share(void) {
+  printf("test_rack_budget_late_is_no_share\n");
+  rkb w;
+  rkb_begin(&w, RKB_THREADS, 32);
+  rkb_kit(&w, 1000.0f);
+  rkb_know(&w, 6);
+  bud_room(&w.b, 3000);
+  w.taken = 20000; /* of 32000 that two pads save */
+  for (int32_t i = 0; i < 2; ++i) bud_on(&w.b, 0, 1 + (uint32_t)i, 40 + i);
+  bud_run(&w.b, 60);
+  for (int32_t i = 0; i < 6; ++i) bud_on(&w.b, 0, 10 + (uint32_t)i, 40 + i);
+  /* 2000 on each, 162 to hand over, 625 late */
+  CHECK(rkb_play(&w, 60, 3000, NULL) == 0 && rkb_kept(&w) == 6);
+  rkb_end(&w);
+}
+
+/* A pad is not lost for a note beside which it has a thread to itself: the one
+ * that goes is the one that note would wait for. */
+static void test_rack_budget_fades_what_helps(void) {
+  printf("test_rack_budget_fades_what_helps\n");
+  rkb w;
+  rkb_begin(&w, RKB_THREADS, 32);
+  bud_rack(&w.b, 0, 3, 1, 0, 400.0f); /* pads at 400, 800 and 1600 */
+  rkb_know(&w, 3);
+  bud_room(&w.b, 3000);
+  for (int32_t i = 0; i < 3; ++i) {
+    bud_on(&w.b, 0, 1 + (uint32_t)i, 40 + i);
+    bud_run(&w.b, 40);
+  }
+  CHECK(rkb_kept(&w) == 3);
+  bud_on(&w.b, 0, 9, 42); /* the dearest again, from another key */
+  CHECK(rkb_play(&w, 60, 3000, NULL) == 0);
+  CHECK(bud_held(&w.b, 0, 1) && bud_held(&w.b, 1, 2));
+  CHECK(bud_held(&w.b, 2, 9) && bud_kept(&w.b, 2) == 1);
+  rkb_end(&w);
+}
+
+/* Two pads on each of the three threads, and a room for one: as many go as must,
+ * though no single one of them makes the block shorter. */
+static void test_rack_budget_fades_where_threads_tie(void) {
+  printf("test_rack_budget_fades_where_threads_tie\n");
+  rkb w;
+  rkb_begin(&w, RKB_THREADS, 32);
+  rkb_kit(&w, 1000.0f);
+  rkb_know(&w, 6);
+  bud_room(&w.b, 2700);
+  for (int32_t i = 0; i < 6; ++i) bud_on(&w.b, 0, 1 + (uint32_t)i, 40 + i);
+  bud_run(&w.b, 60);
+  CHECK(rkb_kept(&w) == 6);
+  bud_room(&w.b, 1500);
+  bud_run(&w.b, 20);
+  CHECK(rkb_play(&w, 20, 1500, NULL) == 0 && rkb_kept(&w) == 3);
+  for (uint32_t i = 4; i <= 6; ++i) CHECK(bud_held(&w.b, (int32_t)i - 1, i));
+  rkb_end(&w);
 }
 
 /* Chains whose notes the audio thread plays itself (an arpeggio), and effects
@@ -270,46 +355,132 @@ static void test_rack_budget_counts_effects_once(void) {
   rkb_end(&w);
 }
 
-/* Whether pad 40's voice is known: else it counts as what it is asked with. */
+/* Whether the voice pad 40 last played is known: else it counts as what it is
+ * asked with. */
 static int rkb_known(const rkb* w) {
   const le_rack* r = le_instruments_device(w->b.e, LE_INST_DEVICE_RACK, 0);
   return le_rack_round_ns(r, LE_RACK_LAST, 1, 1e6f, 32) < 32e6f;
 }
 
-/* A knob of the rack makes a new set of it, and what is known stays: no note
- * that plays fades for it. Another sound is measured anew. */
-static void test_rack_budget_knob_keeps_what_is_known(void) {
-  printf("test_rack_budget_knob_keeps_what_is_known\n");
-  rkb w;
-  rkb_begin(&w, RKB_THREADS, 32);
-  rkb_kit(&w, 1000.0f);
-  rkb_know(&w, 6);
-  bud_on(&w.b, 0, 1, 40);
-  bud_run(&w.b, 1);
-  CHECK(rkb_known(&w));
-  CHECK(le_engine_begin_instrument_rack(w.b.e, 0) == LE_OK);
-  for (int32_t i = 0; i < 6; ++i) {
+/* A new set of the rack, of `pads` pads at `ns`, the first with an arpeggio if
+ * `arp`. What played before is still in `of`, before them. */
+static void rkb_set(rkb* w, int32_t pads, int arp, float ns) {
+  CHECK(le_engine_begin_instrument_rack(w->b.e, 0) == LE_OK);
+  for (int32_t i = 0; i < pads; ++i) {
     le_inst_chain c = ins_chain(-1, LE_INST_DEVICE_DRIFT);
     c.pad_note = 40 + i;
     c.play_note = 60;
-    CHECK(le_engine_add_rack_chain(w.b.e, 0, &c, NULL) == i);
+    CHECK(le_engine_add_rack_chain(w->b.e, 0, &c, NULL) == i);
+    if (arp && i == 0) rke_arp(w->b.e, 0, i, 50);
+    le_rack* r = le_instruments_device(w->b.e, LE_INST_DEVICE_RACK, 0);
+    w->b.of[w->b.n++] = (bud_voices){le_inst_device_find(LE_INST_DEVICE_DRIFT),
+                                     le_rack_chain_device(r, i, LE_INST_DEVICE_DRIFT), ns};
   }
-  CHECK(le_engine_commit_instrument_rack(w.b.e, 0) == LE_OK);
-  w.b.n = 0;
+  CHECK(le_engine_commit_instrument_rack(w->b.e, 0) == LE_OK);
+}
+
+/* A kit of which pad 40 plays and is known. */
+static void rkb_known_kit(rkb* w) {
+  rkb_begin(w, RKB_THREADS, 32);
+  rkb_kit(w, 1000.0f);
+  rkb_know(w, 6);
+  bud_on(&w->b, 0, 1, 40);
+  bud_run(&w->b, 1);
+  CHECK(rkb_known(w));
+}
+
+/* A knob of the rack makes a new set of it, and what is known stays. */
+static void test_rack_budget_knob_keeps_what_is_known(void) {
+  printf("test_rack_budget_knob_keeps_what_is_known\n");
+  rkb w;
+  rkb_known_kit(&w);
+  rkb_set(&w, 6, 0, 1000.0f);
   bud_run(&w.b, 1);
   CHECK(rkb_known(&w));
+  rkb_end(&w);
+}
+
+/* But not of a pad that is no longer measured the same way: one whose notes the
+ * audio thread plays from now on, or that is the only one left. */
+static void test_rack_budget_knob_drops_what_is_not_measured(void) {
+  printf("test_rack_budget_knob_drops_what_is_not_measured\n");
+  for (int32_t how = 0; how < 2; ++how) {
+    rkb w;
+    rkb_known_kit(&w);
+    rkb_set(&w, how == 0 ? 6 : 1, how == 0, 1000.0f);
+    bud_run(&w.b, 40);
+    bud_on(&w.b, 0, 2, 40);
+    bud_run(&w.b, 40);
+    CHECK(!rkb_known(&w));
+    rkb_end(&w);
+  }
+}
+
+/* Another kit takes over nothing. The app names the device first, and the kit
+ * comes once its samples are read: the one before is measured meanwhile. */
+static void test_rack_budget_new_kit_is_measured_anew(void) {
+  printf("test_rack_budget_new_kit_is_measured_anew\n");
+  rkb w;
+  rkb_known_kit(&w);
   CHECK(le_engine_set_instrument_device(w.b.e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
   bud_run(&w.b, 1);
   CHECK(!rkb_known(&w));
+  bud_on(&w.b, 0, 2, 40);
+  bud_run(&w.b, 40);
+  CHECK(rkb_known(&w));
+  rkb_set(&w, 6, 0, 100.0f);
+  bud_run(&w.b, 1);
+  CHECK(!rkb_known(&w));
+  /* and a knob of it keeps what is known of it */
+  bud_on(&w.b, 0, 3, 40);
+  bud_run(&w.b, 40);
+  CHECK(rkb_known(&w));
+  w.b.n = 0;
+  rkb_set(&w, 6, 0, 100.0f);
+  bud_run(&w.b, 1);
+  CHECK(rkb_known(&w));
   rkb_end(&w);
+}
+
+/* What leaves as a knob is turned plays on the other threads too, and counts as
+ * what it is: no block is longer than the room, and pads struck meanwhile wait
+ * no longer than for a fade. */
+static void test_rack_budget_knob_fits_the_room(void) {
+  printf("test_rack_budget_knob_fits_the_room\n");
+  for (int32_t frames = 32; frames <= 128; frames *= 4) {
+    rkb w;
+    rkb_begin(&w, RKB_THREADS, frames);
+    rkb_kit(&w, 1000.0f);
+    rkb_know(&w, 6);
+    bud_room(&w.b, 2700);
+    for (int32_t i = 0; i < 6; ++i) bud_on(&w.b, 0, 1 + (uint32_t)i, 40 + i);
+    CHECK(rkb_play(&w, 60, 2700, NULL) == 0 && rkb_kept(&w) == 6);
+    rkb_set(&w, 6, 0, 1000.0f);
+    for (int32_t i = 0; i < 6; ++i) bud_on(&w.b, 0, 11 + (uint32_t)i, 40 + i);
+    const int32_t rounds = w.rounds;
+    float most = 0.0f;
+    CHECK(rkb_play(&w, 2, 2700, &most) == 0);
+    CHECK(w.rounds - rounds == 2);
+    CHECK(rkb_play(&w, INS_SR * 15 / 1000 / frames, 2700, &most) == 0);
+    printf("  %d frames: longest %.0f\n", frames, (double)most);
+    for (uint32_t i = 11; i <= 16; ++i) CHECK(bud_held(&w.b, (int32_t)i - 5, i));
+    rkb_end(&w);
+  }
 }
 
 static void run_rack_budget_tests(void) {
   test_rack_budget_threads_play_more();
   test_rack_budget_one_chain_gains_nothing();
   test_rack_budget_late_worker_is_learned();
+  test_rack_budget_late_is_forgotten_without_rounds();
+  test_rack_budget_late_is_no_share();
+  test_rack_budget_fades_what_helps();
+  test_rack_budget_fades_where_threads_tie();
   test_rack_budget_counts_what_stays_here();
   test_rack_budget_starts_and_rests();
   test_rack_budget_counts_effects_once();
   test_rack_budget_knob_keeps_what_is_known();
+  test_rack_budget_knob_drops_what_is_not_measured();
+  test_rack_budget_new_kit_is_measured_anew();
+  test_rack_budget_knob_fits_the_room();
 }

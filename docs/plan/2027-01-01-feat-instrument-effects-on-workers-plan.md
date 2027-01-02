@@ -153,7 +153,8 @@ Spectral Time do their work in every second or fourth period.
 - **A chain with an arpeggiator or another note effect that keeps time:** it starts notes while it
   renders, and a note takes its number from a counter all instruments share. Its voices stay on
   the callback; only its effects are the job.
-- **Sets that leave** (5 ms after a knob changed a rack) stay on the callback, as today.
+- **Sets that leave** (5 ms after a knob changed a rack) are jobs of the same round, and their
+  voices count until they have faded. In part 1 they stay on the callback.
 
 ## 3. How the time is shared and measured
 
@@ -192,10 +193,14 @@ assumes the worst order instead. For Crisp Kit that would add about 15 µs that 
 Which note fades, which waits and the 10 ms limit stay as they are.
 
 **When a worker comes late,** or does other work, the round keeps the callback longer than the
-layout says. The rack learns which part of the time the others should save they do not (the third
-largest of the last 16 rounds, like every cost), and plans with it. With no help at all that is the
-plain sum again. A worker that only starts late can hide behind a longer job, so the first periods
-with more pads may be over the room until it shows.
+layout says. The rack learns by how many µs (the third largest of the last 16 periods, like every
+cost), and plans with it. It is forgotten with time, to a third in half a second, also while nothing
+is played that could measure it. A round is never planned dearer than the plain sum: where it would
+be, the callback plays the chains one after another. A worker that only starts late can hide behind a
+longer job, so the first periods with more pads may be over the room until it shows.
+
+**Which note gives way** is the oldest of those without which the callback is done sooner. A pad on
+another core beside a longer one stays.
 
 ## 4. Other sizes
 
@@ -267,6 +272,10 @@ clock, which counts work and not time.
 - **One long row of effects.** Only cheaper or more evenly spread effects help there. Hybrid
   Reverb and Spectral Time first; that is separate work.
 - **A note that is dear to start.** What is built when it starts stays on the callback.
+- **A worker held up after it took a job.** The callback waits for it, and nothing limits how long.
+  The longest wait in a run of 17 s was 267 µs (measured on 2027-01-02, Crisp Kit without a limit),
+  so a period with 106 µs of room could take about 370 (calculated). The limiter does not prevent
+  it; it only learns from the third such period. The round of effects has the same wait.
 
 **Decided**
 
