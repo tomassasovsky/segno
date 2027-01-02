@@ -194,7 +194,7 @@ void main() {
         importedAt: when,
       );
 
-      expect(asset.name, equals('Groove idea.mp3'));
+      expect(asset!.name, equals('Groove idea.mp3'));
       expect(asset.importedAt, equals(when));
       expect(File(asset.path).existsSync(), isTrue);
       expect(File(staged).existsSync(), isFalse);
@@ -209,9 +209,26 @@ void main() {
 
       final asset = await store.keep(staged, name: 'a.wav', importedAt: when);
 
-      expect(asset.path, equals(own.path));
+      expect(asset!.path, equals(own.path));
       expect(File(staged).existsSync(), isFalse);
       expect((await store.list()).single.importedAt, equals(when));
+    });
+
+    test('leaves nothing once it is cancelled while it is checked', () async {
+      final staged = await stage('a.wav');
+      var asked = 0;
+
+      final asset = await store.keep(
+        staged,
+        name: 'a.wav',
+        importedAt: when,
+        // Not before the file is moved in, and then while it decodes.
+        cancelled: () => ++asked > 1,
+      );
+
+      expect(asset, isNull);
+      expect(File(staged).existsSync(), isFalse);
+      expect(await store.list(), isEmpty);
     });
 
     test('leaves nothing of a file that does not decode', () async {

@@ -144,11 +144,13 @@ class BackingAssetStore {
   /// ends, whatever happens.
   ///
   /// As [import] it reuses a copy of the same bytes, which is then marked as
-  /// brought in at [importedAt], and leaves nothing new on a failure.
-  Future<BackingAsset> keep(
+  /// brought in at [importedAt], and leaves nothing new on a failure. Null,
+  /// with nothing new either, once [cancelled] says to stop.
+  Future<BackingAsset?> keep(
     String stagedPath, {
     required String name,
     required DateTime importedAt,
+    bool Function()? cancelled,
   }) async {
     final staged = File(stagedPath);
     try {
@@ -156,10 +158,19 @@ class BackingAssetStore {
       if (hex == null) {
         throw BackingFailure(BackingFailureReason.missing, name: name);
       }
+      if (cancelled?.call() ?? false) return null;
       return await _inTurn(
         hex,
-        () => _importOne(stagedPath, name, hex, importedAt: importedAt),
+        () => _importOne(
+          stagedPath,
+          name,
+          hex,
+          importedAt: importedAt,
+          cancelled: cancelled,
+        ),
       );
+    } on AudioLoadCancelled {
+      return null;
     } finally {
       if (staged.existsSync()) staged.deleteSync();
     }
@@ -197,6 +208,7 @@ class BackingAssetStore {
     String fileName,
     String hex, {
     DateTime? importedAt,
+    bool Function()? cancelled,
   }) async {
     final digest = 'sha256:$hex';
     final store = await _store();
@@ -225,7 +237,7 @@ class BackingAssetStore {
       final path = importedAt == null
           ? await _copyIn(sourcePath, dir, fileName)
           : _moveIn(sourcePath, dir, fileName);
-      final probe = await _probe(path, fileName, digest);
+      final probe = await _probe(path, fileName, digest, cancelled);
       if (importedAt == null && await _digester(path) != hex) {
         throw BackingFailure(
           BackingFailureReason.damaged,
@@ -301,9 +313,15 @@ class BackingAssetStore {
     }
   }
 
-  Future<AudioProbe> _probe(String path, String name, String digest) async {
+  Future<AudioProbe> _probe(
+    String path,
+    String name,
+    String digest,
+    bool Function()? cancelled,
+  ) async {
     try {
-      return await _decoder.probe(path); // 512 peaks, the decoder's default
+      // 512 peaks, the decoder's default.
+      return await _decoder.probe(path, cancelled: cancelled);
     } on EngineException catch (e) {
       throw BackingFailure(
         BackingFailureReason.fromEngine(e.result.toRepo),
