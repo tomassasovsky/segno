@@ -246,7 +246,9 @@ void main() {
 
     testWidgets('swaps the pedal, and has the knobs of the one that took its '
         'place', (tester) async {
-      console.shelf();
+      console
+        ..shelf()
+        ..footswitches();
       await open(tester, every('Reverb'));
       await tester.tap(find.text(l10n.soundsSwap));
       await tester.pump();
@@ -254,45 +256,47 @@ void main() {
       expect(find.byType(KnobsDialog), findsNothing);
 
       const swap = SwapPedal(chain: 'input:0', slot: 'r', look: 'Amp');
-      console.answer = (command) {
-        if (command == swap) {
-          console
-            ..board('input:0', const [
-              BoardRun(
-                input: 0,
-                chains: ['input:0'],
-                pedals: [
-                  PedalInfo(
-                    slot: 'a',
-                    chain: 'input:0',
-                    look: 'Amp',
-                    name: 'Amp',
-                    plugin: false,
-                    controls: [
-                      PedalControl(
-                        index: 0,
-                        label: 'Gain',
-                        rest: .3,
-                        face: true,
-                      ),
-                    ],
-                  ),
-                  SoundsConsole.delay,
-                ],
-              ),
-            ])
-            ..knobs('input:0', on: {'a': true, 'd': false});
-        }
-        return const CommandAnswer.ok(undo: '1');
-      };
+      console.answer = (_) => const CommandAnswer.ok(undo: '1');
       await tester.tap(find.bySemanticsLabel('Amp'));
       await tester.pumpAndSettle();
-
       expect(console.sent, const [swap]);
+
+      // The dialog is on the knobs again when the board comes.
+      console
+        ..board('input:0', const [
+          BoardRun(
+            input: 0,
+            chains: ['input:0'],
+            pedals: [
+              PedalInfo(
+                slot: 'a',
+                chain: 'input:0',
+                look: 'Amp',
+                name: 'Amp',
+                plugin: false,
+                controls: [
+                  PedalControl(index: 0, label: 'Gain', rest: .3, face: true),
+                ],
+              ),
+              SoundsConsole.delay,
+            ],
+          ),
+        ])
+        ..knobs('input:0', on: {'a': true, 'd': false});
+      await tester.pumpAndSettle();
       expect(within(KnobsDialog, find.text('Amp')), findsOneWidget);
       expect(knob('Gain'), findsOneWidget);
       await tester.drag(knob('Gain'), const Offset(0, -40));
       expect((console.holds.single.back as SetKnob).slot, 'a');
+
+      final fifth = within(KnobsDialog, find.widgetWithText(CompanionTap, '5'));
+      await tester.ensureVisible(fifth);
+      await tester.pumpAndSettle();
+      await tester.tap(fifth);
+      expect(
+        console.sent.last,
+        const SetFootswitch(chain: 'input:0', slot: 'a', to: 'console:4'),
+      );
     });
 
     testWidgets('has no other pedal to swap for before the console says them', (
