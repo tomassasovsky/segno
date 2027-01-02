@@ -1,6 +1,8 @@
 import 'package:companion/loop/cubit/loop_cubit.dart';
 import 'package:companion/loop/view/loop_strip.dart';
+import 'package:companion/loop/view/playing_card.dart';
 import 'package:companion/loop/view/recording_card.dart';
+import 'package:companion/loop/view/starting_card.dart';
 import 'package:companion/loop/view/tempo_card.dart';
 import 'package:companion/outputs/outputs.dart';
 import 'package:companion/playing/playing.dart';
@@ -26,8 +28,8 @@ class const LoopPage({super.key}) extends StatelessWidget {
   );
 }
 
-/// How loops record: for all tracks, or for the one that is chosen in the
-/// strip at the end.
+/// How loops record and play: for all tracks, or for the one that is chosen in
+/// the strip at the end.
 class const LoopView({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -69,21 +71,29 @@ class const _Cards({required final bool isForAll}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final gap = context.scale(12);
-    final left = isForAll ? const TempoCard() : const RecordingCard();
-    final right = isForAll ? const RecordingCard() : null;
+    final left = isForAll
+        ? const [TempoCard(), StartingCard()]
+        : const [RecordingCard()];
+    final right = [if (isForAll) const RecordingCard(), const PlayingCard()];
     return context.isWide
         ? Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: gap,
             children: [
-              Expanded(child: left),
-              Expanded(child: right ?? const SizedBox.shrink()),
+              for (final cards in [left, right])
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: gap,
+                    children: cards,
+                  ),
+                ),
             ],
           )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: gap,
-            children: [left, ?right],
+            children: [...left, ...right],
           );
   }
 }

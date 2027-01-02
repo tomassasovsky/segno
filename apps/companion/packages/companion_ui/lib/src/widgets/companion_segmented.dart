@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:companion_ui/src/theme/companion_look.dart';
 import 'package:companion_ui/src/widgets/companion_tap.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,7 +29,8 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
   /// Whether it takes the whole width.
   final bool expanded;
 
-  /// Whether that width is shared equally, and not by how long the words are.
+  /// Whether that width is shared equally. Otherwise each gets what its word
+  /// needs, and only the rest is shared.
   final bool even;
 
   /// Whether it lies on a card, whose colour it has everywhere else.
@@ -45,31 +48,59 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
       ),
       child: Padding(
         padding: EdgeInsets.all(scale(4)),
-        child: Row(
-          mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
-          children: [
-            for (final MapEntry(key: value, value: word) in segments.entries)
-              Flexible(
-                fit: expanded ? FlexFit.tight : FlexFit.loose,
-                // Where they do not fit, all of them get narrower alike, and
-                // not only the longest.
-                flex: expanded && even
-                    ? 1
-                    : CompanionSegment.widthOf(
-                        context,
-                        word,
-                        padding: padding,
-                      ).ceil(),
-                child: CompanionSegment(
-                  word: word,
-                  isChosen: value == selected,
+        child: expanded && !even
+            ? LayoutBuilder(
+                builder: (context, constraints) => _Segments(
+                  this,
                   padding: padding,
-                  onTap: onSelected == null ? null : () => onSelected!(value),
+                  width: constraints.maxWidth,
                 ),
-              ),
-          ],
-        ),
+              )
+            : _Segments(this, padding: padding),
       ),
+    );
+  }
+}
+
+class const _Segments<T extends Object>(
+  final CompanionSegmented<T> all, {
+  required final double padding,
+
+  /// What they share by how long their words are. Null when they do not.
+  final double? width,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final CompanionSegmented(:segments, :expanded, :even, :onSelected) = all;
+    // Measured only where the widths depend on them.
+    late final widths = [
+      for (final word in segments.values)
+        CompanionSegment.widthOf(context, word, padding: padding),
+    ];
+    final rest = switch (width) {
+      final width? =>
+        math.max(0, width - widths.reduce((sum, width) => sum + width)) /
+            widths.length,
+      null => 0,
+    };
+    return Row(
+      mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
+      children: [
+        for (final (index, MapEntry(key: value, value: word))
+            in segments.entries.indexed)
+          Flexible(
+            fit: expanded ? FlexFit.tight : FlexFit.loose,
+            // Where they do not fit, all of them get narrower alike, and not
+            // only the longest.
+            flex: expanded && even ? 1 : (widths[index] + rest).ceil(),
+            child: CompanionSegment(
+              word: word,
+              isChosen: value == all.selected,
+              padding: padding,
+              onTap: onSelected == null ? null : () => onSelected(value),
+            ),
+          ),
+      ],
     );
   }
 }

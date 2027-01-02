@@ -25,7 +25,7 @@ void main() {
     Future<void> pumpPage(
       WidgetTester tester, {
       // High enough to have all of it in sight.
-      Size size = const Size(1194, 1400),
+      Size size = const Size(1194, 2000),
       Locale? locale,
     }) async {
       tester.useScreen(size);
@@ -64,17 +64,26 @@ void main() {
     for (final locale in const [Locale('en'), Locale('es')]) {
       for (final size in const [
         // High enough to have all of it in sight.
-        Size(1024, 2400),
-        Size(440, 2400),
-        Size(360, 2400),
+        Size(1024, 3200),
+        Size(440, 3200),
+        Size(360, 3200),
       ]) {
         testWidgets('cuts no text at $size in $locale, for all tracks and for '
             'one', (tester) async {
-          console.recording(
-            ownTimings: {0: RecordTiming.quarter},
-            ownBars: {0: 8},
-            ownFades: {0: 50},
-          );
+          console
+            ..recording(
+              ownTimings: {0: RecordTiming.quarter},
+              ownBars: {0: 8},
+              ownFades: {0: 50},
+            )
+            ..playback(
+              ownOnce: {0: true},
+              ownFollows: {0: true},
+              ownPitches: {0: PitchMode.unchanged},
+              ownQuantizes: {0: const LoopQuantize(LoopQuantizeNote.quarter)},
+            )
+            ..fade()
+            ..directions();
           await pumpPage(tester, size: size, locale: locale);
           final settings = find.byType(SingleChildScrollView);
           expect(tester.takeException(), isNull);
@@ -111,6 +120,21 @@ void main() {
         ('First loop length', 'Set', SetLoopLength(bars: 4)),
         ('Hear the click', 'Always', SetClickMode(ClickMode.playRec)),
         ('Count-in', '2 bars', SetTakeStart(countIn: 2, onSound: false)),
+        ('Track start', 'Aligned', SetTrackStart(TrackStart.aligned)),
+        ('Track stop', 'End', SetTrackStop(TrackStop.end)),
+        ('Stop in Tracks mode', 'Stops', SetStopInTracks(StopInTracks.stop)),
+        ('Loops play', 'Once', SetPlaysOnce(once: true)),
+        (
+          'When the tempo changes',
+          'Loops keep their speed',
+          SetFollowsTempo(follows: false),
+        ),
+        ('Pitch', 'Follows speed', SetPitchMode(pitch: PitchMode.followsSpeed)),
+        (
+          'Quantize',
+          '1/8T',
+          SetQuantize(quantize: LoopQuantize(LoopQuantizeNote.eighthTriplet)),
+        ),
       ]) {
         await tap(tester, inField(field, choice));
         expect(last(), command);
@@ -160,6 +184,86 @@ void main() {
 
       expect(last(), const SetInputRecords(input: 1, channel: 2, on: true));
     });
+
+    testWidgets('has where the track plays, how long it fades and which way it '
+        'plays', (tester) async {
+      console
+        ..fade()
+        ..directions();
+      await pumpPage(tester);
+      for (final title in ['Plays in', 'Fade time', 'Direction']) {
+        expect(find.text(title), findsNothing);
+      }
+
+      await tap(tester, tile('3'));
+      expect(find.text('Starting and stopping'), findsNothing);
+      await tap(tester, inField('Plays in', 'Monitor'));
+      expect(
+        console.sent.last,
+        const SetPlaysIn(source: 'track:2', output: 1, on: true),
+      );
+      await tap(tester, inField('Fade time', 'Seconds'));
+      expect(last(), const SetFadeUnit(FadeUnit.seconds));
+      await tap(tester, inField('Direction', 'Reverse'));
+      expect(last(), const SetTrackReversed(channel: 2, reversed: true));
+
+      await tap(tester, tile('4'));
+      await tap(tester, inField('Direction', 'Reverse'));
+      expect(last(), const SetTrackReversed(channel: 3, reversed: true));
+    });
+
+    testWidgets('leaves the pitch alone while loops keep their speed', (
+      tester,
+    ) async {
+      console.playback(follows: false, ownPitches: {2: PitchMode.followsSpeed});
+      await pumpPage(tester);
+      await tap(tester, tile('3'));
+      expect(find.text('Use default'), findsNothing);
+      await tap(tester, inField('Pitch', 'Follows speed'));
+
+      expect(console.edited, isEmpty);
+    });
+
+    testWidgets('turns how far notes move only while they do', (tester) async {
+      await pumpPage(tester);
+      expect(find.text('Amount'), findsNothing);
+
+      console.playback(quantize: const LoopQuantize(LoopQuantizeNote.eighth));
+      await tester.pump();
+      await tester.pump();
+      final slider = find.bySemanticsLabel('Amount');
+      await tester.dragFrom(
+        tester.getCenter(slider),
+        Offset(-tester.getSize(slider).width * .1, 0),
+      );
+      await tester.pump();
+
+      final hold = console.holds.single;
+      expect(hold.released, isTrue);
+      expect(
+        hold.turned.cast<SetQuantize>().map((to) => to.quantize!.amount % 5),
+        everyElement(0),
+      );
+    });
+
+    for (final (missing, why) in const [
+      (MissingBeat.song, 'Song mode has no shared beat'),
+      (MissingBeat.free, 'Free mode has no shared beat'),
+      (MissingBeat.tempoSyncOff, 'Tempo sync is off in this session'),
+    ]) {
+      testWidgets('says why notes cannot move: $missing', (tester) async {
+        console.playback(
+          quantize: const LoopQuantize(LoopQuantizeNote.eighth),
+          missingBeat: missing,
+        );
+        await pumpPage(tester);
+
+        expect(find.textContaining(why), findsOneWidget);
+        expect(find.text('Amount'), findsNothing);
+        await tap(tester, inField('Quantize', '1/4'));
+        expect(console.edited, isEmpty);
+      });
+    }
 
     for (final (end, help) in const [
       (FirstLoopEnd.byItself, 'It ends by itself after 8 bars.'),

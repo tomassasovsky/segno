@@ -6,6 +6,7 @@ import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion/sounds/cubit/spot_settings_cubit.dart';
 import 'package:companion/sounds/dialogs/footswitch_row.dart';
 import 'package:companion/sounds/dialogs/show_sounds_dialog.dart';
+import 'package:companion/sounds/dialogs/spot_direction.dart';
 import 'package:companion/sounds/dialogs/spot_fade.dart';
 import 'package:companion/sounds/dialogs/spot_name.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -88,8 +89,16 @@ class const _MoreView({
           SpotName(name: name, plugged: plugged),
           if (spot.stage == BoardStage.track && hasInputs)
             _RecordsFrom(channel: spot.index),
-          if (fade != null) SpotFadeTime(fade: fade),
-          if (direction != null) _Direction(direction: direction),
+          if (fade != null)
+            TitledRow(
+              title: l10n.moreFadeTime,
+              child: SpotFadeTime(fade: fade),
+            ),
+          if (direction != null)
+            TitledRow(
+              title: l10n.moreDirection,
+              child: SpotDirection(direction: direction),
+            ),
           if (trails != null) _Trails(trails: trails),
           FootswitchRow(chain: spot),
         ],
@@ -163,29 +172,6 @@ class const _RecordsFrom({required final int channel}) extends StatelessWidget {
       ),
     ),
   );
-}
-
-class const _Direction({required final TrackDirection direction})
-    extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return TitledRow(
-      title: l10n.moreDirection,
-      child: CompanionSegmented<bool>(
-        segments: {false: l10n.moreForward, true: l10n.moreReverse},
-        selected: direction.reversed,
-        // An empty track has no direction yet.
-        onSelected: direction.canTurn
-            ? (reversed) => context.read<SpotSettingsCubit>().setReversed(
-                reversed: reversed,
-              )
-            : null,
-        expanded: true,
-        onCard: true,
-      ),
-    );
-  }
 }
 
 class const _Trails({required final Trails trails}) extends StatelessWidget {

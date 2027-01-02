@@ -12,6 +12,7 @@ class LoopConsole extends ScriptedConsole {
     rig(mode: LooperMode.sync);
     transport(signatureLocked: false);
     recording();
+    playback();
     click();
     clickPan();
     route();
@@ -61,6 +62,50 @@ class LoopConsole extends ScriptedConsole {
       fade: fade,
       ownFades: ownFades,
     ),
+  );
+
+  void playback({
+    TrackStart start = TrackStart.immediate,
+    TrackStop stop = TrackStop.now,
+    StopInTracks stopInTracks = StopInTracks.mute,
+    bool once = false,
+    Map<int, bool> ownOnce = const {},
+    bool follows = true,
+    Map<int, bool> ownFollows = const {},
+    PitchMode pitch = PitchMode.unchanged,
+    Map<int, PitchMode> ownPitches = const {},
+    LoopQuantize quantize = LoopQuantize.off,
+    Map<int, LoopQuantize> ownQuantizes = const {},
+    MissingBeat? missingBeat,
+  }) => say(
+    StateKeys.playback,
+    PlaybackInfo(
+      start: start,
+      stop: stop,
+      stopInTracks: stopInTracks,
+      once: once,
+      ownOnce: ownOnce,
+      follows: follows,
+      ownFollows: ownFollows,
+      pitch: pitch,
+      ownPitches: ownPitches,
+      quantize: quantize,
+      ownQuantizes: ownQuantizes,
+      missingBeat: missingBeat,
+    ),
+  );
+
+  void fade() => say(
+    StateKeys.fade,
+    const FadeInfo(unit: FadeUnit.loops, time: 1, own: {}),
+  );
+
+  void directions() => say(
+    StateKeys.directions,
+    DirectionsInfo([
+      for (var channel = 0; channel < 8; channel++)
+        const TrackDirection(reversed: false, canTurn: true),
+    ]),
   );
 
   void click({
