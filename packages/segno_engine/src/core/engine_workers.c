@@ -5,9 +5,11 @@
  * frame loop (le_fx_par). The callback runs the first frame loop, releases the
  * block's jobs, claims them alongside the workers, waits until every one is
  * done, then runs the second loop, which mixes the jobs' outputs in input
- * order. Fork-join inside the period: no latency is added, and the output is
- * bit-identical with any number of workers, because every job sees the clock,
- * the tempo and the input it saw when it ran inside the one frame loop
+ * order. The chains of an instrument's rack are jobs of a round of their own
+ * before that (instrument_rack.c). Fork-join inside the period: no latency is
+ * added, and the output is bit-identical with any number of workers, because
+ * every job sees the clock, the tempo and the input it saw when it ran inside
+ * the one frame loop
  * (docs/plan/2026-10-29-feat-multicore-effects-plan.md, sections 5 and 6).
  *
  * THE HANDOFF. a_claim holds the round's epoch, its job count and the next
@@ -154,7 +156,8 @@ int le_test_trk_jobs_force = 0;
 
 /* Job [k] of the block: a monitor input's chain, or a track's chains
  * (#1729, le_engine.trk_job_mon_n). */
-static inline void le_fx_job(le_engine* e, uint32_t k) {
+static void le_fx_job(void* arg, uint32_t k) {
+  le_engine* e = (le_engine*)arg;
   const int32_t mon_n = e->trk_job_mon_n;
   if ((int32_t)k < mon_n) {
     le_fx_monitor_job(e, e->fx_par.job_mon[k]);
@@ -198,7 +201,7 @@ static uint32_t le_fx_claim(le_engine* e, uint32_t epoch, le_fx_worker_tm* tm) {
 #if LE_CALLBACK_TELEMETRY
     const uint64_t t0 = tm != NULL ? le_now_ns() : 0u;
 #endif
-    le_fx_job(e, next);
+    p->job(p->job_arg, next);
 #if LE_PROFILE_SECTIONS
     LE_PROF_COUNT(tm != NULL ? LE_PROF_WK_JOB : LE_PROF_CB_JOB,
                   LE_PROF_NOW() - pt0);
@@ -219,15 +222,15 @@ static uint32_t le_fx_claim(le_engine* e, uint32_t epoch, le_fx_worker_tm* tm) {
   }
 }
 
-void le_fx_jobs_run(le_engine* e) {
+void le_jobs_run(le_engine* e, le_job_fn job, void* arg, uint32_t jobs,
+                 le_fx_round_tm* rt) {
   le_fx_par* p = &e->fx_par;
-  const uint32_t jobs = (uint32_t)p->jobs;
   const int32_t workers = atomic_load_explicit(&p->a_workers,
                                                memory_order_relaxed);
   /* One job gains nothing from a worker: the callback would wait for it
    * instead of running it. */
   if (workers <= 0 || jobs < 2u) {
-    for (uint32_t k = 0; k < jobs; ++k) le_fx_job(e, k);
+    for (uint32_t k = 0; k < jobs; ++k) job(arg, k);
     LE_PROF_MARK(LE_PROF_JOBS_CB);
     return;
   }
@@ -235,6 +238,8 @@ void le_fx_jobs_run(le_engine* e) {
    * and stop write it only while no callback can). */
   const uint32_t epoch =
       atomic_load_explicit(&p->a_gen, memory_order_relaxed) + 1u;
+  p->job = job;
+  p->job_arg = arg;
   atomic_store_explicit(&p->a_done, 0u, memory_order_relaxed);
   atomic_store_explicit(&p->a_claim, le_fx_claim_word(epoch, jobs, 0u),
                         memory_order_release);
@@ -248,7 +253,6 @@ void le_fx_jobs_run(le_engine* e) {
   const uint32_t ran = le_fx_claim(e, epoch, NULL);
   LE_PROF_MARK(LE_PROF_JOBS_CB);
   /* The join: a spin, no syscall. Every job left is one a worker started. */
-  le_fx_round_tm* rt = &e->fx_round_tm;
   if (atomic_load_explicit(&p->a_done, memory_order_acquire) < jobs) {
 #if LE_CALLBACK_TELEMETRY
     const uint64_t t0 = le_now_ns();
@@ -266,6 +270,10 @@ void le_fx_jobs_run(le_engine* e) {
   LE_PROF_MARK(LE_PROF_JOIN);
   atomic_fetch_add_explicit(&rt->a_rounds, 1u, memory_order_relaxed);
   atomic_fetch_add_explicit(&rt->a_callback_jobs, ran, memory_order_relaxed);
+}
+
+void le_fx_jobs_run(le_engine* e) {
+  le_jobs_run(e, le_fx_job, e, (uint32_t)e->fx_par.jobs, &e->fx_round_tm);
 }
 
 static void le_fx_sleep_us(long us) {
@@ -337,12 +345,15 @@ static void le_fx_telemetry_reset(le_engine* e) {
     atomic_store_explicit(&tm->a_job_ns_total, 0u, memory_order_relaxed);
     atomic_store_explicit(&tm->a_job_ns_max, 0u, memory_order_relaxed);
   }
-  le_fx_round_tm* rt = &e->fx_round_tm;
-  atomic_store_explicit(&rt->a_rounds, 0u, memory_order_relaxed);
-  atomic_store_explicit(&rt->a_callback_jobs, 0u, memory_order_relaxed);
-  atomic_store_explicit(&rt->a_join_waits, 0u, memory_order_relaxed);
-  atomic_store_explicit(&rt->a_join_ns_total, 0u, memory_order_relaxed);
-  atomic_store_explicit(&rt->a_join_ns_max, 0u, memory_order_relaxed);
+  le_fx_round_tm* rounds[2] = {&e->fx_round_tm, &e->inst_round_tm};
+  for (int k = 0; k < 2; ++k) {
+    le_fx_round_tm* rt = rounds[k];
+    atomic_store_explicit(&rt->a_rounds, 0u, memory_order_relaxed);
+    atomic_store_explicit(&rt->a_callback_jobs, 0u, memory_order_relaxed);
+    atomic_store_explicit(&rt->a_join_waits, 0u, memory_order_relaxed);
+    atomic_store_explicit(&rt->a_join_ns_total, 0u, memory_order_relaxed);
+    atomic_store_explicit(&rt->a_join_ns_max, 0u, memory_order_relaxed);
+  }
 }
 
 /* Joins worker [w] if it was created. */
