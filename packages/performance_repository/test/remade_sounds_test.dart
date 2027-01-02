@@ -445,6 +445,22 @@ void main() {
       expect(engine.begun, hasLength(2));
     });
 
+    test('a session that opens stops the work until it is open '
+        '(SEG-288)', () async {
+      final song = await take(10);
+      ask(song, 'a');
+      await settle();
+
+      repo.holdRender();
+      expect(engine.running, isNull);
+      await settle();
+      expect(engine.begun, hasLength(1));
+
+      repo.resumeRender();
+      await settle();
+      expect(engine.begun, hasLength(2));
+    });
+
     test('begins nothing while a take is finalized', () async {
       final song = await take(10);
       await repo.arm();

@@ -288,6 +288,7 @@ class TakeCheckpoint {
     required this.overs,
     required this.streams,
     required this.eventsBytes,
+    required this.logOverruns,
     required this.layers,
     required this.writtenAt,
   });
@@ -355,6 +356,7 @@ class TakeCheckpoint {
     final overs = json['overs'];
     final streamsJson = json['streams'];
     final eventsBytes = json['events_bytes'];
+    final logOverruns = json['log_overruns'];
     final layersJson = json['layers'];
     final writtenAt = json['written_at_ms'];
     if (json['version'] != version ||
@@ -374,6 +376,8 @@ class TakeCheckpoint {
         streamsJson is! List ||
         eventsBytes is! int ||
         eventsBytes < 0 ||
+        logOverruns is! int ||
+        logOverruns < 0 ||
         layersJson is! List ||
         writtenAt is! int) {
       throw FormatException('malformed checkpoint', json);
@@ -407,9 +411,13 @@ class TakeCheckpoint {
         TakeCheckpointStream(stream: stream, channels: channels, parts: parts),
       );
     }
-    final layers = <String>[];
+    final layers = <Map<String, dynamic>>[];
     for (final l in layersJson) {
-      if (l is! String) throw FormatException('malformed layer entry', l);
+      if (l is! Map<String, dynamic> ||
+          l['filename'] is! String ||
+          _layerNumbers.any((key) => l[key] is! int)) {
+        throw FormatException('malformed layer entry', l);
+      }
       layers.add(l);
     }
     return TakeCheckpoint(
@@ -422,16 +430,29 @@ class TakeCheckpoint {
       overs: overs,
       streams: streams,
       eventsBytes: eventsBytes,
+      logOverruns: logOverruns,
       layers: layers,
       writtenAt: DateTime.fromMillisecondsSinceEpoch(writtenAt, isUtc: true),
     );
   }
 
   /// The only checkpoint version this build reads.
-  static const int version = 1;
+  static const int version = 2;
 
   /// The only sample encoding this build reads: 32-bit float.
   static const String encoding = 'f32';
+
+  /// What every entry of [layers] gives beside its `filename`.
+  static const _layerNumbers = [
+    'channel',
+    'slot',
+    'generation',
+    'frame',
+    'frame_count',
+    'lane_count',
+    'kind',
+    'restore_id',
+  ];
 
   static const String _checksumKey = '"checksum"';
 
@@ -467,8 +488,13 @@ class TakeCheckpoint {
   /// Bytes of `events.log` that are durable.
   final int eventsBytes;
 
-  /// Retired-layer files that are durable.
-  final List<String> layers;
+  /// Entries of `events.log` lost to a full log ring.
+  final int logOverruns;
+
+  /// The layer files that are durable, each entry exactly as the sidecar
+  /// lists it: kept raw, as the manifest's native fields are, so a recovery
+  /// can put it there unchanged.
+  final List<Map<String, dynamic>> layers;
 
   /// When the checkpoint was written.
   final DateTime writtenAt;
