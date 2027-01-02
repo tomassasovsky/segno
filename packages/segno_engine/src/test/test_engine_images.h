@@ -767,8 +767,7 @@ static void test_retired_buffer_keeps_its_sound(void) {
   for (int i = 0; i < N; ++i) same &= buf[i] == (float)i;
   CHECK(same);
   CHECK(img_retired(e, buf));
-  CHECK(le_engine_set_master_gain(e, 1.0f) == LE_OK); /* a block later */
-  img_run(e, 512);
+  img_run(e, 512); /* a block later */
   CHECK(img_retired(e, buf)); /* the writer is not past it */
   /* Nor is any lost that comes now, however many there are. */
   const int32_t before = e->retired_count;
@@ -781,7 +780,9 @@ static void test_retired_buffer_keeps_its_sound(void) {
   CHECK(img_retired(e, buf) && img_retired(e, freed));
   img_disarm(e, &gate);
   le_test_image_hook = NULL;
-  CHECK(le_engine_set_master_gain(e, 1.0f) == LE_OK);
+  /* The writer is. No block had the one, and the others need no command. */
+  le_engine_drain_events(e);
+  CHECK(!img_retired(e, freed));
   img_run(e, 512);
   CHECK(e->retired_count == 0);
   le_engine_destroy(e);
@@ -910,6 +911,54 @@ static void test_image_is_copied_before_a_tail(void) {
     CHECK(same);
     le_engine_destroy(e);
   }
+}
+
+/* A loop of a session goes into the slot of a loop that is being written: the
+ * file keeps the buffers, and nothing is copied, for which there is no memory.
+ * They go with the file, although nobody presses anything after it. */
+static void test_image_keeps_its_slot_from_an_import(void) {
+  printf("test_image_keeps_its_slot_from_an_import\n");
+  static float want[2 * IMG_LEN], got[2 * IMG_LEN + 1], other[IMG_LEN];
+  for (int i = 0; i < IMG_LEN; ++i) other[i] = 9.0f;
+  le_engine* e = img_rig(IMG_PLAIN);
+  le_track* t = &e->tracks[0];
+  const char* dir = render_test_dir("images-import");
+  CHECK(perf_arm_dir(e, dir) == LE_OK);
+  img_run(e, 256);
+  img_press(e, 0, 3000);
+  img_press(e, 0, IMG_LEN);
+  image_gate gate = {.pass = 2};
+  le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  CHECK(image_wait_held(&gate));
+  const le_staged_layer* y = e->perf.images;
+  while (y != NULL && y->kind != 1) y = y->next;
+  CHECK(y != NULL);
+  const uint32_t id = y->restore_id;
+  img_run(e, 256);
+  const int32_t live = load_i32(&t->lanes[0].a_live);
+  for (int l = 0; l < 2; ++l) {
+    for (int i = 0; i < IMG_LEN; ++i) want[2 * i + l] = t->lanes[l].pool[live][i];
+  }
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  img_run(e, 512);
+  le_test_mem_available_hook = img_no_memory;
+  for (int l = 0; l < 2; ++l) {
+    CHECK(le_engine_import_layer(e, 0, l, live, other, IMG_LEN) == LE_OK);
+  }
+  le_test_mem_available_hook = test_mem_unknown;
+  for (int l = 0; l < 2; ++l) CHECK(t->lanes[l].pool[live][IMG_LEN - 1] == 9.0f);
+  CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+  img_disarm(e, &gate);
+  CHECK(e->retired_count > 0);
+  img_run(e, 512);
+  CHECK(e->retired_count == 0);
+  char path[800];
+  snprintf(path, sizeof(path), "%s/restore-0-%u.pcm", dir, id);
+  CHECK(read_binary_file_for_test(path, (unsigned char*)got, sizeof(got)) ==
+        sizeof(want));
+  CHECK(memcmp(want, got, sizeof(want)) == 0);
+  le_engine_destroy(e);
 }
 
 /* A Peel while the callback has still to take a Record press: the overdub goes
