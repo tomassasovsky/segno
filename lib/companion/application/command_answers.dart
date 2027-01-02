@@ -1,5 +1,6 @@
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
@@ -62,6 +63,17 @@ CommandAnswer answerOfSetting(SettingOutcome outcome) =>
         const CommandAnswer.failed(CommandReason.notSaved),
     };
 
+/// Why [value] cannot be set, or null when it is between [from] and [to].
+/// Also refuses what is no number.
+CommandReason? refusalOutside(double value, {double from = 0, double to = 1}) =>
+    value >= from && value <= to ? null : CommandReason.invalid;
+
+/// Why nothing can be set for the interface of [state], or null. The mix owner
+/// keeps its settings under its name, so it takes none for one without, and
+/// says so on the console.
+CommandReason? refusalOfInterface(LooperState state) =>
+    state.status.deviceName.isEmpty ? CommandReason.notReady : null;
+
 /// Why [owner] would take no value now, or null. It says so on the console
 /// too, where nobody has done anything, so it is asked first.
 CommandReason? refusalOfSetting(SettingsOwner<Object, Object?> owner) =>
@@ -72,3 +84,25 @@ CommandReason? refusalOfSetting(SettingsOwner<Object, Object?> owner) =>
     : owner.initialized
     ? CommandReason.notSaved
     : CommandReason.notReady;
+
+/// [refusalOfSetting], and while a session loads, which brings its own value.
+CommandReason? refusalOfSettingNow(
+  SettingsOwner<Object, Object?> owner, {
+  required FxChainPersistence fxPersistence,
+}) => fxPersistence.sessionTransitionActive
+    ? CommandReason.sessionBusy
+    : refusalOfSetting(owner);
+
+/// Runs [write], an edit of [owner], unless something speaks against it.
+Future<CommandAnswer> editSetting(
+  SettingsOwner<Object, Object?> owner, {
+  required FxChainPersistence fxPersistence,
+  required Future<SettingOutcome> Function() write,
+  CommandReason? refusal,
+}) async {
+  final refused =
+      refusal ?? refusalOfSettingNow(owner, fxPersistence: fxPersistence);
+  return refused == null
+      ? answerOfSetting(await write())
+      : CommandAnswer.refused(refused);
+}

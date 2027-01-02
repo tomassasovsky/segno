@@ -12,6 +12,8 @@ const _kinds = {
   'trackLevel', 'trackPan', 'trackMute', //
   'inputLevel', 'inputPan', 'inputMute', 'inputRecords',
   'playsIn',
+  'outputLevel', 'outputPan', 'outputMute', 'outputMono',
+  'backingLevel', 'backingPan', 'clickPan',
   'tempo', 'signature', 'clickMode', 'clickLevel', 'recordTiming',
   'play', 'stop',
   'pedalOn', 'knob', 'pedalAdd', 'pedalRemove', 'pedalMove', 'soundLoad',

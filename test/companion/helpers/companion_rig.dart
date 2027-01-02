@@ -38,7 +38,10 @@ const _sampleRate = 48000;
 /// every real one does: the console keeps input settings under it.
 class CompanionRigEngine extends PumpedNativeEngine {
   @override
-  String get deviceName => _open ? 'Test interface' : '';
+  String get deviceName => _open ? name : '';
+
+  /// What the interface is called.
+  String name = 'Test interface';
 
   bool _open = false;
 
