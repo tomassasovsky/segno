@@ -20,6 +20,7 @@
 
 #include "le_math.h"
 #include "operator_voice.h" /* the oscillator's waves and the shaper's curves */
+#include "rt_alloc.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
 _Static_assert(LE_SMP_PITCH_ENV == 13 && LE_SMP_FILTER_ON == 28 && LE_SMP_FILTER_ENV == 38 &&
@@ -265,7 +266,7 @@ static float rate_ms(const le_sampler* d) { return (float)d->sample_rate / 1000.
 static void free_set(le_smp_set* s) {
   if (s == NULL) return;
   for (int32_t i = 0; i < s->count; ++i) {
-    free(s->zones[i].samples);
+    le_rt_free(s->zones[i].samples);
     free(s->zones[i].mem);
   }
   free(s);
@@ -379,7 +380,9 @@ int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* i
   }
   const size_t span = (size_t)frames + 2 * LE_SMP_PAD;
   const size_t elem = int16 != NULL ? sizeof(int16_t) : sizeof(float);
-  void* samples = calloc(span * (size_t)channels, elem);
+  /* A mapping of its own goes back to the system at once. The heap can keep a
+   * freed block, and a session's loops count on that memory (SEG-300). */
+  void* samples = le_rt_alloc(span * (size_t)channels * elem);
   if (samples == NULL) return -2;
   le_smp_zone z = {.frames = frames, .channels = channels, .rate = sample_rate,
                    .is16 = int16 != NULL, .samples = samples};
@@ -400,7 +403,7 @@ int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* i
     }
   }
   const int32_t result = zone_add(d, z, zone, markers, marker_count, warp);
-  if (result != 0) free(samples);
+  if (result != 0) le_rt_free(samples);
   return result;
 }
 

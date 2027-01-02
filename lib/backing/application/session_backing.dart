@@ -24,6 +24,16 @@ class SessionBackingPort {
   /// remains stopped").
   void stop() => _player.stop();
 
+  /// The bytes the loaded files take.
+  int get bytes => _player.heldBytes;
+
+  /// Lets the loaded files go, for the loops of a Session that opens
+  /// (SEG-288). [recall] brings them back.
+  void letGo() => _player.clear();
+
+  /// Loads what [backing] had loaded again, stopped at 0.
+  Future<void> recall(SessionBacking backing) => _player.recall(backing);
+
   /// Installs a recalled Session's setup inside the registry's Session
   /// exclusion: the mix and click pan through their owners, then the
   /// prepared order and the loaded item, loaded again stopped at 0.

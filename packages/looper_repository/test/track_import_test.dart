@@ -61,12 +61,8 @@ EngineSnapshot _external(EngineSnapshot rig) =>
     rig.copyWith(tempoSource: le.TempoSource.external);
 
 /// A file of [frames] at 48 kHz.
-TrackImportFile _file(int frames, {int rate = 48000}) => TrackImportFile(
-  path: 'loop.wav',
-  sampleRate: rate,
-  channels: 2,
-  frames: frames,
-);
+TrackImportFile _file(int frames, {int rate = 48000}) =>
+    TrackImportFile(path: 'loop.wav', sampleRate: rate, frames: frames);
 
 /// Two seconds: one bar at 120 BPM.
 const _bar = 96000;
@@ -182,6 +178,24 @@ void main() {
           await repo.probeImport('gone.wav'),
           equals((result: EngineResult.invalid, file: null)),
         );
+      });
+    });
+
+    group('maxLoopSeconds', () {
+      test('is a minute until the player sets a maximum', () {
+        expect(repo.maxLoopSeconds, 60);
+
+        repo
+          ..stopEngine()
+          ..startEngine(const EngineConfig(maxLoopFrames: 48000 * 60 * 3));
+
+        expect(repo.maxLoopSeconds, 180);
+      });
+
+      test('is unknown before an audio device ran', () {
+        engine.nextSnapshot = const EngineSnapshot.initial();
+
+        expect(repo.maxLoopSeconds, isNull);
       });
     });
 

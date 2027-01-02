@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:audio_values/audio_values.dart';
 import 'package:backing_repository/src/backing_asset_store.dart';
@@ -72,6 +73,9 @@ class BackingRepository {
   int _epoch = 0;
   int _nextToken = 1;
   final Map<int, String> _tokens = {};
+
+  /// The bytes each of [_tokens] takes.
+  final Map<int, int> _bytes = {};
   static const int _tokenWindow = 16;
   int _loadGeneration = 0;
   int _stageGeneration = 0;
@@ -206,6 +210,7 @@ class BackingRepository {
           return false;
         }
         final token = _nextToken++;
+        final bytes = audio.frames * 2 * Float32List.bytesPerElement;
         var result = hand(audio, token);
         // NOT_READY lasts until the callback has applied the previous post
         // and a replaced buffer has finished its fade and come back: up to
@@ -226,6 +231,7 @@ class BackingRepository {
         }
         if (result.isOk) {
           _tokens[token] = digest;
+          _bytes[token] = bytes;
           return true;
         }
         audio.dispose();
@@ -317,6 +323,12 @@ class BackingRepository {
     _engine.backingTransport(op);
     _settling = _settlePolls;
     refresh();
+  }
+
+  /// The bytes the loaded and the staged file take, which [clear] gives back.
+  int get heldBytes {
+    final s = _engine.backingState();
+    return (_bytes[s.item] ?? 0) + (_bytes[s.nextItem] ?? 0);
   }
 
   /// Unloads the loaded and staged files (cancelling a load in progress).
@@ -442,6 +454,7 @@ class BackingRepository {
           token != s.item &&
           token != s.nextItem,
     );
+    _bytes.removeWhere((token, _) => !_tokens.containsKey(token));
     _schedulePoll();
   }
 
