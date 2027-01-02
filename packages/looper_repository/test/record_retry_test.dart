@@ -355,6 +355,89 @@ void main() {
     });
   });
 
+  test('a press refused while a command waits is not accepted on a loop that '
+      'plays', () async {
+    engine.nextSnapshot = _rig(2, state: le.TrackState.playing);
+    final repo = start();
+    engine
+      ..recordResult = le.EngineResult.notReady
+      ..commandsAreSettled = false;
+
+    expect(repo.record(), EngineResult.notReady);
+    expect(repo.recordRetryPending(0), isFalse);
+  });
+
+  group('a press behind a command that empties its track', () {
+    late LooperRepository repo;
+
+    setUp(() {
+      engine.nextSnapshot = _rig(2, state: le.TrackState.playing);
+      repo = start();
+      engine
+        ..emptyPendingChannels = {0}
+        ..commandsAreSettled = false;
+      expect(repo.record(), EngineResult.ok);
+      expect(repo.recordRetryPending(0), isTrue);
+      expect(recordCalls(), 0, reason: 'it is not sent yet');
+    });
+
+    void empty() => engine
+      ..emptyPendingChannels = {}
+      ..commandsAreSettled = true
+      ..nextSnapshot = _rig(2, framesProcessed: 128);
+
+    test('is sent once the track is empty', () async {
+      empty();
+      await poll();
+      expect(recordCalls(), 1);
+      expect(repo.recordRetryPending(0), isFalse);
+      expect(refusals, isEmpty);
+    });
+
+    test('is owed the retry of an ordinary press', () async {
+      empty();
+      engine.recordResult = le.EngineResult.notReady;
+      await poll();
+      expect(repo.recordRetryPending(0), isTrue);
+      expect(refusals, isEmpty);
+      await poll();
+      expect(recordCalls(), 2);
+      expect(repo.recordRetryPending(0), isFalse);
+      expect(refusals, [0]);
+    });
+
+    test('is made again while the rest of the rig has not landed', () async {
+      // Settled, but the track's own state is read a moment earlier.
+      engine.commandsAreSettled = true;
+      await poll();
+      expect(repo.recordRetryPending(0), isTrue);
+      expect(refusals, isEmpty);
+      empty();
+      await poll();
+      expect(recordCalls(), 1);
+      expect(refusals, isEmpty);
+    });
+
+    test('is reported when the callback does not answer', () async {
+      for (var i = 0; i < 4; i++) {
+        await poll();
+      }
+      expect(recordCalls(), 0);
+      expect(repo.recordRetryPending(0), isFalse);
+      expect(refusals, [0]);
+    });
+
+    test('is reported, and overdubs nothing, when the track keeps its '
+        'take', () async {
+      engine
+        ..emptyPendingChannels = {}
+        ..commandsAreSettled = true;
+      await poll();
+      expect(recordCalls(), 0);
+      expect(refusals, [0]);
+    });
+  });
+
   test('a punch-in refused on a reversed track is reported as an overdub '
       'refusal, not retried', () async {
     engine.nextSnapshot = _rig(2, state: le.TrackState.playing);

@@ -73,6 +73,7 @@ IconData? noticeToneIcon(NoticeTone tone) => switch (tone) {
 /// What [icon] draws.
 IconData noticeIconData(NoticeIcon icon) => switch (icon) {
   NoticeIcon.bluetoothOff => LucideIcons.bluetoothOff,
+  NoticeIcon.check => LucideIcons.circleCheck,
   NoticeIcon.download => LucideIcons.download,
   NoticeIcon.hourglass => LucideIcons.hourglass,
   NoticeIcon.info => LucideIcons.info,
