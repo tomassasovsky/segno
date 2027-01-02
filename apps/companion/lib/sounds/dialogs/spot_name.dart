@@ -30,9 +30,7 @@ class _SpotNameState extends State<SpotName> {
   static const int _length = 18;
 
   late final SpotSettingsCubit _cubit;
-  late final TextEditingController _text = TextEditingController(
-    text: widget.name,
-  );
+  final TextEditingController _text = TextEditingController();
   late final FocusNode _focus = FocusNode()..addListener(_onFocus);
 
   /// Whether the player writes what else is plugged in.
@@ -41,17 +39,23 @@ class _SpotNameState extends State<SpotName> {
   /// The name that the console was asked for, until it says one.
   String? _asked;
 
+  /// The name that was put into the field. Another one is the player's.
+  late String _given;
+
   @override
   void initState() {
     super.initState();
     _cubit = context.read<SpotSettingsCubit>();
+    _give(widget.name);
   }
 
-  /// The name in the field, or null when there is nothing to change.
+  /// The name that the player wrote, or null when there is nothing to change.
   String? get _written {
     final name = _text.text.trim();
-    return name.isEmpty || name == (_asked ?? widget.name) ? null : name;
+    return name.isEmpty || name == _given ? null : name;
   }
+
+  void _give(String name) => _text.text = _given = name;
 
   void _onFocus() {
     if (_focus.hasFocus) return;
@@ -64,16 +68,20 @@ class _SpotNameState extends State<SpotName> {
     if (_written case final name?) {
       unawaited(_rename(name));
     } else {
-      _text.text = _asked ?? widget.name;
+      _give(_asked ?? widget.name);
     }
   }
 
-  Future<void> _rename(String name) async {
+  Future<void> _rename(String name) {
     _asked = name;
-    final isDone = await _cubit.rename(name);
-    if (isDone) return;
-    if (_asked == name) _asked = null;
-    if (mounted && !_focus.hasFocus) _text.text = widget.name;
+    _give(name);
+    return _cubit.rename(
+      name,
+      onRefused: () {
+        if (_asked == name) _asked = null;
+        if (mounted && !_focus.hasFocus) _give(_asked ?? widget.name);
+      },
+    );
   }
 
   void _plug(_Plugged plugged, String name) {
@@ -95,7 +103,7 @@ class _SpotNameState extends State<SpotName> {
     // Somebody named it on the console, or this did.
     if (widget.name == oldWidget.name) return;
     _asked = null;
-    if (!_focus.hasFocus) _text.text = widget.name;
+    if (!_focus.hasFocus) _give(widget.name);
   }
 
   @override

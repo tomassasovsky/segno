@@ -18,8 +18,8 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
   /// The choices, each with its word.
   final Map<T, String> segments;
 
-  /// The chosen one. Null when none of them is.
-  final T? selected;
+  /// The chosen one.
+  final T selected;
 
   /// Called with the one that was tapped. Null when nothing can be chosen now.
   final ValueChanged<T>? onSelected;

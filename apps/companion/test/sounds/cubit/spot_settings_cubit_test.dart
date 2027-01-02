@@ -128,11 +128,13 @@ void main() {
       'sends the name and the trails, which the console takes back itself',
       build: build,
       act: (cubit) async {
+        final refused = <String>[];
         cubit.setTrails(on: false);
-        expect(await cubit.rename('Lead'), isTrue);
+        await cubit.rename('Lead', onRefused: () => refused.add('Lead'));
         console.answer = (_) =>
             const CommandAnswer.failed(CommandReason.notSaved);
-        expect(await cubit.rename('Low'), isFalse);
+        await cubit.rename('Low', onRefused: () => refused.add('Low'));
+        expect(refused, ['Low']);
       },
       verify: (_) => expect(console.sent, const [
         SetTrails(spot: 'track:1', on: false),

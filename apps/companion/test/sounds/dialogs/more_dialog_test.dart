@@ -206,6 +206,21 @@ void main() {
         expect(nameIn(tester), 'An');
       });
 
+      testWidgets('that nobody wrote is not sent, whatever the console says '
+          'meanwhile', (tester) async {
+        await open(tester);
+        await tester.tap(inDialog(find.byType(TextField)));
+        await tester.pump();
+        console.input(0, name: 'Mic B');
+        await tester.pumpAndSettle();
+
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+
+        expect(nameIn(tester), 'Mic B');
+        expect(console.sent, isEmpty);
+      });
+
       testWidgets('has 18 characters, or as many as it has', (tester) async {
         await open(tester);
         await write(tester, 'A name that is far too long');
@@ -228,6 +243,19 @@ void main() {
         await tester.tap(choice(l10n.morePluggedMic));
         await tester.tap(choice(l10n.morePluggedKeys));
         await tester.pump();
+        expect(console.sent, const [RenameSpot(spot: 'input:0', name: 'Keys')]);
+      });
+
+      testWidgets('stays chosen when the dialog closes before the console '
+          'says it', (tester) async {
+        await open(tester);
+        await tester.tap(choice(l10n.morePluggedKeys));
+        await tester.pump();
+        expect(nameIn(tester), 'Keys');
+        await tester.tap(find.bySemanticsLabel(l10n.close));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(MoreDialog), findsNothing);
         expect(console.sent, const [RenameSpot(spot: 'input:0', name: 'Keys')]);
       });
 

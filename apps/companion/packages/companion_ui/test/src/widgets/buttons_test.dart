@@ -160,12 +160,12 @@ void main() {
       expect(lessLong.height, long.height);
     });
 
-    testWidgets('of a few choices have none that is chosen, and take no tap, '
-        'when there is nothing to choose now', (tester) async {
+    testWidgets('of a few choices take no tap when there is nothing to choose '
+        'now', (tester) async {
       await tester.pumpLook(
         const CompanionSegmented<int>(
           segments: {0: 'Forward', 1: 'Reverse'},
-          selected: null,
+          selected: 0,
           onSelected: null,
         ),
       );
@@ -173,7 +173,6 @@ void main() {
       for (final tap in tester.widgetList<CompanionTap>(
         find.byType(CompanionTap),
       )) {
-        expect(tap.selected, isFalse);
         expect(tap.onTap, isNull);
       }
     });

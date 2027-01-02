@@ -59,12 +59,12 @@ class SpotSettingsCubit extends Cubit<SpotSettingsState> {
     );
   }
 
-  /// Calls it [name]. Whether the console did it.
-  Future<bool> rename(String name) async {
+  /// Calls it [name], or says with [onRefused] that the console did not.
+  Future<void> rename(String name, {void Function()? onRefused}) async {
     final answer = await _console.send(
       RenameSpot(spot: _spot.text, name: name),
     );
-    return answer.status == ResultStatus.ok;
+    if (answer.status != ResultStatus.ok) onRefused?.call();
   }
 
   /// The finger turns how long the track fades to [time], in the unit that
