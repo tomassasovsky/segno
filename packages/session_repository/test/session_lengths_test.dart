@@ -584,6 +584,33 @@ void main() {
     expect(there.baseLengthFrames, (82000 * 48000 / 44100).round());
   });
 
+  test('every track still fits a loop that gave way to a longer step', () {
+    const lengths = [
+      2880000, 1440000, 720000, 360000, 180000, 90000, 180000, 360000, //
+    ];
+    final there = _opened(
+      _session(48000, [
+        _track(
+          0,
+          [for (final length in lengths) _layer(length)],
+          history: [
+            for (var i = 1; i < lengths.length; i++)
+              const HistoryEntry(HistoryKind.length),
+          ],
+        ),
+        _track(1, [_layer(720000)]),
+        _track(2, [_layer(1440000)]),
+      ], base: 360000),
+      44100,
+    );
+    final base = there.baseLengthFrames;
+    expect(base, lessThan(360000 * 44100 ~/ 48000));
+    expect(_lengths(there).first.first, lessThanOrEqualTo(2646000));
+    expect(_lengths(there).first.last, base);
+    expect(_lengths(there)[1].single, base * 2);
+    expect(_lengths(there)[2].single, base * 4);
+  });
+
   test('a loop keeps at least one frame', () {
     final session = _session(96000, [
       _track(0, [_layer(1)]),

@@ -2,3 +2,5 @@
 # are committed, so they skip themselves unless run with `--update-goldens`.
 tags:
   screenshots:
+  # Read by Very Good CLI: a file with it is not put together with the others.
+  skip_very_good_optimization:

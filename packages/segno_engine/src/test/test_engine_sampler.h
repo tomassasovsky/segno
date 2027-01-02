@@ -108,6 +108,8 @@ static void test_sampler_handover(void) {
   le_sampler_render(d, l, r, N);
   le_smp_set* first = d->live;
   CHECK(first != NULL && first->count == 1);
+  /* in a mapping of its own, which the system has back once it is freed */
+  CHECK(le_rt_size(first->zones[0].samples) >= SMP_FRAMES * sizeof(float));
   CHECK(le_sampler_note_on(d, 1, 60, 100, 0) == 0);
   le_sampler_render(d, l, r, N);
   CHECK(le_sampler_active(d) == 1);
