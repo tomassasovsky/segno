@@ -382,6 +382,9 @@ void main() {
 
       expect(cubit.state.previewRefusal, LibraryListenRefusal.performanceArmed);
       expect(cubit.state.preview, isNull);
+
+      cubit.dismissListenRefusal();
+      expect(cubit.state.previewRefusal, isNull);
     });
 
     test('a new selection and the close stop it', () async {

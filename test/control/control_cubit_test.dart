@@ -4733,7 +4733,7 @@ void main() {
       test('hands off a live recording to the pressed track', () {
         setEngine(_tracksWith(const [Track(state: TrackState.recording)]));
         cubit.trackPressed(2);
-        verify(() => looper.record()).called(1); // finalize
+        verify(() => looper.record(resume: false)).called(1); // finalize
         verify(() => looper.record(channel: 2)).called(1); // start pressed
         expect(cubit.state.cursor, 2);
       });
