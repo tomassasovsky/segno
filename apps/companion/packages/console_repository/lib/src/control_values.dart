@@ -140,6 +140,7 @@ StateValue withSetting(Command command, StateValue value) => switch ((
   (SetClickLevel(:final gain), ClickInfo(:final mode, :final timing)) =>
     ClickInfo(mode: mode, gain: gain, timing: timing),
   (final SetLayerFade fade, final RecordingInfo info) => _layered(info, fade),
+  (final SetQuantize set, final PlaybackInfo info) => _quantized(info, set),
   (final SetKnob knob, KnobsInfo(:final pedals)) => KnobsInfo({
     for (final MapEntry(key: slot, value: pedal) in pedals.entries)
       slot: slot == knob.slot ? _turned(pedal, knob) : pedal,
@@ -209,6 +210,28 @@ RecordingInfo _layered(RecordingInfo info, SetLayerFade fade) {
         if (each != channel) each: own,
       ?channel: ?percent,
     },
+  );
+}
+
+PlaybackInfo _quantized(PlaybackInfo info, SetQuantize set) {
+  final SetQuantize(:channel, :quantize) = set;
+  return PlaybackInfo(
+    start: info.start,
+    stop: info.stop,
+    stopInTracks: info.stopInTracks,
+    once: info.once,
+    ownOnce: info.ownOnce,
+    follows: info.follows,
+    ownFollows: info.ownFollows,
+    pitch: info.pitch,
+    ownPitches: info.ownPitches,
+    quantize: channel == null ? quantize ?? info.quantize : info.quantize,
+    ownQuantizes: {
+      for (final MapEntry(key: each, value: own) in info.ownQuantizes.entries)
+        if (each != channel) each: own,
+      ?channel: ?quantize,
+    },
+    missingBeat: info.missingBeat,
   );
 }
 
