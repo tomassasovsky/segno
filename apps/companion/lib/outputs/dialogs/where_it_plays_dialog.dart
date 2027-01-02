@@ -1,3 +1,4 @@
+import 'package:companion/common/cubit_dialog.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/cubit/outputs_cubit.dart';
 import 'package:companion/outputs/view/source_look.dart';
@@ -9,6 +10,14 @@ import 'package:material_ui/material_ui.dart';
 /// The outputs, for one [source] to play in or not.
 class const WhereItPlaysDialog({required final PlaySource source, super.key})
     extends StatelessWidget {
+  /// Opens it over the page, for as long as [source] and the outputs are there.
+  static Future<void> show(BuildContext context, PlaySource source) =>
+      showCubitDialog<OutputsCubit, OutputsState>(
+        context,
+        WhereItPlaysDialog(source: source),
+        staysWhile: (state) => state.hasOutputs && state.find(source) != null,
+      );
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;

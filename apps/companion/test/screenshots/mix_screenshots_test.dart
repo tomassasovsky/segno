@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:companion/app/app.dart';
 import 'package:companion/app/app_version.dart';
 import 'package:companion/common/device_time.dart';
+import 'package:companion/l10n/l10n.dart';
 import 'package:companion/mix/mix.dart';
 import 'package:companion/playing/playing.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -25,6 +26,7 @@ import 'package:token_store_client/testing.dart';
 import '../connect/test_console.dart';
 import '../helpers/helpers.dart';
 import '../mix/mix_console.dart';
+import '../outputs/routing.dart';
 import '../playing/playing_songs.dart';
 
 const List<Size> _sizes = [
@@ -109,6 +111,20 @@ void main() {
         find.byType(App),
         matchesGoldenFile('goldens/mix-${_name(size)}.png'),
       );
+      await tester.tap(find.text('Inputs and outputs'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await expectLater(
+        find.byType(App),
+        matchesGoldenFile('goldens/mix-channels-${_name(size)}.png'),
+      );
+      await tester.tap(find.textContaining('1–2'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await expectLater(
+        find.byType(App),
+        matchesGoldenFile('goldens/mix-plays-${_name(size)}.png'),
+      );
       unawaited(console.close());
       await tester.pump(const Duration(seconds: 7));
       await tester.pump(const Duration(seconds: 1));
@@ -122,6 +138,7 @@ void main() {
     required Size size,
     required MixConsole console,
     Locale? locale,
+    bool channels = false,
   }) async {
     tester.useScreen(size);
     await loadPedals(tester);
@@ -136,6 +153,12 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+    if (channels) {
+      final l10n = lookupAppLocalizations(locale ?? const Locale('en'));
+      await tester.tap(find.text(l10n.mixChannels));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/mix-$name-${_name(size)}.png'),
@@ -210,5 +233,44 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await render(tester, 'large-text', size: size, console: busy());
     }, skip: !rendersScreenshots);
+
+    MixConsole rig({int outputs = 2}) {
+      final rig = busy()
+        ..mixInput(0, name: 'Vocal mic', gain: .5, pan: -.4)
+        ..mixInput(1, name: 'Guitar', muted: true)
+        ..route(
+          outputs: outputs == 2 ? twoOutputs : manyOutputs(outputs),
+          plays: const {
+            'input:0': [0, 1],
+            'input:1': [],
+          },
+        )
+        ..mixBacking(gain: .7)
+        ..mixClick(gain: 2);
+      for (var id = 0; id < outputs; id++) {
+        rig.mixOutput(id, gain: id == 0 ? 1 : 0, muted: id == 1);
+      }
+      return rig;
+    }
+
+    for (final (name, outputs, scale, locale) in const [
+      ('channels-muted', 2, 1.0, Locale('en')),
+      ('channels-large-text', 2, 1.3, Locale('en')),
+      ('channels-es', 2, 1.0, Locale('es')),
+      ('channels-many', 8, 1.0, Locale('en')),
+    ]) {
+      testWidgets('$name at ${_name(size)}', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await render(
+          tester,
+          name,
+          size: size,
+          console: rig(outputs: outputs),
+          locale: locale,
+          channels: true,
+        );
+      }, skip: !rendersScreenshots);
+    }
   }
 }
