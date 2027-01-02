@@ -280,6 +280,11 @@ class SoundsCubit extends Cubit<SoundsState> {
   void _hearBoard(BoardInfo? board) {
     final before = {for (final pedal in _board.pedals) pedal.slot};
     final now = {for (final pedal in board.pedals) pedal.slot};
+    // One that is back stands for itself.
+    _swapped = {
+      for (final MapEntry(key: old, value: slot) in _swapped.entries)
+        if (!now.contains(old)) old: slot,
+    };
     for (final swap in [..._swaps]) {
       final SwapPedal(:chain, :slot) = swap;
       if (now.contains(slot)) continue;

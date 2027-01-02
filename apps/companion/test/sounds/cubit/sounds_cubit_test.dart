@@ -162,6 +162,26 @@ void main() {
       );
 
       blocTest<SoundsCubit, SoundsState>(
+        'that is taken back while its pedal is swapped leads nowhere once '
+        'both are gone',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit.swapPedal(SoundsConsole.reverb, 'Amp').ignore();
+          has([amp('1'), SoundsConsole.delay]);
+          await heard();
+          cubit.swapPedal(amp('1'), 'Amp').ignore();
+          has([SoundsConsole.reverb, SoundsConsole.delay]);
+          await heard();
+          has([SoundsConsole.delay]);
+        },
+        verify: (cubit) {
+          expect(cubit.state.pedalIn('r'), isNull);
+          expect(cubit.state.pedalIn('1'), isNull);
+        },
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
         'that the console refused does not lead to a later pedal',
         build: build,
         act: (cubit) async {
