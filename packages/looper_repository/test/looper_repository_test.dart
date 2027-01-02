@@ -1620,7 +1620,9 @@ void main() {
           engine.undoRestoresClearChannels = {0, 1, 2};
           repo.clear(channel: 2);
           engine.redoReclearsChannels = {0, 1};
+          final clears = repo.clearCount;
           repo.redo(channel: 1);
+          expect(repo.clearCount, clears + 1);
           expect(calls('redo'), 2);
           expect(repo.state.clearAllUndoable, isTrue);
         });

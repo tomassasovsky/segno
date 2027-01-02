@@ -1,6 +1,8 @@
 @Tags(['fuzz'])
 library;
 
+import 'dart:async';
+
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart'
@@ -218,7 +220,10 @@ void main() {
         ),
         _locked,
       );
-      expect(rig.track(0).state, TrackState.recording);
+      await rig.until(
+        () => rig.track(0).state == TrackState.recording,
+        what: 'the take on the phone',
+      );
       expect(rig.modes.lengths, isEmpty);
     });
 
@@ -247,6 +252,27 @@ void main() {
         expect(rig.modes.lengths, hasLength(2));
       });
     }
+
+    test('a mode that cannot be saved leaves a later clear alone', () async {
+      final disk = FullDisk();
+      final rig = await CompanionRig.boot(store: disk);
+      await rig.playTwo();
+      await rig.stop();
+      final needed = rig.modes.switches[LooperMode.multi]!;
+      final other = {0, 1}.difference(needed.clears).single;
+      final saved = Completer<void>();
+      disk.ready = saved.future;
+
+      final answer = rig.run(SetLoopMode(LooperMode.multi, agreed: needed));
+      await rig.until(() => rig.modes.lengths.length == 1, what: 'the clear');
+      expect(rig.looper.clear(channel: other), EngineResult.ok);
+      await rig.until(() => rig.modes.lengths.isEmpty, what: 'the later clear');
+      saved.completeError(StateError('no space'));
+
+      expect(await answer, const CommandAnswer.failed(CommandReason.notSaved));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(rig.modes.lengths, isEmpty);
+    });
 
     test('an undo brings back no other loop than the one it cleared', () async {
       final rig = await CompanionRig.boot();

@@ -5749,6 +5749,7 @@ class LooperRepository {
           if (!result.isOk) return result;
         }
         _clearRedoGroup = const {};
+        _clearCount++;
         _clearGroup = group;
         _clearGroupPending = const {};
         _clearGroupIsAll = true;
