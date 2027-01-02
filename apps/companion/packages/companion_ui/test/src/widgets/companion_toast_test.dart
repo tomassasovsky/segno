@@ -43,6 +43,21 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('is above the keyboard', (tester) async {
+      tester.useScreen(const Size(390, 844));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+      await tester.pumpLook(page);
+      toasts(tester).show('From 30 to 300');
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getRect(find.text('From 30 to 300')).bottom,
+        lessThan(844 - 336),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
     for (final atTop in [false, true]) {
       testWidgets('offers a way back ${atTop ? 'at the top' : 'below'}', (
         tester,

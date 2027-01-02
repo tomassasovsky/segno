@@ -21,6 +21,10 @@
     "@tabBeat": {
         "description": "Tab: the drum pads"
     },
+    "tabLoop": "Loop",
+    "@tabLoop": {
+        "description": "Tab: how loops record and play"
+    },
     "tabWords": "Words",
     "@tabWords": {
         "description": "Tab: the words of the song"
@@ -1410,6 +1414,88 @@
     "beatTimingSixteenth": "1/16 note",
     "@beatTimingSixteenth": {
         "description": "Choice of the record timing"
+    },
+    "@@loop": "Loop",
+    "loopTempoAndClick": "Tempo and click",
+    "@loopTempoAndClick": {
+        "description": "Title of a card"
+    },
+    "loopTempo": "Tempo",
+    "@loopTempo": {
+        "description": "A setting, and the title and the field of the dialog that types it"
+    },
+    "loopBpm": "BPM",
+    "@loopBpm": {
+        "description": "After the number of the tempo"
+    },
+    "loopTypeTempo": "Type the tempo",
+    "@loopTypeTempo": {
+        "description": "Said by a screen reader: what a tap on the tempo does"
+    },
+    "loopSetTempo": "Set",
+    "@loopSetTempo": {
+        "description": "Button that sets the typed tempo"
+    },
+    "loopTempoRange": "Tempo goes from 30 to 300",
+    "@loopTempoRange": {
+        "description": "Shown when the typed tempo is none that the console takes"
+    },
+    "loopSignature": "{signature} time",
+    "@loopSignature": {
+        "description": "Button that opens the time signatures, such as 4/4 time",
+        "placeholders": {
+            "signature": {
+                "type": "String"
+            }
+        }
+    },
+    "loopSignatureHeld": "Clear all tracks to change the time signature.",
+    "@loopSignatureHeld": {
+        "description": "Why the time signature and Clear cannot be used"
+    },
+    "loopClear": "Clear",
+    "@loopClear": {
+        "description": "Button that forgets the tempo"
+    },
+    "loopTempoCleared": "Tempo cleared. The next first loop sets it.",
+    "@loopTempoCleared": {
+        "description": "Shown when the tempo was cleared"
+    },
+    "loopBars": "Bars and tempo",
+    "@loopBars": {
+        "description": "A setting"
+    },
+    "loopBarsHelp": "Read the loop as half or twice its bars.",
+    "@loopBarsHelp": {
+        "description": "Under the buttons ÷2 and ×2"
+    },
+    "loopHearClick": "Hear the click",
+    "@loopHearClick": {
+        "description": "A setting: when the click is heard"
+    },
+    "loopVolume": "Volume",
+    "@loopVolume": {
+        "description": "The level of the click"
+    },
+    "loopPan": "Pan",
+    "@loopPan": {
+        "description": "Where the click is between left and right"
+    },
+    "loopPlaysOn": "Plays on",
+    "@loopPlaysOn": {
+        "description": "Before the outputs that the click plays on"
+    },
+    "loopCountIn": "Count-in",
+    "@loopCountIn": {
+        "description": "A setting: the bars counted before a recording"
+    },
+    "loopCountInOff": "Off",
+    "@loopCountInOff": {
+        "description": "No count-in"
+    },
+    "loopCountInHelp": "Off while recording starts on the first sound.",
+    "@loopCountInHelp": {
+        "description": "Under the count-in"
     },
     "@@words": "Words",
     "wordsStart": "Start",

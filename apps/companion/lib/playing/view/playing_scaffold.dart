@@ -11,8 +11,8 @@ import 'package:console_repository/console_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A page that is played on: Mix, Sounds, Beat and Words. The song, the tempo
-/// and Play are above [child], the same on each.
+/// A page that is played on: Mix, Sounds, Beat, Loop and Words. The song, the
+/// tempo and Play are above [child], the same on each.
 class const PlayingScaffold({required final Widget child, super.key})
     extends StatelessWidget {
   /// Asks before a session opens. The other tabs keep their pages, and only

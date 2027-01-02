@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:companion_ui/src/theme/companion_look.dart';
 import 'package:companion_ui/src/widgets/companion_tap.dart';
@@ -139,14 +140,13 @@ class const _ToastPlace({
   Widget build(BuildContext context) {
     final scale = context.scale;
     final wide = context.isWide;
-    // Clear of the header, and of the tabs of a phone.
-    final near = scale(
-      atTop
-          ? (wide ? 86 : 122)
-          : wide
-          ? 24
-          : 82,
-    );
+    // Clear of the header, and of the tabs of a phone or of the keyboard.
+    final near = atTop
+        ? scale(wide ? 86 : 122)
+        : math.max(
+            scale(wide ? 24 : 82),
+            MediaQuery.viewInsetsOf(context).bottom + scale(12),
+          );
     return Positioned.fill(
       child: SafeArea(
         minimum: const EdgeInsets.symmetric(horizontal: 12),

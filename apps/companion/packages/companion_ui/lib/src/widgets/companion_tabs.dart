@@ -162,7 +162,7 @@ class const _BottomTab({
     spacing: 4,
     children: [
       CompanionIcon(tab.icon, size: 23, color: color),
-      // "Canciones" is a little wider than a sixth of a small phone.
+      // "Canciones" is wider than a seventh of a small phone.
       FittedBox(
         fit: BoxFit.scaleDown,
         child: Text(
@@ -176,7 +176,7 @@ class const _BottomTab({
 }
 
 /// What both share: a name for screen readers, and labels that stop growing
-/// where six of them no longer fit beside each other.
+/// where all of them no longer fit beside each other.
 class const _TabRow({
   required final String label,
   required final double spacing,
