@@ -103,11 +103,15 @@ class ConsoleCommands {
     return hold;
   }
 
-  /// Takes the last step back.
+  /// Takes the last step back. What a control was just turned to is the last
+  /// one, also while its hold is open.
   Future<void> undo() {
     final at = _clock.consoleNow;
+    final turned = Future.wait([
+      for (final hold in [..._holds]) hold._finish(),
+    ]);
     // Two quick ones: the second has to see what the first one did.
-    return _undone = _undone.then((_) => _undoOne(at));
+    return _undone = _undone.then((_) => turned).then((_) => _undoOne(at));
   }
 
   Future<void> _undoOne(int at) async {
@@ -255,6 +259,12 @@ class _Hold implements ControlHold {
     _lifted = true;
     _settle();
     return _released.future;
+  }
+
+  /// Lifts the finger for the player, who has to touch the control again.
+  Future<void> _finish() async {
+    await release();
+    ended = true;
   }
 
   void _end() {

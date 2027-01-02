@@ -405,16 +405,9 @@ void main() {
       );
 
       blocTest(
-        'first ends the go at the tempo, which is the last change',
+        'takes the last change back',
         build: build,
-        act: (cubit) async {
-          await pumpEventQueue();
-          cubit
-            ..faster()
-            ..undo();
-          expect(console.holds.single.released, isTrue);
-          await pumpEventQueue();
-        },
+        act: (cubit) => cubit.undo(),
         verify: (_) => expect(console.undos, 1),
       );
     });

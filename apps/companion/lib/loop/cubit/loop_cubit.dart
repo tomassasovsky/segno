@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
-import 'package:companion/sounds/sounds.dart';
+import 'package:companion/sounds/cubit/switches.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:equatable/equatable.dart';
@@ -231,7 +231,6 @@ class LoopCubit extends Cubit<LoopState> {
   void useDefault(LoopSetting setting) {
     final LoopState(:channel, :recording) = state;
     if (channel == null || !state.hasOwn(setting, channel)) return;
-    released();
     switch (setting) {
       case LoopSetting.timing:
         _edit(
@@ -293,8 +292,11 @@ class LoopCubit extends Cubit<LoopState> {
     }
   }
 
-  void _edit(Command command, {required Command back}) =>
-      unawaited(_console.edit(command, back: back));
+  void _edit(Command command, {required Command back}) {
+    // What was turned before is a step of its own.
+    released();
+    unawaited(_console.edit(command, back: back));
+  }
 
   void _turn(Command to, {required Command back}) {
     if (_held != to.control) released();

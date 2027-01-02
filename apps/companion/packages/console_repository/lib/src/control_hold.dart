@@ -14,8 +14,9 @@ abstract interface class ControlHold {
   /// sent.
   Future<CommandAnswer?> release();
 
-  /// Whether the console changed so much that the finger has to lift first: it
-  /// loaded something else, started again, or lost the link. The control's
-  /// value is then the console's again. A touch without a link has ended too.
+  /// Whether the finger has to lift first. The player took the last step back,
+  /// or the console changed too much: it loaded something else, started again,
+  /// or lost the link. The control's value is then the console's again. A touch
+  /// without a link has ended too.
   bool get ended;
 }

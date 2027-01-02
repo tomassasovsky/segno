@@ -205,6 +205,38 @@ void main() {
       );
 
       blocTest(
+        'begins a new step once the console ended the one before',
+        setUp: () => console.recording(bars: 4),
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          cubit.stepBars(1);
+          console.holds.single.ended = true;
+          cubit.stepBars(1);
+        },
+        verify: (_) {
+          expect(console.holds, hasLength(2));
+          expect(console.holds.first.released, isTrue);
+          expect(console.holds.last.released, isTrue);
+        },
+      );
+
+      blocTest(
+        'is a step of its own before a choice that follows at once',
+        setUp: () => console.recording(bars: 4),
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          cubit
+            ..stepBars(1)
+            ..setHasLength(hasLength: false);
+          expect(console.holds.single.released, isTrue);
+        },
+        verify: (_) =>
+            expect(console.edited.single.$1, const SetLoopLength(bars: 0)),
+      );
+
+      blocTest(
         'stays between 1 and 64 bars',
         setUp: () => console.recording(bars: 1, ownBars: {0: 64}),
         build: build,
@@ -238,6 +270,21 @@ void main() {
         },
       );
     });
+
+    blocTest(
+      'has the inputs that are plugged in',
+      build: build,
+      act: (cubit) async {
+        await pumpEventQueue();
+        expect(cubit.state.inputs, const {0: 'Vocal mic', 1: 'Guitar'});
+        console.plugIn(const [1]);
+        await pumpEventQueue();
+        // It no longer counts what this one is called.
+        console.input(0, 'Keys');
+        await pumpEventQueue();
+      },
+      verify: (cubit) => expect(cubit.state.inputs, const {1: 'Guitar'}),
+    );
 
     group('useDefault', () {
       for (final (setting, to, back) in const <(LoopSetting, Command, Command)>[
