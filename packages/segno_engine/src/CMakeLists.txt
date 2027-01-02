@@ -55,6 +55,7 @@ add_library(segno_engine SHARED
   core/engine_instruments.c  # instrument slots, note rings, synth in the callback (#1197)
   core/engine_prefault.c    # background prefaulter ahead of the write head (#900)
   core/engine_hold.c         # images a save reads while the player plays on (SEG-300)
+  core/engine_image.c        # loop images a performance writes from the engine's memory (SEG-327)
   core/engine_memory.c       # what may be taken, and what goes for it (SEG-300)
   core/engine_take.c         # how long a take can get (SEG-300)
   core/engine_analysis.c     # beat analysis of a free first take (#1936)
@@ -151,7 +152,7 @@ add_library(segno_engine SHARED
   core/tempo_grid.c          # pure-value tempo/bar/subdivision math
   core/audio_ring.c          # float SPSC ring (performance-recording capture)
   core/perf_log_ring.c       # perf event log: SPSC ring of frame-tagged le_command entries
-  core/layer_staging_ring.c  # retired-layer PCM staging ring (persist before pool eviction)
+  core/layer_staging_ring.c  # the loop images a performance still has to write
   core/perf_drain.c          # perf-capture drain thread: rings -> raw PCM + sidecar
   core/perf_checkpoint.c     # durable two-slot take checkpoints (#1198 D4)
   core/json_read.c           # minimal read-only JSON parser (performance.json)

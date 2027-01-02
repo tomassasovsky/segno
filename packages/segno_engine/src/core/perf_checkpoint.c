@@ -102,11 +102,7 @@ void le_pcp_writer_free(le_pcp_writer* w) {
   w->buf = NULL;
 }
 
-/* Makes `path`'s bytes durable, whichever descriptor wrote them: Linux syncs
- * the inode, and on FAT and exFAT the sync also writes the file's directory
- * entry and allocation. A file that is not there is not an error here (a
- * part the progress names always exists; this keeps a racing test honest). */
-static int le_pcp_sync_file(const char* path) {
+int le_pcp_sync_file(const char* path) {
 #if defined(_WIN32)
   const int fd = _open(path, _O_RDWR | _O_BINARY | _O_NOINHERIT);
   if (fd < 0) return 0;

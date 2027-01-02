@@ -106,8 +106,7 @@ _Static_assert(LE_PERF_LOG_RING_CAPACITY >
  * retiring before the drain thread's next ~250ms cycle, still fits without
  * dropping a layer. (One usable slot is reserved to distinguish full from
  * empty, per the ring's own invariant.) Already a power of two, as the ring
- * requires — entries are small (a few pointers + ints), so the larger table
- * costs ~200 KB, cheap for a one-time static allocation. */
+ * requires. It holds pointers. */
 #define LE_LAYER_STAGING_RING_CAPACITY (LE_MAX_TRACKS * (unsigned)LE_POOL_SLOTS)
 
 /* Undo-layer buffers are sized to the track's ACTUAL loop length rounded up to
@@ -1950,6 +1949,9 @@ typedef struct le_track {
    * (#1146, le_record_impl). The ack alone lands before the block's frames
    * finish. Configure resets it with the command counters. */
   uint64_t empty_command;
+  /* The same for the last Record command: before it has applied, a_state and
+   * a_layer_in_flight do not show the pass it starts (le_stage_calm). */
+  uint64_t record_command;
   /* control: a posted LE_CMD_SET_LENGTH not yet filed (#1168) — 1 + the pool
    * slot it publishes, else 0. It is a state command (state_cmds_posted), so
    * `length_ack` names its acknowledgement; until then every history motion,
@@ -2541,7 +2543,9 @@ typedef struct le_perf_capture {
    * the renderer what it is the result of. Written by the callback. */
   _Atomic uint32_t a_results[LE_MAX_TRACKS];
   le_layer_staging_ring layer_staging_ring;
-  le_staged_layer layer_staging_storage[LE_LAYER_STAGING_RING_CAPACITY];
+  le_staged_layer* layer_staging_storage[LE_LAYER_STAGING_RING_CAPACITY];
+  /* Every image that is not written yet (engine_image.h). Control thread. */
+  le_staged_layer* images;
 
   /* The capture-to-disk drain thread (perf_drain.h), spawned by le_perf_arm
    * right after the ring set above is published and joined by le_perf_disarm
@@ -3719,9 +3723,9 @@ struct le_engine {
    * surfaced via le_snapshot. */
   _Atomic uint32_t a_perf_log_overruns;
   _Atomic uint32_t a_perf_log_ctrl_overruns;
-  /* Retired-layer staging drops (part 5) — the staging ring rejected a
-   * layer (LE_LAYER_STAGING_RING_CAPACITY exceeded), so its PCM was freed
-   * unpersisted instead of queued for the drain thread. Same rationale as
+  /* Retired-layer staging drops (part 5) — an image that gets no file: the
+   * staging ring was full (LE_LAYER_STAGING_RING_CAPACITY), or the loop was
+   * to be written and there was no memory for a copy (engine_image.h). As
    * the two atomics above: not surfaced via le_snapshot yet. */
   _Atomic uint32_t a_perf_layer_overruns;
   /* Ring seconds the most recent arm granted (#1198), for the snapshot. */
@@ -4201,8 +4205,8 @@ struct le_engine {
   int32_t ana_wait_frames;
   _Atomic int32_t a_tempo_settling;
   _Atomic int32_t a_ana_track; /* ana_track while ana_on, else -1 */
-  /* Buffers the callback may still name, waiting to be freed until the
-   * command posted after them has published (le_retire_buffer). */
+  /* Buffers the callback may still name, waiting to be freed until the block
+   * ticket of each is over, 0 while it has none (le_retire_buffer). */
   float* retired_buf[LE_RETIRED_MAX];
   uint64_t retired_ticket[LE_RETIRED_MAX];
   int32_t retired_count;
@@ -4619,11 +4623,12 @@ static inline void le_track_anchor_rebase(le_track* t) {
  * engine_session.c). Release orders the content mutation that PRECEDES a bump
  * before it for an acquire reader; it deliberately does NOT order writes that
  * FOLLOW an audio-side bump (overdub entry bumps before the pass's in-place
- * writes) — for that window the LOAD-BEARING guard is the wet cache's
- * collect-time re-check [B5] (engine_cache.c le_cache_collect): a render is
- * published only if the revision still equals the enqueue-time read, so a
- * copy torn by post-bump writes is discarded, never published. The enqueue
- * copy's own seqlock-style re-read narrows the same window earlier as a
+ * writes, and adds a fence of its own for a copy that is checked only once) —
+ * for that window the LOAD-BEARING guard is the wet cache's collect-time
+ * re-check [B5] (engine_cache.c le_cache_collect): a render is published only
+ * if the revision still equals the enqueue-time read, so a copy torn by
+ * post-bump writes is discarded, never published. The enqueue copy's own
+ * seqlock-style re-read narrows the same window earlier as a
  * cheap first line of defence. */
 static inline void le_audio_rev_bump(le_track* t) {
   const uint32_t rev =

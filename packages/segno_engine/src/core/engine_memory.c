@@ -12,6 +12,7 @@
  */
 #include "engine_memory.h"
 #include "engine_hold.h"
+#include "engine_image.h"
 #include "engine_instruments.h"
 
 #include <stdio.h>
@@ -275,14 +276,11 @@ static int64_t le_mem_slot_bytes(le_engine* e, int32_t ch, int32_t slot,
   return frames * (int64_t)sizeof(float);
 }
 
-/* What the image at a rate of its own (SEG-288) that pool slot [slot] of [ch]
- * has gives back with it: all of it with the last slot that has it, since a loop
- * and its steps share one. [plan] is the plan that drops the slot, after those
- * it dropped already, 0 for a slot that goes now. */
-static int64_t le_mem_image_bytes(le_engine* e, int32_t ch, int32_t slot,
-                                  uint32_t plan) {
-  const struct le_own_slot* own = le_own_at(e, ch, slot);
-  struct le_own_image* img = own != NULL ? le_own_image_of(own) : NULL;
+/* What an image at a rate of its own (SEG-288) gives back when one that has it
+ * lets go: all of it with the last, since a loop and its steps share one. [plan]
+ * is the plan that drops them, after those it dropped already, 0 for one that
+ * goes now. */
+static int64_t le_mem_own_bytes(struct le_own_image* img, uint32_t plan) {
   if (img == NULL) return 0;
   if (plan == 0 || img->mem_plan != plan) img->mem_refs = 0;
   img->mem_plan = plan;
@@ -290,6 +288,12 @@ static int64_t le_mem_image_bytes(le_engine* e, int32_t ch, int32_t slot,
                  atomic_load_explicit(&img->refs, memory_order_acquire)
              ? le_own_bytes(img)
              : 0;
+}
+
+static int64_t le_mem_image_bytes(le_engine* e, int32_t ch, int32_t slot,
+                                  uint32_t plan) {
+  const struct le_own_slot* own = le_own_at(e, ch, slot);
+  return le_mem_own_bytes(own != NULL ? le_own_image_of(own) : NULL, plan);
 }
 
 /* Forgets what is known about the content of pool slot [slot]: the number is
@@ -345,19 +349,43 @@ static void le_mem_drop_erased(le_engine* e, int32_t ch) {
   e->empty_clean[ch] = 1;
 }
 
-/* What pool slot [slot] of [ch] gives back when no loop and no step uses it: it
- * is left over from a step that is gone. Else -1. */
-static int64_t le_mem_left_over(le_engine* e, int32_t ch, int32_t slot) {
+/* Whether pool slot [slot] of [ch] has buffers that no loop, no step and no save
+ * uses: it is left over from a step that is gone. */
+static int le_mem_unused(le_engine* e, int32_t ch, int32_t slot) {
   le_track* t = &e->tracks[ch];
   int held = le_own_at(e, ch, slot) != NULL;
   for (int32_t l = 0; l < LE_MAX_LANES && !held; ++l) {
     held = t->lanes[l].pool[slot] != NULL;
   }
-  if (!held || le_mem_named(t, slot, 0, 0) || le_hold_keeps(e, ch, slot)) {
-    return -1;
-  }
-  return le_mem_slot_bytes(e, ch, slot, load_i32(&t->lanes[0].a_len)) +
+  return held && !le_mem_named(t, slot, 0, 0) && !le_hold_keeps(e, ch, slot);
+}
+
+/* What such a slot gives back, or -1 when [slot] is none or a performance still
+ * writes it. */
+static int64_t le_mem_left_over(le_engine* e, int32_t ch, int32_t slot) {
+  if (!le_mem_unused(e, ch, slot) || le_image_keeps(e, ch, slot) > 0) return -1;
+  return le_mem_slot_bytes(e, ch, slot,
+                           load_i32(&e->tracks[ch].lanes[0].a_len)) +
          le_mem_image_bytes(e, ch, slot, 0);
+}
+
+/* What comes back once a performance has written its files: what only they still
+ * need, in a slot or without one. */
+static int64_t le_mem_files_give_back(le_engine* e) {
+  int64_t bytes = le_image_gives_back(e);
+  if (++e->mem_plans == 0) e->mem_plans = 1;
+  for (const le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
+    bytes += le_mem_own_bytes(y->own, e->mem_plans);
+  }
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
+      const int32_t frames = le_image_keeps(e, c, s);
+      if (frames == 0 || !le_mem_unused(e, c, s)) continue;
+      bytes += le_mem_slot_bytes(e, c, s, frames) +
+               le_mem_image_bytes(e, c, s, e->mem_plans);
+    }
+  }
+  return bytes;
 }
 
 /* Frees what no loop and no step uses, until [bytes] fit: the takes nothing can
@@ -402,7 +430,8 @@ int32_t le_engine_release_loops(le_engine* engine) {
     }
   }
   if (!le_mem_quiet(engine)) return LE_ERR_NOT_READY;
-  int32_t rc = LE_OK;
+  /* What a performance still writes of them goes when it is written. */
+  int32_t rc = engine->perf.images != NULL ? LE_ERR_NOT_READY : LE_OK;
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];
     if (le_mem_track_busy(engine, c) || !le_mem_at_rest(engine, c)) {
@@ -526,11 +555,13 @@ static int32_t le_mem_redo_lost(const le_track* t, int32_t undo) {
 }
 
 /* Whether a step on pool slot [slot] can go now: the callback is through with
- * the slot, and with an EMPTY track's own buffer if it is that one. */
+ * the slot, and with an EMPTY track's own buffer if it is that one, and so is
+ * the file that is written of it: until then it would give nothing back. */
 static int le_mem_can_go(le_engine* e, int32_t ch, int32_t slot) {
   le_track* t = &e->tracks[ch];
   if (slot < 0) return 1; /* a Peel on Redo names none */
   if (!le_block_over(e, e->slot_ticket[ch][slot])) return 0;
+  if (le_image_keeps(e, ch, slot) > 0) return 0;
   return slot != load_i32(&t->lanes[0].a_live) ||
          load_i32(&t->a_state) != LE_TRACK_EMPTY || le_mem_at_rest(e, ch);
 }
@@ -742,7 +773,9 @@ static int32_t le_mem_ask_or_see(le_engine* e, int32_t ch, int64_t bytes,
     p = all;
   }
   if (!fits || !le_mem_plan_fit(e, &all, ch, left, whole, LE_MEM_OVERDUB)) {
-    return !quiet || p.waits || all.waits ? LE_ERR_NOT_READY : LE_ERR_CAPACITY;
+    return !quiet || p.waits || all.waits || le_mem_files_give_back(e) > 0
+               ? LE_ERR_NOT_READY
+               : LE_ERR_CAPACITY;
   }
   if (would != NULL) {
     *would = p.bytes;
@@ -758,12 +791,12 @@ int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
 }
 
 /* Whether [bytes] that do not fit yet, with [keep] beside them, will in a
- * moment: with the steps and the left-over buffers that a command or an edit
- * under way holds up. An Open lasts a moment itself, and what it gives back
+ * moment: with the steps and the left-over buffers that a command, an edit under
+ * way or a performance's files hold up. An Open lasts a moment itself, and what it gives back
  * cannot be told before it is done. */
 static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
   if (le_mem_opening(e)) return 1;
-  int64_t left = le_mem_free(e);
+  int64_t left = le_mem_free(e) + le_mem_files_give_back(e);
   int64_t steps = 0;
   for (int32_t c = 0; c < e->track_count; ++c) {
     for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {

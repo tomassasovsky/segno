@@ -404,11 +404,13 @@ whichever history operation admitted them, and from played images (`kind: 2`,
 Image files are named `restore-<channel>-<restore_id>.pcm` and
 `played-<channel>-<frame>-<slot>.pcm`, interleaved across their declared active
 lanes. IDs never repeat within a capture; exhaustion marks capture incomplete.
-Each admission copies `len × lanes × 4` bytes on the control thread and writes
-the same to disk (a 30 s stereo-lane loop is about 11.5 MB per press); disk
-growth, not capacity, is the ordinary-use cost.
+Each admission writes `len × lanes × 4` bytes to disk (a 30 s stereo-lane loop
+is about 11.5 MB per press), on a thread of their own and from the engine's
+memory, which the image keeps until its file is complete (SEG-327). What is not
+written yet is copied only when the callback is about to write over it. An entry
+is listed once its file is complete.
 The manifest is bounded (`LE_LAYER_STAGING_RING_CAPACITY` entries per capture).
-Once it is full the drain drops later retired images instead of writing them,
+Once it is full the drain drops later images instead of writing them,
 reports the count as `"layers_dropped": N` (omitted while zero) and keeps
 capturing master and monitors. A retired image the callback could not hand to
 the staging ring is reported the same way, as `"layer_overruns": N`. A stem
@@ -428,7 +430,7 @@ an image no file holds fails: the last finished pass was heard, and the capture
 ended or the track was cleared while the next pass was being written.
 Existing joined disarm/rearm starts a new namespace. The control thread stages
 the retained image before posting Undo, including while a successful arm is
-awaiting its callback. The existing drain owns file writing and cleanup.
+awaiting its callback.
 
 Rendering resolves exact kind/channel/ID and validates complete PCM before
 claiming success. Missing material, invalid bounds, duplicate identity and

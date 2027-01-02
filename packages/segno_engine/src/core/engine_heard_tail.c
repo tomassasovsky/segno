@@ -24,6 +24,7 @@
  * and the callback are done with.
  */
 #include "engine_heard.h"
+#include "engine_image.h"
 
 #include <math.h>
 #include <stdatomic.h>
@@ -540,6 +541,7 @@ void le_heard_tail_poll(le_engine* e) {
       /* The callback lets go of a tail before it takes the next. */
       if (atomic_load_explicit(&e->heard_tail[t], memory_order_relaxed) ==
           NULL) {
+        le_image_before_write(e, t, -1); /* the callback adds it to the loop */
         atomic_store_explicit(&j->a_state, LE_HEARD_TAIL_PUBLISHED,
                               memory_order_relaxed);
         atomic_store_explicit(&e->heard_tail[t], j, memory_order_release);

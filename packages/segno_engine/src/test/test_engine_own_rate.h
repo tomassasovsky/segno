@@ -2250,8 +2250,7 @@ static void test_own_rate_performance_capture(void) {
   own_performance(1);
 }
 
-/* A layer too long to convert in one cycle of the drain is written over
- * several, and what of it is still to come is not given away: a take with
+/* What of a long layer is still to be written is not given away: a take with
  * room for the layer and 700 frames more ends after those (#1198). */
 static void test_own_rate_long_layer(void) {
   printf("test_own_rate_long_layer\n");
@@ -2292,7 +2291,6 @@ static void test_own_rate_long_layer(void) {
       const float silence[50] = {0};
       le_engine_process(e, out + base, silence, 50);
     }
-    /* The first cycles write what they may of it, and no more. */
     uint64_t seen = 0;
     for (int k = 0; k < 10000 && seen < layer / 2; ++k) {
       test_sleep_ms(1);
@@ -2300,7 +2298,6 @@ static void test_own_rate_long_layer(void) {
                                   memory_order_relaxed);
     }
     CHECK(seen >= layer / 2);
-    if (!limited) CHECK(seen < layer);
     CHECK(le_perf_disarm(e) == LE_OK);
     events = perf_test_file_size("events.log");
     CHECK(perf_sidecar_contains(limited ? "\"capture_frames\": 700,"

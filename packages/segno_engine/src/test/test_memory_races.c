@@ -4,7 +4,9 @@
  * Record, Undo, Redo, Clear, Peel, Stop, Play and the length edits as fast as
  * it can, on three tracks, while the free memory it reads goes up and down, so
  * steps, leftover buffers and erased takes are freed all the time. A save goes
- * on meanwhile: images are held, read in blocks and let go.
+ * on meanwhile: images are held, read in blocks and let go. So do
+ * performances, one after another, whose loop images are written from the same
+ * memory (SEG-327).
  *
  * What it proves, under AddressSanitizer (the ASan job runs the whole script)
  * and ThreadSanitizer (the native-tests-tsan job runs it through
@@ -14,7 +16,9 @@
  *   - what decides that a buffer may go is synchronized with the blocks that
  *     may still hold it;
  *   - no step that is left has lost its buffer;
- *   - a held image is read from memory that is still there.
+ *   - a held image is read from memory that is still there;
+ *   - an image of a performance is read from memory that is still there, and
+ *     that nothing writes to.
  * What the loops hold and play then is test_engine_memory.h's part. The
  * presses are the same in every run (fixed seed, or SEGNO_MEMORY_SEED); the
  * interleaving is not.
@@ -25,6 +29,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "engine_core.h"
 #include "engine_memory.h"
@@ -49,6 +54,9 @@ const char* __tsan_default_suppressions(void) {
       /* The same: a block of the live image that the callback wrote into while
        * it was copied is refused, and read again. */
       "race:le_engine_hold_read\n"
+      /* And the same: what a track played, copied as a Record waits to be
+       * taken. The copy is dropped when the overdub began meanwhile. */
+      "race:le_image_copy_played\n"
       /* Two takes cancelled within one block: control may take the first
        * one's report for the second's. */
       "race:le_fold_finish_held\n"
@@ -148,6 +156,22 @@ static void save_some(le_engine* e) {
   }
 }
 
+/* Ends the performance that runs, if any, and starts the next. */
+static void next_performance(le_engine* e, int arm) {
+  static char dir[512];
+  const char* tmp = getenv("TMPDIR");
+  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(e->perf.images == NULL);
+  if (!arm) return;
+  snprintf(dir, sizeof(dir), "%s/segno_memory_races", tmp ? tmp : "/tmp");
+  le_perf_target target;
+  memset(&target, 0, sizeof(target));
+  target.capture_dir = dir;
+  target.volume_generation = -1;
+  target.reserve_bytes = UINT64_MAX;
+  CHECK(le_perf_arm(e, &target) == LE_OK);
+}
+
 int main(void) {
   /* SEGNO_MEMORY_SEED runs another set of presses. */
   const char* seed = getenv("SEGNO_MEMORY_SEED");
@@ -167,7 +191,12 @@ int main(void) {
 
   const int64_t step = (int64_t)CAP * (int64_t)sizeof(float);
   int taken = 0, refused = 0, undone = 0;
+  unsigned long images = 0;
   for (int op = 0; op < OPS && g_failures == 0; ++op) {
+    if (op % (OPS / 8) == 0) {
+      images += e->perf.next_image_id;
+      next_performance(e, 1);
+    }
     const int32_t ch = (int32_t)(next_rand() % TRACKS);
     /* From less than nothing to room for a few steps. */
     g_left = ((int64_t)(next_rand() % 8u) - 1) * step;
@@ -213,18 +242,20 @@ int main(void) {
     /* Often no block between two presses, and never too many. */
     if (next_rand() % 3u == 0) wait_blocks((int)(1 + next_rand() % 12u));
   }
+  next_performance(e, 0);
   atomic_store_explicit(&g_stop, 1, memory_order_release);
   CHECK(pthread_join(audio, NULL) == 0);
   atomic_store(&e->a_running, 0);
   printf("  %d presses taken, %d refused, %d undone, %llu steps given up, "
-         "%ld blocks, %ld held blocks read\n",
+         "%ld blocks, %ld held blocks read, %lu images brought back\n",
          taken, refused, undone, (unsigned long long)e->steps_dropped,
-         (long)atomic_load(&g_blocks), g_reads);
+         (long)atomic_load(&g_blocks), g_reads, images);
   /* The interleaving is the scheduler's; these only prove that it was
    * exercised, with margins no machine should miss. */
   CHECK(e->steps_dropped >= 100);
   CHECK(undone >= 100);
   CHECK(g_reads >= 100);
+  CHECK(images >= 100);
   CHECK(atomic_load(&g_blocks) >= 1000);
   le_engine_destroy(e);
   le_test_mem_available_hook = NULL;

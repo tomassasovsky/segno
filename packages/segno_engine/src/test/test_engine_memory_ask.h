@@ -202,9 +202,8 @@ static void test_ask_does_not_wait_for_ever(void) {
   mem_rig_close(e);
 }
 
-/* What an Undo brings back is copied for the performance that records. The
- * copy may take old steps, but not the one that comes back, and nothing of its
- * own track. */
+/* What an Undo brings back is written for the performance from where it is
+ * (SEG-327): with nothing free it costs no step, and nothing is lost. */
 static void test_ask_of_a_performance_copy(void) {
   printf("test_ask_of_a_performance_copy\n");
   static float want[ASK_LEN], got[ASK_LEN];
@@ -227,8 +226,8 @@ static void test_ask_of_a_performance_copy(void) {
     }
     const uint32_t lost =
         atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed);
-    CHECK(k ? lost == 0 : lost > 0);
-    CHECK((e->steps_dropped > 0) == (k != 0));
+    CHECK(lost == 0);
+    CHECK(e->steps_dropped == 0);
     CHECK(e->tracks[0].undo_count == 0 && e->tracks[0].redo_count == own);
     CHECK(le_engine_export_track(e, 0, got, ASK_LEN) == ASK_LEN);
     CHECK(memcmp(want, got, sizeof(got)) == 0);

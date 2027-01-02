@@ -49,6 +49,7 @@
 #include "engine_miniaudio.h"
 #include "engine_platform.h"
 #include "engine_hold.h"     /* images a save reads (SEG-300) */
+#include "engine_image.h"    /* images a performance writes (SEG-327) */
 #include "engine_memory.h"   /* what may be taken (SEG-300) */
 #include "engine_prefault.h" /* the background prefaulter (#900) */
 #include "engine_take.h"     /* how long a take can get (SEG-300) */
@@ -128,7 +129,7 @@ int le_lane_ensure_slot(le_engine* e, le_lane* ln, int32_t slot,
 void le_free_audio_buffer(le_engine* e, float* buf) {
   if (buf == NULL) return;
   le_prefault_forget(e, buf);
-  if (le_hold_take(e, buf)) return;
+  if (le_hold_take(e, buf) || le_image_take(e, buf)) return;
   le_rt_free(buf);
 }
 
@@ -154,11 +155,15 @@ void le_lane_release_zero_spare(le_engine* e, le_lane_spares* sp) {
 }
 
 void le_collect_retired(le_engine* e, int all) {
-  const uint64_t published =
-      atomic_load_explicit(&e->a_commands_published, memory_order_acquire);
+  uint64_t fresh = 0;
   int32_t kept = 0;
   for (int32_t i = 0; i < e->retired_count; ++i) {
-    if (all || e->retired_ticket[i] <= published) {
+    uint64_t* const ticket = &e->retired_ticket[i];
+    if (*ticket == 0) {
+      if (fresh == 0) fresh = le_block_ticket(e);
+      *ticket = fresh;
+    }
+    if (all || le_block_over(e, *ticket)) {
       le_rt_free(e->retired_buf[i]);
     } else {
       e->retired_buf[kept] = e->retired_buf[i];
@@ -173,11 +178,10 @@ void le_collect_retired(le_engine* e, int all) {
 void le_retire_buffer(le_engine* e, float* buf) {
   if (buf == NULL) return;
   le_prefault_forget(e, buf);
-  if (le_hold_take(e, buf)) return;
+  if (le_hold_take(e, buf) || le_image_take(e, buf)) return;
   if (e->retired_count == LE_RETIRED_MAX) le_collect_retired(e, 0);
   if (e->retired_count == LE_RETIRED_MAX) {
-    /* Nothing published since the table filled (no callback is running):
-     * then nothing can be reading these either. */
+    /* No callback is running: then nothing can be reading these either. */
     le_collect_retired(e, !atomic_load_explicit(&e->a_running,
                                                 memory_order_acquire));
   }
@@ -186,7 +190,9 @@ void le_retire_buffer(le_engine* e, float* buf) {
     return;
   }
   e->retired_buf[e->retired_count] = buf;
-  e->retired_ticket[e->retired_count] = e->commands_posted + 1;
+  /* Drawn by the next le_collect_retired: some callers put the new buffer in
+   * place only after this. */
+  e->retired_ticket[e->retired_count] = 0;
   ++e->retired_count;
 }
 
@@ -498,6 +504,8 @@ static void le_engine_quiesce_workers(le_engine* engine) {
   if (engine->perf.drain != NULL) {
     le_perf_drain_stop(engine->perf.drain, LE_PERF_STOP_DEVICE_CHANGED);
     engine->perf.drain = NULL;
+    le_image_collect(engine, 1);
+    le_collect_retired(engine, 1); /* before their tickets count anew */
   }
   /* An offline render (engine->perf_render, outside `perf`) goes on
    * through a reconfigure (#1747): it reads only its capture directory,
@@ -509,10 +517,6 @@ static void le_engine_quiesce_workers(le_engine* engine) {
     le_audio_ring_release(&engine->perf.monitor_ring[c]);
     le_audio_ring_release(&engine->perf_raw_ring[c]);
   }
-  /* Layers staged after the drain thread died (its self-stop on a write
-   * failure precedes the final drain cycle) are still heap-owned by this
-   * ring — free them before the struct zero below loses the pointers. */
-  le_layer_staging_ring_drain_free(&engine->perf.layer_staging_ring);
   engine->perf = (le_perf_capture){0};
   engine->perf_raw_mask = 0;
   store_i32(&engine->a_perf_armed, 0);
@@ -852,6 +856,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     tr->pending_anchor = 0;
     tr->pending_anchor_cmd = 0;
     tr->empty_command = 0;
+    tr->record_command = 0;
     store_i32(&tr->a_state_acks, 0);
     tr->dub_generation = 0;
     atomic_store_explicit(&engine->a_record_timing_track[t], -1,
@@ -1628,6 +1633,13 @@ void le_engine_destroy(le_engine* engine) {
     engine->backend->close(engine);
   }
   le_fx_pool_stop(engine); /* no callback left to release a round */
+  /* A capture that was not disarmed: its threads read the capture rings and
+   * write images from the pool buffers, which are freed below. */
+  if (engine->perf.drain != NULL) {
+    le_perf_drain_stop(engine->perf.drain, LE_PERF_STOP_DISARM);
+    engine->perf.drain = NULL;
+    le_image_collect(engine, 1);
+  }
   /* Loop-stage wet cache (part 2, [R2](d)): the device is closed (no audio
    * thread), so join the render worker and free every cache allocation
    * BEFORE the pool frees below — a destroy that lands mid-render must
@@ -1648,7 +1660,7 @@ void le_engine_destroy(le_engine* engine) {
   engine->holds = NULL;
   engine->hold_cap = 0;
   engine->hold_live = 0;
-  le_own_free_all(engine); /* SEG-288; a staged layer keeps its image */
+  le_own_free_all(engine); /* SEG-288 */
   le_collect_retired(engine, 1);
   le_backing_release(engine, 0); /* #1200: no audio thread any more */
   le_audition_release(engine);   /* #1178: likewise */
@@ -1715,20 +1727,7 @@ void le_engine_destroy(le_engine* engine) {
   le_rt_free(engine->snap_head);
   le_rt_free(engine->chunk_maps);
   le_instruments_destroy(engine); /* the synth and its buses (#1197) */
-  /* The device is already closed (no audio thread), so the performance-capture
-   * rings — including any left retracted-but-allocated by a disarm that could
-   * not confirm quiescence — can be freed directly, without the handshake. The
-   * drain thread is a plain background thread (not the audio callback) and may
-   * still be alive if a prior disarm bailed out on the quiescent wait, so stop
-   * and join it first — it is the rings' last reader. */
-  if (engine->perf.drain != NULL) {
-    le_perf_drain_stop(engine->perf.drain, LE_PERF_STOP_DISARM);
-    engine->perf.drain = NULL;
-  }
-  /* Layers staged after the drain thread died (self-stop on write failure)
-   * have no consumer left — free them now that the thread is joined. */
-  le_layer_staging_ring_drain_free(&engine->perf.layer_staging_ring);
-  le_own_shutdown(engine); /* the staged layers read its tables until here */
+  le_own_shutdown(engine);
   /* Cancel+join any active render before this engine (and its perf_render
    * handle) is freed: its worker must not outlive the handle. */
   le_perf_render_cancel(engine);

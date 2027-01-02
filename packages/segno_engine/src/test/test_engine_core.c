@@ -60,6 +60,7 @@
 #include "engine_fx.h" /* LE_FX_ENABLE_RAMP_MS (FX enable-flag tests) */
 #include "engine_cache.h" /* LE_CACHE_SETTLE_MS (wet-cache tests) */
 #include "engine_heard.h" /* the heard image (#1713) */
+#include "engine_image.h"
 #include "engine_internal.h"
 #include "engine_quantize.h" /* Quantize (SEG-306) */
 #include "engine_private.h"   /* LE_POOL_SLOTS (per-pass undo pool cap) */
@@ -11695,6 +11696,29 @@ static int32_t perf_arm_dir(le_engine* e, const char* dir) {
   return le_perf_arm(e, &target);
 }
 
+/* Stages an image of one lane as le_stage_layer does, with audio of its own:
+ * [frames] frames of [level]. Returns 0 when the ring is full. */
+static int perf_stage_image(le_engine* e, le_staged_layer entry, float level) {
+  le_staged_layer* y = calloc(1, sizeof(*y));
+  CHECK(y != NULL);
+  if (y == NULL) return 0;
+  *y = entry;
+  y->lane_count = 1;
+  for (int b = 0; b < (entry.heard_mask != 0u ? LE_IMAGE_BUFFERS : 1); ++b) {
+    float* pcm = le_rt_alloc((size_t)entry.frame_count * sizeof(float));
+    CHECK(pcm != NULL);
+    for (int i = 0; pcm != NULL && i < entry.frame_count; ++i) pcm[i] = level;
+    y->buf[0][b] = pcm;
+    y->ours[0] |= (uint8_t)(1u << b);
+    y->apart[0] |= (uint8_t)(1u << b);
+  }
+  y->next = e->perf.images;
+  e->perf.images = y;
+  if (le_layer_staging_ring_push(&e->perf.layer_staging_ring, y)) return 1;
+  le_image_drop(e, y);
+  return 0;
+}
+
 /* perf_arm_dir with the largest capture ring (LE_PERF_RING_SECONDS_MAX): for
  * a test that processes several seconds of audio faster than the drain thread
  * empties the ring. Since #1198 a take that drops a frame ends there, so a
@@ -14558,10 +14582,8 @@ static void test_perf_reserve_counts_layer_files(void) {
   CHECK(perf_arm_reserve_for_test(e, 0, reserve, 0) == LE_OK);
   drain(e);
   le_staged_layer entry = {.channel = 1, .slot = 0, .frame = 0,
-                           .frame_count = 100, .lane_count = 1};
-  entry.lane_pcm[0] = calloc(100, sizeof(float));
-  CHECK(entry.lane_pcm[0] != NULL);
-  CHECK(le_layer_staging_ring_push(&e->perf.layer_staging_ring, entry) == 1);
+                           .frame_count = 100};
+  CHECK(perf_stage_image(e, entry, 0.0f) == 1);
   for (int i = 0; i < 300 && !perf_sidecar_contains("\"frame_count\": 100"); ++i) {
     test_sleep_ms(10);
   }
@@ -14598,10 +14620,8 @@ static void test_perf_layer_past_the_budget_stops_the_take(void) {
   process_const(e, 0.5f, 50, out);
   CHECK(perf_wait_flushed(perf_test_dir(), 50));
   le_staged_layer entry = {.channel = 1, .slot = 0, .frame = 0,
-                           .frame_count = 10000, .lane_count = 1};
-  entry.lane_pcm[0] = calloc(10000, sizeof(float));
-  CHECK(entry.lane_pcm[0] != NULL);
-  CHECK(le_layer_staging_ring_push(&e->perf.layer_staging_ring, entry) == 1);
+                           .frame_count = 10000};
+  CHECK(perf_stage_image(e, entry, 0.0f) == 1);
   CHECK(perf_wait_self_stopped(e));
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
@@ -14975,9 +14995,7 @@ static void test_perf_checkpoint_on_its_interval(void) {
  * an un-backed gap that cycle 4's hook forces directly (#823). A ring
  * overflow is not driven here: it ends the take (#1198), which
  * test_perf_slow_storage_stops_at_first_drop covers at production geometry.
- * It does NOT cover le_pd_drain_layer_staging
- * — that needs a retired overdub layer, and the layer tests below cover
- * that path's own allocation handoff. */
+ * It does NOT cover the images thread, which opens a file per loop image. */
 typedef struct {
   le_engine* e;       /* for the cycle-4 forced gap in the hook below */
   _Atomic int cycles; /* written by the drain thread, polled by the test one */
@@ -16294,7 +16312,7 @@ static void test_perf_layer_hand_off_ordering_on_write_failure(void) {
   static char json[262144];
   CHECK(read_file_for_test(sidecar_path, json, sizeof(json)) > 0);
   CHECK(strstr(json, "\"stopped_early\": \"disk_full\"") != NULL);
-  /* Never reported: the write failed, so le_pd_layer_end never
+  /* Never reported: the write failed, so le_pd_write_image never
    * reached the point where it records a manifest entry. */
   CHECK(count_layer_entries_for_test(json) == 0);
 
@@ -16326,8 +16344,9 @@ static void test_perf_layer_no_staging_when_unarmed(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
-  le_staged_layer entry;
+  le_staged_layer* entry;
   CHECK(le_layer_staging_ring_pop(&e->perf.layer_staging_ring, &entry) == 0);
+  CHECK(e->perf.images == NULL);
 
   le_engine_destroy(e);
 }
@@ -16335,32 +16354,30 @@ static void test_perf_layer_no_staging_when_unarmed(void) {
 /* Direct ring-level test (no engine, no threads): proves the ring's own
  * full/pop bookkeeping holds at exactly the capacity this engine configures
  * it with (LE_MAX_TRACKS * LE_POOL_SLOTS — the multi-track worst case, see
- * engine_private.h). le_stage_layer's own overrun handling (freeing
- * the copied PCM and incrementing a_perf_layer_overruns on a failed push) is
+ * engine_private.h). le_stage_layer's own overrun handling (letting
+ * go of the image and incrementing a_perf_layer_overruns on a failed push) is
  * covered by test_perf_layer_no_staging_when_unarmed's sibling arm-time
  * paths; this test isolates the ring primitive itself. */
 static void test_layer_staging_ring_overflow_returns_zero(void) {
   printf("test_layer_staging_ring_overflow_returns_zero\n");
-  static le_staged_layer storage[LE_LAYER_STAGING_RING_CAPACITY];
+  static le_staged_layer entries[LE_LAYER_STAGING_RING_CAPACITY];
+  static le_staged_layer* storage[LE_LAYER_STAGING_RING_CAPACITY];
   le_layer_staging_ring ring;
   CHECK(le_layer_staging_ring_init(&ring, storage,
                                    LE_LAYER_STAGING_RING_CAPACITY) == 1);
 
-  le_staged_layer entry = {0}; /* lane_count 0: no heap buffers to leak here */
-
   int pushed = 0;
   for (uint32_t i = 0; i < LE_LAYER_STAGING_RING_CAPACITY; ++i) {
-    entry.slot = (int32_t)i;
-    if (!le_layer_staging_ring_push(&ring, entry)) break;
+    if (!le_layer_staging_ring_push(&ring, &entries[i])) break;
     ++pushed;
   }
   CHECK(pushed == (int)LE_LAYER_STAGING_RING_CAPACITY - 1); /* one slot reserved */
-  CHECK(le_layer_staging_ring_push(&ring, entry) == 0);     /* still full */
+  CHECK(le_layer_staging_ring_push(&ring, &entries[0]) == 0); /* still full */
 
-  le_staged_layer out;
+  le_staged_layer* out;
   CHECK(le_layer_staging_ring_pop(&ring, &out) == 1);
-  CHECK(out.slot == 0);                                 /* FIFO order held */
-  CHECK(le_layer_staging_ring_push(&ring, entry) == 1); /* freed slot reusable */
+  CHECK(out == &entries[0]); /* FIFO order held */
+  CHECK(le_layer_staging_ring_push(&ring, out) == 1); /* freed slot reusable */
   ++pushed; /* that push added one more entry beyond the initial fill */
 
   int popped = 1; /* the explicit pop above */
@@ -43121,6 +43138,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_own_rate.h"
 #include "test_engine_own_memory.h"
 #include "test_engine_own_copy.h"
+#include "test_engine_images.h"
 #include "test_engine_own_ahead.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
@@ -43273,6 +43291,20 @@ int main(void) {
   SHARD(test_own_rate_closed_during_capture);
   SHARD(test_own_rate_random_presses);
   SHARD(run_own_memory_tests);
+  SHARD(test_images_are_the_same_however_slow_the_writer);
+  SHARD(test_images_beside_converted_copies);
+  SHARD(test_image_outlives_the_converted_copy);
+  SHARD(test_images_do_not_hold_the_take_back);
+  SHARD(test_images_outnumber_the_slots);
+  SHARD(test_image_is_copied_before_the_callback_writes);
+  SHARD(test_image_under_a_record_on_its_way);
+  SHARD(test_image_write_failure_ends_the_take);
+  SHARD(test_image_failed_sync_ends_the_take);
+  SHARD(test_record_after_clear_copies_no_image);
+  SHARD(test_image_survives_the_engine);
+  SHARD(test_image_keeps_its_slot_from_an_import);
+  SHARD(test_played_image_has_no_overdub_in_it);
+  SHARD(test_sound_waits_for_an_image);
   SHARD(run_own_copy_tests);
   SHARD(test_own_copies_play_and_edit);
   SHARD(test_own_copies_play_and_edit_as_jobs);
