@@ -170,6 +170,18 @@ static void next_performance(le_engine* e, int arm) {
   CHECK(le_perf_arm(e, &target) == LE_OK);
 }
 
+/* Lets the writer catch up. The presses come faster than a disk takes the files,
+ * and a step whose file is still to be written is not given up. */
+static void wait_images(le_engine* e, int most) {
+  for (;;) {
+    int n = 0;
+    for (const le_staged_layer* y = e->perf.images; y != NULL; y = y->next) ++n;
+    if (n <= most) return;
+    sched_yield();
+    le_engine_drain_events(e);
+  }
+}
+
 int main(void) {
   /* SEGNO_MEMORY_SEED runs another set of presses. */
   const char* seed = getenv("SEGNO_MEMORY_SEED");
@@ -195,6 +207,8 @@ int main(void) {
       images += e->perf.next_image_id;
       next_performance(e, 1);
     }
+    /* Every second performance the writer falls as far behind as it will. */
+    if (op / (OPS / 8) % 2 == 0) wait_images(e, 8);
     const int32_t ch = (int32_t)(next_rand() % TRACKS);
     /* From less than nothing to room for a few steps. */
     g_left = ((int64_t)(next_rand() % 8u) - 1) * step;
