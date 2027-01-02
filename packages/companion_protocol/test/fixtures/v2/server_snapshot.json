@@ -130,6 +130,59 @@
     "clickPan": {
       "pan": -0.25
     },
+    "fade": {
+      "unit": "loops",
+      "time": 1.0,
+      "own": {
+        "2": 0.25
+      }
+    },
+    "directions": {
+      "tracks": [
+        {
+          "reversed": true,
+          "canTurn": true
+        },
+        {
+          "reversed": false,
+          "canTurn": false
+        }
+      ]
+    },
+    "trails": {
+      "spots": {
+        "input:0": "off",
+        "track:0": "mixed"
+      }
+    },
+    "footswitches": {
+      "switches": [
+        {
+          "id": "console:0",
+          "name": "1",
+          "plugged": true,
+          "turns": [
+            {
+              "chain": "track:0"
+            }
+          ]
+        },
+        {
+          "id": "ctrl1:0",
+          "name": "CTRL 1",
+          "plugged": false,
+          "turns": [
+            {
+              "chain": "loop:0:1",
+              "slot": "s3"
+            },
+            {
+              "chain": "input:0"
+            }
+          ]
+        }
+      ]
+    },
     "board/track:0": {
       "sound": {
         "id": "vocal-close-reverb",

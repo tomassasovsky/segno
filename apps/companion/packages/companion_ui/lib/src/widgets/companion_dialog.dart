@@ -3,8 +3,7 @@ import 'dart:math' as math;
 import 'package:companion_ui/src/icons/companion_icons.dart';
 import 'package:companion_ui/src/theme/companion_look.dart';
 import 'package:companion_ui/src/widgets/companion_button.dart';
-import 'package:companion_ui/src/widgets/focus_ring.dart';
-import 'package:flutter/services.dart';
+import 'package:companion_ui/src/widgets/companion_field.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Opens a dialog. A tap beside it, the escape key and the back gesture close
@@ -212,7 +211,6 @@ class _NameDialogState extends State<_NameDialog> {
   Widget build(BuildContext context) {
     final scale = context.scale;
     final colors = context.colors;
-    final corner = context.spacing.tileCorner;
     return CompanionDialog(
       title: widget.title,
       actions: [
@@ -231,38 +229,12 @@ class _NameDialogState extends State<_NameDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: scale(14),
         children: [
-          FocusRing(
-            radius: corner,
-            always: true,
-            child: MergeSemantics(
-              child: Semantics(
-                label: widget.fieldLabel,
-                child: TextField(
-                  controller: _text,
-                  autofocus: true,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.done,
-                  inputFormatters: [
-                    LengthLimitingTextInputFormatter(kNameLength),
-                  ],
-                  style: context.type.field,
-                  onSubmitted: (_) => _save(),
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: colors.well,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: scale(16),
-                      vertical: scale(15),
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(corner),
-                      borderSide: BorderSide.none,
-                      gapPadding: 0,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          CompanionField(
+            controller: _text,
+            label: widget.fieldLabel,
+            maxLength: kNameLength,
+            autofocus: true,
+            onSubmitted: (_) => _save(),
           ),
           if (_missing)
             Semantics(

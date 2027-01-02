@@ -440,6 +440,7 @@ const Map<String, String> _spanish = {
   'Octave 2': 'Octava 2',
   'Off': 'Apagado',
   'On': 'Encendido',
+  'Input': 'Entrada',
   'Outputs': 'Salidas',
   'Parametric EQ': 'EQ paramétrico',
   'Pattern': 'Patrón',

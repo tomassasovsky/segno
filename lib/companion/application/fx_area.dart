@@ -61,6 +61,7 @@ class FxArea extends BridgeArea {
   void addTo(Map<String, StateValue> view, ViewAsk ask) {
     final (:boards, :l10n, :shelf) = ask;
     view[StateKeys.sharedBoards] = _boards.sharedBoards();
+    view[StateKeys.trails] = _boards.trails();
     if (shelf || boards.isNotEmpty) _sounds.follow();
     for (final text in boards) {
       final spot = BoardPlace.tryParse(text);
@@ -76,6 +77,20 @@ class FxArea extends BridgeArea {
 
   /// The small pictures of the pedals of [place].
   List<LookInfo> looksOf(BoardPlace place) => _boards.looksOf(place);
+
+  /// Whether the rig has the [chain], and a pedal at [slot] in it when that is
+  /// given.
+  bool has(BoardPlace chain, {String? slot}) {
+    final found = _chainsOf(_boards.cablesOf(_spotOf(chain)) ?? const [])
+        .where((each) => each.text == chain.text)
+        .firstOrNull;
+    return found != null &&
+        (slot == null || found.entries.any((each) => each.slotId == slot));
+  }
+
+  /// The board that [chain] is on.
+  static BoardPlace _spotOf(BoardPlace chain) =>
+      chain.stage == BoardStage.loop ? BoardPlace.track(chain.index) : chain;
 
   /// Switches a pedal, and no other.
   Future<CommandAnswer> setPedalOn(
@@ -273,6 +288,34 @@ class FxArea extends BridgeArea {
     );
   }
 
+  /// Lets the echoes of every pedal on a board ring out after Stop, or ends
+  /// them there.
+  Future<CommandAnswer> setTrails(
+    SetTrails command, {
+    required String deviceId,
+  }) async {
+    final spot = BoardPlace.tryParse(command.spot);
+    // The others are after the mix, where a Stop cuts nothing.
+    final canBeSet = switch (spot?.stage) {
+      BoardStage.input || BoardStage.track => true,
+      BoardStage.loop ||
+      BoardStage.allTracks ||
+      BoardStage.output ||
+      null => false,
+    };
+    if (!canBeSet) return const CommandAnswer.refused(CommandReason.notFound);
+    return await _onSpot(
+      spot,
+      (cables) => _edited(
+        () => _fxEdits.setPlacements([
+          for (final chain in _chainsOf(cables))
+            if (chain.entries.isNotEmpty) chain.address,
+        ], command.on ? FxPlacement.post : FxPlacement.pre),
+        deviceId: deviceId,
+      ),
+    );
+  }
+
   /// Runs [run] on the chain that a message calls [text] and the cables of its
   /// board, or says why not: the chain has to be on a board, and to have
   /// [slot] when that is given.
@@ -283,10 +326,7 @@ class FxArea extends BridgeArea {
     String? slot,
   }) {
     final place = BoardPlace.tryParse(text);
-    final spot = place?.stage == BoardStage.loop
-        ? BoardPlace.track(place!.index)
-        : place;
-    return _onSpot(spot, (cables) async {
+    return _onSpot(place == null ? null : _spotOf(place), (cables) async {
       final chain = _chainsOf(cables)
           .where((chain) => chain.text == text)
           .firstOrNull;

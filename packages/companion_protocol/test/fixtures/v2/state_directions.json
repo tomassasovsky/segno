@@ -1,0 +1,15 @@
+{
+  "key": "directions",
+  "value": {
+    "tracks": [
+      {
+        "reversed": true,
+        "canTurn": true
+      },
+      {
+        "reversed": false,
+        "canTurn": false
+      }
+    ]
+  }
+}

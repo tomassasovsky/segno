@@ -902,6 +902,115 @@ void main() {
       });
     }
 
+    group('the echoes', () {
+      Map<String, Trails> trails(CompanionRig rig) =>
+          rig.shown<TrailsInfo>(StateKeys.trails).spots;
+
+      for (final (spot, first) in const [
+        // What an input's pedals do goes into the loop.
+        (_voice, Trails.off),
+        ('track:0', Trails.on),
+      ]) {
+        test(
+          'of $spot ring out after Stop or end there, as one step',
+          () async {
+            final rig = await CompanionRig.boot();
+            expect(trails(rig), isEmpty);
+            await rig.add('Delay', chain: spot);
+            await rig.add('Reverb', chain: spot);
+            expect(trails(rig), {spot: first});
+
+            final on = first != Trails.on;
+            final answer = await rig.run(SetTrails(spot: spot, on: on));
+            expect(answer, _isDone);
+            expect(trails(rig), {spot: on ? Trails.on : Trails.off});
+
+            await rig.undo(answer);
+            expect(trails(rig), {spot: first});
+          },
+        );
+      }
+
+      test('of a track are set with those of what it recorded', () async {
+        final rig = await CompanionRig.boot(inputs: 1);
+        await rig.add('Delay');
+        await rig.add('Reverb', chain: 'track:0');
+        await rig.record(0);
+        expect(trails(rig)['track:0'], Trails.mixed);
+
+        final answer = await rig.run(
+          const SetTrails(spot: 'track:0', on: true),
+        );
+        expect(answer, _isDone);
+        expect(trails(rig)['track:0'], Trails.on);
+        // The input keeps its own.
+        expect(trails(rig)[_voice], Trails.off);
+
+        await rig.undo(answer);
+        expect(trails(rig)['track:0'], Trails.mixed);
+      });
+
+      test('are never mixed while they are set for the whole board', () async {
+        final rig = await CompanionRig.boot();
+        await rig.add('Delay');
+        await rig.record(0);
+        await rig.add('Reverb', chain: 'track:0');
+        await rig.run(const SetTrails(spot: 'track:0', on: false));
+        final seen = <Trails?>{};
+        final states = rig.looper.looperState.listen(
+          (_) => seen.add(trails(rig)['track:0']),
+        );
+        addTearDown(states.cancel);
+
+        expect(
+          await rig.run(const SetTrails(spot: 'track:0', on: true)),
+          _isDone,
+        );
+        await rig.until(
+          () => seen.contains(Trails.on),
+          what: 'the trails that are on',
+        );
+        expect(seen, isNot(contains(Trails.mixed)));
+      });
+
+      test(
+        'stay on the whole board when one chain does not take them',
+        () async {
+          final rig = await CompanionRig.boot();
+          await rig.add('Delay');
+          await rig.record(0);
+          await rig.add('Reverb', chain: 'track:0');
+          await rig.run(const SetTrails(spot: 'track:0', on: false));
+          expect(trails(rig)['track:0'], Trails.off);
+
+          rig.engine.refusesTrackChains = true;
+          expect(
+            await rig.run(const SetTrails(spot: 'track:0', on: true)),
+            _refused(CommandReason.notReady),
+          );
+          expect(trails(rig)['track:0'], Trails.off);
+        },
+      );
+
+      test('have nothing to take back when they are so already', () async {
+        final rig = await CompanionRig.boot();
+        await rig.add('Delay');
+
+        expect(await rig.run(const SetTrails(spot: _voice, on: false)), _ok);
+      });
+
+      for (final spot in ['allTracks', 'output:0', 'loop:0:0', 'input:9', '']) {
+        test('cannot be set for "$spot"', () async {
+          final rig = await CompanionRig.boot();
+
+          expect(
+            await rig.run(SetTrails(spot: spot, on: true)),
+            _refused(CommandReason.notFound),
+          );
+        });
+      }
+    });
+
     test('has a board for each output there is, and for no other', () async {
       final rig = await boot();
       expect(rig.shown<SharedBoardsInfo>(StateKeys.sharedBoards).looks.keys, [
