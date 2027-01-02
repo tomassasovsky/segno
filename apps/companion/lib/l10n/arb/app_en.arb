@@ -880,6 +880,115 @@
     "@soundsMono": {
         "description": "Choice under the speaker of an output: both sides play the same"
     },
+    "@@more": "More for one input, track or output",
+    "more": "More for {name}",
+    "@more": {
+        "description": "Read by a screen reader for the button that opens what else can be set for an input, a track or an output",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "morePlugged": "What is plugged in?",
+    "@morePlugged": {
+        "description": "Above the choices for an input: morePluggedGuitar and so on"
+    },
+    "morePluggedGuitar": "Guitar",
+    "@morePluggedGuitar": {
+        "description": "Choice of morePlugged. It becomes the name of the input, and Segno reads from the name what is plugged in"
+    },
+    "morePluggedMic": "Vocal mic",
+    "@morePluggedMic": {
+        "description": "Choice of morePlugged"
+    },
+    "morePluggedKeys": "Keys",
+    "@morePluggedKeys": {
+        "description": "Choice of morePlugged"
+    },
+    "morePluggedDrums": "Drums",
+    "@morePluggedDrums": {
+        "description": "Choice of morePlugged"
+    },
+    "morePluggedOther": "Something else",
+    "@morePluggedOther": {
+        "description": "Choice of morePlugged: the player writes the name"
+    },
+    "moreName": "Name",
+    "@moreName": {
+        "description": "Beside the field with the name of an input, a track or an output"
+    },
+    "moreRecordsFrom": "Records from",
+    "@moreRecordsFrom": {
+        "description": "Beside the inputs that a track can record"
+    },
+    "moreFadeTime": "Fade time",
+    "@moreFadeTime": {
+        "description": "Beside how long a track takes to fade"
+    },
+    "moreFade": "Fade",
+    "@moreFade": {
+        "description": "Name of that slider"
+    },
+    "moreFadeLoops": "{loops, plural, one{1 loop} other{{loops} loops}}",
+    "@moreFadeLoops": {
+        "description": "How long a track fades, as passes of its loop",
+        "placeholders": {
+            "loops": {
+                "type": "int"
+            }
+        }
+    },
+    "moreFadePart": "{part} loop",
+    "@moreFadePart": {
+        "description": "The same for less than one pass, as “½ loop”",
+        "placeholders": {
+            "part": {
+                "type": "String"
+            }
+        }
+    },
+    "moreFadeSeconds": "{seconds} s",
+    "@moreFadeSeconds": {
+        "description": "How long a track fades, as “4.0 s”",
+        "placeholders": {
+            "seconds": {
+                "type": "String"
+            }
+        }
+    },
+    "moreFadeInLoops": "Loops",
+    "@moreFadeInLoops": {
+        "description": "Choice: Fade time counts in loops"
+    },
+    "moreFadeInSeconds": "Seconds",
+    "@moreFadeInSeconds": {
+        "description": "Choice: Fade time counts in seconds"
+    },
+    "moreDirection": "Direction",
+    "@moreDirection": {
+        "description": "Beside which way a track plays: moreForward or moreReverse"
+    },
+    "moreForward": "Forward",
+    "@moreForward": {
+        "description": "Choice of moreDirection"
+    },
+    "moreReverse": "Reverse",
+    "@moreReverse": {
+        "description": "Choice of moreDirection"
+    },
+    "moreTrails": "Trails",
+    "@moreTrails": {
+        "description": "Beside what the echoes of the pedals do when the music stops, as delay pedals call it"
+    },
+    "moreTrailsOn": "Echoes ring out",
+    "@moreTrailsOn": {
+        "description": "Choice of moreTrails"
+    },
+    "moreTrailsOff": "Echoes stop too",
+    "@moreTrailsOff": {
+        "description": "Choice of moreTrails"
+    },
     "@@outputs": "Outputs",
     "outputsButton": "Outputs",
     "@outputsButton": {

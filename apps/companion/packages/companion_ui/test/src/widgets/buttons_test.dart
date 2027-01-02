@@ -160,6 +160,70 @@ void main() {
       expect(lessLong.height, long.height);
     });
 
+    testWidgets('of a few choices have none that is chosen, and take no tap, '
+        'when there is nothing to choose now', (tester) async {
+      await tester.pumpLook(
+        const CompanionSegmented<int>(
+          segments: {0: 'Forward', 1: 'Reverse'},
+          selected: null,
+          onSelected: null,
+        ),
+      );
+
+      for (final tap in tester.widgetList<CompanionTap>(
+        find.byType(CompanionTap),
+      )) {
+        expect(tap.selected, isFalse);
+        expect(tap.onTap, isNull);
+      }
+    });
+
+    testWidgets('of many choices go on in another row, each row as wide as '
+        'the card', (tester) async {
+      final taps = <int>[];
+      Future<List<Rect>> rowsIn(double width) async {
+        await tester.pumpLook(
+          Center(
+            child: SizedBox(
+              width: width,
+              child: CompanionChoices<int>(
+                choices: const {0: 'Guitar', 1: 'Vocal mic', 2: 'Keys'},
+                chosen: const {0, 2},
+                areToggles: true,
+                onTap: taps.add,
+              ),
+            ),
+          ),
+        );
+        return [
+          for (final word in ['Guitar', 'Vocal mic', 'Keys'])
+            tester.getRect(find.widgetWithText(CompanionTap, word)),
+        ];
+      }
+
+      final [guitar, mic, keys] = await rowsIn(600);
+      expect(guitar.top, mic.top);
+      expect(mic.top, keys.top);
+      expect(keys.right - guitar.left, closeTo(600, 12));
+
+      final [first, second, third] = await rowsIn(200);
+      expect(first.top, second.top);
+      expect(third.top, greaterThan(second.top));
+      expect(third.width, closeTo(second.right - first.left, 1));
+
+      expect(
+        [
+          for (final tap in tester.widgetList<CompanionTap>(
+            find.byType(CompanionTap),
+          ))
+            tap.toggled,
+        ],
+        [true, false, true],
+      );
+      await tester.tap(find.text('Keys'));
+      expect(taps, [2]);
+    });
+
     testWidgets('share the whole width equally, or by their words', (
       tester,
     ) async {
