@@ -35,6 +35,7 @@ import 'package:segno/app/setlists_sessions.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
 import 'package:segno/app/view/offscreen_pass_warmup.dart';
 import 'package:segno/app/view/standing_notices.dart';
+import 'package:segno/app/view/use_in_loop_notices.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
@@ -63,6 +64,7 @@ import 'package:segno/control/view/external_pedals/plugged_pedal.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_backing_cubit.dart';
+import 'package:segno/library/cubit/library_loop_cubit.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
@@ -724,6 +726,7 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: _runtime.tempo),
         RepositoryProvider.value(value: widget.sessionRepository),
         RepositoryProvider.value(value: widget.performanceRepository),
+        RepositoryProvider.value(value: widget.backingRepository),
         RepositoryProvider.value(value: _pedal),
         RepositoryProvider.value(value: widget.updates),
         RepositoryProvider.value(value: widget.wifi),
@@ -839,6 +842,19 @@ class _AppState extends State<App> {
               player: _runtime.backingPlayer,
               performance: context.read<PerformanceRepository>(),
               sessions: context.read<SessionRepository>(),
+              storage: context.read<StorageRepository>(),
+              files: context.read<BackingRepository>().store,
+              guards: context.read<GuardRegistry>(),
+            ),
+          ),
+          // The Library's Use in loop, which goes on when it closes too.
+          BlocProvider(
+            create: (context) => LibraryLoopCubit(
+              looper: context.read<LooperRepository>(),
+              performance: context.read<PerformanceRepository>(),
+              sessions: context.read<SessionRepository>(),
+              storage: context.read<StorageRepository>(),
+              files: context.read<BackingRepository>().store,
               guards: context.read<GuardRegistry>(),
             ),
           ),
@@ -2415,7 +2431,7 @@ class _AppViewState extends State<_AppView> {
           },
         ),
       ],
-      child: StandingNotices(child: rooted),
+      child: StandingNotices(child: UseInLoopNotices(child: rooted)),
     );
   }
 }

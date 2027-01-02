@@ -116,7 +116,8 @@ class LibraryListHeadings extends StatelessWidget {
 
 /// One 84-high row of a Library list: its [name] with a [tag] after it,
 /// then the [columns]. The selected row is filled dark sky and edged in
-/// sky, and eases into and out of that in 160 ms.
+/// sky, and eases into and out of that in 160 ms. A row that cannot be
+/// chosen is dimmed, with the reason in the columns' place.
 class LibraryListRow extends StatelessWidget {
   /// Creates a row.
   const new({
@@ -126,6 +127,7 @@ class LibraryListRow extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.tag,
+    this.refusal,
     super.key,
   });
 
@@ -144,19 +146,24 @@ class LibraryListRow extends StatelessWidget {
   /// Whether it is the one shown beside the list.
   final bool selected;
 
-  /// Selects it.
-  final VoidCallback onTap;
+  /// Selects it; null on one that cannot be.
+  final VoidCallback? onTap;
+
+  /// Why it cannot be chosen, or null.
+  final String? refusal;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
+    enabled: onTap != null,
     selected: selected,
     label: name,
     value: value,
     excludeSemantics: true,
     child: LoopFocusable(
       radius: 12,
-      onActivate: onTap,
+      enabled: onTap != null,
+      onActivate: onTap ?? () {},
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -182,13 +189,16 @@ class LibraryListRow extends StatelessWidget {
             name: Row(
               children: [
                 Flexible(
+                  fit: refusal == null ? FlexFit.loose : FlexFit.tight,
                   child: AppText(
                     name,
                     key: const Key('library_row_name'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: context.stagePalette.ink,
+                      color: context.stagePalette.ink.withValues(
+                        alpha: refusal == null ? 1 : 0.45,
+                      ),
                       fontSize: 24,
                       fontWeight: FontWeight.w700,
                       height: 1.2,
@@ -199,9 +209,22 @@ class LibraryListRow extends StatelessWidget {
                   const SizedBox(width: 12),
                   LibraryTagChip(tag),
                 ],
+                if (refusal case final refusal?) ...[
+                  const SizedBox(width: 16),
+                  AppText(
+                    refusal,
+                    key: const Key('library_row_refusal'),
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: context.stagePalette.muted,
+                      fontSize: 22,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
               ],
             ),
-            columns: columns,
+            columns: refusal == null ? columns : const [],
           ),
         ),
       ),

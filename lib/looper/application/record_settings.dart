@@ -56,6 +56,11 @@ class RecordSettings implements RecordLengthControl {
   /// Ends with the last change of the second press that was asked for.
   Future<void> _recDubChanges = Future.value();
 
+  /// The second press a restart brings back; a session has its own. The start
+  /// reads it and each change replaces it, so that no change waits for a read.
+  /// Null until then, as when nothing is saved.
+  bool? _savedRecDub;
+
   /// Current accepted record settings and edit eligibility.
   RecordOptions get state => _state;
 
@@ -109,6 +114,8 @@ class RecordSettings implements RecordLengthControl {
     final session = _repository.sessionRevision;
     final revision = _userEditRevision;
     final recDub = await _settings.loadRecDub();
+    // A change made meanwhile is newer than what was read.
+    _savedRecDub ??= recDub;
     final rhythm = await _settings.loadRhythmTracks();
     if (_states.isClosed) return;
     if (session != _repository.sessionRevision ||
@@ -279,8 +286,6 @@ class RecordSettings implements RecordLengthControl {
     _userEditRevision++;
     final session = _repository.sessionRevision;
     try {
-      // What a restart brings back. A session has its own.
-      final saved = await _settings.loadRecDub();
       await _settings.saveRecDub(value: value);
       final refused = session != _repository.sessionRevision
           ? const SettingOutcome(SettingStatus.superseded)
@@ -294,9 +299,10 @@ class RecordSettings implements RecordLengthControl {
               ),
             };
       if (refused != null) {
-        await _settings.saveRecDub(value: saved);
+        await _settings.saveRecDub(value: _savedRecDub ?? false);
         return refused;
       }
+      _savedRecDub = value;
     } on Object catch (error, stack) {
       _log.error('recDub: save failed', error: error, stack: stack);
       return SettingOutcome(SettingStatus.rejected, error: error);

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +26,7 @@ import 'mock_backing_player.dart';
 import 'mock_storage_cubit.dart';
 import 'mock_tracks_cubit.dart';
 import 'pump_app.dart';
+import 'test_backing.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
@@ -97,6 +99,9 @@ class SaveAudioRig {
 
   /// The sessions.
   final SessionRepository sessions = _MockSessions();
+
+  /// The files the console keeps, and what reads a drive's.
+  BackingRepository backingRepository = testBackingRepository();
 
   /// What must not run at once.
   final GuardRegistry guards = GuardRegistry();
@@ -205,6 +210,9 @@ class SaveAudioRig {
           RepositoryProvider<PerformanceRepository>.value(value: performance),
           RepositoryProvider<PedalRepository>.value(value: pedal),
           RepositoryProvider<GuardRegistry>.value(value: guards),
+          RepositoryProvider<BackingRepository>(
+            create: (_) => backingRepository,
+          ),
           RepositoryProvider<StorageRepository>.value(value: storage),
         ],
         child: MultiBlocProvider(
@@ -219,6 +227,8 @@ class SaveAudioRig {
                 player: backing ?? mockBackingPlayer(),
                 performance: context.read<PerformanceRepository>(),
                 sessions: context.read<SessionRepository>(),
+                storage: context.read<StorageRepository>(),
+                files: context.read<BackingRepository>().store,
                 guards: context.read<GuardRegistry>(),
               ),
             ),
@@ -227,6 +237,8 @@ class SaveAudioRig {
                 looper: context.read<LooperRepository>(),
                 performance: context.read<PerformanceRepository>(),
                 sessions: context.read<SessionRepository>(),
+                storage: context.read<StorageRepository>(),
+                files: context.read<BackingRepository>().store,
                 guards: context.read<GuardRegistry>(),
               ),
             ),
