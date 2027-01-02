@@ -52,8 +52,8 @@ class const SoundsState({
   /// one that took its place.
   final Map<String, String> swapped = const {},
 
-  /// What was done to a pedal last, until the player changes something else.
-  final PedalDone? done,
+  /// What was done last, until the player changes something else.
+  final SoundsDone? done,
 }) extends Equatable {
   /// Everything with a board, in the order of the strip.
   List<BoardPlace> get spots => [
@@ -94,6 +94,16 @@ class const SoundsState({
 
   /// Whether the track at [channel] is silent because others play alone.
   bool isSilenced(int channel) => listen?.silences(channel) ?? false;
+
+  /// The saved sound called [name], however it is written, or null. The one
+  /// with the id [except] does not count.
+  SoundInfo? savedAs(String name, {String? except}) => shelf?.saved
+      .where(
+        (sound) =>
+            sound.id != except &&
+            sound.name.toLowerCase() == name.toLowerCase(),
+      )
+      .firstOrNull;
 
   /// What the player calls the chosen one. Null for all tracks, which have no
   /// name of their own, and when nothing is chosen.
@@ -185,9 +195,9 @@ extension on BoardInfo? {
       this?.runs.expand((run) => run.pedals) ?? const [];
 }
 
-/// Something that was done to a pedal. Each time it is another one, also when
+/// Something that was done on the page. Each time it is another one, also when
 /// the same is done again.
-sealed class const PedalDone({
+sealed class const SoundsDone({
   /// Whether the console can take it back.
   required final bool canUndo,
 });
@@ -197,7 +207,19 @@ final class const PedalCopied({
   required final String pedal,
   required final BoardPlace to,
   required super.canUndo,
-}) extends PedalDone;
+}) extends SoundsDone;
 
 /// Every control of a pedal is back to how it comes.
-final class const PedalReset({required super.canUndo}) extends PedalDone;
+final class const PedalReset({required super.canUndo}) extends SoundsDone;
+
+/// The sound of the board is saved as [name].
+final class const SoundSaved({
+  required final String name,
+  required super.canUndo,
+}) extends SoundsDone;
+
+/// The saved sound [name] is deleted.
+final class const SoundDeleted({
+  required final String name,
+  required super.canUndo,
+}) extends SoundsDone;

@@ -10,7 +10,7 @@ import 'package:companion/sounds/dialogs/show_sounds_dialog.dart';
 import 'package:companion/sounds/dialogs/sounds_add_pedal_dialog.dart';
 import 'package:companion/sounds/dialogs/sounds_knobs_dialog.dart';
 import 'package:companion/sounds/view/board_note.dart';
-import 'package:companion/sounds/view/pedal_done_listener.dart';
+import 'package:companion/sounds/view/sounds_done_listener.dart';
 import 'package:companion/sounds/view/sounds_header.dart';
 import 'package:companion/sounds/view/sounds_strip.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -96,7 +96,7 @@ class const SoundsView({super.key}) extends StatelessWidget {
                 Expanded(
                   child: Padding(
                     padding: side,
-                    child: const PedalDoneListener(child: _Board()),
+                    child: const SoundsDoneListener(child: _Board()),
                   ),
                 ),
                 SizedBox(height: isWide ? 12 : 8),

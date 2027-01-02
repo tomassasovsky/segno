@@ -5,9 +5,10 @@ import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-/// Says that a pedal was copied or reset, with a way back. It goes at the next
-/// change, which is the one that an undo would take back.
-class const PedalDoneListener({required final Widget child, super.key})
+/// Says that a pedal was copied or reset, or a sound saved or deleted, with a
+/// way back where there is one. It goes at the next change, which is the one
+/// that an undo would take back.
+class const SoundsDoneListener({required final Widget child, super.key})
     extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BlocListener<SoundsCubit, SoundsState>(
@@ -23,6 +24,8 @@ class const PedalDoneListener({required final Widget child, super.key})
             state.nameOf(to, l10n),
           ),
           PedalReset() => l10n.soundsWasReset,
+          SoundSaved(:final name) => l10n.soundsSaved(name),
+          SoundDeleted(:final name) => l10n.soundsDeleted(name),
         },
         action: done.canUndo ? l10n.undo : null,
         onAction: done.canUndo ? cubit.undo : null,
