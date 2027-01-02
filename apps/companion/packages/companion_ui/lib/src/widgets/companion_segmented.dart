@@ -72,7 +72,8 @@ class const _Segments<T extends Object>(
   @override
   Widget build(BuildContext context) {
     final CompanionSegmented(:segments, :expanded, :even, :onSelected) = all;
-    final widths = [
+    // Measured only where the widths depend on them.
+    late final widths = [
       for (final word in segments.values)
         CompanionSegment.widthOf(context, word, padding: padding),
     ];

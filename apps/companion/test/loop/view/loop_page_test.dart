@@ -206,6 +206,10 @@ void main() {
       expect(last(), const SetFadeUnit(FadeUnit.seconds));
       await tap(tester, inField('Direction', 'Reverse'));
       expect(last(), const SetTrackReversed(channel: 2, reversed: true));
+
+      await tap(tester, tile('4'));
+      await tap(tester, inField('Direction', 'Reverse'));
+      expect(last(), const SetTrackReversed(channel: 3, reversed: true));
     });
 
     testWidgets('leaves the pitch alone while loops keep their speed', (

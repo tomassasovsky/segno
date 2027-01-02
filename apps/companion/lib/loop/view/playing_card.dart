@@ -29,6 +29,7 @@ class const PlayingCard({super.key}) extends StatelessWidget {
         if (channel != null) ...[
           _PlaysIn(channel: channel),
           BlocProvider(
+            key: ValueKey(channel),
             create: (context) => SpotSettingsCubit(
               console: context.read<ConsoleRepository>(),
               spot: BoardPlace.track(channel),

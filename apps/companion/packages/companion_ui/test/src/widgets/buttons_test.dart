@@ -12,6 +12,9 @@ void main() {
       () => taps.add(what);
 
   group('The buttons', () {
+    // How wide the words are counts here.
+    setUpAll(loadInter);
+
     setUp(() => taps = []);
 
     testWidgets('of a stepper that is off do nothing', (tester) async {

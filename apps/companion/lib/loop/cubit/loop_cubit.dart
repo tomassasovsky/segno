@@ -59,6 +59,10 @@ class LoopCubit extends Cubit<LoopState> {
   /// The last length that was set, by track. All tracks have the key null.
   final Map<int?, int> _setBars = {};
 
+  /// The note that was chosen last, and for what, until the console answers.
+  /// How far notes move goes out with it.
+  ({int? channel, LoopQuantizeNote note})? _chosenNote;
+
   /// The finger on a control, and which control that is.
   ControlHold? _hold;
   Object? _held;
@@ -281,13 +285,20 @@ class LoopCubit extends Cubit<LoopState> {
   /// Moves the notes of loops to the nearest [note].
   void setQuantizeNote(LoopQuantizeNote note) {
     final now = state.quantize;
-    if (now == null || _playback?.missingBeat != null) return;
-    _chooseFor(
-      LoopQuantize(note, amount: now.amount),
-      now: now,
-      own: _playback?.ownQuantizes,
-      _quantize,
+    if (now == null || now.note == note) return;
+    if (_playback?.missingBeat != null) return;
+    unawaited(_moveTo(note, now));
+  }
+
+  Future<void> _moveTo(LoopQuantizeNote note, LoopQuantize now) async {
+    final channel = state.channel;
+    released();
+    final chosen = _chosenNote = (channel: channel, note: note);
+    await _console.edit(
+      _quantize(channel, LoopQuantize(note, amount: now.amount)),
+      back: _quantize(channel, _ownOr(_playback?.ownQuantizes, now)),
     );
+    if (_chosenNote == chosen) _chosenNote = null;
   }
 
   /// The finger turns how far those notes move to [amount], in percent.
@@ -295,9 +306,16 @@ class LoopCubit extends Cubit<LoopState> {
     final now = state.quantize;
     if (now == null || _playback?.missingBeat != null) return;
     final channel = state.channel;
+    final chosen = _chosenNote;
+    final note = chosen?.channel == channel ? chosen?.note : null;
     _turn(
-      _quantize(channel, LoopQuantize(now.note, amount: amount)),
-      back: _quantize(channel, _ownOr(_playback?.ownQuantizes, now)),
+      _quantize(channel, LoopQuantize(note ?? now.note, amount: amount)),
+      back: _quantize(
+        channel,
+        note == null
+            ? _ownOr(_playback?.ownQuantizes, now)
+            : LoopQuantize(note, amount: now.amount),
+      ),
     );
   }
 

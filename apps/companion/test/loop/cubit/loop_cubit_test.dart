@@ -269,6 +269,71 @@ void main() {
       },
     );
 
+    blocTest(
+      'turns how far notes move to the note that was just chosen, also before '
+      'the console answers',
+      setUp: () => console.playback(
+        quantize: const LoopQuantize(LoopQuantizeNote.quarter),
+      ),
+      build: build,
+      act: on(
+        2,
+        (cubit) => cubit
+          ..setQuantizeNote(LoopQuantizeNote.eighth)
+          ..turnQuantize(80)
+          ..released(),
+      ),
+      verify: (_) {
+        final [hold] = console.holds;
+        expect(hold.turned, const [
+          SetQuantize(
+            channel: 2,
+            quantize: LoopQuantize(LoopQuantizeNote.eighth, amount: 80),
+          ),
+        ]);
+        expect(
+          hold.back,
+          const SetQuantize(
+            channel: 2,
+            quantize: LoopQuantize(LoopQuantizeNote.eighth),
+          ),
+        );
+      },
+    );
+
+    blocTest(
+      'turns how far notes move to the note of the console once it answered, '
+      'and to that of another track',
+      setUp: () => console
+        ..answer = ((_) => const CommandAnswer.refused(CommandReason.notReady))
+        ..playback(quantize: const LoopQuantize(LoopQuantizeNote.quarter)),
+      build: build,
+      act: (cubit) async {
+        await pumpEventQueue();
+        cubit
+          ..setQuantizeNote(LoopQuantizeNote.eighth)
+          ..choose(2)
+          ..turnQuantize(80)
+          ..choose(null);
+        await pumpEventQueue();
+        cubit
+          ..turnQuantize(80)
+          ..released();
+      },
+      verify: (_) => expect(
+        [for (final hold in console.holds) ...hold.turned],
+        const [
+          SetQuantize(
+            channel: 2,
+            quantize: LoopQuantize(LoopQuantizeNote.quarter, amount: 80),
+          ),
+          SetQuantize(
+            quantize: LoopQuantize(LoopQuantizeNote.quarter, amount: 80),
+          ),
+        ],
+      ),
+    );
+
     group('the length', () {
       blocTest(
         'comes back as it was when it is set again',
