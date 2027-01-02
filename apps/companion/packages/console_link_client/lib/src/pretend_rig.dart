@@ -50,7 +50,7 @@ class PretendSound {
   /// Creates a [PretendSound].
   const new({required this.id, required this.name, required this.pedals});
 
-  /// Its id in [kPretendShelf].
+  /// Its `SoundInfo.id`.
   final String id;
 
   /// Its name.
@@ -60,15 +60,15 @@ class PretendSound {
   final List<PretendPedal> pedals;
 }
 
-/// A sound that can be loaded.
+/// A ready sound that can be loaded.
 typedef PretendShelfSound = ({
   String id,
-  String? family,
+  String family,
   String name,
   List<String> kinds,
 });
 
-/// Every sound of the shelf. Those without a family are the player's own.
+/// The ready sounds of the shelf.
 final List<PretendShelfSound> kPretendShelf = [
   for (final MapEntry(key: family, value: sounds) in kPretendSounds.entries)
     for (final MapEntry(key: name, value: kinds) in sounds.entries)
@@ -78,14 +78,14 @@ final List<PretendShelfSound> kPretendShelf = [
         name: name,
         kinds: kinds.split(' '),
       ),
-  // The second pedal is a hosted plugin.
-  (
-    id: 'mine-1',
-    family: null,
-    name: 'Old tape',
-    kinds: ['vinyl', 'Tape Machine'],
-  ),
 ];
+
+/// What the player saved already. The second pedal is a hosted plugin.
+final PretendSound kPretendSaved = PretendSound(
+  id: 'mine-1',
+  name: 'Old tape',
+  pedals: [.fresh('', 'vinyl'), .fresh('', 'Tape Machine')],
+);
 
 String _idOf(String name) =>
     name.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '-');

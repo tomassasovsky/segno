@@ -75,7 +75,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   fclose(f);
   le_backing_decode_info info;
   float peaks[16];
-  const int32_t probe = le_backing_probe_file(g_path, &info, peaks, 16);
+  const int32_t probe = le_backing_probe_file(g_path, &info, peaks, 16, NULL);
   if (probe == LE_OK &&
       info.source_frames > (int64_t)LE_BACKING_MAX_SECONDS * info.source_rate) {
     violation("probe over the cap");

@@ -5,8 +5,7 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Every control of [pedal], its switch, and the button that takes it off the
-/// board.
+/// Every control of [pedal], and its switch.
 ///
 /// Its owner makes what a finger turns, so that this is not built again with
 /// each move of it.
@@ -19,7 +18,12 @@ class const KnobsDialog({
   /// Makes a control, which is a [PedalKnob].
   required final Widget Function(BuildContext context, PedalControl control)
   knobBuilder,
-  required final VoidCallback onRemove,
+
+  /// What else there is to set for it, under the controls.
+  final Widget? settings,
+
+  /// The buttons at the end, which are always in sight.
+  final List<Widget> actions = const [],
   super.key,
 }) extends StatelessWidget {
   /// From here on the picture is beside the controls, as on a phone held
@@ -44,43 +48,57 @@ class const KnobsDialog({
         ),
       ),
     );
+    final under = SliverToBoxAdapter(
+      child: Padding(
+        padding: EdgeInsets.only(top: settings == null ? 0 : scale(18)),
+        child: settings,
+      ),
+    );
     return CompanionDialog(
       title: pedal.name,
       closeLabel: l10n.close,
       scrolls: false,
-      actions: [
-        CompanionButton(
-          label: l10n.soundsRemove,
-          icon: CompanionIcons.remove,
-          ground: CompanionButtonGround.raised,
-          onPressed: () {
-            onRemove();
-            Navigator.pop(context);
-          },
-        ),
-      ],
+      actions: actions,
       child: MediaQuery.widthOf(context) >= _besideFrom
-          ? ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: context.isWide ? scale(340) : 0,
-              ),
-              child: Row(
-                spacing: scale(22),
-                children: [
-                  SizedBox(
-                    width: scale(210),
-                    child: Center(
-                      heightFactor: 1,
-                      child: _Picture(
-                        pedal: pedal,
-                        height: scale(385),
-                        child: picture,
-                      ),
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: scale(14),
+              children: [
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: context.isWide ? scale(340) : 0,
+                    ),
+                    child: Row(
+                      spacing: scale(22),
+                      children: [
+                        SizedBox(
+                          width: scale(210),
+                          child: Center(
+                            heightFactor: 1,
+                            child: _Picture(
+                              pedal: pedal,
+                              height: scale(385),
+                              child: picture,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: DialogScroll(
+                            slivers: [
+                              controls,
+                              // A phone on its side has no room under them.
+                              if (!context.isWide) under,
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Expanded(child: DialogScroll(slivers: [controls])),
-                ],
-              ),
+                ),
+                if (context.isWide) ?settings,
+              ],
             )
           : DialogScroll(
               slivers: [
@@ -97,10 +115,26 @@ class const KnobsDialog({
                   ),
                 ),
                 controls,
+                under,
               ],
             ),
     );
   }
+}
+
+/// Takes the pedal of a dialog off the board, and closes the dialog.
+class const RemovePedalButton({required final VoidCallback onRemove, super.key})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => CompanionButton(
+    label: context.l10n.soundsRemove,
+    icon: CompanionIcons.remove,
+    ground: CompanionButtonGround.raised,
+    onPressed: () {
+      onRemove();
+      Navigator.pop(context);
+    },
+  );
 }
 
 /// Gives the picture of a [pedal] its shape.

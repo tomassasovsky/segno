@@ -227,7 +227,7 @@ void main() {
     });
 
     group('a command', () {
-      const watch = Watch(CompanionPage.edit, board: _voice);
+      const watch = Watch(CompanionPage.sounds, board: _voice);
       final board = StateKeys.board(_voice);
       final knobs = StateKeys.knobs(_voice);
 
@@ -344,7 +344,34 @@ void main() {
           const MovePedal(chain: _voice, slot: _reverb, to: _voice, index: 0),
           board,
         ),
+        (
+          [],
+          const SwapPedal(chain: _voice, slot: _reverb, look: 'Delay'),
+          board,
+        ),
+        (
+          [],
+          const CopyPedal(chain: _voice, slot: _reverb, to: 'allTracks'),
+          'sharedBoards',
+        ),
+        (
+          [const SetKnob(chain: _voice, slot: _reverb, index: 0, setting: 1)],
+          const ResetPedal(chain: _voice, slot: _reverb),
+          knobs,
+        ),
+        (
+          [const SwapPedal(chain: _voice, slot: _reverb, look: 'Delay')],
+          const SetPedalOnBeat(chain: _voice, slot: _reverb, onBeat: false),
+          knobs,
+        ),
         ([], const LoadSound(spot: _voice, sound: 'mine-1'), board),
+        ([], const SaveSound(spot: _voice, name: 'Mine'), 'shelf'),
+        (
+          [const LoadSound(spot: _voice, sound: 'mine-1')],
+          const RenameSound(spot: _voice, sound: 'mine-1', name: 'New tape'),
+          board,
+        ),
+        ([], const DeleteSound('mine-1'), 'shelf'),
         ([], const SetEffectsOn(spot: _voice, on: false), 'track/4'),
         (
           [const RemovePedal(chain: _voice, slot: _reverb)],
@@ -444,8 +471,34 @@ void main() {
           const MovePedal(chain: _voice, slot: _reverb, to: _voice, index: 9),
           .invalid,
         ),
+        (
+          const SwapPedal(chain: _voice, slot: _reverb, look: 'Piano'),
+          .notFound,
+        ),
+        (const SwapPedal(chain: _voice, slot: 'x', look: 'Delay'), .notFound),
+        (const CopyPedal(chain: _voice, slot: 'x', to: 'track:0'), .notFound),
+        (
+          const CopyPedal(chain: _voice, slot: _reverb, to: 'nowhere'),
+          .notFound,
+        ),
+        (const ResetPedal(chain: _voice, slot: 'x'), .notFound),
+        (
+          const SetPedalOnBeat(chain: _voice, slot: 'x', onBeat: true),
+          .notFound,
+        ),
+        (
+          const SetPedalOnBeat(chain: _voice, slot: _reverb, onBeat: true),
+          .invalid,
+        ),
         (const LoadSound(spot: _voice, sound: 'x'), .notFound),
         (const LoadSound(spot: 'nowhere', sound: null), .notFound),
+        (const SaveSound(spot: 'nowhere', name: 'Mine'), .notFound),
+        (const SaveSound(spot: 'output:0', name: 'Mine'), .invalid),
+        (const SaveSound(spot: _voice, name: ' '), .invalid),
+        (const SaveSound(spot: _voice, name: 'old tape'), .invalid),
+        (const RenameSound(spot: _voice, sound: 'x', name: 'Mine'), .notFound),
+        (const RenameSound(spot: _voice, sound: 'mine-1', name: ' '), .invalid),
+        (const DeleteSound('x'), .notFound),
         (const RenameSpot(spot: 'nowhere', name: 'Lead'), .notFound),
         (const RenameSpot(spot: 'track:8', name: 'Lead'), .notFound),
         (const RenameSpot(spot: 'track:1', name: ' '), .invalid),
@@ -658,6 +711,78 @@ void main() {
           expect(app.pedals(), isEmpty);
           expect(sound().name, isNull);
           app.run(const AddPedal(chain: _voice, index: 0, look: 'Delay'));
+          expect(
+            app.run(UndoEdit(undo)),
+            const CommandAnswer.refused(CommandReason.notFound),
+          );
+        });
+      });
+
+      test('that saves a sound replaces only what it may', () {
+        withApp((app) {
+          app.open(watch: watch);
+          List<String> saved() => [
+            for (final sound in app.value<ShelfInfo>(StateKeys.shelf).saved)
+              '${sound.id} ${sound.name}',
+          ];
+          BoardSound sound() => app.value<BoardInfo>(board).sound;
+
+          app.run(const SaveSound(spot: _voice, name: 'Mine'));
+          expect(saved(), ['mine-1 Old tape', 'mine-2 Mine']);
+          expect(
+            sound(),
+            const BoardSound(id: 'mine-2', name: 'Mine', changed: false),
+          );
+
+          app.run(
+            const SaveSound(
+              spot: _voice,
+              name: 'old tape',
+              replacing: 'mine-1',
+            ),
+          );
+          expect(saved(), ['mine-1 Old tape', 'mine-2 Mine']);
+          expect(sound().id, 'mine-1');
+
+          RenameSound rename({String? replacing}) => RenameSound(
+            spot: _voice,
+            sound: 'mine-1',
+            name: 'Mine',
+            replacing: replacing,
+          );
+          expect(
+            app.run(rename()),
+            const CommandAnswer.refused(CommandReason.invalid),
+          );
+          app.run(rename(replacing: 'mine-2'));
+          expect(saved(), ['mine-1 Mine']);
+          expect(sound().name, 'Mine');
+
+          // And another one stays as it is.
+          app
+            ..run(const SaveSound(spot: _voice, name: 'Third'))
+            ..run(
+              const RenameSound(spot: _voice, sound: 'mine-1', name: 'First'),
+            );
+          expect(saved(), ['mine-1 First', 'mine-3 Third']);
+          expect(sound().name, 'Third');
+        });
+      });
+
+      test('that deletes a sound can be undone while its name is free', () {
+        withApp((app) {
+          app.open(watch: watch);
+          List<SoundInfo> saved() =>
+              app.value<ShelfInfo>(StateKeys.shelf).saved;
+          final before = saved();
+
+          var undo = app.run(const DeleteSound('mine-1')).undo!;
+          expect(saved(), isEmpty);
+          app.run(UndoEdit(undo));
+          expect(saved(), before);
+
+          undo = app.run(const DeleteSound('mine-1')).undo!;
+          app.run(const SaveSound(spot: _voice, name: 'Old tape'));
           expect(
             app.run(UndoEdit(undo)),
             const CommandAnswer.refused(CommandReason.notFound),

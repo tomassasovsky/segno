@@ -2194,6 +2194,17 @@ void main() {
       }
     });
 
+    test('a control that another one sets keeps its own', () {
+      // Mid Freq of the Dub Rack's EQ (15) sets its Mid Gain (7).
+      final comes = BuiltInEffect(
+        type: TrackEffectType.eq,
+        module: 'Parametric EQ',
+        variant: 'Dub Rack',
+      );
+      final turned = comes.copyWith(params: [...comes.params]..[15] = 0.1);
+      expect(fxEntryResets(turned), {7: comes.params[7], 15: comes.params[15]});
+    });
+
     test('every control goes back, whichever mode the pedal is in', () {
       for (final module in kFxModules) {
         final comes = fxLoneModule(module.name, placement: FxPlacement.post)!;

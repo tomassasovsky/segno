@@ -1,4 +1,5 @@
 import 'package:companion/common/input_picture.dart';
+import 'package:companion/common/place_tile.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/cubit/outputs_cubit.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -38,27 +39,17 @@ class const SourceMark({
   super.key,
 }) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) {
-    final scale = context.scale;
-    final icon = switch (source.source.kind) {
+  Widget build(BuildContext context) => PlaceMark(
+    number: switch (source.source.index) {
+      final index? => index + 1,
+      null => null,
+    },
+    icon: switch (source.source.kind) {
       PlaySourceKind.track => null,
       PlaySourceKind.input => source.plugged?.icon,
       PlaySourceKind.backing => CompanionIcons.songs,
       PlaySourceKind.click => CompanionIcons.click,
-    };
-    return SizedBox(
-      width: scale(36),
-      child: Center(
-        child: icon == null
-            ? Text(
-                '${source.source.index! + 1}',
-                style: context.type.step.copyWith(
-                  color: color,
-                  fontSize: scale(20),
-                ),
-              )
-            : CompanionIcon(icon, size: scale(24), color: color, stroke: 1.8),
-      ),
-    );
-  }
+    },
+    color: color,
+  );
 }
