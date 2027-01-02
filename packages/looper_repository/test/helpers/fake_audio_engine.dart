@@ -1964,6 +1964,9 @@ class FakeAudioEngine
   /// What every [beginLayer] was told of the recording it takes.
   final List<({int frames, RecordedRate? recordedAt})> begunLayers = [];
 
+  /// What every [importBytes] was asked about.
+  final List<({int frames, RecordedRate? recordedAt})> measuredLayers = [];
+
   @override
   EngineResult beginLayer(
     int channel,
@@ -2015,6 +2018,22 @@ class FakeAudioEngine
       if (lane == 0) importedTracks[channel] = image;
     }
     return EngineResult.ok;
+  }
+
+  /// What [sessionRoom] answers.
+  int? room;
+
+  /// What it answers for the loops alone, when that is not [room].
+  int? loopRoom;
+
+  @override
+  int? sessionRoom({bool loops = false}) => loops ? loopRoom ?? room : room;
+
+  /// Four bytes a sample, without the engine's rounding.
+  @override
+  int importBytes(int frames, {RecordedRate? recordedAt, bool heard = false}) {
+    measuredLayers.add((frames: frames, recordedAt: recordedAt));
+    return frames * (heard ? 8 : 4);
   }
 
   /// If `> 0`, [releaseLoops] returns [EngineResult.notReady] this many times

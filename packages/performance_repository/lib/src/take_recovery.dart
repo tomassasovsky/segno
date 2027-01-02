@@ -65,7 +65,9 @@ class ReconciledTake {
 /// only when the newest checkpoint slot was written in this boot
 /// ([bootId]) on Internal storage; otherwise only what the checkpoint says
 /// is durable, since after a power cut a file's size can cover blocks that
-/// never received the audio. A take with no valid checkpoint (cut in its
+/// never received the audio. Without [native], always only the checkpoint:
+/// nothing else says which layers and lost log entries belong to what came
+/// after it. A take with no valid checkpoint (cut in its
 /// first seconds) has nothing better than its files. Whatever counts, every
 /// stream ends at the same frame: the fewest any stream holds.
 ///
@@ -84,7 +86,8 @@ class ReconciledTake {
 /// and overs.
 ///
 /// [native] is the sidecar's fields, or null when it is missing or does not
-/// read: the streams then come from the checkpoint. A stream with no part of
+/// read: the streams then come from the checkpoint, and even a [live]
+/// finalize deletes nothing, as a recovery. A stream with no part of
 /// this take on disk is left out rather than shortening the others to
 /// nothing; a file that is not one of this take's parts is never touched.
 /// Returns null, touching nothing, when there is no way to know the take's
@@ -168,10 +171,12 @@ ReconciledTake? reconcileTake({
   final sampleRate = nativeRate is int ? nativeRate : checkpoint?.sampleRate;
   if (sampleRate == null || sampleRate < 1) return null;
 
+  final stopped = live && native != null;
   final trusted =
-      live ||
+      stopped ||
       checkpoint == null ||
-      (onDrive == null &&
+      (native != null &&
+          onDrive == null &&
           checkpoint.trustsFilesBeyond(
             currentBootId: bootId,
             currentGeneration: PerfTarget.internalVolume,
@@ -237,7 +242,7 @@ ReconciledTake? reconcileTake({
     if (part.isSealed) recorded[(part.stream, part.index)] = part;
   }
 
-  final aside = live ? null : _Aside(dir, storageIo);
+  final aside = stopped ? null : _Aside(dir, storageIo);
   final log = File('$dir/events.log');
   final logTorn =
       !trusted && log.existsSync() && log.lengthSync() > checkpoint.eventsBytes;

@@ -11,6 +11,7 @@
 #include "engine_core.h"
 #include "engine_heard.h"
 #include "engine_hold.h"
+#include "engine_own_ahead.h"
 #include "engine_own_copy.h"
 #include "rt_alloc.h"
 
@@ -112,6 +113,32 @@ static inline float le_own_at_row(struct le_own_row* r,
   return le_own_dot(pcm + c->first, c->w, c->taps);
 }
 
+/* The converted piece with device frame [p] of [img], NULL when it is not
+ * there. */
+static inline const float* le_own_ahead_at(struct le_own_row* r,
+                                           const struct le_own_image* img,
+                                           int32_t p) {
+  struct le_ahead_track* const a = r->ahead;
+  const int32_t piece = p >> LE_AHEAD_SHIFT;
+  if (r->ahead_image != img->id || r->ahead_piece != piece ||
+      r->ahead_changes != a->changes) {
+    const le_ahead_entry* at = &a->at[piece % img->ahead_places];
+    r->ahead_image = img->id;
+    r->ahead_piece = piece;
+    r->ahead_changes = a->changes;
+    r->ahead_pcm = at->image == img->id && at->piece == piece ? at->pcm : NULL;
+    atomic_store_explicit(&a->reads, (uint64_t)img->id << 32 | (uint32_t)piece,
+                          memory_order_relaxed);
+    if (a->counted_image != img->id || a->counted_piece != piece) {
+      a->counted_image = img->id;
+      a->counted_piece = piece;
+      a->found += r->ahead_pcm != NULL;
+      a->missed += r->ahead_pcm == NULL;
+    }
+  }
+  return r->ahead_pcm;
+}
+
 /* Device frame [p] of [v], inside the image: what the slot's buffer holds of
  * it, or the filter's sample. */
 static inline float le_own_get(struct le_own_row* r, const le_own_view* v,
@@ -124,7 +151,14 @@ static inline float le_own_get(struct le_own_row* r, const le_own_view* v,
        1u)) {
     return v->made[p];
   }
-  return v->pcm != NULL ? le_own_at_row(r, v->img, v->pcm, p) : 0.0f;
+  if (v->pcm == NULL) return 0.0f;
+  if (r->ahead != NULL) {
+    const float* const x = le_own_ahead_at(r, v->img, p);
+    if (x != NULL) {
+      return x[(v->part << LE_AHEAD_SHIFT) + (p & (LE_AHEAD_FRAMES - 1))];
+    }
+  }
+  return le_own_at_row(r, v->img, v->pcm, p);
 }
 
 float le_own_sample(struct le_own_row* rows, const le_own_view* view,
@@ -261,6 +295,20 @@ static inline int32_t le_own_phase(const le_engine* e, int t, int l,
  * indexes. */
 static float le_own_loop(const le_engine* e, int t, int l, int plane,
                          const le_own_frame* at) {
+  /* As most loops play: at their own timing, from what was converted ahead,
+   * with nothing written over. */
+  if (at->head_i < 0.0 && at->turn_i < 0.0 && l < at->img->lanes &&
+      (uint32_t)at->plain < (uint32_t)at->img->len &&
+      atomic_load_explicit(&((struct le_own_slot*)at->own)->a_made,
+                           memory_order_relaxed) == 0) {
+    struct le_own_row* const r = &e->own_rows[t * LE_OWN_ROWS];
+    const float* const x =
+        r->ahead != NULL ? le_own_ahead_at(r, at->img, at->plain) : NULL;
+    if (x != NULL) {
+      return x[((l + LE_MAX_LANES * (1 + plane)) << LE_AHEAD_SHIFT) +
+               (at->plain & (LE_AHEAD_FRAMES - 1))];
+    }
+  }
   const le_own_view v =
       le_own_view_of(e, t, l, at->slot, at->own, at->img, plane);
   struct le_own_row* rows = &e->own_rows[t * LE_OWN_ROWS];
@@ -367,6 +415,7 @@ float le_own_heard_tail(const le_engine* e, int t, int l, int p,
 void le_own_read(const le_own_view* view, int32_t count, int32_t from,
                  int32_t n, float* out, int32_t stride) {
   struct le_own_row row;
+  row.ahead = NULL;
   row.image = 0;
   row.p = 0;
   for (int32_t j = 0; j < n; ++j) {
@@ -439,6 +488,7 @@ static void le_own_make_piece(le_engine* e, int32_t ch, int32_t slot,
     }
   }
   struct le_own_row row;
+  row.ahead = NULL;
   row.image = 0;
   row.p = 0;
   for (int32_t j = 0; j < n; ++j) {
@@ -670,6 +720,7 @@ struct le_own_image* le_own_begin(le_engine* e, int32_t frames, int32_t rate,
   img->frames = frames;
   img->len = len;
   img->rate = rate;
+  img->ahead_places = le_own_ahead_places(len);
   img->table = table;
   return img;
 }
@@ -766,6 +817,7 @@ void le_own_convert(const struct le_own_image* img, int32_t from, int32_t n,
     }
   }
   struct le_own_row row;
+  row.ahead = NULL;
   row.image = 0;
   row.p = 0;
   for (int32_t j = 0; j < n; ++j) {
@@ -773,6 +825,29 @@ void le_own_convert(const struct le_own_image* img, int32_t from, int32_t n,
     for (int32_t k = 0; k < count; ++k) {
       out[(size_t)k * (size_t)n + (size_t)j] =
           in ? le_own_at_row(&row, img, part[k], from + j) : 0.0f;
+    }
+  }
+}
+
+void le_own_convert_piece(const struct le_own_image* img, int32_t piece,
+                          float* out) {
+  const int32_t from = piece << LE_AHEAD_SHIFT;
+  struct le_own_row row;
+  row.ahead = NULL;
+  row.image = 0;
+  row.p = 0;
+  for (int32_t j = 0; j < LE_AHEAD_FRAMES && from + j < img->len; ++j) {
+    for (int32_t l = 0; l < img->lanes; ++l) {
+      float* const at = out + (l << LE_AHEAD_SHIFT) + j;
+      const float x = img->pcm[l] != NULL
+                          ? le_own_at_row(&row, img, img->pcm[l], from + j)
+                          : 0.0f;
+      *at = x;
+      for (int p = 0; p < LE_HEARD_PLANES; ++p) {
+        const float* const pcm = img->plane[p][l];
+        at[(size_t)(LE_MAX_LANES * (1 + p)) << LE_AHEAD_SHIFT] =
+            pcm != NULL ? le_own_at_row(&row, img, pcm, from + j) : x;
+      }
     }
   }
 }
@@ -809,6 +884,7 @@ static struct le_own_slot* le_own_unlink(le_engine* e, int32_t ch,
   struct le_own_slot* own = le_own_at(e, ch, slot);
   if (own == NULL) return NULL;
   le_own_copy_lost(e, own);
+  le_own_ahead_lost(e, ch, le_own_image_of(own));
   atomic_store_explicit(&e->own[ch][slot], NULL, memory_order_release);
   if (own->map == NULL) le_own_count_heard(e, ch, own, -1);
   if (own->listed) {
@@ -1072,7 +1148,8 @@ void le_own_free_all(le_engine* e) {
 
 void le_own_shutdown(le_engine* e) {
   le_own_free_all(e);
-  le_own_copy_shutdown(e); /* the worker may read an image until here */
+  le_own_copy_shutdown(e); /* the workers may read an image until here */
+  le_own_ahead_shutdown(e);
   while (e->rate_tables != NULL) {
     struct le_rate_table* t = e->rate_tables;
     e->rate_tables = t->next;

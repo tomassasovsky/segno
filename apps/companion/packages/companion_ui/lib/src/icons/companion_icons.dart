@@ -173,6 +173,17 @@ enum CompanionIcons {
   /// such icon.
   locked([_Box(5, 11, 14, 9, 2), _Line('M8 11V8a4 4 0 0 1 8 0v3')]),
 
+  /// Reads a code with the camera.
+  scan([
+    _Line(
+      'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 '
+      '1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 8h3v3H8zM13 13h3v3h-3zM14 8h2M8 14v2',
+    ),
+  ]),
+
+  /// Takes the last digit back.
+  backspace([_Line('M9 6h11v12H9l-6-6zM11.500 9.500l5 5M16.500 9.500l-5 5')]),
+
   /// An input with a voice.
   microphone([
     _Box(9, 2, 6, 12, 3),
