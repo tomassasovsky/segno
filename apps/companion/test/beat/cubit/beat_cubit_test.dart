@@ -29,7 +29,6 @@ void main() {
         expect(cubit.state.kit, drumKit);
         expect(cubit.state.input?.gain, .8);
         expect(cubit.state.sound?.name, 'Drums');
-        expect(cubit.state.signature, (4, 4));
         expect(cubit.state.click?.mode, ClickMode.rec);
       },
     );
@@ -241,31 +240,6 @@ void main() {
         expect(hold.released, isTrue);
       },
     );
-
-    group('setSignature', () {
-      blocTest(
-        'sets it, with a step back',
-        build: build,
-        act: once((cubit) => cubit.setSignature((7, 8))),
-        verify: (_) => expect(console.edited, const [
-          (
-            SetSignature(numerator: 7, denominator: 8),
-            SetSignature(numerator: 4, denominator: 4),
-          ),
-        ]),
-      );
-
-      blocTest(
-        'sends nothing while the loops hold it',
-        setUp: () => console.signature(isLocked: true),
-        build: build,
-        act: once((cubit) => cubit.setSignature((7, 8))),
-        verify: (cubit) {
-          expect(cubit.state.signatureLocked, isTrue);
-          expect(console.edited, isEmpty);
-        },
-      );
-    });
 
     blocTest(
       'sets the click and the record timing, and nothing that is set already',

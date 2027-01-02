@@ -7,15 +7,13 @@ import 'package:equatable/equatable.dart';
 
 part 'beat_state.dart';
 
-/// Plays the console's drum kits, and sets what the player keeps time by.
+/// Plays the console's drum kits, and sets the click that the player keeps
+/// time by.
 class BeatCubit extends Cubit<BeatState> {
   new({required this._console}) : super(const BeatState()) {
     _hear<InstrumentsInfo>(StateKeys.instruments, (instruments) {
       _instruments = instruments;
       _chooseNewKit();
-    });
-    _hear<TransportInfo>(StateKeys.transport, (transport) {
-      _transport = transport;
     });
     _hear<ClickInfo>(StateKeys.click, (click) => _click = click);
     _show();
@@ -29,7 +27,6 @@ class BeatCubit extends Cubit<BeatState> {
   final List<StreamSubscription<void>> _hearing = [];
 
   InstrumentsInfo? _instruments;
-  TransportInfo? _transport;
   ClickInfo? _click;
 
   /// The kit that was chosen. The first one plays when it is not there.
@@ -65,14 +62,6 @@ class BeatCubit extends Cubit<BeatState> {
         instruments: _instruments,
         kit: kit,
         input: _input,
-        signature: switch (_transport) {
-          TransportInfo(:final numerator, :final denominator) => (
-            numerator,
-            denominator,
-          ),
-          null => null,
-        },
-        signatureLocked: _transport?.signatureLocked ?? false,
         click: _click,
       ),
     );
@@ -180,18 +169,6 @@ class BeatCubit extends Cubit<BeatState> {
   void _touch(Command back) {
     levelReleased();
     _hold = _console.hold(back: back);
-  }
-
-  /// Sets the beats in a bar, and the note that a beat is.
-  void setSignature((int, int) signature) {
-    final old = state.signature;
-    if (old == null || old == signature || state.signatureLocked) return;
-    unawaited(
-      _console.edit(
-        SetSignature(numerator: signature.$1, denominator: signature.$2),
-        back: SetSignature(numerator: old.$1, denominator: old.$2),
-      ),
-    );
   }
 
   /// Sets when the click is heard.

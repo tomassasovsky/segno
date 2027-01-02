@@ -89,6 +89,8 @@ void main() {
             .choose(const BoardPlace.track(6));
         await tester.pump();
         await tester.pump();
+        // It scrolls once the tiles are drawn.
+        await tester.pump();
         expect(last.hitTestable(), findsOneWidget);
       });
 

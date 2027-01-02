@@ -179,6 +179,167 @@ void main() {
       }
     });
 
+    group('setTempo', () {
+      blocTest(
+        'sets what was typed, with a step back',
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          await cubit.setTempo(120.5);
+        },
+        verify: (_) =>
+            expect(console.edited, const [(SetTempo(120.5), SetTempo(96))]),
+      );
+
+      blocTest(
+        'first ends the go at the steps, which is a change of its own',
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          cubit.faster();
+          await cubit.setTempo(120);
+        },
+        verify: (_) {
+          expect(console.holds.single.released, isTrue);
+          expect(console.edited, hasLength(1));
+        },
+      );
+
+      blocTest(
+        'sends nothing for the tempo that there is',
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          await cubit.setTempo(96);
+        },
+        verify: (_) => expect(console.edited, isEmpty),
+      );
+
+      blocTest(
+        'sends nothing while the loops hold it',
+        setUp: () => console.transport(tempoLocked: true),
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          await cubit.setTempo(120);
+        },
+        verify: (_) => expect(console.edited, isEmpty),
+      );
+    });
+
+    group('clearTempo', () {
+      late int cleared;
+      setUp(() {
+        cleared = 0;
+        console.transport(signatureLocked: false);
+      });
+
+      Future<void> clear(TransportCubit cubit) async {
+        await pumpEventQueue();
+        await cubit.clearTempo(onCleared: () => cleared++);
+      }
+
+      blocTest(
+        'takes the tempo away, with a step back, and says so',
+        build: build,
+        act: clear,
+        verify: (_) {
+          expect(console.edited, const [(SetTempo(0), SetTempo(96))]);
+          expect(cleared, 1);
+        },
+      );
+
+      blocTest(
+        'says nothing when the console refuses',
+        setUp: () =>
+            console.answer = (_) =>
+                const CommandAnswer.refused(CommandReason.locked),
+        build: build,
+        act: clear,
+        verify: (_) => expect(cleared, 0),
+      );
+
+      for (final (why, script) in <(String, void Function())>[
+        ('there is none', () => console.transport(bpm: 0)),
+        ('the loops have it', () => console.transport()),
+        (
+          'another device sets it',
+          () => console.transport(externalClock: true, signatureLocked: false),
+        ),
+      ]) {
+        blocTest(
+          'sends nothing when $why',
+          setUp: script,
+          build: build,
+          act: clear,
+          verify: (cubit) {
+            expect(cubit.state.canClearTempo, isFalse);
+            expect(console.edited, isEmpty);
+          },
+        );
+      }
+    });
+
+    group('scaleBars', () {
+      blocTest(
+        'reads the loop as twice its bars, and lets the console say the way '
+        'back',
+        setUp: () => console.transport(canDouble: true),
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          expect(cubit.state.canHalve, isFalse);
+          expect(cubit.state.canDouble, isTrue);
+          await cubit.scaleBars(twice: true);
+        },
+        verify: (_) => expect(console.sent, const [ScaleLoopBars(twice: true)]),
+      );
+
+      blocTest(
+        'is not offered while no console is there',
+        setUp: () => console
+          ..transport(canHalve: true, canDouble: true)
+          ..state = const ConsoleState(link: ConsoleLinkStatus.lost),
+        build: build,
+        act: (_) => pumpEventQueue(),
+        verify: (cubit) {
+          expect(cubit.state.canHalve, isFalse);
+          expect(cubit.state.canDouble, isFalse);
+        },
+      );
+    });
+
+    group('setSignature', () {
+      blocTest(
+        'sets it, with a step back',
+        setUp: () => console.transport(signatureLocked: false),
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          cubit.setSignature((7, 8));
+        },
+        verify: (_) => expect(console.edited, const [
+          (
+            SetSignature(numerator: 7, denominator: 8),
+            SetSignature(numerator: 4, denominator: 4),
+          ),
+        ]),
+      );
+
+      blocTest(
+        'sends nothing while the loops hold it',
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          cubit.setSignature((7, 8));
+        },
+        verify: (cubit) {
+          expect(cubit.state.signatureLocked, isTrue);
+          expect(console.edited, isEmpty);
+        },
+      );
+    });
+
     group('tapTempo', () {
       /// Taps at each of [seconds].
       Future<void> tap(TransportCubit cubit, List<double> seconds) async {

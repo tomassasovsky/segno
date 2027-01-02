@@ -1,6 +1,6 @@
 part of 'beat_cubit.dart';
 
-/// The console's drum kits, its click and its time signature.
+/// The console's drum kits and its click.
 class const BeatState({
   /// Null on a console without instruments.
   final InstrumentsInfo? instruments,
@@ -11,11 +11,6 @@ class const BeatState({
   /// The input that [kit] plays into, which has its level.
   final InputInfo? input,
 
-  /// The beats in a bar, and the note that a beat is.
-  final (int, int)? signature,
-
-  /// Whether the loops hold the [signature].
-  final bool signatureLocked = false,
   final ClickInfo? click,
 }) extends Equatable {
   List<KitInfo> get kits => instruments?.kits ?? const [];
@@ -39,14 +34,7 @@ class const BeatState({
   };
 
   @override
-  List<Object?> get props => [
-    instruments,
-    kit,
-    input,
-    signature,
-    signatureLocked,
-    click,
-  ];
+  List<Object?> get props => [instruments, kit, input, click];
 }
 
 /// Why a kit is not heard.

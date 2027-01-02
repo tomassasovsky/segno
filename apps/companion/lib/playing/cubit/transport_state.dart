@@ -27,6 +27,26 @@ class const TransportState({
     final bpm => bpm,
   };
 
+  /// Whether the player can take the tempo away. The loops keep theirs.
+  bool get canClearTempo =>
+      isThere && tempo != null && tempoLock == null && !signatureLocked;
+
+  /// The beats in a bar, and the note that a beat is.
+  (int, int)? get signature => switch (transport) {
+    TransportInfo(:final numerator, :final denominator) => (
+      numerator,
+      denominator,
+    ),
+    null => null,
+  };
+
+  /// Whether the loops hold the [signature].
+  bool get signatureLocked => transport?.signatureLocked ?? false;
+
+  /// Whether the loop can be read as half its bars, and as twice as many.
+  bool get canHalve => isThere && (transport?.canHalve ?? false);
+  bool get canDouble => isThere && (transport?.canDouble ?? false);
+
   /// The bars of the shared loop, when there are few enough to tell apart.
   int get bars => switch (transport?.loopBars) {
     final bars? when bars >= 1 && bars <= 16 => bars,

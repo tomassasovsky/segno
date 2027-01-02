@@ -7,8 +7,8 @@ import 'package:equatable/equatable.dart';
 
 part 'transport_state.dart';
 
-/// Starts and stops the console, sets its tempo and takes back what was
-/// changed, for the header of the playing pages.
+/// Starts and stops the console, sets its tempo and its time signature and
+/// takes back what was changed, for the playing pages.
 class TransportCubit extends Cubit<TransportState> {
   new({required this._console}) : super(const TransportState()) {
     _hear(
@@ -111,6 +111,44 @@ class TransportCubit extends Cubit<TransportState> {
     );
     if (_hold?.ended ?? false) unawaited(_endHold());
     (_hold ??= _console.hold(back: SetTempo(old))).turn(to);
+  }
+
+  /// Sets the tempo that the player typed.
+  Future<void> setTempo(double bpm) async {
+    // What was tapped before is a step of its own.
+    await _endHold();
+    final old = _transport?.bpm;
+    if (old == null || old == bpm || state.tempoLock != null) return;
+    await _console.edit(SetTempo(bpm), back: SetTempo(old));
+  }
+
+  /// Forgets the tempo, so that the next first loop sets it, and says so with
+  /// [onCleared].
+  Future<void> clearTempo({void Function()? onCleared}) async {
+    await _endHold();
+    final old = _transport?.bpm;
+    if (old == null || !state.canClearTempo) return;
+    final answer = await _console.edit(const SetTempo(0), back: SetTempo(old));
+    if (answer.status == ResultStatus.ok) onCleared?.call();
+  }
+
+  /// Reads the loop as [twice] its bars, or as half of them, and the tempo with
+  /// it. The console knows the way back.
+  Future<void> scaleBars({required bool twice}) async {
+    await _endHold();
+    await _console.send(ScaleLoopBars(twice: twice));
+  }
+
+  /// Sets the beats in a bar, and the note that a beat is.
+  void setSignature((int, int) signature) {
+    final old = state.signature;
+    if (old == null || old == signature || state.signatureLocked) return;
+    unawaited(
+      _console.edit(
+        SetSignature(numerator: signature.$1, denominator: signature.$2),
+        back: SetSignature(numerator: old.$1, denominator: old.$2),
+      ),
+    );
   }
 
   void _restAfter(Duration rest) {
