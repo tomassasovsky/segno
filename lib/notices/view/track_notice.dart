@@ -101,8 +101,9 @@ class _DashedRing extends CustomPainter {
 ///
 /// - A message the track caused takes the meter's place for as long as it
 ///   is up: the mark, the short cause in capitals, the message and what to
-///   do, centred on the column's own background (owner, SEG-230). The
-///   meter keeps running behind it, hidden, and comes back as it was.
+///   do, centred. The meter keeps running behind it, hidden, and comes back
+///   as it was. The bars and layers line above the meter stays up, and a
+///   ring stays whole with the message [under] it (owner, SEG-226).
 /// - Each value a brief confirmation moved on this track (an expression
 ///   pedal, the encoder), over the top of the meter: `LEVEL` and `74%`.
 ///   No card covers the stage.
@@ -116,6 +117,7 @@ class TrackNotice extends StatelessWidget {
     required this.channel,
     required this.child,
     this.yields = false,
+    this.under,
     super.key,
   });
 
@@ -127,6 +129,15 @@ class TrackNotice extends StatelessWidget {
 
   /// Whether the area's own content wins over the message for now.
   final bool yields;
+
+  /// The side of the square [child] draws at its centre (the Rings view's
+  /// ring), which stays in view with the message in the room under it. Null
+  /// when the message takes the whole area. An area with too little room
+  /// under the square (a small window) gives the message all of it too.
+  final double? under;
+
+  /// The least room for a message under the square: the boards leave 220.
+  static const double _underRoom = 200;
 
   @override
   Widget build(BuildContext context) {
@@ -163,55 +174,114 @@ class TrackNotice extends StatelessWidget {
       over = const SizedBox.shrink(key: ValueKey('none'));
     }
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    // A message hides the meter whole from its first frame to its last, so
-    // no edge of it shows round the words, even as they fade (owner change,
-    // SEG-230). The meter comes back once the words have faded out.
-    final covered = shown != null;
-    final back = stageNoticeOut + stageNoticeIn;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        AnimatedOpacity(
-          opacity: covered ? 0 : 1,
-          duration: covered ? Duration.zero : back,
-          curve: covered
-              ? Curves.linear
-              : Interval(
-                  stageNoticeOut.inMicroseconds / back.inMicroseconds,
-                  1,
-                  curve: Curves.easeOut,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final area = constraints.biggest;
+        final square = math.min(under ?? 0, area.shortestSide);
+        final room = (area.height - square) / 2;
+        final keeps = under != null && room >= _underRoom;
+        final covered = shown != null && !keeps;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            _Covered(covered: covered, child: child),
+            IgnorePointer(
+              child: AnimatedSwitcher(
+                duration: stageNoticeIn,
+                reverseDuration: stageNoticeOut,
+                switchInCurve: Curves.easeOut,
+                switchOutCurve: Curves.easeOut,
+                layoutBuilder: (current, previous) => Stack(
+                  fit: StackFit.expand,
+                  children: [...previous, ?current],
                 ),
-          child: child,
-        ),
-        IgnorePointer(
-          child: AnimatedSwitcher(
-            duration: stageNoticeIn,
-            reverseDuration: stageNoticeOut,
-            switchInCurve: Curves.easeOut,
-            switchOutCurve: Curves.easeOut,
-            layoutBuilder: (current, previous) =>
-                Stack(fit: StackFit.expand, children: [...previous, ?current]),
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: still
-                  ? child
-                  : ScaleTransition(
-                      scale: Tween<double>(
-                        begin: 0.96,
-                        end: 1,
-                      ).animate(animation),
-                      child: child,
-                    ),
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: still
+                      ? child
+                      : ScaleTransition(
+                          scale: Tween<double>(
+                            begin: 0.96,
+                            end: 1,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                ),
+                child: shown != null && keeps
+                    ? Padding(
+                        key: over.key,
+                        padding: EdgeInsets.only(top: area.height - room),
+                        child: over,
+                      )
+                    : over,
+              ),
             ),
-            child: over,
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }
 
-/// The message itself, in place of the meter, on the column's own ground.
+/// A mark over the loop (the Transpose chip) that steps aside while [channel]'s
+/// message is up, in every view: with a ring the message sits where it does.
+class TrackNoticeYield extends StatelessWidget {
+  /// Creates a [TrackNoticeYield] for [channel] over [child].
+  const new({
+    required this.channel,
+    required this.yields,
+    required this.child,
+    super.key,
+  });
+
+  /// The track whose message hides [child].
+  final int channel;
+
+  /// As [TrackNotice.yields]: no message shows for now.
+  final bool yields;
+
+  /// The mark.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = context.selectNotices<bool>(
+      (state) => state.trackMessage(channel) != null,
+    );
+    return _Covered(covered: message && !yields, child: child);
+  }
+}
+
+/// Hides [child] while a message covers it.
+///
+/// It hides whole from the message's first frame to its last, so no edge of it
+/// shows round the words, even as they fade (owner change, SEG-230), and comes
+/// back once the words have faded out.
+class _Covered extends StatelessWidget {
+  const new({required this.covered, required this.child});
+
+  final bool covered;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final back = stageNoticeOut + stageNoticeIn;
+    return AnimatedOpacity(
+      opacity: covered ? 0 : 1,
+      duration: covered ? Duration.zero : back,
+      curve: covered
+          ? Curves.linear
+          : Interval(
+              stageNoticeOut.inMicroseconds / back.inMicroseconds,
+              1,
+              curve: Curves.easeOut,
+            ),
+      child: child,
+    );
+  }
+}
+
+/// The message itself, in place of the meter.
 class _TrackMessage extends StatelessWidget {
   const new({required this.channel, required this.notice, super.key});
 
@@ -233,7 +303,9 @@ class _TrackMessage extends StatelessWidget {
       child: KeyedSubtree(
         key: Key('track_notice_$channel'),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
+          // 20, not the boards' 28: the app's letters run a little wider than
+          // the boards', and the words break where the boards break them.
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           // The console's columns hold the whole message at full size; a
           // smaller window (a desktop, a test) cuts it at the area's edges
           // rather than shrinking the type.
@@ -244,13 +316,13 @@ class _TrackMessage extends StatelessWidget {
                 maxHeight: double.infinity,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
-                  spacing: 14,
+                  spacing: _gap,
                   children: [
-                    // A short area (a Wave view row) keeps the words and
-                    // leaves the mark out.
+                    // Words that fill the area leave the mark out.
                     if (NoticeGlyph.shows(notice) &&
-                        constraints.maxHeight >= _markRoom)
-                      NoticeGlyph(notice: notice, size: 40),
+                        _markSize + _gap + _wordsHeight(context, constraints) <=
+                            constraints.maxHeight)
+                      NoticeGlyph(notice: notice, size: _markSize),
                     if (overline != null)
                       AppText(
                         overline.toUpperCase(),
@@ -258,38 +330,24 @@ class _TrackMessage extends StatelessWidget {
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: mark,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.6,
-                        ),
+                        style: _overline.copyWith(color: mark),
                       ),
                     AppText(
                       notice.title(l10n),
                       key: Key('track_notice_title_$channel'),
                       textAlign: TextAlign.center,
-                      maxLines: 3,
+                      maxLines: _titleLines,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: context.stagePalette.ink,
-                        fontSize: 30,
-                        fontWeight: FontWeight.w600,
-                        height: 1.2,
-                      ),
+                      style: _title(context),
                     ),
                     if (body != null)
                       AppText(
                         body,
                         key: Key('track_notice_body_$channel'),
                         textAlign: TextAlign.center,
-                        maxLines: 2,
+                        maxLines: _bodyLines,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.stagePalette.muted,
-                          fontSize: 22,
-                          height: 1.35,
-                        ),
+                        style: _body(context),
                       ),
                   ],
                 ),
@@ -301,8 +359,52 @@ class _TrackMessage extends StatelessWidget {
     );
   }
 
-  /// The least height that holds the mark as well as the words.
-  static const double _markRoom = 240;
+  static const double _markSize = 40;
+  static const double _gap = 14;
+  static const int _titleLines = 3;
+  static const int _bodyLines = 2;
+
+  static const TextStyle _overline = TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 1.6,
+  );
+  static TextStyle _title(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
+    fontSize: 30,
+    fontWeight: FontWeight.w600,
+    height: 1.2,
+  );
+  static TextStyle _body(BuildContext context) =>
+      TextStyle(color: context.stagePalette.muted, fontSize: 22, height: 1.35);
+
+  /// How tall the words lay out at [constraints]' width.
+  double _wordsHeight(BuildContext context, BoxConstraints constraints) {
+    final l10n = context.l10n;
+    final ambient = DefaultTextStyle.of(context).style;
+    double heightOf(String text, TextStyle style, int lines) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: ambient.merge(style)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        textHeightBehavior: kAppTextHeightBehavior,
+        maxLines: lines,
+        ellipsis: '…',
+      )..layout(maxWidth: constraints.maxWidth);
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }
+
+    final overline = notice.overline?.call(l10n);
+    final body = notice.body?.call(l10n);
+    return [
+      if (overline != null)
+        heightOf(overline.toUpperCase(), _overline, 1) + _gap,
+      heightOf(notice.title(l10n), _title(context), _titleLines),
+      if (body != null) heightOf(body, _body(context), _bodyLines) + _gap,
+    ].fold(0, (sum, height) => sum + height);
+  }
 }
 
 /// A brief confirmation's values on this track, at the top of its meter:

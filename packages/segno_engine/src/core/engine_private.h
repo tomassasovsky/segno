@@ -1975,9 +1975,6 @@ typedef struct le_track {
   /* Control: Undo/Redo taps on LENGTH entries that did nothing (published as
    * le_track_snapshot.length_history_refusals; never reset). */
   _Atomic uint32_t a_length_history_refusals;
-  /* Audio: free first takes whose close snapped to their own beat (SEG-226;
-   * published as le_track_snapshot.take_snaps; never reset). */
-  _Atomic uint32_t a_take_snaps;
   _Atomic int32_t a_state_acks; /* audio: state-flip commands applied */
   uint32_t dub_generation; /* bumped on clear; audio mirrors it in handle_clear
                             * and tags retire events, so a stale event from
@@ -4080,10 +4077,18 @@ struct le_engine {
    * slot stand (le_take_snap_collect); snap_rec_seen is its last seq. */
   int32_t snap_rec_ch, snap_rec_press, snap_rec_len, snap_rec_n, snap_rec_slot;
   uint32_t snap_rec_heard, snap_rec_rev;
+  int32_t snap_rec_own; /* snapped to its own beat, not the set tempo's */
   _Atomic uint32_t a_snap_rec_seq;
   /* Ahead of a_snap_rec_seq while the callback writes any of the above. */
   _Atomic uint32_t a_snap_rec_begin;
   uint32_t snap_rec_seen;
+  /* Control: per track, the snapped closes whose Undo is settled, and those
+   * of them whose first Undo returns the take as pressed (published as
+   * le_track_snapshot.take_snaps and take_snap_undos; never reset), then the
+   * same two as the host last read them. A count it has not read is taken back
+   * when the loop it is about, or its Undo entry, goes first. */
+  uint32_t take_snaps[LE_MAX_TRACKS], take_snap_undos[LE_MAX_TRACKS];
+  uint32_t take_snaps_read[LE_MAX_TRACKS], take_snap_undos_read[LE_MAX_TRACKS];
 
   /* Loop-viz bucketing (audio-thread-local): peaks accumulate within the
    * current loop bucket and publish when the playhead crosses into the next. */

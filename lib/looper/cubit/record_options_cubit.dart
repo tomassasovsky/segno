@@ -37,6 +37,8 @@ class RecordOptionsCubit({required RecordSettings settings})
 
   Future<void> setRecDub({required bool value}) =>
       _settings.setRecDub(value: value);
+  Future<void> setAutoLoopDetection({required bool value}) =>
+      _settings.setAutoLoopDetection(value: value);
 
   /// Marks [channel] as a Band rhythm track, or as a section.
   Future<void> setRhythmTrack(int channel, {required bool rhythm}) =>

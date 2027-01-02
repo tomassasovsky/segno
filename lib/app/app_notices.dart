@@ -96,6 +96,7 @@ abstract final class AppNoticeId {
   static const footFxFailure = 'footFxFailure';
   static const footLengthRefused = 'footLengthRefused';
   static const lengthHistoryRefused = 'lengthHistoryRefused';
+  static const autoLoopDetected = 'autoLoopDetected';
   static const mixSettings = 'mixSettings';
   static const retry = 'retry';
   static const clickSettings = 'clickSettings';
@@ -157,6 +158,17 @@ NoticeAction retryNoticeAction(
       if (recovered && !notices.isClosed) notices.clear(id);
     }),
   ),
+);
+
+/// Auto loop detection trimmed a track's first loop (SEG-226, the
+/// NoticeDetect boards). It offers Undo only when that returns the take as
+/// pressed.
+Notice autoLoopDetectedNotice({required bool undoKeepsPress}) => Notice(
+  id: AppNoticeId.autoLoopDetected,
+  icon: undoKeepsPress ? NoticeIcon.undo : null,
+  overline: (l10n) => l10n.autoLoopDetectedOverline,
+  title: (l10n) => l10n.autoLoopDetectedTitle,
+  body: undoKeepsPress ? (l10n) => l10n.autoLoopDetectedBody : null,
 );
 
 /// The Pi measures too little voltage from its supply (SEG-102): what to do,

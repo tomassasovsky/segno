@@ -173,6 +173,10 @@ const double kMaxClickGain = 2;
 /// all was refused on.
 typedef _ClearMark = ({int seq, Set<int> empty, Set<int> refused});
 
+/// A free first take that closed on its own beat (SEG-226): the track, and
+/// whether the first Undo returns the take as it was pressed.
+typedef TakeSnap = ({int channel, bool undoKeepsPress});
+
 /// Owns the [AudioEngine] and is the single source of looper truth.
 ///
 /// Polls the engine snapshot on a ticker, projects it into a [LooperState], and
@@ -718,8 +722,8 @@ class LooperRepository {
   int? _tapTempoRefusalCount;
   final _outputFaults = StreamController<List<int>>.broadcast();
   final _outputFaultCounts = <int, int>{};
-  final _takeSnaps = StreamController<int>.broadcast();
-  final _takeSnapCounts = <int, int>{};
+  final _takeSnaps = StreamController<TakeSnap>.broadcast();
+  final _takeSnapCounts = <int, ({int snaps, int undos})>{};
 
   /// The desired global master output gain (`0..1`), re-applied to the engine
   /// on every successful (re)start so it survives device changes and
@@ -1739,13 +1743,27 @@ class LooperRepository {
   /// Reports each track whose engine count of free first takes that closed
   /// on their own beat rose since the last snapshot (SEG-226). The first
   /// read is the baseline, and a lower count (a new engine) only resets it.
+  ///
+  /// Any other snapshot may have settled the count since the last poll, so
+  /// this one says what is still true: nothing about a track cleared since,
+  /// and no Undo that another track's take has dropped.
   void _noticeTakeSnaps(EngineSnapshot snapshot) {
     for (var ch = 0; ch < snapshot.tracks.length; ch++) {
-      final count = snapshot.tracks[ch].takeSnaps;
+      final track = snapshot.tracks[ch];
       final seen = _takeSnapCounts[ch];
-      _takeSnapCounts[ch] = count;
-      if (seen != null && count > seen && !_takeSnaps.isClosed) {
-        _takeSnaps.add(ch);
+      _takeSnapCounts[ch] = (
+        snaps: track.takeSnaps,
+        undos: track.takeSnapUndos,
+      );
+      if (seen != null &&
+          track.takeSnaps > seen.snaps &&
+          track.lengthFrames > 0 &&
+          !_takeSnaps.isClosed) {
+        _takeSnaps.add((
+          channel: ch,
+          undoKeepsPress:
+              track.takeSnapUndos > seen.undos && track.undoDepth > 0,
+        ));
       }
     }
   }
@@ -12656,8 +12674,8 @@ class LooperRepository {
   Stream<EngineResult> get tapTempoRefusals => _tapTempoRefusals.stream;
 
   /// A free first take that closed on its own beat rather than where it was
-  /// pressed (the channel, SEG-226), once per take.
-  Stream<int> get takeSnaps => _takeSnaps.stream;
+  /// pressed (SEG-226), once per take.
+  Stream<TakeSnap> get takeSnaps => _takeSnaps.stream;
 
   /// Whether a Record press on [channel] still waits to be made: behind a
   /// command that empties the track, or for the one retry of a press the

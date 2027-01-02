@@ -268,6 +268,9 @@ void main() {
           when(() => repository.setRecDub(enabled: any(named: 'enabled')))
               .thenReturn(EngineResult.ok),
       () =>
+          when(() => repository.setTakeSnap(enabled: any(named: 'enabled')))
+              .thenReturn(EngineResult.ok),
+      () =>
           when(() => repository.setRhythmTracks(any()))
               .thenReturn(EngineResult.ok),
       () =>
@@ -856,6 +859,55 @@ void main() {
         screen,
         matchesGoldenFile('goldens/loop_settings_more$suffix.png'),
       );
+    }, skip: !rendersScreenshots);
+
+    // The SetupLoopDetect boards: on, off, and locked, a scroll down.
+    testWidgets('Auto loop detection $locale', (tester) async {
+      Future<void> shoot(String name) async {
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_detect$name$suffix.png'),
+        );
+      }
+
+      Future<void> scroll() => tester.drag(
+        find.byKey(const Key('loop_length_auto')),
+        const Offset(0, -2000),
+      );
+      await pump(tester, page: LoopSettingsTab.recording, locale: locale);
+      await scroll();
+      await shoot('');
+      await tester.tap(find.byKey(const Key('loop_detection_off')));
+      await shoot('_off');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(
+        tester,
+        page: LoopSettingsTab.recording,
+        locale: locale,
+        state: const LooperState(
+          tracks: [Track(state: TrackState.recording, lengthFrames: 10)],
+          transport: TransportState(deviceRunning: true, tempoBpm: 84),
+        ),
+      );
+      await scroll();
+      await shoot('_locked');
+      // The console's eight tracks, whose buttons are the narrowest.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(
+        tester,
+        page: LoopSettingsTab.recording,
+        locale: locale,
+        state: LooperState(
+          tracks: [
+            ..._rig.tracks,
+            for (var i = 4; i < 8; i++) Track(channel: i),
+          ],
+          transport: _rig.transport,
+        ),
+      );
+      await scroll();
+      await shoot('_eight');
     }, skip: !rendersScreenshots);
 
     for (final (size, large) in const [('', false), ('_large', true)]) {

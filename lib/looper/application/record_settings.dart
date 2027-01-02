@@ -50,6 +50,10 @@ class RecordSettings implements RecordLengthControl {
   Future<void>? _closeFuture;
   int _userEditRevision = 0;
 
+  /// Whether the player has set Auto loop detection since the start, so a
+  /// load still under way does not put the stored value over it.
+  bool _detectionChosen = false;
+
   /// Current accepted record settings and edit eligibility.
   RecordOptions get state => _state;
 
@@ -92,10 +96,10 @@ class RecordSettings implements RecordLengthControl {
     _sync();
   }
 
-  /// Restores the stored length, the rec/dub option and Band's rhythm
-  /// tracks.
+  /// Restores the stored length, the rec/dub option, Auto loop detection and
+  /// Band's rhythm tracks.
   Future<void> load() => _loadFuture ??= Future.wait([
-    _otherLoad ??= _restoreOther(),
+    _otherLoad ??= Future.wait([_restoreOther(), _restoreDetection()]),
     owner.load(),
   ]).then((_) {});
 
@@ -116,6 +120,16 @@ class RecordSettings implements RecordLengthControl {
       for (var channel = 0; channel < 8; channel++)
         if (rhythm & 1 << channel != 0) channel,
     });
+  }
+
+  /// The device's setting: a session loaded meanwhile does not hold it back,
+  /// only the player's own choice does.
+  Future<void> _restoreDetection() async {
+    final value = await _settings.loadAutoLoopDetection();
+    if (_states.isClosed || _detectionChosen) return;
+    if (_repository.setTakeSnap(enabled: value).isOk) {
+      _emit(state.copyWith(autoLoopDetection: value));
+    }
   }
 
   @override
@@ -257,6 +271,15 @@ class RecordSettings implements RecordLengthControl {
     _emit(state.copyWith(recDub: value));
 
     await _settings.saveRecDub(value: value);
+  }
+
+  /// Sets and persists Auto loop detection, applying it now.
+  Future<void> setAutoLoopDetection({required bool value}) async {
+    if (!_repository.setTakeSnap(enabled: value).isOk) return;
+    _detectionChosen = true;
+    _emit(state.copyWith(autoLoopDetection: value));
+
+    await _settings.saveAutoLoopDetection(value: value);
   }
 
   /// Marks [channel] as one of Band's rhythm tracks (SEG-203), or as a

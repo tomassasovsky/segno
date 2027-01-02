@@ -1868,23 +1868,18 @@ static void finalize_master(le_engine* e, le_track* t, int32_t end_state,
   le_take_fade_start(e, t, len);
   /* A close that snapped to the beat (SEG-226, SEG-321) plays on from the
    * frames a late press recorded past the line, however the close came
-   * (deferred for the seam, or cut short by a hand-off or a freeze): always
-   * less than the loop, which holds at least one beat and the press at most
-   * half of one. One that had to close before its line (le_take_close_early)
-   * plays on from where the take had got to. */
+   * (deferred for the seam, or cut short by a hand-off or a freeze). A press
+   * long after the last note can be whole loops past it. One that had to
+   * close before its line (le_take_close_early) plays on from where the take
+   * had got to. */
   int32_t phase = 0;
   if (len == t->snap_cut) {
     phase = t->snap_at > 0         ? t->snap_at
             : t->snap_press > len ? t->snap_press - len
                                    : 0;
   }
-  if (phase >= len) phase = 0;
+  phase %= len;
   if (t->snap_press > 0 && len == t->snap_cut && len != t->snap_press) {
-    /* The count is of beats heard in the take: with a tempo set, closing on
-     * the beat is how every loop closes, and nothing reports it. */
-    if (load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE) {
-      atomic_fetch_add_explicit(&t->a_take_snaps, 1u, memory_order_relaxed);
-    }
     le_take_snap_rec_begin(e);
     /* What its Undo needs, published at the next block start (once the
      * heard post-pass has folded and saved this block's images). */
@@ -1895,6 +1890,7 @@ static void finalize_master(le_engine* e, le_track* t, int32_t end_state,
     e->snap_rec_n =
         e->snap_save_ch == ch && e->snap_save_len == len ? e->snap_save_n : 0;
     e->snap_rec_slot = load_i32(&t->lanes[0].a_live);
+    e->snap_rec_own = load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE;
     e->snap_rec_ready = 1;
   } else {
     e->snap_save_ch = -1;
@@ -2799,6 +2795,10 @@ static void request_master_finalize(le_engine* e, le_track* t,
   }
 }
 
+/* SEG-226: a press nearer than this to where the pattern ends is as good as
+ * the pattern's own timing, which a player's hands move by about as much. */
+#define LE_TAKE_LINE_SLACK_S 0.035
+
 /* SEG-321: the beat line nearest to [t]'s record head at the set tempo,
  * counted from the take's start (the later one from half way, never the
  * start itself), or 0 when nothing sets one: no tempo, loops not on the
@@ -2826,10 +2826,11 @@ static int32_t le_take_tempo_line(const le_engine* e, le_track* t) {
 
 /* The length a first take's close at [t]'s record head snaps to, or 0 when it
  * stands as pressed. With a tempo set, the nearest beat (SEG-321). With none
- * (SEG-226), the take is one the beat analysis is
- * hearing, the worker has a clear grid for it, and the press lands within a
- * third of a beat and 300 ms of a whole beat count of at least two, which
- * has room for the seam after it. */
+ * (SEG-226), a take whose pattern repeats without a beat that fits it, or was
+ * closed far from the pattern's end, closes where the pattern ends nearest
+ * the press. Otherwise a take the worker has a clear grid for closes on the
+ * nearest whole beat count of at least two. However far the press is off,
+ * the take has the memory to reach the line and the seam after it. */
 static int32_t le_take_snap_len(le_engine* e, le_track* t, int32_t ch) {
   if (load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE) {
     const int32_t line = le_take_tempo_line(e, t);
@@ -2839,18 +2840,23 @@ static int32_t le_take_snap_len(le_engine* e, le_track* t, int32_t ch) {
       !le_analysis_wanted(e, ch)) {
     return 0;
   }
+  const int32_t press = t->record_pos;
+  const int32_t rate = e->sample_rate > 0 ? e->sample_rate : 48000;
+  int32_t end = 0;
+  if (le_analysis_line(e->analysis, &end)) {
+    if (fabs((double)end - press) < LE_TAKE_LINE_SLACK_S * rate ||
+        end + seam_xfade_frames(e) > le_take_reach(e, t)) {
+      return 0;
+    }
+    return end;
+  }
   float period = 0.0f;
   if (!le_analysis_grid(e->analysis, &period) || !(period > 0.0f)) return 0;
-  const int32_t press = t->record_pos;
   const int64_t beats = llround((double)press / period);
   if (beats < 2) return 0;
   const int64_t line = llround((double)beats * period);
-  const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
-  double window = period / 3.0;
-  if (window > 0.3 * sr) window = 0.3 * sr;
-  const int64_t off = line - press;
-  if (off == 0 || (double)(off < 0 ? -off : off) > window) return 0;
-  if (line + seam_xfade_frames(e) > e->max_loop_frames) return 0;
+  if (line == press) return 0;
+  if (line + seam_xfade_frames(e) > le_take_reach(e, t)) return 0;
   return (int32_t)line;
 }
 
@@ -2878,10 +2884,12 @@ static int le_take_snap_press(le_engine* e, le_track* t, int32_t ch,
 
 /* Readies a first take to finalize on this frame, with no more of it to come:
  * another track takes the input over, or the take is frozen or cancelled. A
- * close in its seam keeps the length it was given. Any other lands on the
- * beat as a press does (SEG-321). A line still ahead is reached with silence,
- * and the loop plays on from where the take ended. Bounded: at most half a
- * beat is written. */
+ * close in its seam keeps the length it was given. With a tempo set, any other
+ * lands on the beat as a press does (SEG-321): a line still ahead is reached
+ * with silence, and the loop plays on from where the take ended. Bounded: at
+ * most half a beat is written. With none, a take that was recording on to its
+ * own line (SEG-226), which can be seconds ahead, closes as it was pressed and
+ * plays on from what it recorded since. */
 static void le_take_close_early(le_engine* e, le_track* t) {
   if (t->xfade_capture > 0) {
     t->record_pos = t->xfade_len;
@@ -2890,6 +2898,13 @@ static void le_take_close_early(le_engine* e, le_track* t) {
   }
   const int32_t line = le_take_tempo_line(e, t);
   const int32_t at = t->record_pos;
+  if (line <= 0 && t->snap_end > 0) {
+    t->snap_end = 0;
+    t->snap_cut = t->snap_press; /* no trim: finalize_master files no Undo */
+    t->snap_at = at - t->snap_press;
+    t->record_pos = t->snap_press;
+    return;
+  }
   if (line <= 0 || line == at) return;
   if (t->snap_press <= 0) t->snap_press = at;
   t->snap_cut = line;

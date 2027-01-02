@@ -117,7 +117,7 @@ static void bcl_sounds_as_on_the_beat(int32_t mode) {
       bcl_rig r = bcl_take(mode, press, total - press, got);
       CHECK(bcl_len(&r, 0) == line);
       CHECK(ckl_state(r.e, 0) == LE_TRACK_PLAYING);
-      CHECK(r.e->tracks[0].a_take_snaps == 0u); /* no notice */
+      CHECK(r.e->take_snaps[0] == 0u); /* no notice */
       /* From the close on, with 20 ms for the gate it opens. */
       const int64_t from = (press > line ? press : line) + 3 * BCL_SEAM;
       int64_t bad = 0, first = -1;
