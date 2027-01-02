@@ -595,6 +595,7 @@ LibraryFailure? libraryFailureOf(SessionState state) {
     SessionError.nameCollision => LibraryFailure.nameTaken,
     SessionError.folderNameCollision => LibraryFailure.folderNameTaken,
     SessionError.corruptLayers ||
+    SessionError.notEnoughMemory ||
     SessionError.unknown => LibraryFailure.actionFailed,
     // No failure is classified: nothing to say.
     null => null,

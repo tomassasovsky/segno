@@ -37,6 +37,9 @@ class const SoundsState({
   /// The pedals and the sounds to choose from. Null until the console says
   /// them.
   final ShelfInfo? shelf,
+
+  /// Which tracks play alone. Null until the console says it.
+  final ListenInfo? listen,
 }) extends Equatable {
   /// The chosen input, or null when a track is chosen.
   InputInfo? get input => switch (spot) {
@@ -49,6 +52,17 @@ class const SoundsState({
     BoardPlace(stage: BoardStage.track, :final index) => tracks[index],
     _ => null,
   };
+
+  /// Whether the chosen track plays alone. Null for an input, and for a console
+  /// that did not say.
+  bool? get isSolo => switch (spot) {
+    BoardPlace(stage: BoardStage.track, :final index) =>
+      listen?.tracks.elementAtOrNull(index)?.solo,
+    _ => null,
+  };
+
+  /// Whether the track at [channel] is silent because others play alone.
+  bool isSilenced(int channel) => listen?.silences(channel) ?? false;
 
   /// How the chosen one is called, or null when nothing is chosen.
   String? get name => input?.name ?? track?.name;
@@ -113,5 +127,6 @@ class const SoundsState({
     loop,
     picture,
     shelf,
+    listen,
   ];
 }

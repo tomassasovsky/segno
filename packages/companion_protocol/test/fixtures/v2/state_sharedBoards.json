@@ -1,0 +1,14 @@
+{
+  "key": "sharedBoards",
+  "value": {
+    "looks": {
+      "allTracks": [
+        {
+          "look": "Comp",
+          "on": true
+        }
+      ],
+      "output:1": []
+    }
+  }
+}

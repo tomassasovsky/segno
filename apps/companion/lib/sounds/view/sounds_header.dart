@@ -8,6 +8,9 @@ import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Whether the mute is on, whether it can be changed, and whose it is.
+typedef _Mute = ({bool isOn, bool isFree, bool isOfInput});
+
 /// Whose board shows and what sound it has, with what silences the input or
 /// its pedals.
 class const SoundsHeader({super.key}) extends StatelessWidget {
@@ -18,12 +21,24 @@ class const SoundsHeader({super.key}) extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final cubit = context.read<SoundsCubit>();
-    final (name, isInput, isMuted, hasPedals, areOff) = context
-        .select<SoundsCubit, (String, bool, bool, bool, bool)>(
+    final (name, mute, isSolo, hasPedals, areOff) = context
+        .select<SoundsCubit, (String, _Mute?, bool?, bool, bool)>(
           (cubit) => (
             cubit.state.name ?? '',
-            cubit.state.input != null,
-            cubit.state.input?.muted ?? false,
+            switch (cubit.state) {
+              SoundsState(:final input?) => (
+                isOn: input.muted,
+                isFree: true,
+                isOfInput: true,
+              ),
+              SoundsState(:final track?) => (
+                isOn: track.isMutedByPlayer,
+                isFree: track.canMute,
+                isOfInput: false,
+              ),
+              _ => null,
+            },
+            cubit.state.isSolo,
             cubit.state.knobs?.pedals.isNotEmpty ?? false,
             cubit.state.areEffectsOff,
           ),
@@ -69,11 +84,19 @@ class const SoundsHeader({super.key}) extends StatelessWidget {
           spacing: 4,
           runSpacing: 4,
           children: [
-            if (isInput)
+            // A phone has no room for what a track has more than an input.
+            if (isWide && isSolo != null)
               CompanionButton(
-                label: isMuted ? l10n.trackMuted : l10n.soundsMute,
-                on: isMuted,
-                onPressed: cubit.switchMute,
+                label: l10n.soundsSolo,
+                on: isSolo,
+                onPressed: cubit.switchSolo,
+              ),
+            if (mute case (:final isOn, :final isFree, :final isOfInput)?
+                when isWide || isOfInput)
+              CompanionButton(
+                label: isOn ? l10n.trackMuted : l10n.soundsMute,
+                on: isOn,
+                onPressed: isFree ? cubit.switchMute : null,
               ),
             if (hasPedals)
               CompanionButton(

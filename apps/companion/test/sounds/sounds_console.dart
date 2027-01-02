@@ -191,6 +191,8 @@ class SoundsConsole extends ScriptedConsole {
     List<int> inputs = const [],
     double gain = 1,
     TrackState state = TrackState.playing,
+    bool muted = false,
+    bool parked = false,
   }) => say(
     StateKeys.track(channel),
     TrackInfo(
@@ -198,8 +200,8 @@ class SoundsConsole extends ScriptedConsole {
       state: state,
       gain: gain,
       pan: 0,
-      muted: false,
-      parked: false,
+      muted: muted,
+      parked: parked,
       inputs: inputs,
       locked: false,
       looks: const [],

@@ -23,9 +23,12 @@ class const MixTrack({
   /// From -1, left, to 1, right.
   required final double pan,
 
-  /// Whether nothing of it is heard: the player muted it, or everything was
-  /// stopped.
+  /// Whether nothing of it is heard: the player muted it, others play alone or
+  /// everything was stopped.
   required final bool isSilent,
+
+  /// Whether that is because others play alone.
+  final bool isSilenced = false,
 
   /// The names of the inputs it records.
   final List<String> inputs = const [],
@@ -42,6 +45,10 @@ class const MixTrack({
   /// Where the fader is, 0 to 1, as on the console.
   double get travel => mixerTravelFor(gain);
 
+  /// Whether it looks as if it were not there: muted, or silent because others
+  /// play alone.
+  bool get isOut => status == MixTrackStatus.muted || isSilenced;
+
   /// Whether the player can mute it, or bring it in. A mute would end what it
   /// records.
   bool get canToggle => switch (status) {
@@ -56,6 +63,7 @@ class const MixTrack({
     gain,
     pan,
     isSilent,
+    isSilenced,
     inputs,
     looks,
     loop,

@@ -1,4 +1,3 @@
-import 'package:companion/common/cubit_dialog.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/cubit/outputs_cubit.dart';
 import 'package:companion/outputs/dialogs/where_it_plays_dialog.dart';
@@ -24,14 +23,7 @@ class const PlaysInButton({required final PlaySource source, super.key})
     final shown = context.select<OutputsCubit, (String, String)?>((cubit) {
       final found = cubit.state.find(source);
       if (found == null) return null;
-      final names = [
-        for (final output in cubit.state.outputs)
-          if (found.plays.contains(output.id)) output.name,
-      ];
-      return (
-        found.nameIn(l10n),
-        names.isEmpty ? l10n.outputsNowhere : names.join(' + '),
-      );
+      return (found.nameIn(l10n), cubit.state.outputsText(l10n, found));
     });
     // The console did not say yet where it plays.
     if (shown == null) return const SizedBox.shrink();
@@ -44,12 +36,7 @@ class const PlaysInButton({required final PlaySource source, super.key})
           border: Border.all(color: const Color(0x14FFFFFF)),
         ),
         child: CompanionTap(
-          onTap: () => showCubitDialog<OutputsCubit, OutputsState>(
-            context,
-            WhereItPlaysDialog(source: source),
-            staysWhile: (state) =>
-                state.hasOutputs && state.find(source) != null,
-          ),
+          onTap: () => WhereItPlaysDialog.show(context, source),
           label: l10n.outputsWhereNow(name, outputs),
           radius: context.spacing.pill,
           ground: colors.card,

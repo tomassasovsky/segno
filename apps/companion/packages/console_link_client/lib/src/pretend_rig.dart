@@ -125,6 +125,12 @@ class PretendTrackValues {
 
   /// The outputs it plays in.
   List<int> outputs = [0];
+
+  /// `TrackListen.solo`.
+  bool solo = false;
+
+  /// `TrackListen.through`.
+  MonitorThrough through = .off;
 }
 
 /// An input of a [PretendRig].
@@ -147,8 +153,11 @@ class PretendInputValues {
   /// `InputInfo.muted`.
   bool muted = false;
 
-  /// The outputs it is heard in.
+  /// The outputs it is heard in, unless it is never heard.
   List<int> outputs;
+
+  /// `InputInfo.heard`.
+  InputHeard heard = .on;
 }
 
 /// What one session of the pretend console holds. It keeps the player's

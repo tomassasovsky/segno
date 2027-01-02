@@ -124,6 +124,15 @@ class PretendConsole {
         input,
         (values) => values.muted = muted,
       ),
+      SetInputHeard() => _hear(command),
+      SetMonitorThrough(:final channel, :final mode) => _onTrack(
+        channel,
+        (track) => track.through = mode,
+      ),
+      SetTrackSolo(:final channel, :final solo) => _onTrack(
+        channel,
+        (track) => track.solo = solo,
+      ),
       SetInputRecords(:final input) when _inputOf(input) == null => _notFound,
       SetInputRecords(:final input, :final channel, :final on) => _onTrack(
         channel,
@@ -280,10 +289,31 @@ class PretendConsole {
       for (var each = 0; each <= 1; each++)
         if (each == output ? on : before.contains(each)) each,
     ];
+    final input = place.kind == PlaySourceKind.input
+        ? _inputOf(place.index!)
+        : null;
+    final heard = input?.heard;
     _setOutputs(place, after);
+    // An input that is off is heard from then on.
+    if (heard == InputHeard.off) input!.heard = .on;
     return _keep(() {
       if (!identical(_plays[source], after)) return false;
       _setOutputs(place, before);
+      if (heard != null) input!.heard = heard;
+      return true;
+    });
+  }
+
+  CommandAnswer _hear(SetInputHeard command) {
+    final SetInputHeard(input: id, :heard) = command;
+    final input = _inputOf(id);
+    if (input == null) return _notFound;
+    final before = input.heard;
+    if (before == heard) return _ok;
+    input.heard = heard;
+    return _keep(() {
+      if (input.heard != heard) return false;
+      input.heard = before;
       return true;
     });
   }
@@ -291,14 +321,17 @@ class PretendConsole {
   /// Where each source plays, by its `PlaySource.text`.
   Map<String, List<int>> get _plays => {
     for (final MapEntry(key: id, value: input) in _rig.inputs.entries)
-      PlaySource.input(id).text: input.outputs,
+      PlaySource.input(id).text: _outputsOf(input),
     for (final kit in _kits)
-      PlaySource.input(kit.input).text: kit.values.outputs,
+      PlaySource.input(kit.input).text: _outputsOf(kit.values),
     for (final (channel, track) in _rig.tracks.indexed)
       PlaySource.track(channel).text: track.outputs,
     const PlaySource.backing().text: _backingOutputs,
     const PlaySource.click().text: _clickOutputs,
   };
+
+  static List<int> _outputsOf(PretendInputValues input) =>
+      input.heard == InputHeard.off ? const [] : input.outputs;
 
   void _setOutputs(PlaySource source, List<int> outputs) => switch (source) {
     PlaySource(kind: .input, :final index!) =>
@@ -426,6 +459,10 @@ class PretendConsole {
         spot,
       ],
     BoardPlace(stage: .input, :final index) when _inputOf(index) != null => [
+      spot,
+    ],
+    BoardPlace(stage: .allTracks) => [spot],
+    BoardPlace(stage: .output, :final index) when index < _outputs.length => [
       spot,
     ],
     _ => const [],
@@ -598,6 +635,17 @@ class PretendConsole {
       StateKeys.click: _click,
       StateKeys.routing: _routing(_plays, language),
       for (final (id, output) in _outputs.indexed) StateKeys.output(id): output,
+      StateKeys.listen: ListenInfo([
+        for (final track in _rig.tracks)
+          TrackListen(solo: track.solo, through: track.through),
+      ]),
+      StateKeys.sharedBoards: SharedBoardsInfo({
+        for (final spot in [
+          const BoardPlace.allTracks().text,
+          for (final (id, _) in _outputs.indexed) BoardPlace.output(id).text,
+        ])
+          spot: _looksOf(spot),
+      }),
       StateKeys.backing: _backing,
       StateKeys.clickPan: ClickPanInfo(pan: _clickPan),
       for (final (channel, track) in _rig.tracks.indexed)
@@ -675,16 +723,18 @@ class PretendConsole {
     gain: input.gain,
     pan: input.pan,
     muted: input.muted,
-    heard: .on,
+    heard: input.heard,
     looks: _looksOf(BoardPlace.input(id).text),
   );
 
   BoardInfo _board(String spot, String language) {
     final chains = _chainsOf(spot);
     final place = BoardPlace.tryParse(spot)!;
-    final inputs = place.stage == .track
-        ? _rig.tracks[place.index].inputs
-        : [place.index];
+    final inputs = switch (place.stage) {
+      .track => _rig.tracks[place.index].inputs,
+      .input => [place.index],
+      .loop || .allTracks || .output => const <int>[],
+    };
     BoardRun run(int? input, List<String> chains) => BoardRun(
       input: input,
       chains: chains,
@@ -781,6 +831,7 @@ class PretendConsole {
         _playing ? _rig.levelOf(channel, positionAt(now)) : 0;
     int level(double value, double gain, {required bool muted}) =>
         muted ? 0 : math.min(255, (255 * value * gain).round());
+    final isAnySolo = _rig.tracks.any((track) => track.solo);
 
     return LiveLevels(
       tracks: [
@@ -788,7 +839,7 @@ class PretendConsole {
           level(
             track.recorded ? loop(channel) : 0,
             track.gain,
-            muted: track.muted,
+            muted: track.muted || (isAnySolo && !track.solo),
           ),
       ],
       inputs: {

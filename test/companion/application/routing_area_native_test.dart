@@ -9,29 +9,7 @@ import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 
 import '../helpers/companion_rig.dart';
-
-/// A disk that fills up, and that takes a number once [ready].
-class _Disk extends FakeKeyValueStore {
-  bool full = false;
-  Future<void> ready = Future.value();
-
-  void _write() {
-    if (full) throw StateError('no space');
-  }
-
-  @override
-  Future<void> setString(String key, String value) async {
-    _write();
-    await super.setString(key, value);
-  }
-
-  @override
-  Future<void> setInt(String key, int value) async {
-    _write();
-    await ready;
-    await super.setInt(key, value);
-  }
-}
+import '../helpers/full_disk.dart';
 
 extension on CompanionRig {
   RoutingInfo get routing => shown(StateKeys.routing);
@@ -153,7 +131,7 @@ void main() {
     }
 
     test('wait for a controller that came while they had no turn', () async {
-      final disk = _Disk();
+      final disk = FullDisk();
       final rig = await CompanionRig.boot(store: disk, outputs: 4);
       final saved = Completer<void>();
       disk.ready = saved.future;
@@ -315,7 +293,7 @@ void main() {
     });
 
     test('say when a route cannot be saved', () async {
-      final disk = _Disk();
+      final disk = FullDisk();
       final rig = await CompanionRig.boot(store: disk, outputs: 4);
       disk.full = true;
 

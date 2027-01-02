@@ -9,14 +9,17 @@ import 'package:companion/app/app_tab.dart';
 import 'package:companion/app/font_licenses.dart';
 import 'package:companion/app/router/routes.dart';
 import 'package:companion/connect/connect.dart';
+import 'package:companion/connect/view/code_camera.dart';
 import 'package:companion/mix/mix.dart';
 import 'package:companion/playing/playing.dart';
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../connect/test_camera.dart';
 import '../connect/test_console.dart';
 import '../helpers/helpers.dart';
 
@@ -159,7 +162,7 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
-  // The card.
+  // The page.
 
   shows(
     'list',
@@ -224,6 +227,43 @@ void main() {
     console: () => TestConsole()..discovery.there = _found,
     act: (tester, _) => _askCode(tester),
   );
+  shows(
+    'code-half',
+    console: () => TestConsole()..discovery.there = _found,
+    act: (tester, _) async {
+      await _askCode(tester);
+      await typeCode(tester, '580');
+    },
+  );
+  shows(
+    'scan',
+    sizes: _sizes,
+    console: TestConsole.new,
+    act: (tester, _) => _scan(tester, TestCamera()),
+  );
+  shows(
+    'scan-found',
+    console: () => TestConsole()..link.stall = Completer(),
+    act: (tester, _) async {
+      await _scan(tester, TestCamera());
+      tester.widget<CodeCamera>(find.byType(CodeCamera)).onCode(_link.text);
+    },
+  );
+  shows(
+    'scan-old',
+    console: () => TestConsole()
+      ..link.consoleId = _link.consoleId
+      ..link.pairRefusal = const WrongCode(),
+    act: (tester, _) async {
+      await _scan(tester, TestCamera());
+      tester.widget<CodeCamera>(find.byType(CodeCamera)).onCode(_link.text);
+    },
+  );
+  shows(
+    'scan-forbidden',
+    console: TestConsole.new,
+    act: (tester, _) => _scan(tester, TestCamera()..forbid()),
+  );
   for (final (name, refusal) in const [
     ('wrong', WrongCode()),
     ('closed', PairingClosed()),
@@ -236,7 +276,7 @@ void main() {
         ..link.pairRefusal = refusal,
       act: (tester, _) async {
         await _askCode(tester);
-        await tester.enterText(find.byType(EditableText), '482913');
+        await typeCode(tester, '482913');
       },
     );
   }
@@ -265,4 +305,17 @@ Future<void> _askCode(WidgetTester tester) async {
   await _open(tester);
   await tester.tap(find.text('segno-2'));
   await tester.settle();
+}
+
+final _link = PairingLink(
+  consoleId: 'a1' * 32,
+  code: '482913',
+  addresses: const [(host: '192.168.1.34', port: 7346)],
+);
+
+Future<void> _scan(WidgetTester tester, TestCamera camera) async {
+  camera.install();
+  addTearDown(camera.uninstall);
+  await _open(tester);
+  await camera.open(tester);
 }

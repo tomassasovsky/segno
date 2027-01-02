@@ -37,7 +37,7 @@ Map<String, dynamic> _body({
   List<Object?>? parts,
   Map<String, Object?> overrides = const {},
 }) => {
-  'version': 1,
+  'version': 2,
   'sequence': sequence,
   'take_id': _take,
   'boot_id': 'b5c4b7e5-6f0f-4f69-9d7f-6a9a3a8d2c11',
@@ -56,8 +56,27 @@ Map<String, dynamic> _body({
     },
   ],
   'events_bytes': 40,
-  'layers': ['layer-0-0-1.pcm'],
+  'log_overruns': 0,
+  'layers': [_layer('layer-1-4800-4.pcm')],
   'written_at_ms': 1791244800000,
+  ...overrides,
+};
+
+Map<String, dynamic> _layer(
+  String filename, {
+  int kind = 0,
+  int restoreId = 0,
+  Map<String, Object?> overrides = const {},
+}) => {
+  'channel': 1,
+  'slot': 4,
+  'generation': 2,
+  'frame': 4800,
+  'frame_count': 96000,
+  'lane_count': 1,
+  'kind': kind,
+  'restore_id': restoreId,
+  'filename': filename,
   ...overrides,
 };
 
@@ -217,8 +236,51 @@ void main() {
       expect(c.streams.single.parts.first.overs, 2);
       expect(c.streams.single.parts.last.isSealed, isFalse);
       expect(c.eventsBytes, 40);
-      expect(c.layers, ['layer-0-0-1.pcm']);
+      expect(c.logOverruns, 0);
+      expect(c.layers, [_layer('layer-1-4800-4.pcm')]);
       expect(c.writtenAt, DateTime.utc(2026, 10, 6));
+    });
+
+    test('reads a slot with no layer, and the log entries lost', () {
+      final c = TakeCheckpoint.fromSlot(
+        _slot(_body(overrides: {'layers': <Object>[], 'log_overruns': 7})),
+        digest: _digest,
+      );
+      expect(c.layers, isEmpty);
+      expect(c.logOverruns, 7);
+    });
+
+    test('keeps every field of layers of every kind, in order', () {
+      final layers = [
+        _layer('layer-1-4800-4.pcm'),
+        _layer('restore-1-3.pcm', kind: 1, restoreId: 3),
+        _layer(
+          'played-1-9600-5.pcm',
+          kind: 2,
+          overrides: {'heard_mask': 0x80000001},
+        ),
+        // No name the engine makes needs escaping; one that did is read.
+        _layer(r'a "b" \ c.pcm'),
+      ];
+      final c = TakeCheckpoint.fromSlot(
+        _slot(_body(overrides: {'layers': layers})),
+        digest: _digest,
+      );
+      expect(c.layers, layers);
+    });
+
+    test('refuses a slot cut anywhere, its layers included', () {
+      final whole = _slot(_body());
+      for (var length = 0; length < whole.length; length++) {
+        expect(
+          () => TakeCheckpoint.fromSlot(
+            Uint8List.sublistView(whole, 0, length),
+            digest: _digest,
+          ),
+          throwsFormatException,
+          reason: 'cut at $length',
+        );
+      }
     });
 
     test('takes the newer valid slot and falls back when one is torn', () {
@@ -288,7 +350,8 @@ void main() {
 
     test('refuses another version, encoding or shape', () {
       for (final bad in <Map<String, dynamic>>[
-        _body(overrides: {'version': 2}),
+        _body(overrides: {'version': 1}),
+        _body(overrides: {'version': 3}),
         _body(overrides: {'encoding': 'pcm24'}),
         _body(overrides: {'sequence': -1}),
         _body(overrides: {'take_id': 'XYZ'}),
@@ -300,6 +363,8 @@ void main() {
         _body(overrides: {'streams': 'none'}),
         _body(overrides: {'events_bytes': -1}),
         _body(overrides: {'layers': 'x'}),
+        _body(overrides: {'log_overruns': -1}),
+        _body(overrides: {'log_overruns': null}),
         _body(overrides: {'written_at_ms': 'now'}),
         _body(
           overrides: {
@@ -323,9 +388,17 @@ void main() {
         ),
         _body(
           overrides: {
-            'layers': [3],
+            'layers': ['layer-0-0-1.pcm'],
           },
         ),
+        for (final MapEntry(:key) in _layer('layer-0-0-1.pcm').entries)
+          _body(
+            overrides: {
+              'layers': [
+                _layer('layer-0-0-1.pcm', overrides: {key: null}),
+              ],
+            },
+          ),
       ]) {
         expect(
           () => TakeCheckpoint.fromSlot(_slot(bad), digest: _digest),
