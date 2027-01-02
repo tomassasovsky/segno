@@ -33,6 +33,8 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
   Widget build(BuildContext context) {
     final scale = context.scale;
     final colors = context.colors;
+    final padding = scale(expanded ? 6 : 16);
+    final style = context.type.button.copyWith(fontSize: scale(15));
     return DecoratedBox(
       decoration: BoxDecoration(
         color: onCard ? colors.well : colors.card,
@@ -46,6 +48,11 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
             for (final MapEntry(key: value, value: word) in segments.entries)
               Flexible(
                 fit: expanded ? FlexFit.tight : FlexFit.loose,
+                // Where they do not fit, all of them get narrower alike, and
+                // not only the longest.
+                flex: expanded
+                    ? 1
+                    : (_widthOf(context, word, style) + 2 * padding).ceil(),
                 child: CompanionTap(
                   onTap: () => onSelected(value),
                   selected: value == selected,
@@ -53,9 +60,7 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
                   ground: value == selected ? colors.ink : Colors.transparent,
                   minSize: Size.square(scale(44)),
                   child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: scale(expanded ? 6 : 16),
-                    ),
+                    padding: EdgeInsets.symmetric(horizontal: padding),
                     child: Center(
                       widthFactor: 1,
                       heightFactor: 1,
@@ -64,8 +69,7 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
                         child: Text(
                           word,
                           maxLines: 1,
-                          style: context.type.button.copyWith(
-                            fontSize: scale(15),
+                          style: style.copyWith(
                             color: value == selected
                                 ? colors.onInk
                                 : colors.sub,
@@ -80,5 +84,20 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  static double _widthOf(BuildContext context, String word, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: word,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
   }
 }
