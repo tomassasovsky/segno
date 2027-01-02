@@ -3,7 +3,7 @@ library;
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart' show EngineResult;
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/companion/application/loop_area.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 
@@ -236,6 +236,47 @@ void main() {
       expect(rig.recording.overdubs, isTrue);
     });
 
+    test('two quick second presses that cannot be saved leave what is '
+        'saved', () async {
+      final disk = FullDisk();
+      final rig = await CompanionRig.boot(store: disk);
+      disk.full = true;
+
+      final answers = await Future.wait([
+        rig.run(const SetSecondPress(overdubs: true)),
+        rig.run(const SetSecondPress(overdubs: false)),
+      ]);
+
+      expect(
+        answers,
+        everyElement(const CommandAnswer.failed(CommandReason.notSaved)),
+      );
+      expect(await rig.settings.loadRecDub(), isFalse);
+      expect(rig.recording.overdubs, isFalse);
+      expect(rig.looper.state.transport.recDub, isFalse);
+    });
+
+    test('a track that waits for a sound no longer does when the app turns '
+        'that off', () async {
+      final rig = await CompanionRig.boot();
+      await rig.run(const SetTakeStart(countIn: 0, onSound: true));
+      expect(rig.looper.record(), EngineResult.ok);
+      await rig.until(
+        () => rig.looper.state.tracks[0].pendingTrigger == ArmTrigger.sound,
+        what: 'track that waits for a sound',
+      );
+
+      expect(
+        await rig.run(const SetTakeStart(countIn: 0, onSound: false)),
+        _done,
+      );
+
+      await rig.until(
+        () => !rig.looper.state.tracks[0].pending,
+        what: 'end of the wait',
+      );
+    });
+
     test('a first loop is no longer than the memory of a loop', () async {
       // A minute, in this rig.
       final rig = await CompanionRig.boot();
@@ -271,6 +312,28 @@ void main() {
         expect(rig.recording, before);
       });
     }
+
+    test('changes nothing while a session loads', () async {
+      final rig = await CompanionRig.boot();
+      final before = rig.recording;
+      rig.runtime.fxPersistence.reserveSessionLoad();
+      addTearDown(rig.runtime.fxPersistence.cancelSessionLoad);
+
+      for (final command in const <Command>[
+        SetTrackTiming(channel: 1, timing: RecordTiming.bar),
+        SetTakeStart(countIn: 2, onSound: false),
+        SetSecondPress(overdubs: true),
+        SetLoopLength(bars: 4),
+        SetLayerFade(percent: 20),
+      ]) {
+        expect(
+          await rig.run(command),
+          _refused(CommandReason.sessionBusy),
+          reason: '$command',
+        );
+      }
+      expect(rig.recording, before);
+    });
 
     test('changes nothing while the console starts its audio', () async {
       final rig = await CompanionRig.boot();
