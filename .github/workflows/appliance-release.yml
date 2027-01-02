@@ -270,14 +270,14 @@ jobs:
       # hypervisor dropped into emergency mode — taking Portainer and the
       # runner VM with it. Recovery needed physical console access (#817).
       #
-      # Two guards, both cheap: prune what accumulates (old images, and the
-      # tree of a machine this workflow no longer builds), and refuse to start
-      # a build that cannot fit rather than discovering the limit by hitting
-      # it.
+      # Two guards, both cheap: prune what accumulates (old images, bitbake's
+      # parse caches and event logs, and the tree of a machine this workflow no
+      # longer builds), and refuse to start a build that cannot fit rather than
+      # discovering the limit by hitting it.
       # Self-hosted only. A GitHub-hosted runner is ephemeral and nowhere near
       # 80 GB free, so this would fail every push- and tag-triggered release
       # with advice ("free space on the runner") that is unactionable there.
-      - name: Prune old images + retired machines, pre-flight disk check
+      - name: Prune old images, caches + retired machines, pre-flight disk check
         if: inputs.runner == 'self-hosted'
         env:
           MACHINE: ${{ needs.determine-meta.outputs.machine }}
@@ -354,6 +354,37 @@ jobs:
               echo "pruning $(basename "$f") ($(du -h "$f" | cut -f1))"
               rm -f -- "$f" "$f.bmap"
             done < <(ls -t -- "${wics[@]}" | tail -n +3)
+          done
+
+          # bitbake names its parse cache after a hash of the whole
+          # configuration. The version stamp is part of that, so every build
+          # writes a new ~125 MB bb_cache.dat.<hash> and never removes an old
+          # one (SEG-388). Keep the two newest, and the one the bb_cache.dat
+          # symlink names: a build that reuses a cache does not rewrite it, so
+          # the one in use can be older than both. The same array guard as
+          # above, for the same reason.
+          for d in "$YOCTO_WORK_DIR"/*/tmp/cache/; do
+            current=$(basename -- "$(readlink -- "${d}bb_cache.dat" || echo none)")
+            caches=()
+            for c in "$d"bb_cache.dat.*; do
+              [ ! -h "$c" ] && [[ "${c##*/}" =~ ^bb_cache\.dat\.[0-9a-f]{64}$ ]] || continue
+              caches+=( "$c" )
+            done
+            [ ${#caches[@]} -gt 2 ] || continue
+            old=()
+            while IFS= read -r f; do
+              [ "${f##*/}" = "$current" ] || old+=( "$f" )
+            done < <(ls -t -- "${caches[@]}" | tail -n +3)
+            [ ${#old[@]} -gt 0 ] || continue
+            echo "pruning ${#old[@]} old parse caches in $d ($(du -ch -- "${old[@]}" | tail -1 | cut -f1))"
+            rm -f -- "${old[@]}"
+          done
+
+          # bitbake also writes one event log per build and keeps them all.
+          for d in "$YOCTO_WORK_DIR"/*/tmp/log/eventlog/; do
+            sizes=$(find "$d" -type f -mmin +$((7 * 24 * 60)) -printf '%s\n' -delete)
+            [ -n "$sizes" ] || continue
+            echo "pruned $(wc -l <<< "$sizes") event logs older than 7 days in $d ($(awk '{ n += $1 } END { printf "%d MB", n / 1048576 }' <<< "$sizes"))"
           done
 
           avail=$(df -BG --output=avail "$YOCTO_WORK_DIR" | tail -1 | tr -dc '0-9')
