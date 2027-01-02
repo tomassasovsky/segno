@@ -7687,6 +7687,28 @@ void main() {
       expect(engine.importedLayers[(0, 0, 0)], pcm);
     });
 
+    test('says whether the loops fit in memory, without their steps '
+        '(SEG-300)', () {
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+      final rig = SessionRig(
+        baseLengthFrames: 4,
+        tracks: [rigTrack(0, Float32List(4)), rigTrack(1, Float32List(4))],
+      );
+      expect(repo.loopsFit(rig), isTrue); // not known: no limit
+      engine.room = 32;
+      expect(repo.loopsFit(rig), isTrue);
+      engine.room = 31;
+      expect(repo.loopsFit(rig), isFalse);
+      expect(repo.loopsFit(rig, freed: 1), isTrue);
+      engine.loopRoom = 32; // the loops may take part of the reserve
+      expect(repo.loopsFit(rig), isTrue);
+      engine
+        ..loopRoom = null
+        ..room = -1; // the reserve is in use
+      expect(repo.loopsFit(const SessionRig()), isTrue);
+    });
+
     for (final (:why, :recording, :at) in const [
       (
         why: 'made at another rate',
@@ -7704,9 +7726,11 @@ void main() {
         at: null,
       ),
     ]) {
-      test('the engine is told how a recording $why stands in its loop '
-          '(SEG-288)', () async {
-        engine.nextSnapshot = clearedSnapshot();
+      test('the engine is told the same of a recording $why when it is asked '
+          'for the memory and when it loads it (SEG-288)', () async {
+        engine
+          ..nextSnapshot = clearedSnapshot()
+          ..room = 16;
         final repo = buildRepo()..startEngine(const EngineConfig());
         addTearDown(repo.dispose);
         final rig = SessionRig(
@@ -7730,8 +7754,14 @@ void main() {
           ],
         );
 
+        expect(repo.loopsFit(rig), isTrue);
+        final asked = (frames: 4, recordedAt: at);
+        expect(engine.measuredLayers.toSet(), {asked});
+
+        engine.measuredLayers.clear();
         await repo.applySession(rig, clearPollInterval: Duration.zero);
-        expect(engine.begunLayers, [(frames: 4, recordedAt: at)]);
+        expect(engine.measuredLayers.toSet(), {asked});
+        expect(engine.begunLayers, [asked]);
       });
     }
 
@@ -7740,8 +7770,10 @@ void main() {
       Future<int> reads(int steps) async {
         final repo = buildRepo()..startEngine(const EngineConfig());
         addTearDown(repo.dispose);
+        // Room for the loop and one of its steps.
         engine
           ..nextSnapshot = clearedSnapshot()
+          ..room = 32
           ..snapshotCalls = 0;
         final rig = SessionRig(
           baseLengthFrames: 4,
@@ -7769,6 +7801,7 @@ void main() {
             ),
           ],
         );
+        expect(repo.loopsFit(rig), isTrue);
         await repo.applySession(rig, clearPollInterval: Duration.zero);
         return engine.snapshotCalls;
       }
