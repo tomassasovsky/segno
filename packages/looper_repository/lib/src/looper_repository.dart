@@ -696,12 +696,13 @@ class LooperRepository {
   // caller that would otherwise say "unavailable" can tell it was said.
   int _refusalNotices = 0;
 
-  /// The Record presses that wait, by track, for [_makeWaitingRecords]: behind
-  /// a command that empties the track, or for one more try of a take the
-  /// engine refused ([_WaitingRecord.refused]).
-  final Map<int, _WaitingRecord> _waitingRecords = {};
+  /// The Record press that waits for [_makeWaitingRecord]: behind a command
+  /// that empties its track, or for one more try of a take the engine refused
+  /// ([_WaitingRecord.refused]). One track records at a time, so the newest
+  /// press is the one that counts.
+  _WaitingRecord? _waitingRecord;
 
-  /// The waiting press [_makeWaitingRecords] makes now.
+  /// The waiting press [_makeWaitingRecord] makes now.
   _WaitingRecord? _dueRecord;
   final _recordRefusals = StreamController<int>.broadcast();
   final _memoryRefusals = StreamController<int>.broadcast();
@@ -1422,7 +1423,7 @@ class LooperRepository {
     _outputFaultCounts.clear();
     // A waiting Record press belongs to this lifetime: never start a take on
     // a restarted engine or a loaded session for it.
-    _waitingRecords.clear();
+    _waitingRecord = null;
   }
 
   /// Waits for callback publication independently of UI polling. A timeout
@@ -3125,7 +3126,7 @@ class LooperRepository {
     final snapshot = _snapshotAndSettleImages();
     _engineSnapshots?.add(snapshot);
     _publishMeters(snapshot);
-    _makeWaitingRecords();
+    _makeWaitingRecord();
     _refreshCacheTelemetry();
     _refreshTransposeRefusals(snapshot);
     final tempo = (snapshot.tempoBpm, snapshot.tempoSource.toRepo);
@@ -4549,9 +4550,10 @@ class LooperRepository {
   /// callback has not applied yet is accepted and waits
   /// ([recordRetryPending]): it is made once the track is empty, and reported
   /// on [recordRefusals] when it is refused then. A second press calls it off,
-  /// as the two would be made together and the take would have no length.
+  /// as the two would be made together and the take would have no length. So
+  /// does a press on another track, as one track records at a time.
   EngineResult record({int channel = 0, bool resume = true}) {
-    final result = _record(channel);
+    final result = _record(channel, resume: resume);
     if (result == EngineResult.reversed && !_overdubRefusals.isClosed) {
       _refusalNotices++;
       _overdubRefusals.add(channel);
@@ -4585,7 +4587,7 @@ class LooperRepository {
     return result;
   }
 
-  EngineResult _record(int channel) {
+  EngineResult _record(int channel, {required bool resume}) {
     if (_transportReserved) {
       return EngineResult.notReady;
     }
@@ -4598,14 +4600,22 @@ class LooperRepository {
     }
     final due = _dueRecord;
     if (due == null) {
-      if (_waitingRecords[channel]?.refused == false) {
-        _callOffRecord([channel]);
+      final waiting = _waitingRecord;
+      _waitingRecord = null;
+      if (waiting != null && waiting.channel == channel && !waiting.refused) {
         return EngineResult.ok;
+      }
+      // An Undo that waits for its restore point brings the take back.
+      if (_pendingClearUndo.contains(channel) ||
+          _pendingClearGroupUndo.contains(channel)) {
+        return EngineResult.notReady;
       }
       // Asked before the snapshot, which shows the take until the callback
       // runs: a press read from it would finish or overdub that take.
       if (_engine.emptyPending(channel: channel)) {
-        _waitingRecords[channel] = _WaitingRecord(refused: false);
+        // Without [resume] the press asks for an overdub and nothing else.
+        if (!resume) return EngineResult.notReady;
+        _waitingRecord = _WaitingRecord(channel, refused: false);
         return EngineResult.ok;
       }
     } else if (_engine.emptyPending(channel: channel)) {
@@ -4932,14 +4942,15 @@ class LooperRepository {
 
   void _oweRecordRetry(int channel) {
     if (_dueRecord?.refused ?? false) return;
-    _waitingRecords[channel] = _WaitingRecord(refused: true);
+    _waitingRecord = _WaitingRecord(channel, refused: true);
   }
 
   /// A later action on [channels]: a Record press that waits there is not
   /// wanted any more. Every transport action calls this, so that no take
   /// starts behind it.
-  void _callOffRecord(Iterable<int> channels) =>
-      channels.forEach(_waitingRecords.remove);
+  void _callOffRecord(Iterable<int> channels) {
+    if (channels.contains(_waitingRecord?.channel)) _waitingRecord = null;
+  }
 
   /// What the takes that have not landed yet will run live once they do, by
   /// lane: each one's Post entries (#1741), its chain switched on. A take
@@ -5283,7 +5294,7 @@ class LooperRepository {
     }
     _pendingClearGroupUndo = const {};
     // A Clear all is for every track, the empty ones included.
-    if (all) _waitingRecords.clear();
+    if (all) _waitingRecord = null;
     if (channels.isEmpty) return EngineResult.ok;
     final cleared = <int>[];
     final refused = <int>{};
@@ -6371,7 +6382,7 @@ class LooperRepository {
     required Duration clearPollInterval,
     required int clearPollAttempts,
   }) async {
-    _waitingRecords.clear();
+    _waitingRecord = null;
     // A Bounce already sent lands or is refused first; none starts meanwhile.
     if (_bounceDone != null) await settleBounce();
     _retireEngineLifetime();
@@ -8664,7 +8675,7 @@ class LooperRepository {
   /// Every Stop of the whole rig starts with this, so a [record] that waits on
   /// any track is called off too.
   EngineResult cancelCountIn() {
-    _waitingRecords.clear();
+    _waitingRecord = null;
     if (!_intendRunning) return EngineResult.ok;
     return _engine.cancelCountIn().toRepo;
   }
@@ -12647,10 +12658,10 @@ class LooperRepository {
   /// Whether a Record press on [channel] still waits to be made: behind a
   /// command that empties the track, or for the one retry of a press the
   /// engine refused. It counts as accepted until it resolves.
-  bool recordRetryPending(int channel) => _waitingRecords.containsKey(channel);
+  bool recordRetryPending(int channel) => _waitingRecord?.channel == channel;
 
-  /// Makes the Record presses that wait, once every command posted before them
-  /// has published (`commandsSettled`: the emptying that a press waits for was
+  /// Makes the Record press that waits, once every command posted before it
+  /// has published (`commandsSettled`: the emptying that it waits for was
   /// posted earlier, so settled implies its block completed — a frame advance
   /// alone can be one block short when the buffer period exceeds the poll), or
   /// after [_waitingRecordPollLimit] polls without settlement.
@@ -12658,39 +12669,32 @@ class LooperRepository {
   /// One the engine refused is superseded silently by a track that is no
   /// longer a fresh target (a later press landed). Any other refusal is
   /// reported: the press was accepted.
-  void _makeWaitingRecords() {
-    if (_waitingRecords.isEmpty) return;
-    // Asked once: a take started here must not hold back the next track's.
-    final settled = _engine.commandsSettled;
-    for (final channel in _waitingRecords.keys.toList()) {
-      final waiting = _waitingRecords[channel];
-      if (waiting == null) continue;
-      // But a Sound start reads the published rig, so each waits for the last.
-      if (settled && _recordStart.live.soundStart && !_engine.commandsSettled) {
-        return;
-      }
-      if (!settled && ++waiting.polls < _waitingRecordPollLimit) {
-        continue;
-      }
-      _waitingRecords.remove(channel);
-      _dueRecord = waiting;
-      EngineResult result;
-      try {
-        result = record(channel: channel);
-      } finally {
-        _dueRecord = null;
-      }
-      // [record] has said it when the memory is full.
-      if (result.isOk ||
-          result == EngineResult.capacity ||
-          (waiting.refused && waiting.superseded) ||
-          _waitingRecords.containsKey(channel) ||
-          _recordRefusals.isClosed) {
-        continue;
-      }
-      _refusalNotices++;
-      _recordRefusals.add(channel);
+  void _makeWaitingRecord() {
+    final waiting = _waitingRecord;
+    // A Clear all that waits takes the press with it ([clearAllReady]).
+    if (waiting == null || _clearAllWait != null) return;
+    if (!_engine.commandsSettled && ++waiting.polls < _waitingRecordPollLimit) {
+      return;
     }
+    _waitingRecord = null;
+    final notices = _refusalNotices;
+    _dueRecord = waiting;
+    EngineResult result;
+    try {
+      result = record(channel: waiting.channel);
+    } finally {
+      _dueRecord = null;
+    }
+    if (result.isOk ||
+        // [record] has said why.
+        _refusalNotices != notices ||
+        (waiting.refused && waiting.superseded) ||
+        recordRetryPending(waiting.channel) ||
+        _recordRefusals.isClosed) {
+      return;
+    }
+    _refusalNotices++;
+    _recordRefusals.add(waiting.channel);
   }
 
   static const _waitingRecordPollLimit = 4;
@@ -13691,7 +13695,9 @@ typedef _FxSetting = ({int rate, int period, int workers});
 
 /// A Record press that waits to be made ([LooperRepository.record]).
 class _WaitingRecord {
-  new({required this.refused});
+  new(this.channel, {required this.refused});
+
+  final int channel;
 
   /// Whether the engine has refused the press once (#1146), rather than the
   /// press waiting for its track to be emptied.

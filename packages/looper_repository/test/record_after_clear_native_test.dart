@@ -194,32 +194,86 @@ void main() {
       },
     );
 
-    for (final soundStart in [false, true]) {
-      test('makes the Record of each of two tracks beside a loop '
-          '(sound start: $soundStart)', () {
-        for (var channel = 0; channel < 3; channel++) {
-          loop(channel);
-        }
-        expect(
-          repository.setRecordStartSettings(
-            countInBars: 0,
-            soundStart: soundStart,
-            editKind: RecordStartEditKind.restore,
-          ),
-          EngineResult.ok,
-        );
-        block();
-        block();
+    for (final cleared in [false, true]) {
+      test('records the track pressed last, beside a loop '
+          '(cleared as well: $cleared)', () {
+        [0, 2, if (cleared) 1].forEach(loop);
         clearAndRecord();
-        clearAndRecord(channel: 1);
+        if (cleared) {
+          clearAndRecord(channel: 1);
+        } else {
+          expect(repository.record(channel: 1), EngineResult.ok);
+        }
+        expect(repository.recordRetryPending(0), isFalse);
         settle();
-        // One track records at a time: the second press ends the first take,
-        // as it does on tracks that were empty.
-        expect(stateOf(0), TrackState.playing);
-        expect(stateOf(1), TrackState.recording);
+        expect(stateOf(0), TrackState.empty);
+        // Beside a loop this short the take may be full already.
+        expect(stateOf(1), anyOf(TrackState.recording, TrackState.overdubbing));
         expect(refusals, isEmpty);
       });
     }
+
+    test('starts no take when a Clear all waits behind the Record', () async {
+      loop(0);
+      loop(1);
+      clearAndRecord();
+      final ready = repository.clearAllReady;
+      expect(ready, isNotNull);
+      block(frames: 64);
+      expect(await ready, isTrue);
+      // The app names the tracks that still hold something.
+      expect(stateOf(0), TrackState.empty);
+      expect(repository.clearAll([1]), EngineResult.ok);
+      settle();
+      expect(stateOf(0), TrackState.empty);
+      // The first Undo takes the Clear all back, the second the Clear.
+      expect(repository.undo(), EngineResult.ok);
+      settle();
+      expect(repository.undo(), EngineResult.ok);
+      settle();
+      expect(stateOf(0), TrackState.playing);
+      expect(refusals, isEmpty);
+    });
+
+    test('keeps the take an Undo brings back from a cleared overdub', () {
+      loop(1);
+      loop(0);
+      expect(repository.record(), EngineResult.ok);
+      block(frames: 64, input: .5);
+      expect(repository.clear(), EngineResult.ok);
+      expect(repository.undo(), EngineResult.ok);
+      expect(repository.record(), EngineResult.notReady);
+      expect(repository.recordRetryPending(0), isFalse);
+      settle();
+      expect(stateOf(0), TrackState.stopped);
+      expect(repository.state.tracks[0].hasContent, isTrue);
+    });
+
+    test('starts no take for a press that asks only for an overdub', () {
+      loop(0);
+      loop(1);
+      expect(repository.clear(), EngineResult.ok);
+      expect(repository.record(resume: false), EngineResult.notReady);
+      settle();
+      expect(stateOf(0), TrackState.empty);
+    });
+
+    test('says once why the take is refused when it is made', () async {
+      final speedRefusals = <int>[];
+      repository.speedRecordRefusals.listen(speedRefusals.add);
+      loop(0);
+      loop(1);
+      unawaited(repository.setSpeed(SpeedFactor.half));
+      settle();
+      final notices = repository.refusalNotices;
+      clearAndRecord();
+      settle();
+      await pumpEventQueue();
+      expect(stateOf(0), TrackState.empty);
+      expect(speedRefusals, [0]);
+      expect(refusals, isEmpty);
+      expect(repository.refusalNotices, notices + 1);
+    });
 
     test('starts no take for two Records behind one Clear', () {
       loop(0);
