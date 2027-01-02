@@ -25,12 +25,6 @@ class const TempoCard({super.key}) extends StatelessWidget {
 }
 
 class const _Tempo() extends StatelessWidget {
-  Future<void> _type(BuildContext context) async {
-    final transport = context.read<TransportCubit>();
-    final bpm = await showTempoDialog(context, transport.state.tempo);
-    if (bpm != null) await transport.setTempo(bpm);
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -52,7 +46,7 @@ class const _Tempo() extends StatelessWidget {
     final buttons = [
       _TypedTempo(
         tempo: tempo,
-        onTap: canSet ? () => unawaited(_type(context)) : null,
+        onTap: canSet ? () => unawaited(showTempoDialog(context)) : null,
       ),
       CompanionButton(
         label: l10n.playingTap,
@@ -267,8 +261,7 @@ class const _ClickPan() extends StatelessWidget {
       (cubit) => cubit.state.clickPan,
     );
     if (pan == null) return const SizedBox.shrink();
-    // The middle holds the finger a little.
-    double panAt(double value) => (value - .5).abs() < .04 ? 0 : value * 2 - 1;
+    double panAt(double value) => value * 2 - 1;
     return LevelSlider(
       label: l10n.loopPan,
       semanticLabel: l10n.panOf(l10n.outputsClick),
@@ -277,6 +270,8 @@ class const _ClickPan() extends StatelessWidget {
       value: (pan + 1) / 2,
       fromMiddle: true,
       resetValue: .5,
+      // The middle holds the finger a little.
+      snap: (value) => (value - .5).abs() < .04 ? .5 : value,
       onChanged: (value) => cubit.turnClickPan(panAt(value)),
       onEnd: cubit.released,
     );

@@ -26,6 +26,7 @@ class LevelSlider extends StatelessWidget {
     this.onEnd,
     this.resetValue,
     this.steps,
+    this.snap,
     super.key,
   });
 
@@ -75,6 +76,10 @@ class LevelSlider extends StatelessWidget {
   /// The choices it stops at, evenly from 0 to 1.
   final int? steps;
 
+  /// Moves a value a finger is near to where it belongs, such as the middle.
+  /// The keys and a screen reader step past it.
+  final double Function(double value)? snap;
+
   /// How high it is here, unless it is small.
   static double heightOf(BuildContext context) =>
       SliderValue.heightOf(context, context.type.sliderValue) +
@@ -97,6 +102,7 @@ class LevelSlider extends StatelessWidget {
       onEnd: onEnd,
       resetValue: resetValue,
       steps: steps,
+      snap: snap,
       radius: look.corner,
       isFinerBeside: true,
       builder: (context, {required held}) => SliderLife(

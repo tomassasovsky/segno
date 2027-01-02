@@ -1,22 +1,28 @@
+import 'dart:async';
+
+import 'package:companion/common/cubit_dialog.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/playing/playing.dart';
 import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Asks for a tempo, with [tempo] in the field. The future holds null when
-/// none was set.
-Future<double?> showTempoDialog(BuildContext context, int? tempo) =>
-    showCompanionDialog<double>(
-      context: context,
-      builder: (_) => _TempoDialog(tempo: tempo),
+/// Opens [TempoDialog] over the page, with the page's [TransportCubit]. It goes
+/// away when the tempo can no longer be set.
+Future<void> showTempoDialog(BuildContext context) =>
+    showCubitDialog<TransportCubit, TransportState>(
+      context,
+      const TempoDialog(),
+      staysWhile: (state) => state.tempoLock == null,
     );
 
-class const _TempoDialog({required final int? tempo}) extends StatefulWidget {
+/// Types the tempo.
+class const TempoDialog({super.key}) extends StatefulWidget {
   @override
-  State<_TempoDialog> createState() => _TempoDialogState();
+  State<TempoDialog> createState() => _TempoDialogState();
 }
 
-class _TempoDialogState extends State<_TempoDialog> {
+class _TempoDialogState extends State<TempoDialog> {
   static const int _mostDigits = 6;
 
   late final TextEditingController _text;
@@ -24,7 +30,7 @@ class _TempoDialogState extends State<_TempoDialog> {
   @override
   void initState() {
     super.initState();
-    final text = '${widget.tempo ?? ''}';
+    final text = '${context.read<TransportCubit>().state.tempo ?? ''}';
     _text = TextEditingController(text: text)
       ..selection = TextSelection(baseOffset: 0, extentOffset: text.length);
   }
@@ -43,7 +49,8 @@ class _TempoDialogState extends State<_TempoDialog> {
       CompanionToasts.of(context).show(context.l10n.loopTempoRange);
       return;
     }
-    Navigator.pop(context, bpm);
+    unawaited(context.read<TransportCubit>().setTempo(bpm));
+    Navigator.pop(context);
   }
 
   @override
