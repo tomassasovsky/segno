@@ -146,6 +146,9 @@ class ConsoleMirror {
     ResetPedal() ||
     SetPedalOnBeat() ||
     LoadSound() ||
+    SaveSound() ||
+    RenameSound() ||
+    DeleteSound() ||
     SetEffectsOn() ||
     UndoEdit() ||
     OpenSession() ||

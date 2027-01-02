@@ -3,9 +3,10 @@ import 'package:companion/edit/cubit/playhead_cubit.dart';
 import 'package:companion/edit/pedals/track_boards.dart';
 import 'package:companion/edit/pedals/view/track_pedal.dart';
 import 'package:companion/edit/track/track_sound.dart';
+import 'package:companion/l10n/l10n.dart';
 import 'package:companion/pedals/board/pedal_look.dart';
-import 'package:companion/pedals/dialogs/add_pedal_dialog.dart';
 import 'package:companion/pedals/dialogs/knobs_dialog.dart';
+import 'package:companion/pedals/dialogs/pedal_shelf_dialog.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -115,7 +116,9 @@ class _KnobsDialogState extends State<_KnobsDialog> {
           onEnd: cubit.release,
         ),
       ),
-      onRemove: () => cubit.removePedal(track, slot),
+      actions: [
+        RemovePedalButton(onRemove: () => cubit.removePedal(track, slot)),
+      ],
     );
   }
 }
@@ -123,13 +126,17 @@ class _KnobsDialogState extends State<_KnobsDialog> {
 class const _AddPedalDialog({required final int track})
     extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => AddPedalDialog(
+  Widget build(BuildContext context) => PedalShelfDialog(
+    title: context.l10n.soundsAddPedal,
     groups: context.select<EditCubit, List<PedalGroup>>(
       (cubit) => switch (cubit.state) {
         EditReady(:final pedals) => pedals.shelf?.groups ?? const [],
         _ => const [],
       },
     ),
-    onAdd: (look) => context.read<EditCubit>().addPedal(track, look),
+    onChosen: (look) {
+      context.read<EditCubit>().addPedal(track, look);
+      Navigator.pop(context);
+    },
   );
 }

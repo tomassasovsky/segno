@@ -36,6 +36,7 @@ import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/setlists/setlists.dart';
@@ -56,6 +57,7 @@ class CompanionBridge implements CompanionConsole {
     required SettingsRepository settings,
     required FxChainPersistence fxPersistence,
     required FxEdits fxEdits,
+    required FxPresetsCubit fxPresets,
     required FxCatalogueRepository fxCatalogue,
     required TempoSettings tempo,
     required BackingSettings backing,
@@ -83,9 +85,9 @@ class CompanionBridge implements CompanionConsole {
     final footswitchTurns = SessionTurns(looper);
     _fx = FxArea(
       looper: looper,
-      settings: settings,
       fxPersistence: fxPersistence,
       fxEdits: fxEdits,
+      presets: fxPresets,
       footswitches: footswitches,
       footswitchTurns: footswitchTurns,
       fxCatalogue: fxCatalogue,
@@ -366,6 +368,9 @@ class CompanionBridge implements CompanionConsole {
         ResetPedal() => _fx.resetPedal(command, deviceId: deviceId),
         SetPedalOnBeat() => _fx.setPedalOnBeat(command, deviceId: deviceId),
         LoadSound() => _fx.loadSound(command, deviceId: deviceId),
+        SaveSound() => _fx.saveSound(command),
+        RenameSound() => _fx.renameSound(command),
+        DeleteSound() => _fx.deleteSound(command, deviceId: deviceId),
         SetEffectsOn() => _fx.setEffectsOn(command, deviceId: deviceId),
         UndoEdit() => _undoEdit(command, deviceId),
         OpenSession() => _sessions.open(command),

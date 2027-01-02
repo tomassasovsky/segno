@@ -863,10 +863,6 @@ class _AppState extends State<App> {
           // The edit panel over the stage (SEG-233): opened from the stage,
           // from Sound above it and from the keyboard, so it is held here.
           BlocProvider<StageEditCubit>.value(value: _stageEdit),
-          // The player's saved sounds. Three FX surfaces touch the same list —
-          // the two editors save into it, the library recalls from it, and My
-          // presets renames and deletes in it — so it is owned once, here,
-          // rather than per page.
           // The factory catalogue Add effects offers, read on the first
           // Effects open (openFx asks for it) and kept for the process.
           BlocProvider(
@@ -875,15 +871,9 @@ class _AppState extends State<App> {
               log: AppLog.sink,
             ),
           ),
-          BlocProvider(
-            create: (context) {
-              final cubit = FxPresetsCubit(
-                settings: context.read<SettingsRepository>(),
-              );
-              unawaited(cubit.load());
-              return cubit;
-            },
-          ),
+          // The player's saved sounds. The FX surfaces and the companion app
+          // touch the same list, so the runtime owns it.
+          BlocProvider<FxPresetsCubit>.value(value: _runtime.fxPresets),
           // Beside the track names and for the same reason: an input is called
           // what the player calls it on every surface that shows one — the
           // Audio face's input list, the Tracks routing summary, and the

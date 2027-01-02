@@ -317,6 +317,7 @@ class CompanionRig {
       settings: settings,
       fxPersistence: runtime.fxPersistence,
       fxEdits: runtime.fxEdits,
+      fxPresets: runtime.fxPresets,
       fxCatalogue: catalogue,
       tempo: runtime.tempo,
       backing: runtime.backingSettings,
