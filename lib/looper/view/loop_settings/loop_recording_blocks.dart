@@ -10,14 +10,12 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
+import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
-
-/// The most bars a set length can hold (the engine's 1..64).
-const int kMaxLengthPresetBars = 64;
 
 /// Whether a take in progress locks how takes start and end: whichever
 /// owner reports the capture first.
@@ -303,24 +301,9 @@ class LoopSecondPressBlock extends StatelessWidget {
   }
 }
 
-/// How a first loop with a set length ends.
-enum _SetLengthEnds {
-  /// After its bars.
-  byItself,
-
-  /// By a press, for want of a tempo.
-  needsTempo,
-
-  /// By a press, for want of the click.
-  needsClick,
-
-  /// By a press: loops do not follow the tempo in this session.
-  byPress,
-}
-
 /// Watches what the engine asks before it ends a first loop at its set
 /// length: loops that follow the tempo, a tempo, and the click not Off.
-_SetLengthEnds _watchSetLengthEnds(BuildContext context) {
+FirstLoopEnd _watchFirstLoopEnd(BuildContext context) {
   final (follows, timed) = context.select<LooperBloc, (bool, bool)>((bloc) {
     final transport = bloc.state.transport;
     return (transport.syncTempo, transport.tempoSource != TempoSource.none);
@@ -328,11 +311,7 @@ _SetLengthEnds _watchSetLengthEnds(BuildContext context) {
   final click = context.select<TempoCubit, ClickMode?>(
     (cubit) => cubit.state.confirmedClickMode,
   );
-  if (!follows) return _SetLengthEnds.byPress;
-  if (!timed) return _SetLengthEnds.needsTempo;
-  return click == null || click == ClickMode.off
-      ? _SetLengthEnds.needsClick
-      : _SetLengthEnds.byItself;
+  return FirstLoopEnd.of(follows: follows, timed: timed, click: click);
 }
 
 /// First loop length: Auto, or Set with the bars stepper. The help says what
@@ -458,11 +437,11 @@ class _LoopLengthBlockState extends State<LoopLengthBlock> {
         : shared
         ? l10n.loopSharedInMulti
         : shownBars > 0
-        ? switch (_watchSetLengthEnds(context)) {
-            _SetLengthEnds.byItself => l10n.setupLoopLengthHelpSet(shownBars),
-            _SetLengthEnds.needsTempo => l10n.setupLoopLengthHelpNoTempo,
-            _SetLengthEnds.needsClick => l10n.setupLoopLengthHelpNoClick,
-            _SetLengthEnds.byPress => l10n.setupLoopLengthHelpPress,
+        ? switch (_watchFirstLoopEnd(context)) {
+            FirstLoopEnd.byItself => l10n.setupLoopLengthHelpSet(shownBars),
+            FirstLoopEnd.needsTempo => l10n.setupLoopLengthHelpNoTempo,
+            FirstLoopEnd.needsClick => l10n.setupLoopLengthHelpNoClick,
+            FirstLoopEnd.byPress => l10n.setupLoopLengthHelpPress,
           }
         : l10n.setupLoopLengthHelpAuto;
     return MultiBlocListener(

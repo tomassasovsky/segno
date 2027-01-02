@@ -21,6 +21,7 @@ class RecordSettings implements RecordLengthControl {
     required LogSink log,
   }) : _repository = repository,
        _settings = settings,
+       _log = log,
        owner = SettingsOwner(
          log: log,
          repository: repository,
@@ -34,6 +35,7 @@ class RecordSettings implements RecordLengthControl {
 
   final LooperRepository _repository;
   final SettingsRepository _settings;
+  final LogSink _log;
 
   /// The Record length and looper mode transaction.
   final SettingsOwner<RecordLengthVector, int?> owner;
@@ -49,6 +51,14 @@ class RecordSettings implements RecordLengthControl {
   Future<void>? _otherLoad;
   Future<void>? _closeFuture;
   int _userEditRevision = 0;
+
+  /// Ends with the last change of the second press that was asked for.
+  Future<void> _recDubChanges = Future.value();
+
+  /// The second press a restart brings back; a session has its own. The start
+  /// reads it and each change replaces it, so that no change waits for a read.
+  /// Null until then, as when nothing is saved.
+  bool? _savedRecDub;
 
   /// Current accepted record settings and edit eligibility.
   RecordOptions get state => _state;
@@ -103,6 +113,8 @@ class RecordSettings implements RecordLengthControl {
     final session = _repository.sessionRevision;
     final revision = _userEditRevision;
     final recDub = await _settings.loadRecDub();
+    // A change made meanwhile is newer than what was read.
+    _savedRecDub ??= recDub;
     final rhythm = await _settings.loadRhythmTracks();
     if (_states.isClosed) return;
     if (session != _repository.sessionRevision ||
@@ -222,7 +234,7 @@ class RecordSettings implements RecordLengthControl {
     RecordLengthVector live,
     RecordLengthAddress address,
   ) {
-    if (address.channel != null && live.mode == LooperMode.multi) {
+    if (live.sharesDefault(address)) {
       throw StateError('Track presets are not editable in Multi');
     }
     return live;
@@ -246,17 +258,54 @@ class RecordSettings implements RecordLengthControl {
     await Future.wait([
       for (final subscription in _subscriptions) subscription.cancel(),
     ]);
+    await _recDubChanges;
     await owner.close();
     await _states.close();
   }
 
-  /// Sets and persists the rec/dub second-press mode, applying it now.
-  Future<void> setRecDub({required bool value}) async {
-    _userEditRevision++;
-    if (!_repository.setRecDub(enabled: value).isOk) return;
-    _emit(state.copyWith(recDub: value));
+  /// Saves the rec/dub second-press mode and applies it, after the changes
+  /// that were asked for before it. A take in progress keeps the one it
+  /// started with.
+  Future<SettingOutcome> setRecDub({required bool value}) {
+    final change = _recDubChanges.then((_) => _changeRecDub(value));
+    _recDubChanges = change;
+    return change;
+  }
 
-    await _settings.saveRecDub(value: value);
+  /// Saves first: what cannot be saved is never heard, so there is nothing to
+  /// take back from a take or a session that began meanwhile.
+  Future<SettingOutcome> _changeRecDub(bool value) async {
+    const locked = SettingOutcome(
+      SettingStatus.rejected,
+      engineResult: EngineResult.notReady,
+    );
+    if (owner.captureLocked) return locked;
+    _userEditRevision++;
+    final session = _repository.sessionRevision;
+    try {
+      await _settings.saveRecDub(value: value);
+      final refused = session != _repository.sessionRevision
+          ? const SettingOutcome(SettingStatus.superseded)
+          : owner.captureLocked
+          ? locked
+          : switch (_repository.setRecDub(enabled: value)) {
+              EngineResult.ok => null,
+              final result => SettingOutcome(
+                SettingStatus.rejected,
+                engineResult: result,
+              ),
+            };
+      if (refused != null) {
+        await _settings.saveRecDub(value: _savedRecDub ?? false);
+        return refused;
+      }
+      _savedRecDub = value;
+    } on Object catch (error, stack) {
+      _log.error('recDub: save failed', error: error, stack: stack);
+      return SettingOutcome(SettingStatus.rejected, error: error);
+    }
+    _emit(state.copyWith(recDub: value));
+    return const SettingOutcome(SettingStatus.applied);
   }
 
   /// Marks [channel] as one of Band's rhythm tracks (SEG-203), or as a

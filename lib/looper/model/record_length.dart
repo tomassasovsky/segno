@@ -1,6 +1,9 @@
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 
+/// The most bars a set length can hold (the engine's 1..64).
+const int kMaxLengthPresetBars = 64;
+
 /// A future-recording preset for the default or one fixed track.
 final class RecordLengthAddress extends Equatable {
   const new defaults() : channel = null;
@@ -43,13 +46,18 @@ final class RecordLengthVector extends Equatable {
     final channel => trackOverrides[channel],
   };
 
+  /// Whether the track of [address] has the default's length, as every track
+  /// has in Multi.
+  bool sharesDefault(RecordLengthAddress address) =>
+      address.channel != null && mode == LooperMode.multi;
+
   /// This vector with [address] set to [bars]; null removes a track's
   /// override.
   RecordLengthVector withBars(RecordLengthAddress address, int? bars) {
     final channel = address.channel;
     if (!address.isValid ||
         (channel == null && bars == null) ||
-        (bars != null && (bars < 0 || bars > 64))) {
+        (bars != null && (bars < 0 || bars > kMaxLengthPresetBars))) {
       throw ArgumentError('Invalid record length at $address');
     }
     return RecordLengthVector(

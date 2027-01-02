@@ -155,6 +155,23 @@
         "track:0": "mixed"
       }
     },
+    "recording": {
+      "ownTimings": {
+        "1": "bar"
+      },
+      "countIn": 2,
+      "onSound": false,
+      "overdubs": true,
+      "bars": 4,
+      "ownBars": {
+        "1": 8
+      },
+      "end": "byItself",
+      "fade": 10,
+      "ownFades": {
+        "1": 30
+      }
+    },
     "footswitches": {
       "switches": [
         {

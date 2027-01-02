@@ -125,6 +125,11 @@ class ConsoleMirror {
     SetTrackReversed() => StateKeys.directions,
     SetTempo() || SetSignature() => StateKeys.transport,
     SetClickMode() || SetClickLevel() || SetRecordTiming() => StateKeys.click,
+    SetTrackTiming() ||
+    SetTakeStart() ||
+    SetSecondPress() ||
+    SetLoopLength() ||
+    SetLayerFade() => StateKeys.recording,
     SetKitSound() => StateKeys.instruments,
     SetKnob(:final chain, :final slot) => _knobsOf(chain, slot),
     // What they change is no value of its own. Each by its name, so that a new

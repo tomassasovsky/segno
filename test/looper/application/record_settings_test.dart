@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/looper/application/record_settings.dart';
+import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/record_options.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -11,6 +12,21 @@ import '../../helpers/helpers.dart';
 import '../../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
+
+/// A store whose switches land, or fail, when a test says so.
+class _SlowStore extends FakeKeyValueStore {
+  final _ready = Completer<void>();
+
+  void land() => _ready.complete();
+
+  void fail() => _ready.completeError(StateError('no space'));
+
+  @override
+  Future<void> setBool(String key, {required bool value}) async {
+    await _ready.future;
+    await super.setBool(key, value: value);
+  }
+}
 
 void main() {
   late SettingsRepository settings;
@@ -308,6 +324,125 @@ void main() {
         })(owner);
       },
     );
+
+    test('setRecDub changes nothing while a take records', () async {
+      when(() => repository.recordLengthCaptureLocked).thenReturn(true);
+      final owner = build();
+      addTearDown(owner.close);
+
+      final outcome = await owner.setRecDub(value: true);
+
+      expect(outcome.status, SettingStatus.rejected);
+      expect(owner.state.recDub, isFalse);
+      verifyNever(() => repository.setRecDub(enabled: any(named: 'enabled')));
+      expect(await settings.loadRecDub(), isFalse);
+    });
+
+    group('setRecDub, while it is saved,', () {
+      late _SlowStore store;
+      late List<bool> applied;
+
+      setUp(() {
+        store = _SlowStore();
+        settings = SettingsRepository(store: store);
+        applied = [];
+        when(() => repository.setRecDub(enabled: any(named: 'enabled')))
+            .thenAnswer((call) {
+              applied.add(call.namedArguments[#enabled] as bool);
+              return EngineResult.ok;
+            });
+      });
+
+      test('changes nothing when that fails, also with a second choice '
+          'behind it', () async {
+        final owner = build();
+        addTearDown(owner.close);
+
+        final first = owner.setRecDub(value: true);
+        final second = owner.setRecDub(value: false);
+        await pumpEventQueue();
+        store.fail();
+
+        expect((await first).error, isStateError);
+        expect((await second).error, isStateError);
+        expect(applied, isEmpty);
+        expect(owner.state.recDub, isFalse);
+      });
+
+      test('saves and applies two choices in their order', () async {
+        final owner = build();
+        addTearDown(owner.close);
+
+        final first = owner.setRecDub(value: true);
+        final second = owner.setRecDub(value: false);
+        store.land();
+
+        expect((await first).isOk, isTrue);
+        expect((await second).isOk, isTrue);
+        expect(applied, [true, false]);
+        expect(await settings.loadRecDub(), isFalse);
+      });
+
+      test('leaves a session that was opened meanwhile as it is', () async {
+        final owner = build();
+        addTearDown(owner.close);
+
+        final change = owner.setRecDub(value: true);
+        await pumpEventQueue();
+        when(() => repository.sessionRevision).thenReturn(1);
+        store.land();
+
+        expect((await change).status, SettingStatus.superseded);
+        expect(applied, isEmpty);
+        expect(await settings.loadRecDub(), isFalse);
+      });
+
+      test('leaves a take that began meanwhile as it is', () async {
+        final owner = build();
+        addTearDown(owner.close);
+
+        final change = owner.setRecDub(value: true);
+        await pumpEventQueue();
+        when(() => repository.recordLengthCaptureLocked).thenReturn(true);
+        store.land();
+
+        expect((await change).engineResult, EngineResult.notReady);
+        expect(applied, isEmpty);
+        expect(await settings.loadRecDub(), isFalse);
+      });
+    });
+
+    test('keeps what is saved when a change is refused after a start in which '
+        'a rhythm track was marked', () async {
+      await settings.saveRecDub(value: true);
+      when(() => repository.setRhythmTracks(any())).thenReturn(EngineResult.ok);
+      final owner = build();
+      addTearDown(owner.close);
+      final loaded = owner.load();
+      await owner.setRhythmTrack(2, rhythm: true);
+      await loaded;
+      when(() => repository.setRecDub(enabled: any(named: 'enabled')))
+          .thenReturn(EngineResult.notReady);
+
+      expect((await owner.setRecDub(value: false)).isOk, isFalse);
+
+      expect(await settings.loadRecDub(), isTrue);
+    });
+
+    test('goes back to the last choice that was taken, not to the one of the '
+        'start, when a change is refused', () async {
+      await settings.saveRecDub(value: true);
+      final owner = build();
+      addTearDown(owner.close);
+      await owner.load();
+      expect((await owner.setRecDub(value: false)).isOk, isTrue);
+      when(() => repository.setRecDub(enabled: any(named: 'enabled')))
+          .thenReturn(EngineResult.notReady);
+
+      expect((await owner.setRecDub(value: true)).isOk, isFalse);
+
+      expect(await settings.loadRecDub(), isFalse);
+    });
 
     test('follows recalled and reset recording defaults', () async {
       final owner = build();

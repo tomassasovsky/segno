@@ -44,6 +44,11 @@ sealed class Command extends WireValue {
         'clickMode' => SetClickMode.fromJson(json),
         'clickLevel' => SetClickLevel.fromJson(json),
         'recordTiming' => SetRecordTiming.fromJson(json),
+        'trackTiming' => SetTrackTiming.fromJson(json),
+        'takeStart' => SetTakeStart.fromJson(json),
+        'secondPress' => SetSecondPress.fromJson(json),
+        'loopLength' => SetLoopLength.fromJson(json),
+        'layerFade' => SetLayerFade.fromJson(json),
         'play' => const Play(),
         'stop' => const Stop(),
         'hit' => HitPad.fromJson(json),
@@ -953,6 +958,162 @@ final class SetRecordTiming extends Command {
 
   @override
   List<Object?> get props => [timing];
+}
+
+/// Sets when a take starts on one track.
+final class SetTrackTiming extends Command {
+  /// Creates a [SetTrackTiming].
+  const new({required this.channel, required this.timing});
+
+  /// Reads a [SetTrackTiming].
+  factory fromJson(Map<String, Object?> json) => SetTrackTiming(
+    channel: json.read('ch'),
+    timing: json.readEnumOrNull('timing', RecordTiming.values),
+  );
+
+  /// The track, from 0.
+  final int channel;
+
+  /// The timing. Null takes the track's own away.
+  final RecordTiming? timing;
+
+  @override
+  String get kind => 'trackTiming';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': channel,
+    'timing': ?timing?.name,
+  };
+
+  @override
+  List<Object?> get props => [channel, timing];
+}
+
+/// Sets what comes before a recording: bars that are counted, the first sound,
+/// or neither. Never both.
+final class SetTakeStart extends Command {
+  /// Creates a [SetTakeStart].
+  const new({required this.countIn, required this.onSound});
+
+  /// Reads a [SetTakeStart].
+  factory fromJson(Map<String, Object?> json) => SetTakeStart(
+    countIn: json.read('countIn'),
+    onSound: json.read('onSound'),
+  );
+
+  /// The bars: 0, 1, 2 or 4.
+  final int countIn;
+
+  /// Whether it starts on the first sound.
+  final bool onSound;
+
+  @override
+  String get kind => 'takeStart';
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'countIn': countIn,
+    'onSound': onSound,
+  };
+
+  @override
+  List<Object?> get props => [countIn, onSound];
+}
+
+/// Sets what the press that ends a first loop does.
+final class SetSecondPress extends Command {
+  /// Creates a [SetSecondPress].
+  const new({required this.overdubs});
+
+  /// Reads a [SetSecondPress].
+  factory fromJson(Map<String, Object?> json) =>
+      SetSecondPress(overdubs: json.read('overdubs'));
+
+  /// Whether it goes on to overdub, or plays the loop.
+  final bool overdubs;
+
+  @override
+  String get kind => 'secondPress';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'overdubs': overdubs};
+
+  @override
+  List<Object?> get props => [overdubs];
+}
+
+/// Sets how long a first loop is.
+final class SetLoopLength extends Command {
+  /// Creates a [SetLoopLength].
+  const new({required this.bars, this.channel});
+
+  /// Reads a [SetLoopLength].
+  factory fromJson(Map<String, Object?> json) => SetLoopLength(
+    channel: json.readOrNull('ch'),
+    bars: json.readOrNull('bars'),
+  );
+
+  /// The track, from 0, or null for every track without a length of its own.
+  final int? channel;
+
+  /// 1 to 64, or 0 for as long as it is played. Null takes a track's own away.
+  final int? bars;
+
+  @override
+  String get kind => 'loopLength';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': ?channel,
+    'bars': ?bars,
+  };
+
+  @override
+  List<Object?> get props => [channel, bars];
+}
+
+/// Sets how much older layers fade with each overdub.
+final class SetLayerFade extends Command {
+  /// Creates a [SetLayerFade].
+  const new({required this.percent, this.channel});
+
+  /// Reads a [SetLayerFade].
+  factory fromJson(Map<String, Object?> json) => SetLayerFade(
+    channel: json.readOrNull('ch'),
+    percent: json.readOrNull('percent'),
+  );
+
+  /// The track, from 0, or null for every track without a setting of its own.
+  final int? channel;
+
+  /// 0, which keeps them all, to 100. Null takes a track's own away.
+  final int? percent;
+
+  @override
+  String get kind => 'layerFade';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': ?channel,
+    'percent': ?percent,
+  };
+
+  @override
+  List<Object?> get props => [channel, percent];
 }
 
 /// Starts what Stop stopped. It changes nothing while music plays.

@@ -253,6 +253,32 @@ class StageConsole implements CompanionConsole {
         put(StateKeys.click, {'gain': gain});
       case SetRecordTiming(:final timing):
         put(StateKeys.click, {'timing': timing.name});
+      case SetTrackTiming(:final channel, :final timing):
+        put(StateKeys.recording, {
+          'ownTimings': {'$channel': ?timing?.name},
+        });
+      case SetTakeStart(:final countIn, :final onSound):
+        put(StateKeys.recording, {'countIn': countIn, 'onSound': onSound});
+      case SetSecondPress(:final overdubs):
+        put(StateKeys.recording, {'overdubs': overdubs});
+      case SetLoopLength(:final channel, :final bars):
+        put(
+          StateKeys.recording,
+          channel == null
+              ? {'bars': bars}
+              : {
+                  'ownBars': {'$channel': ?bars},
+                },
+        );
+      case SetLayerFade(:final channel, :final percent):
+        put(
+          StateKeys.recording,
+          channel == null
+              ? {'fade': percent}
+              : {
+                  'ownFades': {'$channel': ?percent},
+                },
+        );
       case Play():
         put(StateKeys.transport, {'playing': true});
       case Stop():

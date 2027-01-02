@@ -18,6 +18,7 @@ const _kinds = {
   'spotName', 'trails', 'fadeTime', 'fadeUnit', 'trackReversed',
   'footswitch',
   'tempo', 'signature', 'clickMode', 'clickLevel', 'recordTiming',
+  'trackTiming', 'takeStart', 'secondPress', 'loopLength', 'layerFade',
   'play', 'stop',
   'pedalOn', 'knob', 'pedalAdd', 'pedalRemove', 'pedalMove', 'pedalSwap',
   'pedalCopy', 'pedalReset', 'pedalOnBeat', 'soundLoad',
