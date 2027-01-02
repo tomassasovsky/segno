@@ -37,6 +37,11 @@ import '../helpers/test_log.dart';
 class _NamedEngine extends PumpedNativeEngine {
   bool _started = false;
 
+  int? room;
+
+  @override
+  int? sessionRoom({bool loops = false}) => room;
+
   @override
   le.EngineResult start(le.EngineConfig config) {
     _started = true;
@@ -84,7 +89,7 @@ class _MockPedalRepository extends Mock implements PedalRepository;
 /// press and the bundle on disk (Part 4 review, findings 1 to 3).
 void main() {
   group('Open on the real engine', () {
-    late PumpedNativeEngine engine;
+    late _NamedEngine engine;
     late GuardRegistry guards;
     late LooperRepository looper;
     late TempoSettings tempo;
@@ -475,6 +480,31 @@ void main() {
         expect(writes, 0);
       },
     );
+
+    test('a session whose loops do not fit in memory is refused while the '
+        'ones before play on (SEG-300)', () async {
+      await session.saveAs('Large');
+      final large = await idOf('Large');
+      await session.newLoop();
+      take(0, .25);
+      await session.saveAs('Here');
+      final here = session.state.currentSessionId;
+      final frames = engine.importBytes(256);
+      engine.room = frames - 1;
+
+      await session.open(large);
+
+      expect(session.state.status, SessionStatus.failure);
+      expect(session.state.error, SessionError.notEnoughMemory);
+      expect(session.state.currentSessionId, here);
+      expect(looper.state.tracks.first.state, TrackState.playing);
+      expect(track(0), everyElement(closeTo(.25, 1e-6)));
+
+      engine.room = frames;
+      await session.open(large);
+      expect(session.state.currentSessionId, large);
+      expect(track(0), everyElement(closeTo(.5, 1e-6)));
+    });
 
     test('opening the open session again brings back what was recorded while '
         'it was read (SEG-288)', () async {

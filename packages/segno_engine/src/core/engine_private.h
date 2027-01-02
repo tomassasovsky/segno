@@ -4473,6 +4473,7 @@ struct le_engine {
   struct le_own_slot* own_retired;
   uint32_t own_next_id;
   struct le_own_copier* _Atomic own_copier; /* engine_own_copy.c */
+  struct le_own_ahead* _Atomic own_ahead;   /* engine_own_ahead.c */
   /* When a pool slot may be freed (SEG-300, le_block_over in engine_core.h),
    * at the end so no field the mixer reads moves. Control raises a_block_ticket
    * when it takes a slot from the callback. A block reads it as it begins and
