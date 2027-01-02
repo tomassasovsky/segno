@@ -8,8 +8,8 @@ import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Gives a control of the board what is heard of the chosen track. An input has
-/// no loop, and its controls stand still.
+/// Gives a control of the board what is heard of the chosen track. Anything
+/// else has no loop, and its controls stand still.
 class const SpotSound({
   required final Widget Function(BuildContext context, LoopSound? sound)
   builder,
@@ -22,7 +22,11 @@ class const SpotSound({
           (cubit) => (
             cubit.state.loop,
             cubit.state.picture,
-            cubit.state.track?.muted ?? true,
+            switch (cubit.state) {
+              SoundsState(:final track?, :final spot!, :final isSilenced) =>
+                track.muted || isSilenced(spot.index),
+              _ => true,
+            },
           ),
         );
     return builder(

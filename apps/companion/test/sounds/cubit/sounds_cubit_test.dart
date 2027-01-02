@@ -518,6 +518,73 @@ void main() {
       );
 
       blocTest<SoundsCubit, SoundsState>(
+        'switches the mute of the track',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..choose(const BoardPlace.track(1))
+            ..switchMute();
+        },
+        verify: (_) => expect(console.muteSwitches, [1]),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'has no solo for an input, whatever the track of its number has',
+        setUp: () => console.listen(solo: {0}),
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit.switchSolo();
+        },
+        verify: (cubit) {
+          expect(cubit.state.spot, const BoardPlace.input(0));
+          expect(cubit.state.isSolo, isNull);
+          expect(console.sent, isEmpty);
+          expect(console.edits, isEmpty);
+        },
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'lets the track play alone, and with the others again',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..switchSolo()
+            ..choose(const BoardPlace.track(1))
+            // The console did not say which play alone yet.
+            ..switchSolo();
+          expect(cubit.state.isSolo, isNull);
+          expect(cubit.state.isSilenced(0), isFalse);
+
+          console.listen();
+          await heard();
+          cubit.switchSolo();
+
+          console.listen(solo: {1, 4});
+          await heard();
+          expect(cubit.state.isSolo, isTrue);
+          expect(
+            [for (var channel = 0; channel < 8; channel++) channel]
+                .where(cubit.state.isSilenced),
+            [0, 2, 3, 5, 6, 7],
+          );
+          cubit.switchSolo();
+        },
+        verify: (_) => expect(console.edits, const [
+          (
+            to: SetTrackSolo(channel: 1, solo: true),
+            back: SetTrackSolo(channel: 1, solo: false),
+          ),
+          (
+            to: SetTrackSolo(channel: 1, solo: false),
+            back: SetTrackSolo(channel: 1, solo: true),
+          ),
+        ]),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
         'lets the input record to one more track, or to one less',
         build: build,
         act: (cubit) async {
@@ -536,6 +603,209 @@ void main() {
             back: SetInputRecords(input: 0, channel: 2, on: true),
           ),
         ]),
+      );
+    });
+
+    group('an output', () {
+      setUp(() => console.sharedBoards());
+
+      blocTest<SoundsCubit, SoundsState>(
+        'comes after the tracks and the board of them all',
+        build: build,
+        act: (_) => heard(),
+        verify: (cubit) => expect(cubit.state.spots.skip(2 + 8), const [
+          BoardPlace.allTracks(),
+          BoardPlace.output(0),
+          BoardPlace.output(1),
+        ]),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'has a board with its name, its level and its pan',
+        setUp: () => console.output(1, gain: .5, pan: -.25),
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit.choose(const BoardPlace.output(1));
+          await heard();
+        },
+        verify: (cubit) {
+          expect(console.shown.last, 'output:1');
+          final SoundsState(:name, :gain, :pan, :board, :track) = cubit.state;
+          expect((name, gain, pan), ('Monitor', .5, -.25));
+          expect(board?.runs.single.chains, ['output:1']);
+          // The second output is not the second track.
+          expect(track, isNull);
+        },
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'is turned, muted and made mono, each to take back',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..choose(const BoardPlace.output(1))
+            ..turnLevel(.5)
+            ..releaseLevel()
+            ..turnPan(1)
+            ..releasePan()
+            ..switchMute()
+            ..setMono(mono: true)
+            ..setMono(mono: false);
+        },
+        verify: (_) {
+          expect(console.holds.map((hold) => (hold.back, hold.turned.single)), [
+            const (
+              SetOutputLevel(output: 1, gain: 1),
+              SetOutputLevel(output: 1, gain: .5),
+            ),
+            const (
+              SetOutputPan(output: 1, pan: 0),
+              SetOutputPan(output: 1, pan: 1),
+            ),
+          ]);
+          expect(console.holds.every((hold) => hold.released), isTrue);
+          expect(console.edits, const [
+            (
+              to: SetOutputMute(output: 1, muted: true),
+              back: SetOutputMute(output: 1, muted: false),
+            ),
+            // The second tap comes before the console answered the first.
+            (
+              to: SetOutputMono(output: 1, mono: true),
+              back: SetOutputMono(output: 1, mono: false),
+            ),
+            (
+              to: SetOutputMono(output: 1, mono: false),
+              back: SetOutputMono(output: 1, mono: true),
+            ),
+          ]);
+        },
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'gives way to the first board when the interface has it no more',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit.choose(const BoardPlace.output(1));
+          console.say(
+            StateKeys.sharedBoards,
+            const SharedBoardsInfo({'allTracks': [], 'output:0': []}),
+          );
+          await heard();
+        },
+        verify: (cubit) {
+          expect(cubit.state.spot, const BoardPlace.input(0));
+          expect(
+            cubit.state.spots,
+            isNot(contains(const BoardPlace.output(1))),
+          );
+        },
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'stays chosen until the console says which ones there are',
+        setUp: () => console = SoundsConsole(),
+        build: build,
+        act: (cubit) async {
+          cubit.choose(const BoardPlace.output(1));
+          await heard();
+        },
+        verify: (cubit) {
+          expect(cubit.state.spot, const BoardPlace.output(1));
+          expect(cubit.state.spots, hasLength(2 + 8));
+        },
+      );
+    });
+
+    blocTest<SoundsCubit, SoundsState>(
+      'all tracks have pedals, and nothing else to turn',
+      setUp: () => console.sharedBoards(),
+      build: build,
+      act: (cubit) async {
+        await heard();
+        cubit
+          ..choose(const BoardPlace.allTracks())
+          ..turnLevel(.5)
+          ..releaseLevel()
+          ..turnPan(1)
+          ..releasePan()
+          ..switchMute()
+          ..switchSolo()
+          ..setMono(mono: true)
+          ..addPedal('Reverb');
+      },
+      verify: (_) {
+        expect(console.shown.last, 'allTracks');
+        expect(console.holds, isEmpty);
+        expect(console.edits, isEmpty);
+        expect(console.muteSwitches, isEmpty);
+        expect(console.sent, const [
+          AddPedal(chain: 'allTracks', index: 0, look: 'Reverb'),
+        ]);
+      },
+    );
+
+    group('before the console answers', () {
+      late List<Completer<CommandAnswer>> answers;
+
+      setUp(() {
+        answers = [];
+        console
+          ..sharedBoards()
+          ..answers = answers;
+      });
+
+      blocTest<SoundsCubit, SoundsState>(
+        'a switch goes by its last tap, each on its own',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..choose(const BoardPlace.output(1))
+            ..switchMute()
+            ..switchMute()
+            ..setMono(mono: true);
+        },
+        verify: (_) => expect(
+          [for (final edit in console.edits) edit.to],
+          const [
+            SetOutputMute(output: 1, muted: true),
+            SetOutputMute(output: 1, muted: false),
+            SetOutputMono(output: 1, mono: true),
+          ],
+        ),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'a switch goes by its last tap until that one is answered, then by '
+        'what the console says',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..choose(const BoardPlace.output(1))
+            ..switchMute()
+            ..switchMute();
+          answers.first.complete(const CommandAnswer.ok());
+          await heard();
+          cubit.switchMute();
+          // Refused, so it can still be heard.
+          answers.last.complete(const CommandAnswer.failed());
+          await heard();
+          cubit.switchMute();
+        },
+        verify: (_) => expect(
+          [for (final edit in console.edits) edit.to],
+          const [
+            SetOutputMute(output: 1, muted: true),
+            SetOutputMute(output: 1, muted: false),
+            SetOutputMute(output: 1, muted: true),
+            SetOutputMute(output: 1, muted: true),
+          ],
+        ),
       );
     });
 

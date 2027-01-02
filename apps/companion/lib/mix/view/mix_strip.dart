@@ -95,8 +95,10 @@ class const MixStripName({
   required final String word,
   required final Color color,
 
-  /// Whether nothing is heard of it, which dims its name.
-  final bool isOff = false,
+  final bool isMuted = false,
+
+  /// Whether nothing is heard of it.
+  final bool isDim = false,
 
   /// What a tap does, for a screen reader.
   final String? label,
@@ -111,7 +113,7 @@ class const MixStripName({
     return CompanionTap(
       onTap: onTap,
       label: label,
-      toggled: onTap == null ? null : !isOff,
+      toggled: onTap == null ? null : !isMuted,
       // The word under the name says why it does nothing.
       disabledOpacity: 1,
       radius: 10,
@@ -126,7 +128,7 @@ class const MixStripName({
               name,
               isOwn: false,
               style: _nameStyle(context)
-                  .copyWith(color: isOff ? colors.dim : null),
+                  .copyWith(color: isDim ? colors.dim : null),
             ),
             FittedBox(
               fit: BoxFit.scaleDown,

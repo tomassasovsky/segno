@@ -239,6 +239,9 @@ void main() {
         ([], const SetInputLevel(input: 0, gain: 0), 'input/0'),
         ([], const SetInputPan(input: 0, pan: 1), 'input/0'),
         ([], const SetInputMute(input: 32, muted: true), 'input/32'),
+        ([], const SetInputHeard(input: 32, heard: .auto), 'input/32'),
+        ([], const SetMonitorThrough(channel: 4, mode: .recording), 'listen'),
+        ([], const SetTrackSolo(channel: 4, solo: true), 'listen'),
         ([], const SetInputRecords(input: 32, channel: 4, on: true), board),
         (
           [],
@@ -281,6 +284,16 @@ void main() {
           knobs,
         ),
         ([], const AddPedal(chain: _voice, index: 0, look: 'Delay'), board),
+        (
+          [],
+          const AddPedal(chain: 'allTracks', index: 0, look: 'Delay'),
+          'sharedBoards',
+        ),
+        (
+          [],
+          const AddPedal(chain: 'output:1', index: 0, look: 'Delay'),
+          'sharedBoards',
+        ),
         ([], const RemovePedal(chain: _voice, slot: _reverb), board),
         (
           [const AddPedal(chain: _voice, index: 0, look: 'Delay')],
@@ -340,6 +353,9 @@ void main() {
         (const SetOutputMute(output: 2, muted: true), .notFound),
         (const SetOutputLevel(output: 0, gain: 1.1), .invalid),
         (const SetOutputPan(output: 0, pan: 1.1), .invalid),
+        (const SetInputHeard(input: 9, heard: .on), .notFound),
+        (const SetMonitorThrough(channel: 8, mode: .off), .notFound),
+        (const SetTrackSolo(channel: -1, solo: true), .notFound),
         (const SetBackingLevel(2.1), .invalid),
         (const SetBackingPan(-1.1), .invalid),
         (const SetClickPan(1.1), .invalid),
@@ -502,6 +518,29 @@ void main() {
         });
       });
 
+      test('hears an input that was off again once it plays somewhere, until '
+          'that is undone', () {
+        withApp((app) {
+          app.open();
+          InputHeard heard() => app.value<InputInfo>(StateKeys.input(0)).heard;
+          List<int> plays() =>
+              app.value<RoutingInfo>(StateKeys.routing).plays['input:0']!;
+
+          final off = app.run(const SetInputHeard(input: 0, heard: .off)).undo!;
+          expect(plays(), isEmpty);
+          final on = app
+              .run(const SetPlaysIn(source: 'input:0', output: 1, on: true))
+              .undo!;
+          expect(heard(), InputHeard.on);
+          expect(plays(), [1]);
+
+          expect(app.run(UndoEdit(on)), const CommandAnswer.ok());
+          expect(heard(), InputHeard.off);
+          expect(app.run(UndoEdit(off)), const CommandAnswer.ok());
+          expect(heard(), InputHeard.on);
+        });
+      });
+
       test('can be undone for the last forty changes of the link', () {
         withApp((app) {
           app.open(watch: watch);
@@ -535,6 +574,22 @@ void main() {
           );
           expect(app.value<BoardInfo>(board).sound.changed, isTrue);
           expect(app.value<TrackInfo>('track/4').looks, hasLength(5));
+        });
+      });
+
+      test('works on the one cable that all tracks, or an output, run '
+          'through', () {
+        withApp((app) {
+          for (final spot in ['allTracks', 'output:1']) {
+            app
+              ..open(watch: Watch(CompanionPage.sounds, board: spot))
+              ..run(AddPedal(chain: spot, index: 0, look: 'Delay'));
+
+            final run = app.value<BoardInfo>(StateKeys.board(spot)).runs.single;
+            expect(run.input, isNull);
+            expect(run.chains, [spot]);
+            expect(run.pedals.single.look, 'Delay');
+          }
         });
       });
     });
@@ -606,6 +661,24 @@ void main() {
           final heard = app.of<Meters>().length;
           app.elapse(1000);
           expect(app.of<Meters>(), hasLength(heard));
+        });
+      });
+
+      test('hears only the tracks that play alone', () {
+        withApp((app) {
+          app
+            ..open(watch: const Watch(CompanionPage.mix))
+            ..run(const SetTrackSolo(channel: 1, solo: true))
+            ..elapse(100);
+          final before = app.of<Meters>().length;
+          app.elapse(1000);
+
+          final tracks = [
+            for (final meters in app.of<Meters>().skip(before))
+              meters.levels.tracks,
+          ];
+          expect(tracks.map((levels) => levels[1]).toSet(), isNot({0}));
+          expect(tracks.map((levels) => levels[2]).toSet(), {0});
         });
       });
 

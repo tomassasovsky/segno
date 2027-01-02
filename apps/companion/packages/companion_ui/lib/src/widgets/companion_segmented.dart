@@ -10,6 +10,7 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.expanded = false,
+    this.even = true,
     this.onCard = false,
     super.key,
   });
@@ -23,8 +24,11 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
   /// Called with the one that was tapped.
   final ValueChanged<T> onSelected;
 
-  /// Whether it takes the whole width, shared equally.
+  /// Whether it takes the whole width.
   final bool expanded;
+
+  /// Whether that width is shared equally, and not by how long the words are.
+  final bool even;
 
   /// Whether it lies on a card, whose colour it has everywhere else.
   final bool onCard;
@@ -50,7 +54,7 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
                 fit: expanded ? FlexFit.tight : FlexFit.loose,
                 // Where they do not fit, all of them get narrower alike, and
                 // not only the longest.
-                flex: expanded
+                flex: expanded && even
                     ? 1
                     : (_widthOf(context, word, style) + 2 * padding).ceil(),
                 child: CompanionTap(

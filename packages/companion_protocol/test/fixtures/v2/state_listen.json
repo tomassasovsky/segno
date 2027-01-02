@@ -1,0 +1,15 @@
+{
+  "key": "listen",
+  "value": {
+    "tracks": [
+      {
+        "solo": false,
+        "through": "armed"
+      },
+      {
+        "solo": true,
+        "through": "off"
+      }
+    ]
+  }
+}

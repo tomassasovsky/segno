@@ -100,6 +100,29 @@
       "muted": false,
       "mono": true
     },
+    "listen": {
+      "tracks": [
+        {
+          "solo": false,
+          "through": "armed"
+        },
+        {
+          "solo": true,
+          "through": "off"
+        }
+      ]
+    },
+    "sharedBoards": {
+      "looks": {
+        "allTracks": [
+          {
+            "look": "Comp",
+            "on": true
+          }
+        ],
+        "output:1": []
+      }
+    },
     "backing": {
       "gain": 1.25,
       "pan": 0.5

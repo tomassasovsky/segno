@@ -419,6 +419,58 @@ void main() {
     });
   });
 
+  group('switchTrackMute', () {
+    for (final (name, before, muted, steps) in [
+      ('mutes a track, as one step to undo', trackOf(), true, 1),
+      ('brings a muted track in, as one step', trackOf(muted: true), false, 1),
+      (
+        'mutes a track that Stop silenced, with no step to undo',
+        trackOf(muted: true, parked: true),
+        true,
+        0,
+      ),
+    ]) {
+      test(name, () {
+        inFakeTime((rig) {
+          rig
+            ..link()
+            ..console.patch({_track: before});
+          unawaited(rig.app.switchTrackMute(0));
+          expect(
+            rig.console.commands.single.command,
+            SetTrackMute(channel: 0, muted: muted),
+          );
+          rig.console.answer(_ok);
+          expect(depth(rig), steps);
+        });
+      });
+    }
+
+    for (final state in [
+      TrackState.empty,
+      TrackState.recording,
+      TrackState.overdubbing,
+    ]) {
+      test('sends nothing for a track that is ${state.name}', () {
+        inFakeTime((rig) {
+          rig
+            ..link()
+            ..console.patch({_track: trackOf(state: state)});
+          unawaited(rig.app.switchTrackMute(0));
+          expect(rig.console.commands, isEmpty);
+        });
+      });
+    }
+
+    test('sends nothing for a track that is gone', () {
+      inFakeTime((rig) {
+        rig.link();
+        unawaited(rig.app.switchTrackMute(9));
+        expect(rig.console.commands, isEmpty);
+      });
+    });
+  });
+
   group('undo', () {
     test('takes a whole gesture back in one step', () {
       inFakeTime((rig) {
@@ -667,6 +719,27 @@ void main() {
             input,
             inputOf(),
             inputOf(muted: true),
+          ),
+          (
+            const SetInputHeard(input: 1, heard: InputHeard.auto),
+            const SetInputHeard(input: 1, heard: InputHeard.on),
+            input,
+            inputOf(),
+            inputOf(heard: InputHeard.auto),
+          ),
+          (
+            const SetMonitorThrough(channel: 1, mode: MonitorThrough.armed),
+            const SetMonitorThrough(channel: 1, mode: MonitorThrough.off),
+            StateKeys.listen,
+            listenOf(),
+            listenOf(through: MonitorThrough.armed),
+          ),
+          (
+            const SetTrackSolo(channel: 1, solo: true),
+            const SetTrackSolo(channel: 1, solo: false),
+            StateKeys.listen,
+            listenOf(),
+            listenOf(solo: true),
           ),
           (
             const SetOutputLevel(output: 1, gain: 0.5),
