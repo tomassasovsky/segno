@@ -43107,6 +43107,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_instrument_budget.h"
 #include "test_engine_instrument_budget_changes.h"
 #include "test_engine_rack_budget.h"
+#include "test_engine_rack_random.h"
 #include "test_engine_memory_sounds.h"
 #include "test_engine_note_timed.h"
 #include "test_engine_device_ranges.h"
@@ -44378,6 +44379,7 @@ int main(void) {
   SHARD(run_note_voices_tests);
   SHARD(run_instrument_budget_tests);
   SHARD(run_rack_budget_tests);
+  SHARD(test_rack_random);
   SHARD(test_budget_line_when_the_sound_goes);
   SHARD(test_repunch_after_stop_at_every_gap);
   SHARD(test_repunch_while_the_layer_is_filled);
