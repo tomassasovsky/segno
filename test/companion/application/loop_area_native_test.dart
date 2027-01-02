@@ -3,6 +3,7 @@ library;
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart' show EngineResult;
 import 'package:segno/companion/application/loop_area.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 
@@ -121,6 +122,42 @@ void main() {
         );
       }
     });
+
+    test(
+      'a track no longer waits for a sound once takes start at once',
+      () async {
+        final rig = await CompanionRig.boot();
+        await rig.run(const SetTakeStart(countIn: 0, onSound: true));
+        expect(rig.looper.record(), EngineResult.ok);
+        bool waits() => rig.looper.state.tracks.first.pending;
+        await rig.until(waits, what: 'the track that waits');
+
+        expect(
+          await rig.run(const SetTakeStart(countIn: 0, onSound: false)),
+          _done,
+        );
+
+        await rig.until(() => !waits(), what: 'the end of the wait');
+      },
+    );
+
+    for (final start in const [
+      SetTakeStart(countIn: 0, onSound: false),
+      SetTakeStart(countIn: 0, onSound: true),
+    ]) {
+      test('a count that runs ends with ${start.toJson()}', () async {
+        final rig = await CompanionRig.boot();
+        await rig.run(const SetTempo(30));
+        await rig.run(const SetTakeStart(countIn: 4, onSound: false));
+        expect(rig.looper.record(), EngineResult.ok);
+        bool counts() => rig.looper.state.transport.countingIn;
+        await rig.until(counts, what: 'the count');
+
+        expect(await rig.run(start), _done);
+
+        await rig.until(() => !counts(), what: 'the end of the count');
+      });
+    }
 
     test('a first loop ends by itself once there are a tempo and a click that '
         'is on', () async {

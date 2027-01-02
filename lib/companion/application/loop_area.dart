@@ -35,8 +35,6 @@ class LoopArea extends BridgeArea {
   final PlaybackSettings _playback;
   final bool Function() _takeLocked;
 
-  static const _mostBars = 64;
-
   @override
   Iterable<Stream<Object?>> get wakes => [
     _tempo.stream,
@@ -144,7 +142,7 @@ class LoopArea extends BridgeArea {
         edit: address,
       ),
       channel: channel,
-      refusal: _refusalOf(channel, bars, most: _mostBars),
+      refusal: _refusalOf(channel, bars, most: kMaxLengthPresetBars),
     );
     return isShared
         ? const CommandAnswer.refused(CommandReason.locked)
@@ -193,13 +191,8 @@ class LoopArea extends BridgeArea {
     write: write,
   );
 
-  /// Why nothing can be changed while a session loads, or while the console
-  /// starts its audio or shuts down.
-  CommandReason? _busyRefusal() => _fxPersistence.sessionTransitionActive
-      ? CommandReason.sessionBusy
-      : _takeLocked()
-      ? CommandReason.notReady
-      : null;
+  CommandReason? _busyRefusal() =>
+      refusalWhileBusy(fxPersistence: _fxPersistence, takeLocked: _takeLocked);
 
   bool _hasTrack(int channel) =>
       _looper.lastState.tracks.any((track) => track.channel == channel);

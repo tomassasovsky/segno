@@ -51,7 +51,12 @@ class RecordSettings implements RecordLengthControl {
   Future<void>? _otherLoad;
   Future<void>? _closeFuture;
   int _userEditRevision = 0;
-  int _recDubRevision = 0;
+
+  /// The second press a restart brings back. A session has its own.
+  bool _savedRecDub = false;
+
+  /// Ends with the last change of the second press that was asked for.
+  Future<void> _recDubChanges = Future.value();
 
   /// Current accepted record settings and edit eligibility.
   RecordOptions get state => _state;
@@ -108,6 +113,7 @@ class RecordSettings implements RecordLengthControl {
     final recDub = await _settings.loadRecDub();
     final rhythm = await _settings.loadRhythmTracks();
     if (_states.isClosed) return;
+    if (revision == _userEditRevision) _savedRecDub = recDub;
     if (session != _repository.sessionRevision ||
         revision != _userEditRevision) {
       return;
@@ -249,38 +255,53 @@ class RecordSettings implements RecordLengthControl {
     await Future.wait([
       for (final subscription in _subscriptions) subscription.cancel(),
     ]);
+    await _recDubChanges;
     await owner.close();
     await _states.close();
   }
 
-  /// Sets and persists the rec/dub second-press mode, applying it now. A take
-  /// in progress keeps the one it started with.
-  Future<SettingOutcome> setRecDub({required bool value}) async {
-    if (owner.captureLocked) {
-      return const SettingOutcome(
-        SettingStatus.rejected,
-        engineResult: EngineResult.notReady,
-      );
-    }
+  /// Saves the rec/dub second-press mode and applies it, after the changes
+  /// that were asked for before it. A take in progress keeps the one it
+  /// started with.
+  Future<SettingOutcome> setRecDub({required bool value}) {
+    final change = _recDubChanges.then((_) => _changeRecDub(value));
+    _recDubChanges = change;
+    return change;
+  }
+
+  /// Saves first: what cannot be saved is never heard, so there is nothing to
+  /// take back from a take or a session that began meanwhile.
+  Future<SettingOutcome> _changeRecDub(bool value) async {
+    const locked = SettingOutcome(
+      SettingStatus.rejected,
+      engineResult: EngineResult.notReady,
+    );
+    if (owner.captureLocked) return locked;
     _userEditRevision++;
-    final revision = ++_recDubRevision;
-    final before = _repository.state.transport.recDub;
-    final result = _repository.setRecDub(enabled: value);
-    if (!result.isOk) {
-      return SettingOutcome(SettingStatus.rejected, engineResult: result);
-    }
-    _emit(state.copyWith(recDub: value));
+    final session = _repository.sessionRevision;
     try {
       await _settings.saveRecDub(value: value);
+      final refused = session != _repository.sessionRevision
+          ? const SettingOutcome(SettingStatus.superseded)
+          : owner.captureLocked
+          ? locked
+          : switch (_repository.setRecDub(enabled: value)) {
+              EngineResult.ok => null,
+              final result => SettingOutcome(
+                SettingStatus.rejected,
+                engineResult: result,
+              ),
+            };
+      if (refused != null) {
+        await _settings.saveRecDub(value: _savedRecDub);
+        return refused;
+      }
     } on Object catch (error, stack) {
       _log.error('recDub: save failed', error: error, stack: stack);
-      // Back to what is saved, unless someone chose again meanwhile.
-      if (revision == _recDubRevision &&
-          _repository.setRecDub(enabled: before).isOk) {
-        _emit(state.copyWith(recDub: before));
-      }
       return SettingOutcome(SettingStatus.rejected, error: error);
     }
+    _savedRecDub = value;
+    _emit(state.copyWith(recDub: value));
     return const SettingOutcome(SettingStatus.applied);
   }
 

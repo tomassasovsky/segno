@@ -13,6 +13,21 @@ import '../../helpers/test_log.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
+/// A store whose switches land, or fail, when a test says so.
+class _SlowStore extends FakeKeyValueStore {
+  final _ready = Completer<void>();
+
+  void land() => _ready.complete();
+
+  void fail() => _ready.completeError(StateError('no space'));
+
+  @override
+  Future<void> setBool(String key, {required bool value}) async {
+    await _ready.future;
+    await super.setBool(key, value: value);
+  }
+}
+
 void main() {
   late SettingsRepository settings;
   late LooperRepository repository;
@@ -321,6 +336,79 @@ void main() {
       expect(owner.state.recDub, isFalse);
       verifyNever(() => repository.setRecDub(enabled: any(named: 'enabled')));
       expect(await settings.loadRecDub(), isFalse);
+    });
+
+    group('setRecDub, while it is saved,', () {
+      late _SlowStore store;
+      late List<bool> applied;
+
+      setUp(() {
+        store = _SlowStore();
+        settings = SettingsRepository(store: store);
+        applied = [];
+        when(() => repository.setRecDub(enabled: any(named: 'enabled')))
+            .thenAnswer((call) {
+              applied.add(call.namedArguments[#enabled] as bool);
+              return EngineResult.ok;
+            });
+      });
+
+      test('changes nothing when that fails, also with a second choice '
+          'behind it', () async {
+        final owner = build();
+        addTearDown(owner.close);
+
+        final first = owner.setRecDub(value: true);
+        final second = owner.setRecDub(value: false);
+        store.fail();
+
+        expect((await first).error, isStateError);
+        expect((await second).error, isStateError);
+        expect(applied, isEmpty);
+        expect(owner.state.recDub, isFalse);
+      });
+
+      test('saves and applies two choices in their order', () async {
+        final owner = build();
+        addTearDown(owner.close);
+
+        final first = owner.setRecDub(value: true);
+        final second = owner.setRecDub(value: false);
+        store.land();
+
+        expect((await first).isOk, isTrue);
+        expect((await second).isOk, isTrue);
+        expect(applied, [true, false]);
+        expect(await settings.loadRecDub(), isFalse);
+      });
+
+      test('leaves a session that was opened meanwhile as it is', () async {
+        final owner = build();
+        addTearDown(owner.close);
+
+        final change = owner.setRecDub(value: true);
+        await pumpEventQueue();
+        when(() => repository.sessionRevision).thenReturn(1);
+        store.land();
+
+        expect((await change).status, SettingStatus.superseded);
+        expect(applied, isEmpty);
+        expect(await settings.loadRecDub(), isFalse);
+      });
+
+      test('leaves a take that began meanwhile as it is', () async {
+        final owner = build();
+        addTearDown(owner.close);
+
+        final change = owner.setRecDub(value: true);
+        await pumpEventQueue();
+        when(() => repository.recordLengthCaptureLocked).thenReturn(true);
+        store.land();
+
+        expect((await change).engineResult, EngineResult.notReady);
+        expect(applied, isEmpty);
+        expect(await settings.loadRecDub(), isFalse);
+      });
     });
 
     test('follows recalled and reset recording defaults', () async {

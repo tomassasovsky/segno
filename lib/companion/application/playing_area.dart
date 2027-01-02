@@ -115,13 +115,8 @@ class PlayingArea extends BridgeArea {
         : const CommandAnswer.refused(CommandReason.notReady);
   }
 
-  /// Why nothing can be changed while a session loads, or while the console
-  /// starts its audio or shuts down.
-  CommandReason? _busyRefusal() => _fxPersistence.sessionTransitionActive
-      ? CommandReason.sessionBusy
-      : _takeLocked()
-      ? CommandReason.notReady
-      : null;
+  CommandReason? _busyRefusal() =>
+      refusalWhileBusy(fxPersistence: _fxPersistence, takeLocked: _takeLocked);
 
   bool _hasTrack(int channel) =>
       _looper.lastState.tracks.any((track) => track.channel == channel);

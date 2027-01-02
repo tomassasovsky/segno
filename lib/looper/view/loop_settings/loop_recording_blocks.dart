@@ -10,14 +10,12 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
+import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
-
-/// The most bars a set length can hold (the engine's 1..64).
-const int kMaxLengthPresetBars = 64;
 
 /// Whether a take in progress locks how takes start and end: whichever
 /// owner reports the capture first.

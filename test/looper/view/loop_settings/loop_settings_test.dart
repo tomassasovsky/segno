@@ -18,7 +18,7 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/looper.dart';
-import 'package:segno/looper/view/loop_settings/loop_recording_blocks.dart';
+import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/loop_settings/loop_timing_blocks.dart';

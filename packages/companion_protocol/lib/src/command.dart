@@ -968,9 +968,7 @@ final class SetTrackTiming extends Command {
   /// Reads a [SetTrackTiming].
   factory fromJson(Map<String, Object?> json) => SetTrackTiming(
     channel: json.read('ch'),
-    timing: json['timing'] == null
-        ? null
-        : json.readEnum('timing', RecordTiming.values),
+    timing: json.readEnumOrNull('timing', RecordTiming.values),
   );
 
   /// The track, from 0.

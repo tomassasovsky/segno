@@ -123,6 +123,17 @@ CommandReason? refusalOfSettingNow(
     ? CommandReason.sessionBusy
     : refusalOfSetting(owner);
 
+/// Why nothing can be changed while a session loads, or while the console
+/// starts its audio or shuts down ([takeLocked]).
+CommandReason? refusalWhileBusy({
+  required FxChainPersistence fxPersistence,
+  required bool Function() takeLocked,
+}) => fxPersistence.sessionTransitionActive
+    ? CommandReason.sessionBusy
+    : takeLocked()
+    ? CommandReason.notReady
+    : null;
+
 /// Runs [write], an edit of [owner], unless something speaks against it.
 Future<CommandAnswer> editSetting(
   SettingsOwner<Object, Object?> owner, {

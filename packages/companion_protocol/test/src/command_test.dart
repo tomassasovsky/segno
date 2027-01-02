@@ -64,6 +64,19 @@ void main() {
     });
   });
 
+  for (final command in const <Command>[
+    SetTrackTiming(channel: 1, timing: null),
+    SetLoopLength(channel: 1, bars: null),
+    SetLoopLength(bars: 8),
+    SetLayerFade(channel: 1, percent: null),
+    SetLayerFade(percent: 30),
+  ]) {
+    test('${command.runtimeType} leaves out what it does not have', () {
+      expect(command.toJson().values, isNot(contains(null)));
+      expect(Command.fromJson(command.toJson()), command);
+    });
+  }
+
   for (final command in const [
     SaveSound(spot: 'track:0', name: 'My voice'),
     RenameSound(spot: 'track:0', sound: 'mine-1', name: 'My voice'),
