@@ -170,9 +170,13 @@ static void next_performance(le_engine* e, int arm) {
 }
 
 /* Lets the writer catch up. The presses come faster than a disk takes the files,
- * and a step whose file is still to be written is not given up. */
+ * and a step whose file is still to be written is not given up. Not for ever: an
+ * overdub of a loop of a few frames brings an image every lap, faster than they
+ * are written, and only the next press ends it. */
 static void wait_images(le_engine* e, int most) {
-  for (;;) {
+  const long until =
+      atomic_load_explicit(&g_blocks, memory_order_relaxed) + 50000;
+  while (atomic_load_explicit(&g_blocks, memory_order_relaxed) < until) {
     int n = 0;
     for (const le_staged_layer* y = e->perf.images; y != NULL; y = y->next) ++n;
     if (n <= most) return;
