@@ -500,6 +500,7 @@ static void le_engine_quiesce_workers(le_engine* engine) {
     le_perf_drain_stop(engine->perf.drain, LE_PERF_STOP_DEVICE_CHANGED);
     engine->perf.drain = NULL;
     le_image_collect(engine, 1);
+    le_collect_retired(engine, 1); /* before their tickets count anew */
   }
   /* An offline render (engine->perf_render, outside `perf`) goes on
    * through a reconfigure (#1747): it reads only its capture directory,

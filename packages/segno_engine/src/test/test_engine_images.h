@@ -630,9 +630,12 @@ static void test_image_survives_the_engine(void) {
       CHECK(image_wait_held(&gate));
       CHECK(pthread_create(&release, NULL, img_release, &gate) == 0);
     }
+    /* Another device starts with no memory of the images' copies either. */
+    if (how == 1) le_image_before_write(e, 0, -1);
     if (how == 0) img_disarm(e, NULL);
     if (how == 1) CHECK(le_engine_configure(e, 44100, 2, 2, IMG_LEN) == LE_OK);
     if (how < 2) CHECK(e->perf.images == NULL);
+    if (how == 1) CHECK(e->retired_count == 0);
     le_engine_destroy(e);
     if (how > 0) CHECK(pthread_join(release, NULL) == 0);
     le_perf_drain_set_image_hook_for_test(NULL, NULL);
