@@ -114,7 +114,7 @@ Future<String?> saveFxSound(
       try {
         await presets.save(name: name, entries: entries, art: art);
       } on FxPresetNameTaken {
-        // Saved from a phone in the meantime: asked about like any other.
+        // Saved from a phone in the meantime: the name is asked for again.
         if (!context.mounted) return null;
         continue;
       } on Object {

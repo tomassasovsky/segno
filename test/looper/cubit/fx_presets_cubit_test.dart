@@ -276,6 +276,14 @@ void main() {
       expect(cubit.state.single.name, 'Verse');
     });
 
+    test('stays with it when the one to rename is gone', () async {
+      await cubit.remove(chorus.id);
+
+      await cubit.rename(chorus.id, 'Verse', replacing: verse.id);
+
+      expect(cubit.state, [verse]);
+    });
+
     test('is its own in another case', () async {
       await cubit.rename(verse.id, 'VERSE');
 

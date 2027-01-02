@@ -97,6 +97,8 @@ class FxPresetsCubit({required final SettingsRepository _settings})
         for (final preset in current)
           if (preset.id != id) preset,
       ];
+      // Deleted in the meantime: it takes the place of none.
+      if (others.length == current.length) return current;
       final same = fxPresetNamed(others, trimmed);
       if (same != null && same.id != replacing) throw const FxPresetNameTaken();
       return [
