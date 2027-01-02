@@ -1026,11 +1026,15 @@ void main() {
             playbackOf(ownPitches: const {1: PitchMode.unchanged}),
           ),
           (
-            const SetQuantize(quantize: LoopQuantize(LoopQuantizeNote.eighth)),
+            const SetQuantize(
+              quantize: LoopQuantize(LoopQuantizeNote.off, amount: 50),
+            ),
             const SetQuantize(quantize: LoopQuantize.off),
             StateKeys.playback,
             playbackOf(),
-            playbackOf(quantize: const LoopQuantize(LoopQuantizeNote.eighth)),
+            playbackOf(
+              quantize: const LoopQuantize(LoopQuantizeNote.off, amount: 50),
+            ),
           ),
           (
             const SetQuantize(channel: 1, quantize: LoopQuantize.off),
@@ -1104,5 +1108,36 @@ void main() {
         });
       }
     }
+
+    test('a finger on how far notes move leaves the note to others', () {
+      inFakeTime((rig) {
+        rig.console.state[StateKeys.playback] = playbackOf(
+          quantize: const LoopQuantize(LoopQuantizeNote.quarter),
+        );
+        rig.link();
+        final hold =
+            rig.app.hold(
+              back: const SetQuantize(
+                quantize: LoopQuantize(LoopQuantizeNote.quarter),
+              ),
+            )..turn(
+              const SetQuantize(
+                quantize: LoopQuantize(LoopQuantizeNote.quarter, amount: 60),
+              ),
+            );
+
+        rig.console.patch({
+          StateKeys.playback: playbackOf(
+            quantize: const LoopQuantize(LoopQuantizeNote.eighth),
+          ),
+        });
+
+        expect(
+          rig.app.value<PlaybackInfo>(StateKeys.playback)?.quantize,
+          const LoopQuantize(LoopQuantizeNote.eighth, amount: 60),
+        );
+        unawaited(hold.release());
+      });
+    });
   });
 }

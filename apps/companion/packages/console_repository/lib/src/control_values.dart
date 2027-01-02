@@ -215,6 +215,11 @@ RecordingInfo _layered(RecordingInfo info, SetLayerFade fade) {
 
 PlaybackInfo _quantized(PlaybackInfo info, SetQuantize set) {
   final SetQuantize(:channel, :quantize) = set;
+  if (quantize == null) return info;
+  // The finger turns only how far notes move. To which, someone else can choose
+  // meanwhile.
+  LoopQuantize turned(LoopQuantize said) =>
+      LoopQuantize(said.note, amount: quantize.amount);
   return PlaybackInfo(
     start: info.start,
     stop: info.stop,
@@ -225,11 +230,11 @@ PlaybackInfo _quantized(PlaybackInfo info, SetQuantize set) {
     ownFollows: info.ownFollows,
     pitch: info.pitch,
     ownPitches: info.ownPitches,
-    quantize: channel == null ? quantize ?? info.quantize : info.quantize,
+    quantize: channel == null ? turned(info.quantize) : info.quantize,
     ownQuantizes: {
       for (final MapEntry(key: each, value: own) in info.ownQuantizes.entries)
         if (each != channel) each: own,
-      ?channel: ?quantize,
+      ?channel: turned(info.ownQuantizes[channel] ?? info.quantize),
     },
     missingBeat: info.missingBeat,
   );
