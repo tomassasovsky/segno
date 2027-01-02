@@ -239,6 +239,89 @@ static void test_stem_keeps_a_replaced_pass(void) {
   }
 }
 
+static le_engine* sst_racing;
+
+/* The callback takes the Record as the loop is copied. */
+static int64_t sst_record_as_copied(void) {
+  le_engine* const e = sst_racing;
+  if (e != NULL && e->mem_copying) {
+    sst_racing = NULL;
+    sst_run(e, 5, 0.2f, 256, 0);
+  }
+  return INT64_MAX;
+}
+
+typedef enum sst_press {
+  SST_R_UNDO, SST_R_PEEL, SST_R_EMPTY, SST_R_CLEAR, SST_R_CLEAR_UNDOABLE,
+  SST_R_HALF, SST_R_PRESSES
+} sst_press;
+
+/* A Record, and then a press that replaces what the track plays: before the
+ * callback has taken the Record, as it takes it, and in the first lap of the
+ * overdub. What was heard until then has no other file, and is in the stem. */
+static void test_stem_keeps_what_a_record_goes_over(void) {
+  printf("test_stem_keeps_what_a_record_goes_over\n");
+  static const char* names[SST_R_PRESSES] = {
+      "undo", "peel", "undo to empty", "clear", "undoable clear",
+      "first half"};
+  static const char* whens[] = {"before", "as", "after"};
+  for (int k = 0; k < SST_R_PRESSES * 3; ++k) {
+    const sst_press press = (sst_press)(k / 3);
+    const int when = k % 3;
+    char name[40];
+    snprintf(name, sizeof(name), "sst-over-%d", k);
+    const char* dir;
+    le_engine* e;
+    if (press == SST_R_EMPTY) { /* a take with no step below it */
+      e = sst_engine();
+      dir = render_test_dir(name);
+      sst_arm(e, dir);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      sst_run(e, 3, 0.3f, SST_LEN, 1);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+    } else {
+      e = sst_armed(name, &dir);
+      sst_dub(e, 7, SST_LEN / 2);
+    }
+    sst_run(e, 0, 0.0f, 2 * SST_LEN + 100, 1);
+    CHECK(e->perf.kept[0] == NULL); /* the layer is back */
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    if (when == 1) sst_racing = e;
+    if (when == 2) sst_run(e, 5, 0.2f, 1000, 1);
+    le_test_mem_available_hook = sst_record_as_copied;
+    uint64_t id = 0;
+    int32_t rc = LE_OK;
+    switch (press) {
+      case SST_R_UNDO: case SST_R_EMPTY: rc = le_engine_undo(e, 0); break;
+      case SST_R_PEEL: rc = le_engine_peel(e, 0); break;
+      case SST_R_CLEAR: rc = le_engine_clear(e, 0); break;
+      case SST_R_CLEAR_UNDOABLE: rc = le_engine_clear_undoable(e, 0); break;
+      default:
+        rc = le_engine_edit_length(e, 0, LE_LENGTH_FIRST_HALF, &id);
+        break;
+    }
+    le_test_mem_available_hook = test_mem_unknown;
+    if (press == SST_R_PEEL) {
+      CHECK(rc == (when == 0 ? LE_OK : LE_ERR_NOT_READY));
+    } else if (press != SST_R_HALF) {
+      CHECK(rc == LE_OK);
+    }
+    if (press <= SST_R_PEEL) CHECK(sst_racing == NULL); /* it came to that */
+    sst_racing = NULL;
+    sst_run(e, 5, 0.2f, 500, 1);
+    if (load_i32(&e->tracks[0].a_state) == LE_TRACK_OVERDUBBING) {
+      CHECK(le_engine_record(e, 0) == LE_OK);
+    }
+    sst_run(e, 0, 0.0f, SST_LEN + 300, 1);
+    char what[60];
+    snprintf(what, sizeof(what), "%s, %s the Record", names[press],
+             whens[when]);
+    sst_expect(what, sst_finish(e, dir, 0), SST_EXACT);
+    CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+    le_engine_destroy(e);
+  }
+}
+
 /* A take recorded and cleared inside the capture sounds in its stem, with
  * and without another take after it. The first heard frame after a take's
  * end is SEG-259's and is not compared. */
@@ -793,6 +876,7 @@ static void run_stem_staging_tests(void) {
   test_stem_of_a_jump_into_a_pass();
   test_stem_of_an_overdub_on_an_image();
   test_stem_keeps_a_replaced_pass();
+  test_stem_keeps_what_a_record_goes_over();
   test_stem_keeps_a_cleared_take();
   test_stem_of_an_unfinished_pass();
   test_stem_keeps_an_unpolled_retire();

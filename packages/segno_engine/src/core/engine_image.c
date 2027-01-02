@@ -171,6 +171,7 @@ static void le_image_let_go(le_engine* e, int32_t ch, le_image_bufs* p) {
 }
 
 static void le_image_free(le_engine* e, le_staged_layer* y) {
+  if (e->perf.kept[y->channel] == y) e->perf.kept[y->channel] = NULL;
   le_image_source* s = le_image_now(y);
   atomic_store_explicit(&y->source, NULL, memory_order_relaxed);
   for (int i = 0; s != NULL && i < s->parts; ++i) {
@@ -293,10 +294,12 @@ static int32_t le_image_left(const le_staged_layer* y, int32_t l, int b) {
 }
 
 /* Copies what [y] has still to read, and lets go of everything else. Without
- * the memory for it the image is lost, and counted as a layer overrun. */
+ * the memory for it the image is lost, and counted as a layer overrun. One that
+ * may never be written (perf.kept) is given up instead. */
 static void le_image_copy(le_engine* e, le_staged_layer* y) {
+  const int kept = e->perf.kept[y->channel] == y;
   le_image_source* const s = le_image_now(y);
-  le_image_source* const to = le_image_next(y, 0);
+  le_image_source* const to = kept ? NULL : le_image_next(y, 0);
   const int32_t len = y->frame_count;
   int64_t frames = 0;
   for (int32_t l = 0; l < y->lane_count; ++l) {
@@ -341,7 +344,7 @@ static void le_image_copy(le_engine* e, le_staged_layer* y) {
     /* Before the writer could see anything else in the buffers. */
     atomic_store_explicit(&y->lost, 1, memory_order_seq_cst);
     atomic_store_explicit(&y->covered, 0, memory_order_release);
-    atomic_fetch_add_explicit(&e->a_perf_layer_overruns, 1u,
+    atomic_fetch_add_explicit(&e->a_perf_layer_overruns, kept ? 0u : 1u,
                               memory_order_relaxed);
   }
   for (int i = 0; i < s->parts; ++i) {
@@ -698,7 +701,13 @@ void le_image_collect(le_engine* e, int all) {
   le_staged_layer** at = &e->perf.images;
   while (*at != NULL) {
     le_staged_layer* y = *at;
-    if (!all && !atomic_load_explicit(&y->done, memory_order_acquire)) {
+    /* The layer of the pass it was kept for has its file. */
+    const int over = y == e->perf.kept[y->channel] &&
+                     y->generation !=
+                         atomic_load_explicit(&e->perf.a_results[y->channel],
+                                              memory_order_acquire);
+    if (!all && !over &&
+        !atomic_load_explicit(&y->done, memory_order_acquire)) {
       if (atomic_load_explicit(&y->covered, memory_order_relaxed)) {
         covered |= 1u << y->channel;
       }

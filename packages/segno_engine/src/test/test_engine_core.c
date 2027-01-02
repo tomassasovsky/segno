@@ -43317,8 +43317,8 @@ int main(void) {
   SHARD(test_image_takes_no_heard_buffers_it_has_not);
   SHARD(test_short_take_copies_no_long_image);
   SHARD(test_image_reads_no_shadow_of_another_loop);
+  SHARD(test_image_reads_no_later_pass_over_its_loop);
   SHARD(test_first_shadow_is_not_given_out);
-  SHARD(test_played_image_has_no_overdub_in_it);
   SHARD(test_sound_waits_for_an_image);
   SHARD(run_own_copy_tests);
   SHARD(test_own_copies_play_and_edit);
