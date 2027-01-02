@@ -1,16 +1,15 @@
 #!/bin/sh
-# segno-rtirq — raise the USB sound-card IRQ handler thread(s) to real-time.
+# segno-rtirq — give the USB interrupts the CPU and the priority that audio needs.
 #
-# On the Pi 4 every USB-A port is behind the VL805 xHCI controller, so the
-# Scarlett's interrupts are serviced by the "irq/NN-xhci_hcd" kernel thread. For
-# glitch-free low-latency audio that thread must run ABOVE the app's audio thread
-# (SCHED_FIFO 80) so the interrupt that delivers a period always preempts the
-# thread consuming the previous one. We put it at SCHED_FIFO 90.
+# The sound card's interrupts are served by the kernel thread of its USB
+# controller, "irq/NN-xhci-hcd:usbN". For glitch-free low-latency audio that
+# thread must run ABOVE the app's audio thread (SCHED_FIFO 80), so that the
+# interrupt that delivers a period always preempts the thread consuming the
+# previous one. It gets SCHED_FIFO 90.
 #
 # Only has an effect when IRQs are threaded: PREEMPT_RT force-threads them; on a
-# non-RT kernel the "threadirqs" cmdline arg does. Best-effort — a missing thread
-# or missing chrt is non-fatal (the audio thread still runs RT; this just tightens
-# the tail). Iterates /proc directly so it works under busybox sh.
+# non-RT kernel the "threadirqs" cmdline arg does. Best-effort: a missing thread
+# or a missing chrt is non-fatal.
 #
 # It also keeps the thread on core 0, where its hardware interrupt arrives
 # (#1515): the audio callback runs on core 3 and the effects workers on cores 1
@@ -20,39 +19,103 @@
 # whose smp_affinity the kernel accepts and never applies, so the thread does
 # not follow it. Busybox has no taskset; python3 does it where taskset is
 # missing.
+#
+# A USB Wi-Fi adapter on the other controller is kept away from all that
+# (SEG-347). Its controller's thread goes to core 1 at priority 60, below the
+# effects worker there (79), and the work queues of its driver go with it. Both
+# or neither: two minutes of heavy traffic made 69 to 98 callbacks start late,
+# either of them alone still 23 to 92, and the two together 0 or 1. On core 0
+# they were no better (38 to 76).
+# On the sound card's own controller, which is the only one of a Pi 4, nothing
+# moves: the card's interrupts come through the same thread.
+#
+# Runs at boot, and again from 98-segno-rtirq.rules when an adapter or a sound
+# card appears, since either may have changed ports.
+
+SYS=${SEGNO_RTIRQ_SYS:-/sys}
+PROC=${SEGNO_RTIRQ_PROC:-/proc}
+
 # Pin every CPU to the performance governor (belt-and-suspenders with the
 # cpufreq.default_governor=performance cmdline arg): the default ondemand governor
 # idles at 1.1 GHz and only ramps under load, which shows up as audio xruns.
-for gov in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+for gov in "$SYS"/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
     [ -w "$gov" ] && echo performance > "$gov" 2>/dev/null
 done
 
-# Pins thread [$1] to core 0. Fails quietly when neither tool is there.
-pin_core0() {
+# Pins thread [$1] to core [$2]. Fails quietly when neither tool is there.
+pin() {
     if command -v taskset >/dev/null 2>&1; then
-        taskset -p 1 "$1" >/dev/null 2>&1 && return 0
+        taskset -pc "$2" "$1" >/dev/null 2>&1 && return 0
     fi
     command -v python3 >/dev/null 2>&1 &&
-        python3 -c 'import os, sys; os.sched_setaffinity(int(sys.argv[1]), {0})' \
-            "$1" 2>/dev/null
+        python3 -c 'import os, sys; os.sched_setaffinity(int(sys.argv[1]), {int(sys.argv[2])})' \
+            "$1" "$2" 2>/dev/null
 }
 
+# The USB buses of the controller that device [$1] hangs on, as " usb1 usb2 ":
+# a controller has one for USB 2 and one for USB 3, and its thread is named
+# after the first. Nothing for a device that is not on USB.
+buses_of() {
+    path=$(readlink -f "$1" 2>/dev/null) || return 0
+    case "$path" in */usb[0-9]*/*) ;; *) return 0 ;; esac
+    controller=${path%%/usb[0-9]*}
+    for bus in "$controller"/usb[0-9]*; do
+        [ -d "$bus" ] && printf ' %s ' "${bus##*/}"
+    done
+}
+
+# A MIDI keyboard is a sound card too, one without a PCM.
+sound=
+for card in "$SYS"/class/sound/card*; do
+    for pcm in "$card"/pcm*; do
+        [ -e "$pcm" ] && sound="$sound$(buses_of "$card/device")"
+        break
+    done
+done
+# The adapter's queues are named after its USB device (the kernel's patch 0003).
+queues=$SYS/devices/virtual/workqueue
+wifi=
+for queue in "$queues"/rtw88_usb_rx-*; do
+    wifi="$wifi$(buses_of "$SYS/bus/usb/devices/${queue##*/rtw88_usb_rx-}")"
+done
+
 PRIO=90
+moved=0
 found=0
-for comm in /proc/[0-9]*/comm; do
+for comm in "$PROC"/[0-9]*/comm; do
     name=$(cat "$comm" 2>/dev/null) || continue
     case "$name" in
-        irq/*xhci*|irq/*dwc*|irq/*usb*)
-            pid=$(basename "$(dirname "$comm")")
-            if chrt -f -p "$PRIO" "$pid" 2>/dev/null; then
-                echo "segno-rtirq: $name (pid $pid) -> SCHED_FIFO $PRIO"
-                found=1
-            fi
-            if pin_core0 "$pid"; then
-                echo "segno-rtirq: $name (pid $pid) -> core 0"
-            fi
-            ;;
+        irq/*xhci*|irq/*dwc*|irq/*usb*) ;;
+        *) continue ;;
     esac
+    pid=${comm%/comm}
+    pid=${pid##*/}
+    core=0
+    prio=$PRIO
+    # No bus in the name (Pi 4, "xhci_hcd"): it matches neither list.
+    bus=${name##*:}
+    case "$sound" in
+        *" $bus "*) ;;
+        *) case "$wifi" in
+               *" $bus "*) core=1 prio=60 moved=1 ;;
+           esac ;;
+    esac
+    if chrt -f -p "$prio" "$pid" 2>/dev/null; then
+        echo "segno-rtirq: $name (pid $pid) -> SCHED_FIFO $prio"
+        found=1
+    fi
+    if pin "$pid" "$core"; then
+        echo "segno-rtirq: $name (pid $pid) -> core $core"
+    fi
 done
 [ "$found" = 1 ] || echo "segno-rtirq: no threaded USB IRQ found (threadirqs / PREEMPT_RT off?)"
+
+# The Wi-Fi driver's work queues go where the thread went; otherwise they may
+# run where all other unbound work may.
+mask=$(cat "$queues/cpumask" 2>/dev/null)
+[ "$moved" = 1 ] && mask=2
+for queue in "$queues"/rtw88*/cpumask; do
+    [ -e "$queue" ] && echo "$mask" > "$queue" 2>/dev/null &&
+        echo "segno-rtirq: ${queue#"$queues"/} -> $mask"
+done
 exit 0

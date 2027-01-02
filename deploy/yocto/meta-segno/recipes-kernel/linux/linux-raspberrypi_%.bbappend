@@ -22,3 +22,7 @@ SRC_URI += "file://0001-drm-vc4-don-t-wait-for-the-other-output-before-a-flip.pa
 # Asking the GPU driver whether a buffer is free no longer sleeps for up to 4 ms
 # on the thread that draws (SEG-251).
 SRC_URI += "file://0002-drm-v3d-don-t-sleep-when-asked-whether-a-BO-is-idle.patch"
+
+# Each work queue of the USB Wi-Fi adapter's driver gets a cpumask of its own,
+# which segno-rtirq sets (SEG-347).
+SRC_URI += "file://0003-wifi-rtw88-let-user-space-place-the-work-queues.patch"
