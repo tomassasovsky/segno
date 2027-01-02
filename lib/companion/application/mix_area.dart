@@ -11,6 +11,7 @@ import 'package:segno/app/track_mute.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/companion/application/command_answers.dart';
+import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/peak_levels.dart';
 import 'package:segno/companion/application/playhead_anchors.dart';
 import 'package:segno/companion/application/rig_shows.dart';
@@ -51,6 +52,7 @@ class MixArea extends BridgeArea {
     required this._looksOf,
     required this._now,
     required this._log,
+    required this._undo,
   }) : _edits = WaitingEdits(
          mix: _mix,
          looper: _looper,
@@ -75,6 +77,7 @@ class MixArea extends BridgeArea {
   final List<LookInfo> Function(BoardPlace place) _looksOf;
   final int Function() _now;
   final LogSink _log;
+  final EditUndo _undo;
 
   final WaitingEdits _edits;
   late final _scalings = SessionTurns(_looper);
@@ -478,8 +481,39 @@ class MixArea extends BridgeArea {
 
   /// Reads the loop as twice its bars, or as half of them. Each goes by the
   /// bars that the one before it left.
-  Future<CommandAnswer> scaleLoopBars(ScaleLoopBars command) =>
-      _scalings.run(ScaleLoopBars, () => _scaleLoopBars(twice: command.twice));
+  Future<CommandAnswer> scaleLoopBars(
+    ScaleLoopBars command, {
+    required String deviceId,
+  }) => _scalings.run(ScaleLoopBars, () async {
+    final twice = command.twice;
+    final revision = _looper.sessionRevision;
+    final answer = await _scaleLoopBars(twice: twice);
+    if (answer.status != ResultStatus.ok) return answer;
+    final left = _sharedLoop;
+    bool stands() => _sharedLoop == left;
+    return CommandAnswer.ok(
+      undo: _undo.keep(
+        deviceId,
+        EditStep(
+          revision: revision,
+          stands: stands,
+          // Another change may have had its turn first.
+          back: () => _scalings.run(
+            ScaleLoopBars,
+            () async => stands()
+                ? await _scaleLoopBars(twice: !twice)
+                : const CommandAnswer.refused(CommandReason.notFound),
+          ),
+        ),
+      ),
+    );
+  });
+
+  /// The loop that the tracks share: its bars, and how long it is.
+  (int, int) get _sharedLoop {
+    final transport = _looper.state.transport;
+    return (transport.loopBars, transport.masterLengthFrames);
+  }
 
   Future<CommandAnswer> _scaleLoopBars({required bool twice}) async {
     final state = _looper.state;

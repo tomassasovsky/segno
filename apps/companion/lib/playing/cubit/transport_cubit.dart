@@ -133,13 +133,10 @@ class TransportCubit extends Cubit<TransportState> {
   }
 
   /// Reads the loop as [twice] its bars, or as half of them, and the tempo with
-  /// it.
+  /// it. The console knows the way back.
   Future<void> scaleBars({required bool twice}) async {
     await _endHold();
-    await _console.edit(
-      ScaleLoopBars(twice: twice),
-      back: ScaleLoopBars(twice: !twice),
-    );
+    await _console.send(ScaleLoopBars(twice: twice));
   }
 
   /// Sets the beats in a bar, and the note that a beat is.
