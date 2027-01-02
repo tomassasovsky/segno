@@ -147,11 +147,13 @@ Transpose make is a new loop, and goes to the drive like a take.
 Each is a PR that leaves `master` working. Until Part 5 no session uses any of
 it.
 
-0. **Measure the rest on the console.** At 8 times the speed the longest wait
-   may be 250 ms, a quarter of what is in memory. At normal speed, the first
-   pieces of all 192 buffers after an Undo of everything at once may take
-   50 ms. Over the first limit, nothing is built until there is another answer
-   for Speed. The limits are fixed here, before the test is written.
+0. **Measure the rest on the console.** The limits were fixed before the test
+   was written. At 8 times the speed the longest wait may be 250 ms, a quarter
+   of what is in memory. When everything restarts at that speed, every piece is
+   there 50 ms before it is heard. At normal speed, the first pieces of all 192
+   buffers after an Undo of everything at once may take 50 ms. Over one of the
+   first two, nothing is built until there is another answer for Speed. Over the
+   third, the next Undo step has to stay in memory.
 1. **An image on the drive, outside the callback.** Everything that reads a loop
    in blocks gives the same samples as from memory.
 2. **It plays.** Start, Stop, Restart, Reverse, Speed, a changed tempo, the
@@ -203,4 +205,5 @@ sessions that fit unchanged.
 - **A swap partition.** The system would choose what goes to the drive, and the
   callback would wait for it.
 - **Keeping the next Undo step in memory too.** It doubles the reading, to save
-  a few hundredths of a second.
+  a few hundredths of a second. It comes back if Part 0 shows that an Undo of
+  everything takes longer.
