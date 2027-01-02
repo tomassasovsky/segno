@@ -360,6 +360,7 @@ void main() {
 
         final first = owner.setRecDub(value: true);
         final second = owner.setRecDub(value: false);
+        await pumpEventQueue();
         store.fail();
 
         expect((await first).error, isStateError);
@@ -409,6 +410,23 @@ void main() {
         expect(applied, isEmpty);
         expect(await settings.loadRecDub(), isFalse);
       });
+    });
+
+    test('keeps what is saved when a change is refused after a start in which '
+        'a rhythm track was marked', () async {
+      await settings.saveRecDub(value: true);
+      when(() => repository.setRhythmTracks(any())).thenReturn(EngineResult.ok);
+      final owner = build();
+      addTearDown(owner.close);
+      final loaded = owner.load();
+      await owner.setRhythmTrack(2, rhythm: true);
+      await loaded;
+      when(() => repository.setRecDub(enabled: any(named: 'enabled')))
+          .thenReturn(EngineResult.notReady);
+
+      expect((await owner.setRecDub(value: false)).isOk, isFalse);
+
+      expect(await settings.loadRecDub(), isTrue);
     });
 
     test('follows recalled and reset recording defaults', () async {
