@@ -548,8 +548,11 @@ static void test_image_is_read_through_an_overdub(void) {
       const int places = take == IMG_HEARD ? 5 : 4;
       const int all = after == OVER_RUNNING && take != IMG_OWN;
       const int block = after == OVER_BLOCK;
-      for (int k = 0; k < (all ? places : take == IMG_HEARD && !block ? 2 : 1);
-           ++k) {
+      /* A loop at its own rate once more with its converted copies. */
+      const int runs = all                          ? places
+                       : take != IMG_PLAIN && !block ? 2
+                                                     : 1;
+      for (int k = 0; k < runs; ++k) {
         /* What an undone overdub left missing is read from the loop's own rate. */
         const int at = take == IMG_OWN ? 3
                        : block         ? 4
@@ -557,7 +560,9 @@ static void test_image_is_read_through_an_overdub(void) {
                                        : (after + 4 * k) % places;
         image_gate gate = {.pass = passes[at]};
         snprintf(dir, sizeof(dir), "%s", render_test_dir("images-over-held"));
+        le_test_own_ahead = le_test_own_copies = take == IMG_OWN && k == 1;
         img_over(take, after, dir, &gate);
+        le_test_own_ahead = le_test_own_copies = 0;
         int held_files = 0;
         const size_t held = img_files(dir, got, CAP, &held_files);
         CHECK(held == bytes);
