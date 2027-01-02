@@ -83,7 +83,7 @@ class CompanionButton extends StatelessWidget {
       toggled: on,
       radius: large
           ? scale(20)
-          : _iconOnly && !context.isWide
+          : _iconOnly && !context.isWide && ground == CompanionButtonGround.none
           ? scale(14)
           : context.spacing.pill,
       ground: filled

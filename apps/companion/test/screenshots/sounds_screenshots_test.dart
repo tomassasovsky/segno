@@ -8,6 +8,7 @@ import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/outputs.dart';
 import 'package:companion/sounds/board/sound_board.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
+import 'package:companion/sounds/dialogs/copy_pedal_dialog.dart';
 import 'package:companion/sounds/dialogs/footswitch_row.dart';
 import 'package:companion/sounds/dialogs/more_dialog.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -265,6 +266,80 @@ void main() {
       await tester.pumpASecond();
     },
   );
+  for (final locale in ['en', 'es']) {
+    final words = lookupAppLocalizations(Locale(locale));
+
+    /// Opens the knobs of the Delay of the first input, and scrolls to the
+    /// buttons under them.
+    Future<void> open(WidgetTester tester) async {
+      cubit(tester).choose(const BoardPlace.input(0));
+      await tester.pumpASecond();
+      final delay = cubit(tester).state.cable.pedals
+          .firstWhere((pedal) => pedal.look == 'Delay');
+      await tap(
+        tester,
+        find.bySemanticsLabel(words.soundsEveryKnob(delay.name)),
+      );
+      await tester.scrollUntilVisible(
+        find.text(words.soundsRemove),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(DialogScroll),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+    }
+
+    shows(
+      'knobs-actions-$locale',
+      sizes: [..._all, const Size(844, 390)],
+      locale: locale,
+      act: (tester, _) => open(tester),
+    );
+    shows(
+      'knobs-swap-$locale',
+      locale: locale,
+      act: (tester, _) async {
+        await open(tester);
+        await tap(tester, find.text(words.soundsSwap));
+      },
+    );
+    shows(
+      'knobs-copy-$locale',
+      sizes: _all,
+      locale: locale,
+      act: (tester, _) async {
+        await open(tester);
+        await tap(tester, find.text(words.soundsCopyTo));
+      },
+    );
+    shows(
+      'knobs-copied-$locale',
+      locale: locale,
+      act: (tester, _) async {
+        await open(tester);
+        await tap(tester, find.text(words.soundsCopyTo));
+        await tap(
+          tester,
+          find.descendant(
+            of: find.byType(CopyPedalDialog),
+            matching: find.text(words.soundsAllTracks),
+          ),
+        );
+      },
+    );
+    shows(
+      'knobs-reset-$locale',
+      locale: locale,
+      act: (tester, _) async {
+        await open(tester);
+        await tap(tester, find.text(words.soundsTimeOnBeat));
+        await tap(tester, find.text(words.soundsReset));
+      },
+    );
+  }
   shows(
     'knobs-plugin',
     act: (tester, console) async {
@@ -305,9 +380,43 @@ void main() {
   );
   shows(
     'sounds-saved',
+    act: (tester, console) async {
+      for (final name in ['My vocal', 'Warm room']) {
+        console.repository
+            .send(SaveSound(spot: 'input:0', name: name))
+            .ignore();
+      }
+      console.repository.send(const DeleteSound('mine-1')).ignore();
+      console.repository
+          .send(const LoadSound(spot: 'input:0', sound: 'mine-2'))
+          .ignore();
+      await tap(tester, sound);
+    },
+  );
+  shows(
+    'sounds-name',
     act: (tester, _) async {
       await tap(tester, sound);
-      await tap(tester, find.text(l10n.soundsSaved));
+      await tap(tester, find.text(l10n.soundsSave));
+    },
+  );
+  shows(
+    'sounds-replace',
+    act: (tester, _) async {
+      await tap(tester, sound);
+      await tap(tester, find.text(l10n.soundsSave));
+      await tester.enterText(find.byType(EditableText), 'Old tape');
+      await tap(tester, find.text(l10n.save));
+    },
+  );
+  shows(
+    'sounds-deleted',
+    act: (tester, console) async {
+      console.repository
+          .send(const LoadSound(spot: 'input:0', sound: 'mine-1'))
+          .ignore();
+      await tap(tester, sound);
+      await tap(tester, find.text(l10n.soundsDelete));
     },
   );
   for (final (name, spot) in const [

@@ -1,3 +1,4 @@
+import 'package:companion/common/input_picture.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -20,6 +21,26 @@ extension SpotLook on SoundsState {
   };
 
   /// How the chosen one is called. Empty until the console says it.
-  String nameIn(AppLocalizations l10n) =>
-      name ?? (spot?.stage == BoardStage.allTracks ? l10n.soundsAllTracks : '');
+  String nameIn(AppLocalizations l10n) => switch (spot) {
+    final spot? => nameOf(spot, l10n),
+    null => '',
+  };
+
+  /// How [spot] is called. Empty for what is gone.
+  String nameOf(BoardPlace spot, AppLocalizations l10n) =>
+      switch (spot.stage) {
+        BoardStage.input => inputs[spot.index]?.name,
+        BoardStage.track || BoardStage.loop => tracks[spot.index]?.name,
+        BoardStage.allTracks => l10n.soundsAllTracks,
+        BoardStage.output => outputs[spot.index]?.name,
+      } ??
+      '';
+
+  /// The picture of [spot]. Null for a track, which has its number.
+  CompanionIcons? iconOf(BoardPlace spot) => switch (spot.stage) {
+    BoardStage.input => inputs[spot.index]?.source.icon,
+    BoardStage.track || BoardStage.loop => null,
+    BoardStage.allTracks => CompanionIcons.allTracks,
+    BoardStage.output => CompanionIcons.speaker,
+  };
 }

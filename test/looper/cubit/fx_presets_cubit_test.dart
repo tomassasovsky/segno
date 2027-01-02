@@ -195,7 +195,7 @@ void main() {
   });
 
   test(
-    'replace keeps the identity and the name, and changes the entries',
+    'saving over one keeps the identity and the name, and changes the entries',
     () async {
       await cubit.save(
         name: 'Verse',
@@ -203,8 +203,9 @@ void main() {
       );
       final first = cubit.state.single;
 
-      await cubit.replace(
-        id: first.id,
+      await cubit.save(
+        name: ' verse',
+        replacing: first.id,
         entries: [
           _instance('b', TrackEffectType.reverb),
           _instance('c', TrackEffectType.drive),
@@ -231,6 +232,107 @@ void main() {
 
     await cubit.rename(first.id, '   ');
     expect(cubit.state.single.name, 'Chorus');
+  });
+
+  group('a name that another one has', () {
+    late FxUserPreset verse;
+    late FxUserPreset chorus;
+
+    setUp(() async {
+      for (final name in ['Verse', 'Chorus']) {
+        await cubit.save(
+          name: name,
+          entries: [_instance('a', TrackEffectType.delay)],
+        );
+      }
+      [verse, chorus] = cubit.state;
+    });
+
+    test('is refused, and nothing changes', () async {
+      final before = cubit.state;
+      final taken = throwsA(isA<FxPresetNameTaken>());
+
+      await expectLater(
+        cubit.save(name: 'VERSE', entries: chorus.entries),
+        taken,
+      );
+      await expectLater(
+        cubit.save(
+          name: 'Verse',
+          entries: chorus.entries,
+          replacing: chorus.id,
+        ),
+        taken,
+      );
+      await expectLater(cubit.rename(chorus.id, 'verse'), taken);
+
+      expect(cubit.state, before);
+    });
+
+    test('goes to a renamed one that replaces it', () async {
+      await cubit.rename(chorus.id, 'Verse', replacing: verse.id);
+
+      expect(cubit.state.single.id, chorus.id);
+      expect(cubit.state.single.name, 'Verse');
+    });
+
+    test('is not taken from one the player did not agree to replace', () async {
+      await cubit.save(name: 'Bridge', entries: chorus.entries);
+      final before = cubit.state;
+
+      await expectLater(
+        cubit.rename(before.last.id, 'Verse', replacing: chorus.id),
+        throwsA(isA<FxPresetNameTaken>()),
+      );
+
+      expect(cubit.state, before);
+    });
+
+    test('stays with it when the one to rename is gone', () async {
+      await cubit.remove(chorus.id);
+
+      await cubit.rename(chorus.id, 'Verse', replacing: verse.id);
+
+      expect(cubit.state, [verse]);
+    });
+
+    test('is its own in another case', () async {
+      await cubit.rename(verse.id, 'VERSE');
+
+      expect(cubit.state.map((p) => p.name), ['VERSE', 'Chorus']);
+    });
+
+    test('keeps a removed one away', () async {
+      await cubit.remove(verse.id);
+      await cubit.rename(chorus.id, 'Verse');
+
+      await expectLater(
+        cubit.restore(verse, at: 0),
+        throwsA(isA<FxPresetNameTaken>()),
+      );
+
+      expect(cubit.state.single.id, chorus.id);
+    });
+  });
+
+  test('restore puts a removed one back in its place', () async {
+    for (final name in ['A', 'B', 'C']) {
+      await cubit.save(
+        name: name,
+        entries: [_instance('a', TrackEffectType.delay)],
+      );
+    }
+    final [_, b, c] = cubit.state;
+
+    await cubit.remove(b.id);
+    await cubit.restore(b, at: 1);
+    expect(cubit.state.map((p) => p.name), ['A', 'B', 'C']);
+
+    await cubit.remove(b.id);
+    await cubit.remove(c.id);
+    // Fewer are there by now.
+    await cubit.restore(c, at: 2);
+    expect(cubit.state.map((p) => p.name), ['A', 'C']);
   });
 
   test('remove drops one and leaves the rest', () async {
@@ -289,8 +391,9 @@ void main() {
       expect(reloaded.state.single.art, 'guitar');
       expect(reloaded.state.single.id, original.id);
 
-      await reloaded.replace(
-        id: original.id,
+      await reloaded.save(
+        name: original.name,
+        replacing: original.id,
         entries: [BuiltInEffect(type: TrackEffectType.reverb)],
       );
       expect(reloaded.state.single.isRack, isFalse);

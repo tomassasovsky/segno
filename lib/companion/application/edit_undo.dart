@@ -17,12 +17,12 @@ bool chainsStand(
       entries.indexed.every((e) => _same(e.$2, before.entries[e.$1]));
 });
 
+// What their rack is called is left out: saving the sound names it.
 bool _same(TrackEffect a, TrackEffect b) =>
     a.slotId == b.slotId &&
-    a.enabled == b.enabled &&
+    a.effectiveEnabled == b.effectiveEnabled &&
     a.placement == b.placement &&
     a.channels == b.channels &&
-    a.rack == b.rack &&
     switch ((a, b)) {
       (final BuiltInEffect a, final BuiltInEffect b) =>
         // A knob that was turned and put back comes back rounded.
