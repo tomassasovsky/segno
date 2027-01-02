@@ -58,7 +58,7 @@ class MockAudioDecoder implements AudioDecoder {
   /// Decodes still holding samples.
   int get live => decoded - freed;
 
-  /// Every path passed to [decode] or [probe], in order.
+  /// Every path passed to [decode], [probe] or [measure], in order.
   final List<String> requests = [];
 
   @override
@@ -125,19 +125,33 @@ class MockAudioDecoder implements AudioDecoder {
   }
 
   @override
-  Future<AudioProbe> probe(String path, {int buckets = 512}) async {
+  Future<AudioProbe> probe(
+    String path, {
+    int buckets = 512,
+    bool Function()? cancelled,
+  }) async {
+    final info = await measure(path, cancelled: cancelled);
+    return AudioProbe(
+      info: info,
+      peaks: _rampPeaks(info.sourceFrames, buckets),
+    );
+  }
+
+  @override
+  Future<AudioFileInfo> measure(
+    String path, {
+    bool Function()? cancelled,
+  }) async {
     requests.add(path);
     final file = _file(path);
     if (file.sourceFrames > 900 * file.sourceRate) {
-      throw EngineException(EngineResult.tooLong, 'probe $path');
+      throw EngineException(EngineResult.tooLong, 'measure $path');
     }
-    return AudioProbe(
-      info: AudioFileInfo(
-        sourceRate: file.sourceRate,
-        sourceChannels: file.channels,
-        sourceFrames: file.sourceFrames,
-      ),
-      peaks: _rampPeaks(file.sourceFrames, buckets),
+    if (cancelled?.call() ?? false) throw const AudioLoadCancelled();
+    return AudioFileInfo(
+      sourceRate: file.sourceRate,
+      sourceChannels: file.channels,
+      sourceFrames: file.sourceFrames,
     );
   }
 

@@ -175,6 +175,117 @@ void main() {
     });
   });
 
+  group('keep', () {
+    final when = DateTime(2027, 1, 2, 9);
+
+    Future<String> stage(String name, {String tag = ''}) async {
+      final source = writeAudio(temp, 'usb/$name', tag: tag);
+      final staged = '${await store.staging()}/$name.part';
+      File(staged).parent.createSync(recursive: true);
+      return File(source).copySync(staged).path;
+    }
+
+    test('moves the staged file in and remembers when it came', () async {
+      final staged = await stage('Groove idea.mp3');
+
+      final asset = await store.keep(
+        staged,
+        name: 'Groove idea.mp3',
+        importedAt: when,
+      );
+
+      expect(asset!.name, equals('Groove idea.mp3'));
+      expect(asset.importedAt, equals(when));
+      expect(File(asset.path).existsSync(), isTrue);
+      expect(File(staged).existsSync(), isFalse);
+      expect(copier.calls, isEmpty);
+      expect(await store.list(), equals([asset]));
+    });
+
+    test('marks the copy the store has of the same bytes', () async {
+      final own = await store.import(writeAudio(temp, 'usb/a.wav'));
+      expect(own.importedAt, isNull);
+      final staged = await stage('a.wav');
+
+      final asset = await store.keep(staged, name: 'a.wav', importedAt: when);
+
+      expect(asset!.path, equals(own.path));
+      expect(File(staged).existsSync(), isFalse);
+      expect((await store.list()).single.importedAt, equals(when));
+    });
+
+    test('still says when it came once an import has repaired it', () async {
+      final asset = await store.keep(
+        await stage('a.wav'),
+        name: 'a.wav',
+        importedAt: when,
+      );
+      File(asset!.path).writeAsStringSync('rot');
+
+      await store.import(writeAudio(temp, 'usb/a.wav'));
+
+      expect((await store.list()).single.importedAt, equals(when));
+    });
+
+    test('leaves nothing once it is cancelled while it is checked', () async {
+      final staged = await stage('a.wav');
+      var asked = 0;
+
+      final asset = await store.keep(
+        staged,
+        name: 'a.wav',
+        importedAt: when,
+        // Not before the file is moved in, and then while it decodes.
+        cancelled: () => ++asked > 1,
+      );
+
+      expect(asset, isNull);
+      expect(File(staged).existsSync(), isFalse);
+      expect(await store.list(), isEmpty);
+    });
+
+    test('leaves nothing of a file that does not decode', () async {
+      final staged = '${await store.staging()}/bad.part';
+      File(staged)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('fail=invalid');
+
+      await expectLater(
+        store.keep(staged, name: 'bad.wav', importedAt: when),
+        throwsA(failure(BackingFailureReason.damaged)),
+      );
+
+      expect(File(staged).existsSync(), isFalse);
+      expect(await store.list(), isEmpty);
+    });
+  });
+
+  test('measure gives the length of a file outside the store, or why it has '
+      'none', () async {
+    final path = writeAudio(temp, 'usb/a.wav', frames: 4800);
+    expect(
+      await store.measure(path),
+      equals((frames: 4800, sampleRate: 48000)),
+    );
+    expect(await store.measure(path, cancelled: () => true), isNull);
+    final bad = File('${temp.path}/bad.wav')..writeAsStringSync('fail=tooLong');
+    await expectLater(
+      store.measure(bad.path),
+      throwsA(failure(BackingFailureReason.tooLong)),
+    );
+  });
+
+  test('peaksOf gives no peaks for a file that does not read, or once it is '
+      'cancelled', () async {
+    final path = writeAudio(temp, 'usb/a.wav');
+    expect(await store.peaksOf(path, buckets: 4), hasLength(4));
+    expect(
+      await store.peaksOf(path, buckets: 4, cancelled: () => true),
+      isNull,
+    );
+    expect(await store.peaksOf('${temp.path}/none.wav', buckets: 4), isNull);
+  });
+
   group('list', () {
     test('an empty or absent store lists nothing', () async {
       expect(await store.list(), isEmpty);

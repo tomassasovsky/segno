@@ -42,8 +42,9 @@ class FakeDrive implements StorageRepository {
 
   final engine.StorageIo _storageIo;
 
-  /// The attach counter it was given.
-  final int generation;
+  /// The attach counter it was given; a test that plugs it in again counts it
+  /// up.
+  int generation;
 
   /// The drive's name.
   final String label;
@@ -202,6 +203,53 @@ class FakeDrive implements StorageRepository {
     return target;
   }
 
+  /// Follows the repository, without its guards: the files whose names end in
+  /// one of [extensions], sorted by name, skipping hidden ones, and nothing of
+  /// another drive.
+  @override
+  Future<List<String>> listAudioFiles(
+    int generation, {
+    required Set<String> extensions,
+  }) async {
+    String name(String path) => path.split('/').last.toLowerCase();
+    return [
+      if (generation == this.generation)
+        for (final file in files)
+          if (!name(file).startsWith('.') &&
+              extensions.any(name(file).endsWith))
+            '$mount/$file',
+    ]..sort((a, b) {
+      final byName = name(a).compareTo(name(b));
+      return byName != 0 ? byName : a.compareTo(b);
+    });
+  }
+
+  /// Follows the repository: [hold] and [heldAt] keep the copy on the way, a
+  /// cancel throws [DriveExportCancelled], and a drive that is not [present]
+  /// by the end was pulled.
+  @override
+  Future<String> copyAudioFile({
+    required int generation,
+    required String sourcePath,
+    required String stagingDirectory,
+    void Function(double fraction)? onProgress,
+    bool Function()? cancelled,
+  }) async {
+    leasePurposes.add(WritePurpose.audioImport);
+    if (leaseRefusal case final refusal?) throw refusal;
+    if (hold case final hold?) {
+      if (heldAt case final bytes?) {
+        onProgress?.call(bytes / File(sourcePath).lengthSync());
+      }
+      await hold.future;
+    }
+    if (!present) throw StorageFailure.volumeLost(generation);
+    if (cancelled?.call() ?? false) throw const DriveExportCancelled();
+    final part = File('$stagingDirectory/.audio.part')
+      ..parent.createSync(recursive: true);
+    return File(sourcePath).copySync(part.path).path;
+  }
+
   /// The drive's files at each volume sync, in order.
   final List<List<String>> volumeSyncs = [];
 
@@ -315,6 +363,15 @@ class FakeDrives implements StorageRepository {
   @override
   List<RemovableVolume> get current => [
     for (final drive in drives) ...drive.current,
+  ];
+
+  @override
+  Future<List<String>> listAudioFiles(
+    int generation, {
+    required Set<String> extensions,
+  }) async => [
+    for (final drive in drives)
+      ...await drive.listAudioFiles(generation, extensions: extensions),
   ];
 
   @override
