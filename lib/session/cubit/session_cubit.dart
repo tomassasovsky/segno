@@ -1446,6 +1446,10 @@ class SessionCubit({
           'performance capture did not stop before session load',
         );
       }
+      // What is rendered of finished takes holds memory for minutes, and would
+      // take more while the loops come in. It gives way to them, and is begun
+      // again once the session is open.
+      if (rig.tracks.isNotEmpty) _performance.holdRender();
       final sessions = await _repository.listSessions();
       if (device.isEmpty &&
           (rig.inputPans.isNotEmpty ||
@@ -1457,29 +1461,27 @@ class SessionCubit({
           device != _looper.state.status.deviceName) {
         throw StateError('audio device changed before session load');
       }
+      Future<void> rollBackMix() async {
+        final rollback = await _mixSettings.rollbackExclusive(
+          device: device,
+          checkpoint: checkpoint,
+        );
+        if (rollback.status == MixSettingsStatus.recoveryRequired) {
+          throw MixSettingsRecoveryException(rollback);
+        }
+      }
+
       await _fxPersistence.beginSessionLoad();
       try {
         try {
           await _mixPersistence.write(device, candidate);
         } on Object {
-          final rollback = await _mixSettings.rollbackExclusive(
-            device: device,
-            checkpoint: checkpoint,
-          );
-          if (rollback.status == MixSettingsStatus.recoveryRequired) {
-            throw MixSettingsRecoveryException(rollback);
-          }
+          await rollBackMix();
           rethrow;
         }
         if (generation != _looper.mixGeneration ||
             device != _looper.state.status.deviceName) {
-          final rollback = await _mixSettings.rollbackExclusive(
-            device: device,
-            checkpoint: checkpoint,
-          );
-          if (rollback.status == MixSettingsStatus.recoveryRequired) {
-            throw MixSettingsRecoveryException(rollback);
-          }
+          await rollBackMix();
           throw StateError('audio device changed before session load');
         }
         // The controls hear a load through their own seam rather than
@@ -1492,13 +1494,7 @@ class SessionCubit({
         try {
           _controls.releaseHeld();
         } on Object {
-          final rollback = await _mixSettings.rollbackExclusive(
-            device: device,
-            checkpoint: checkpoint,
-          );
-          if (rollback.status == MixSettingsStatus.recoveryRequired) {
-            throw MixSettingsRecoveryException(rollback);
-          }
+          await rollBackMix();
           rethrow;
         }
         // The instruments before the rig (#1197 D7), so its lanes and
@@ -1507,18 +1503,22 @@ class SessionCubit({
         final previousInstruments = _captureSettings.instruments;
         var unavailable = const <String>[];
         if (instruments != null) {
+          // Before any sound goes: with little memory left, one that went
+          // might not come back.
+          if (!await _looperHasRoom(
+            rig,
+            freed: () => _captureSettings.bytesToLetGo,
+          )) {
+            await rollBackMix();
+            throw const _SessionRefusal.ofTarget(SessionError.notEnoughMemory);
+          }
+          _captureSettings.holdSounds();
           try {
             unavailable = await _captureSettings.installInstruments(
               instruments,
             );
           } on Object {
-            final rollback = await _mixSettings.rollbackExclusive(
-              device: device,
-              checkpoint: checkpoint,
-            );
-            if (rollback.status == MixSettingsStatus.recoveryRequired) {
-              throw MixSettingsRecoveryException(rollback);
-            }
+            await rollBackMix();
             rethrow;
           }
           if (unavailable.isNotEmpty) {
@@ -1526,6 +1526,33 @@ class SessionCubit({
               'session: instruments without a sound: ${unavailable.join(', ')}',
             );
           }
+        }
+        // What failed to put the previous instruments back, if anything did.
+        Future<InstrumentsRecoveryException?> restoreInstruments() async {
+          if (instruments == null) return null;
+          try {
+            await _captureSettings.installInstruments(previousInstruments);
+            return null;
+          } on Object catch (error, stack) {
+            _log.error(
+              'session: instruments not restored',
+              error: error,
+              stack: stack,
+            );
+            return error is InstrumentsRecoveryException
+                ? error
+                : InstrumentsRecoveryException(error);
+          }
+        }
+
+        // The last point at which the loops that play can stay. Sounds that
+        // only the session before plays have been let go by now, and the new
+        // ones of this one wait for its loops.
+        if (!await _loopsFit(rig, soundsGo: instruments != null)) {
+          final instrumentsNotRestored = await restoreInstruments();
+          await rollBackMix();
+          if (instrumentsNotRestored != null) throw instrumentsNotRestored;
+          throw const _SessionRefusal.ofTarget(SessionError.notEnoughMemory);
         }
         // Keep transport admission closed across apply and boot storage.
         // The callback continues processing the imported, stopped tracks.
@@ -1544,35 +1571,14 @@ class SessionCubit({
           _mixSettings.interfaceReplaced();
           // The previous instruments first: the mix goes back to routes and
           // monitors on their sources.
-          Object? instrumentsNotRestored;
-          if (instruments != null) {
-            try {
-              await _captureSettings.installInstruments(previousInstruments);
-            } on Object catch (error, stack) {
-              instrumentsNotRestored = error;
-              _log.error(
-                'session: instruments not restored',
-                error: error,
-                stack: stack,
-              );
-            }
-          }
-          final rollback = await _mixSettings.rollbackExclusive(
-            device: device,
-            checkpoint: checkpoint,
-          );
-          if (rollback.status == MixSettingsStatus.recoveryRequired) {
-            throw MixSettingsRecoveryException(rollback);
-          }
+          final instrumentsNotRestored = await restoreInstruments();
+          await rollBackMix();
           restartAudio = true;
-          if (instrumentsNotRestored != null) {
-            throw instrumentsNotRestored is InstrumentsRecoveryException
-                ? instrumentsNotRestored
-                : InstrumentsRecoveryException(instrumentsNotRestored);
-          }
+          if (instrumentsNotRestored != null) throw instrumentsNotRestored;
           rethrow;
         }
         applied = true;
+        _captureSettings.releaseSounds();
         // Stored for no interface, its input and output settings are none's.
         if (device.isEmpty) _mixSettings.interfaceReplaced();
         if (instruments != null) _captureSettings.playFirstInstrument();
@@ -1633,6 +1639,7 @@ class SessionCubit({
         if (!applied) {
           _fxPersistence.cancelSessionLoad();
           if (restartAudio) _restartAudioAfterFailedApply();
+          await _captureSettings.restoreBacking();
           rethrow;
         }
         _looper.stopEngine();
@@ -1649,7 +1656,34 @@ class SessionCubit({
         throw _SessionBootException(error);
       }
     } finally {
+      _captureSettings.releaseSounds();
+      _performance.resumeRender();
       applying?.release();
+    }
+  }
+
+  /// Whether the memory can hold the loops of [rig], if need be without any
+  /// sound and without the backing: those then take what the loops leave. They
+  /// stay when the loops would not fit without them either. [soundsGo] says
+  /// that some sounds are going already.
+  Future<bool> _loopsFit(SessionRig rig, {required bool soundsGo}) async {
+    if (soundsGo ? await _looperHasRoom(rig) : _looper.loopsFit(rig)) {
+      return true;
+    }
+    final freed = _captureSettings.bytesToLetGo;
+    if (!_looper.loopsFit(rig, freed: freed)) return false;
+    _captureSettings.letMemoryGo();
+    return await _looperHasRoom(rig);
+  }
+
+  /// Whether the loops of [rig] fit, with [freed] bytes more free by then. It
+  /// is asked for a while: the engine lets go of an instrument's samples a few
+  /// blocks after they are replaced.
+  Future<bool> _looperHasRoom(SessionRig rig, {int Function()? freed}) async {
+    for (var left = 50; ; left--) {
+      if (_looper.loopsFit(rig, freed: freed?.call() ?? 0)) return true;
+      if (left == 0) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
     }
   }
 
@@ -2013,6 +2047,7 @@ class SessionCubit({
           status: SessionStatus.failure,
           failureCount: state.failureCount + 1,
           savedApart: outgoing?.apart,
+          failedSessionId: refusal.ofTarget ? subject : null,
           error: refusal.error,
           errorMessage: '${refusal.cause ?? refusal.error.name}',
           keptSessionName: refusal.keptSessionName,
@@ -2125,9 +2160,19 @@ class SessionCubit({
 /// A refusal the cubit itself decides ([SessionError.currentSessionProtected])
 /// or classifies ([SessionError.saveFailed], with the write's own [cause]).
 class _SessionRefusal implements Exception {
-  const new(this.error, [this.cause, this.keptSessionName]);
+  const new(this.error, [this.cause, this.keptSessionName]) : ofTarget = false;
+
+  /// A refusal of the session that was to open.
+  const new ofTarget(this.error)
+    : cause = null,
+      keptSessionName = null,
+      ofTarget = true;
 
   final SessionError error;
+
+  /// Whether it is about the session the action addressed, which the failure
+  /// then names.
+  final bool ofTarget;
   final Object? cause;
 
   /// For [SessionError.newLoopNotSaved]: the name the outgoing session was
