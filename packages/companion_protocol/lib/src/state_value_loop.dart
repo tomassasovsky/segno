@@ -17,23 +17,17 @@ final class RecordingInfo extends StateValue {
   });
 
   /// Reads a [RecordingInfo].
-  factory fromJson(Map<String, Object?> json) {
-    final timings = json.readNumbered<String>('ownTimings');
-    return RecordingInfo(
-      ownTimings: {
-        for (final MapEntry(key: channel, value: name) in timings.entries)
-          channel: {'timing': name}.readEnum('timing', RecordTiming.values),
-      },
-      countIn: json.read('countIn'),
-      onSound: json.read('onSound'),
-      overdubs: json.read('overdubs'),
-      bars: json.read('bars'),
-      ownBars: json.readNumbered('ownBars'),
-      end: json.readEnum('end', FirstLoopEnd.values),
-      fade: json.read('fade'),
-      ownFades: json.readNumbered('ownFades'),
-    );
-  }
+  factory fromJson(Map<String, Object?> json) => RecordingInfo(
+    ownTimings: json.readNumberedEnum('ownTimings', RecordTiming.values),
+    countIn: json.read('countIn'),
+    onSound: json.read('onSound'),
+    overdubs: json.read('overdubs'),
+    bars: json.read('bars'),
+    ownBars: json.readNumbered('ownBars'),
+    end: json.readEnum('end', FirstLoopEnd.values),
+    fade: json.read('fade'),
+    ownFades: json.readNumbered('ownFades'),
+  );
 
   /// When a take starts on the tracks with a timing of their own, by their
   /// channels.
@@ -68,10 +62,7 @@ final class RecordingInfo extends StateValue {
 
   @override
   Map<String, Object?> toJson() => {
-    'ownTimings': numberedJson({
-      for (final MapEntry(key: channel, value: timing) in ownTimings.entries)
-        channel: timing.name,
-    }),
+    'ownTimings': numberedNamesJson(ownTimings),
     'countIn': countIn,
     'onSound': onSound,
     'overdubs': overdubs,
@@ -93,5 +84,116 @@ final class RecordingInfo extends StateValue {
     end,
     fade,
     ownFades,
+  ];
+}
+
+/// How loops and tracks start, play and stop.
+final class PlaybackInfo extends StateValue {
+  /// Creates a [PlaybackInfo].
+  const new({
+    required this.start,
+    required this.stop,
+    required this.stopInTracks,
+    required this.once,
+    required this.ownOnce,
+    required this.follows,
+    required this.ownFollows,
+    required this.pitch,
+    required this.ownPitches,
+    required this.quantize,
+    required this.ownQuantizes,
+    this.missingBeat,
+  });
+
+  /// Reads a [PlaybackInfo].
+  factory fromJson(Map<String, Object?> json) => PlaybackInfo(
+    start: json.readEnum('start', TrackStart.values),
+    stop: json.readEnum('stop', TrackStop.values),
+    stopInTracks: json.readEnum('stopInTracks', StopInTracks.values),
+    once: json.read('once'),
+    ownOnce: json.readNumbered('ownOnce'),
+    follows: json.read('follows'),
+    ownFollows: json.readNumbered('ownFollows'),
+    pitch: json.readEnum('pitch', PitchMode.values),
+    ownPitches: json.readNumberedEnum('ownPitches', PitchMode.values),
+    quantize: json.readObject('quantize', quantizeFromJson),
+    ownQuantizes: {
+      for (final MapEntry(:key, :value)
+          in json.readNumbered<Map<String, Object?>>('ownQuantizes').entries)
+        key: quantizeFromJson(value),
+    },
+    missingBeat: json.readEnumOrNull('missingBeat', MissingBeat.values),
+  );
+
+  /// How a stopped track starts again.
+  final TrackStart start;
+
+  /// When a track that is stopped falls silent.
+  final TrackStop stop;
+
+  /// What STOP does in Tracks mode.
+  final StopInTracks stopInTracks;
+
+  /// Whether loops play once to their end, or again and again.
+  final bool once;
+
+  /// The same for the tracks that have it of their own, by their channels.
+  final Map<int, bool> ownOnce;
+
+  /// Whether loops follow the tempo when it changes, or keep their speed.
+  final bool follows;
+
+  /// The same for the tracks that have it of their own, by their channels.
+  final Map<int, bool> ownFollows;
+
+  /// What the pitch of a loop does that follows the tempo. One that keeps its
+  /// speed keeps its pitch too.
+  final PitchMode pitch;
+
+  /// The same for the tracks that have it of their own, by their channels.
+  final Map<int, PitchMode> ownPitches;
+
+  /// Where the notes of recorded loops move to, and how far.
+  final LoopQuantize quantize;
+
+  /// The same for the tracks that have it of their own, by their channels.
+  final Map<int, LoopQuantize> ownQuantizes;
+
+  /// Why there is no beat for [quantize] now, or null while there is one.
+  final MissingBeat? missingBeat;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'start': start.name,
+    'stop': stop.name,
+    'stopInTracks': stopInTracks.name,
+    'once': once,
+    'ownOnce': numberedJson(ownOnce),
+    'follows': follows,
+    'ownFollows': numberedJson(ownFollows),
+    'pitch': pitch.name,
+    'ownPitches': numberedNamesJson(ownPitches),
+    'quantize': quantizeToJson(quantize),
+    'ownQuantizes': numberedJson({
+      for (final MapEntry(:key, :value) in ownQuantizes.entries)
+        key: quantizeToJson(value),
+    }),
+    'missingBeat': ?missingBeat?.name,
+  };
+
+  @override
+  List<Object?> get props => [
+    start,
+    stop,
+    stopInTracks,
+    once,
+    ownOnce,
+    follows,
+    ownFollows,
+    pitch,
+    ownPitches,
+    quantize,
+    ownQuantizes,
+    missingBeat,
   ];
 }

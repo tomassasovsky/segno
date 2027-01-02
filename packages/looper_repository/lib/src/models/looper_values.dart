@@ -96,18 +96,6 @@ enum PendingLaunchAction {
   overdub,
 }
 
-/// How a track stops when it is stopped alone (Track stop).
-enum TrackStop {
-  /// At once.
-  now,
-
-  /// At the end of the pass it plays.
-  end,
-
-  /// Faded out.
-  fade,
-}
-
 /// The start or the stop that waits on a track.
 enum TrackWait {
   /// A Play waits for the loop's next top.

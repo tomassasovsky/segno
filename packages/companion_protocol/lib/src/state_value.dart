@@ -1,4 +1,5 @@
 import 'package:audio_values/audio_values.dart';
+import 'package:companion_protocol/src/quantize_json.dart';
 import 'package:companion_protocol/src/state_keys.dart';
 import 'package:companion_protocol/src/wire.dart';
 import 'package:equatable/equatable.dart';
@@ -38,6 +39,7 @@ sealed class StateValue extends WireValue {
     StateKeys.directions => DirectionsInfo.fromJson(json),
     StateKeys.trails => TrailsInfo.fromJson(json),
     StateKeys.recording => RecordingInfo.fromJson(json),
+    StateKeys.playback => PlaybackInfo.fromJson(json),
     StateKeys.footswitches => FootswitchesInfo.fromJson(json),
     _ when StateKeys.channelOf(key) != null => TrackInfo.fromJson(json),
     _ when StateKeys.inputOf(key) != null => InputInfo.fromJson(json),

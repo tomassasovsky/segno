@@ -8,13 +8,18 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
+import 'package:segno/looper/model/audio_tempo.dart';
+import 'package:segno/looper/model/missing_beat.dart';
+import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/record_timing.dart';
 
-/// The console's Loop page, for the companion app: how loops record.
+/// The console's Loop page, for the companion app: how loops record, and how
+/// they play.
 class LoopArea extends BridgeArea {
   /// Creates a [LoopArea].
   new({
@@ -24,6 +29,7 @@ class LoopArea extends BridgeArea {
     required this._timing,
     required this._record,
     required this._playback,
+    required this._transport,
     required this._takeLocked,
   });
 
@@ -33,6 +39,7 @@ class LoopArea extends BridgeArea {
   final RecordTimingSettings _timing;
   final RecordSettings _record;
   final PlaybackSettings _playback;
+  final TrackTransportSettings _transport;
   final bool Function() _takeLocked;
 
   @override
@@ -41,7 +48,11 @@ class LoopArea extends BridgeArea {
     _timing.stream,
     _record.stream,
     _playback.stream,
+    _transport.changes,
     _looper.looperState.map(_follows).distinct(),
+    _looper.looperState
+        .map((state) => missingBeatOf(state.transport))
+        .distinct(),
   ];
 
   static (bool, bool) _follows(LooperState state) => (
@@ -75,6 +86,25 @@ class LoopArea extends BridgeArea {
       ),
       fade: decay.defaultPercent,
       ownFades: shown(decay.trackOverrides),
+    );
+    final transport = _transport.live;
+    final once = _playback.oneShotOwner.live;
+    final followsTempo = _playback.followTempoOwner.live;
+    final pitch = _playback.pitchModeOwner.live;
+    final quantize = _playback.loopQuantizeOwner.live;
+    view[StateKeys.playback] = PlaybackInfo(
+      start: transport.start,
+      stop: transport.stop,
+      stopInTracks: transport.stopInTracks,
+      once: once.defaultOneShot,
+      ownOnce: shown(once.trackOverrides),
+      follows: followsTempo.defaultValue,
+      ownFollows: shown(followsTempo.trackOverrides),
+      pitch: pitch.defaultValue,
+      ownPitches: shown(pitch.trackOverrides),
+      quantize: quantize.defaultValue,
+      ownQuantizes: shown(quantize.trackOverrides),
+      missingBeat: missingBeatOf(state.transport),
     );
   }
 
@@ -166,6 +196,85 @@ class LoopArea extends BridgeArea {
       refusal: _refusalOf(channel, percent, most: 100),
     );
   }
+
+  /// Sets how a stopped track starts again.
+  Future<CommandAnswer> setTrackStart(SetTrackStart command) =>
+      _setTransport(() => _transport.setStart(command.start));
+
+  /// Sets when a track that is stopped falls silent.
+  Future<CommandAnswer> setTrackStop(SetTrackStop command) =>
+      _setTransport(() => _transport.setStop(command.stop));
+
+  /// Sets what STOP does in Tracks mode.
+  Future<CommandAnswer> setStopInTracks(SetStopInTracks command) =>
+      _setTransport(() => _transport.setStopInTracks(command.stop));
+
+  Future<CommandAnswer> _setTransport(Future<bool> Function() write) async =>
+      switch (_busyRefusal()) {
+        final refused? => CommandAnswer.refused(refused),
+        null =>
+          await write()
+              ? const CommandAnswer.ok()
+              : const CommandAnswer.failed(CommandReason.notSaved),
+      };
+
+  /// Sets whether loops play once, on one track or on those without a setting
+  /// of their own. So do the three below.
+  Future<CommandAnswer> setPlaysOnce(SetPlaysOnce command) {
+    final SetPlaysOnce(:channel, :once) = command;
+    final address = channel == null
+        ? const OneShotAddress.defaults()
+        : OneShotAddress.track(channel);
+    return _set(
+      _playback.oneShotOwner,
+      () => _playback.oneShotOwner.update(
+        (live) => live.withValue(address, oneShot: once),
+        address: address,
+      ),
+      channel: channel,
+      refusal: _refusalOfNone(channel, once),
+    );
+  }
+
+  /// Sets what loops do when the tempo changes.
+  Future<CommandAnswer> setFollowsTempo(SetFollowsTempo command) =>
+      _inherit(_playback.followTempoOwner, command.channel, command.follows);
+
+  /// Sets what the pitch of a loop does that follows the tempo.
+  Future<CommandAnswer> setPitchMode(SetPitchMode command) =>
+      _inherit(_playback.pitchModeOwner, command.channel, command.pitch);
+
+  /// Sets where the notes of recorded loops move to, and how far.
+  Future<CommandAnswer> setQuantize(SetQuantize command) => _inherit(
+    _playback.loopQuantizeOwner,
+    command.channel,
+    command.quantize,
+    refusal: command.quantize?.isValid ?? true ? null : CommandReason.invalid,
+  );
+
+  Future<CommandAnswer> _inherit<T extends Object>(
+    SettingsOwner<InheritSnapshot<T>, Object?> owner,
+    int? channel,
+    T? value, {
+    CommandReason? refusal,
+  }) {
+    final address = channel == null
+        ? const AudioTempoAddress.defaults()
+        : AudioTempoAddress.track(channel);
+    return _set(
+      owner,
+      () => owner.update(
+        (live) => live.withValue(address, value),
+        address: address,
+      ),
+      channel: channel,
+      refusal: refusal ?? _refusalOfNone(channel, value),
+    );
+  }
+
+  /// Only a track can go without a [value] of its own.
+  static CommandReason? _refusalOfNone(int? channel, Object? value) =>
+      channel == null && value == null ? CommandReason.invalid : null;
 
   /// Why [value] is none that [channel] can have. Only a track can go without
   /// one of its own.

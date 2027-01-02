@@ -89,6 +89,15 @@ extension WireFields on Map<String, Object?> {
         key,
       ),
   };
+
+  /// The object [key], whose keys are numbers and whose values are names of
+  /// [values].
+  Map<int, T> readNumberedEnum<T extends Enum>(String key, List<T> values) => {
+    for (final MapEntry(key: number, value: name) in readNumbered<String>(
+      key,
+    ).entries)
+      number: {key: name}.readEnum(key, values),
+  };
 }
 
 T _typed<T extends Object>(Object? value, String what) =>
@@ -111,6 +120,11 @@ int? parseWireInt(String text) {
   final number = int.tryParse(text);
   return number != null && number >= 0 && '$number' == text ? number : null;
 }
+
+/// [map] with its keys as JSON needs them, and its values by their names.
+Map<String, Object?> numberedNamesJson(Map<int, Enum> map) => numberedJson({
+  for (final MapEntry(:key, :value) in map.entries) key: value.name,
+});
 
 /// [map] with its keys as JSON needs them.
 Map<String, Object?> numberedJson(Map<int, Object?> map) => {

@@ -295,6 +295,7 @@ class AppRuntime {
               timing: timing,
               record: record,
               playback: playback,
+              transport: transport,
               control: control,
               pedal: pedal,
               tracks: tracks,

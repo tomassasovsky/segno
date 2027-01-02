@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
-import 'package:looper_repository/looper_repository.dart' show TrackStop;
+import 'package:looper_repository/looper_repository.dart'
+    show StopInTracks, TrackStart, TrackStop;
 import 'package:segno/looper/application/track_transport_settings.dart';
 
 /// Presents how tracks start and stop, and forwards the Loop page's choices.

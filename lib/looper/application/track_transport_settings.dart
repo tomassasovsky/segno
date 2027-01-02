@@ -1,26 +1,9 @@
 import 'dart:async';
 
 import 'package:equatable/equatable.dart';
-import 'package:looper_repository/looper_repository.dart' show TrackStop;
+import 'package:looper_repository/looper_repository.dart'
+    show StopInTracks, TrackStart, TrackStop;
 import 'package:settings_repository/settings_repository.dart';
-
-/// How a stopped track starts again (SEG-201).
-enum TrackStart {
-  /// At once, in phase with the loop.
-  immediate,
-
-  /// On the loop's next top, from the track's own beginning.
-  aligned,
-}
-
-/// What STOP does to the selected track in Tracks mode (SEG-201).
-enum StopInTracks {
-  /// Mutes it, so it runs on in silence.
-  mute,
-
-  /// Stops it.
-  stop,
-}
 
 /// How tracks start and stop: the console's own preferences, not Session
 /// state, so loading a Session keeps them.

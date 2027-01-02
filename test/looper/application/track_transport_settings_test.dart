@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart' show TrackStop;
+import 'package:looper_repository/looper_repository.dart'
+    show StopInTracks, TrackStart, TrackStop;
 import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:settings_repository/settings_repository.dart';

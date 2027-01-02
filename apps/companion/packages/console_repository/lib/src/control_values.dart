@@ -54,6 +54,25 @@ Object? settingOf(Command command, StateValue value) =>
       (SetLayerFade(:final channel?), RecordingInfo(:final ownFades)) => (
         ownFades[channel],
       ),
+      (SetTrackStart(), PlaybackInfo(:final start)) => start,
+      (SetTrackStop(), PlaybackInfo(:final stop)) => stop,
+      (SetStopInTracks(), PlaybackInfo(:final stopInTracks)) => stopInTracks,
+      (SetPlaysOnce(channel: null), PlaybackInfo(:final once)) => once,
+      (SetPlaysOnce(:final channel?), PlaybackInfo(:final ownOnce)) => (
+        ownOnce[channel],
+      ),
+      (SetFollowsTempo(channel: null), PlaybackInfo(:final follows)) => follows,
+      (SetFollowsTempo(:final channel?), PlaybackInfo(:final ownFollows)) => (
+        ownFollows[channel],
+      ),
+      (SetPitchMode(channel: null), PlaybackInfo(:final pitch)) => pitch,
+      (SetPitchMode(:final channel?), PlaybackInfo(:final ownPitches)) => (
+        ownPitches[channel],
+      ),
+      (SetQuantize(channel: null), PlaybackInfo(:final quantize)) => quantize,
+      (SetQuantize(:final channel?), PlaybackInfo(:final ownQuantizes)) => (
+        ownQuantizes[channel],
+      ),
       (SetKitSound(:final kit), InstrumentsInfo(:final kits)) => [
         for (final KitInfo(:id, :sound) in kits)
           if (id == kit) sound,
@@ -121,6 +140,7 @@ StateValue withSetting(Command command, StateValue value) => switch ((
   (SetClickLevel(:final gain), ClickInfo(:final mode, :final timing)) =>
     ClickInfo(mode: mode, gain: gain, timing: timing),
   (final SetLayerFade fade, final RecordingInfo info) => _layered(info, fade),
+  (final SetQuantize set, final PlaybackInfo info) => _quantized(info, set),
   (final SetKnob knob, KnobsInfo(:final pedals)) => KnobsInfo({
     for (final MapEntry(key: slot, value: pedal) in pedals.entries)
       slot: slot == knob.slot ? _turned(pedal, knob) : pedal,
@@ -190,6 +210,33 @@ RecordingInfo _layered(RecordingInfo info, SetLayerFade fade) {
         if (each != channel) each: own,
       ?channel: ?percent,
     },
+  );
+}
+
+PlaybackInfo _quantized(PlaybackInfo info, SetQuantize set) {
+  final SetQuantize(:channel, :quantize) = set;
+  if (quantize == null) return info;
+  // The finger turns only how far notes move. To which, someone else can choose
+  // meanwhile.
+  LoopQuantize turned(LoopQuantize said) =>
+      LoopQuantize(said.note, amount: quantize.amount);
+  return PlaybackInfo(
+    start: info.start,
+    stop: info.stop,
+    stopInTracks: info.stopInTracks,
+    once: info.once,
+    ownOnce: info.ownOnce,
+    follows: info.follows,
+    ownFollows: info.ownFollows,
+    pitch: info.pitch,
+    ownPitches: info.ownPitches,
+    quantize: channel == null ? turned(info.quantize) : info.quantize,
+    ownQuantizes: {
+      for (final MapEntry(key: each, value: own) in info.ownQuantizes.entries)
+        if (each != channel) each: own,
+      ?channel: turned(info.ownQuantizes[channel] ?? info.quantize),
+    },
+    missingBeat: info.missingBeat,
   );
 }
 

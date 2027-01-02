@@ -1,4 +1,5 @@
 import 'package:audio_values/audio_values.dart';
+import 'package:companion_protocol/src/quantize_json.dart';
 import 'package:companion_protocol/src/state_value.dart';
 import 'package:companion_protocol/src/wire.dart';
 
@@ -50,6 +51,13 @@ sealed class Command extends WireValue {
         'secondPress' => SetSecondPress.fromJson(json),
         'loopLength' => SetLoopLength.fromJson(json),
         'layerFade' => SetLayerFade.fromJson(json),
+        'trackStart' => SetTrackStart.fromJson(json),
+        'trackStop' => SetTrackStop.fromJson(json),
+        'stopInTracks' => SetStopInTracks.fromJson(json),
+        'playsOnce' => SetPlaysOnce.fromJson(json),
+        'followsTempo' => SetFollowsTempo.fromJson(json),
+        'pitchMode' => SetPitchMode.fromJson(json),
+        'quantize' => SetQuantize.fromJson(json),
         'play' => const Play(),
         'stop' => const Stop(),
         'hit' => HitPad.fromJson(json),
@@ -1138,6 +1146,216 @@ final class SetLayerFade extends Command {
 
   @override
   List<Object?> get props => [channel, percent];
+}
+
+/// Sets how a stopped track starts again.
+final class SetTrackStart extends Command {
+  /// Creates a [SetTrackStart].
+  const new(this.start);
+
+  /// Reads a [SetTrackStart].
+  factory fromJson(Map<String, Object?> json) =>
+      SetTrackStart(json.readEnum('start', TrackStart.values));
+
+  /// How it starts.
+  final TrackStart start;
+
+  @override
+  String get kind => 'trackStart';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'start': start.name};
+
+  @override
+  List<Object?> get props => [start];
+}
+
+/// Sets when a track that is stopped falls silent.
+final class SetTrackStop extends Command {
+  /// Creates a [SetTrackStop].
+  const new(this.stop);
+
+  /// Reads a [SetTrackStop].
+  factory fromJson(Map<String, Object?> json) =>
+      SetTrackStop(json.readEnum('stop', TrackStop.values));
+
+  /// When it does.
+  final TrackStop stop;
+
+  @override
+  String get kind => 'trackStop';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'stop': stop.name};
+
+  @override
+  List<Object?> get props => [stop];
+}
+
+/// Sets what STOP does to the selected track in Tracks mode.
+final class SetStopInTracks extends Command {
+  /// Creates a [SetStopInTracks].
+  const new(this.stop);
+
+  /// Reads a [SetStopInTracks].
+  factory fromJson(Map<String, Object?> json) =>
+      SetStopInTracks(json.readEnum('stop', StopInTracks.values));
+
+  /// What it does.
+  final StopInTracks stop;
+
+  @override
+  String get kind => 'stopInTracks';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'stop': stop.name};
+
+  @override
+  List<Object?> get props => [stop];
+}
+
+/// Sets whether loops play once.
+final class SetPlaysOnce extends Command {
+  /// Creates a [SetPlaysOnce].
+  const new({required this.once, this.channel});
+
+  /// Reads a [SetPlaysOnce].
+  factory fromJson(Map<String, Object?> json) => SetPlaysOnce(
+    channel: json.readOrNull('ch'),
+    once: json.readOrNull('once'),
+  );
+
+  /// The track, from 0, or null for every track without a setting of its own.
+  final int? channel;
+
+  /// Whether they stop at their end, or play again and again. Null takes a
+  /// track's own away.
+  final bool? once;
+
+  @override
+  String get kind => 'playsOnce';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': ?channel,
+    'once': ?once,
+  };
+
+  @override
+  List<Object?> get props => [channel, once];
+}
+
+/// Sets what loops do when the tempo changes.
+final class SetFollowsTempo extends Command {
+  /// Creates a [SetFollowsTempo].
+  const new({required this.follows, this.channel});
+
+  /// Reads a [SetFollowsTempo].
+  factory fromJson(Map<String, Object?> json) => SetFollowsTempo(
+    channel: json.readOrNull('ch'),
+    follows: json.readOrNull('follows'),
+  );
+
+  /// The track, from 0, or null for every track without a setting of its own.
+  final int? channel;
+
+  /// Whether they follow it, or keep their speed. Null takes a track's own
+  /// away.
+  final bool? follows;
+
+  @override
+  String get kind => 'followsTempo';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': ?channel,
+    'follows': ?follows,
+  };
+
+  @override
+  List<Object?> get props => [channel, follows];
+}
+
+/// Sets what the pitch of a loop does that follows the tempo.
+final class SetPitchMode extends Command {
+  /// Creates a [SetPitchMode].
+  const new({required this.pitch, this.channel});
+
+  /// Reads a [SetPitchMode].
+  factory fromJson(Map<String, Object?> json) => SetPitchMode(
+    channel: json.readOrNull('ch'),
+    pitch: json.readEnumOrNull('pitch', PitchMode.values),
+  );
+
+  /// The track, from 0, or null for every track without a setting of its own.
+  final int? channel;
+
+  /// What it does. Null takes a track's own away.
+  final PitchMode? pitch;
+
+  @override
+  String get kind => 'pitchMode';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': ?channel,
+    'pitch': ?pitch?.name,
+  };
+
+  @override
+  List<Object?> get props => [channel, pitch];
+}
+
+/// Sets where the notes of recorded loops move to, and how far.
+final class SetQuantize extends Command {
+  /// Creates a [SetQuantize].
+  const new({required this.quantize, this.channel});
+
+  /// Reads a [SetQuantize].
+  factory fromJson(Map<String, Object?> json) => SetQuantize(
+    channel: json.readOrNull('ch'),
+    quantize: switch (json.readOrNull<Map<String, Object?>>('quantize')) {
+      final quantize? => quantizeFromJson(quantize),
+      null => null,
+    },
+  );
+
+  /// The track, from 0, or null for every track without a setting of its own.
+  final int? channel;
+
+  /// The notes and how far, in percent. Null takes a track's own away.
+  final LoopQuantize? quantize;
+
+  @override
+  String get kind => 'quantize';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': ?channel,
+    'quantize': ?switch (quantize) {
+      final quantize? => quantizeToJson(quantize),
+      null => null,
+    },
+  };
+
+  @override
+  List<Object?> get props => [channel, quantize];
 }
 
 /// Starts what Stop stopped. It changes nothing while music plays.

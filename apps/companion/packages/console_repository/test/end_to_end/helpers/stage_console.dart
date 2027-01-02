@@ -286,6 +286,48 @@ class StageConsole implements CompanionConsole {
                   'ownFades': {'$channel': ?percent},
                 },
         );
+      case SetTrackStart(:final start):
+        put(StateKeys.playback, {'start': start.name});
+      case SetTrackStop(:final stop):
+        put(StateKeys.playback, {'stop': stop.name});
+      case SetStopInTracks(:final stop):
+        put(StateKeys.playback, {'stopInTracks': stop.name});
+      case SetPlaysOnce(:final channel, :final once):
+        put(
+          StateKeys.playback,
+          channel == null
+              ? {'once': once}
+              : {
+                  'ownOnce': {'$channel': ?once},
+                },
+        );
+      case SetFollowsTempo(:final channel, :final follows):
+        put(
+          StateKeys.playback,
+          channel == null
+              ? {'follows': follows}
+              : {
+                  'ownFollows': {'$channel': ?follows},
+                },
+        );
+      case SetPitchMode(:final channel, :final pitch):
+        put(
+          StateKeys.playback,
+          channel == null
+              ? {'pitch': pitch?.name}
+              : {
+                  'ownPitches': {'$channel': ?pitch?.name},
+                },
+        );
+      case SetQuantize(:final channel):
+        put(
+          StateKeys.playback,
+          channel == null
+              ? {'quantize': command.toJson()['quantize']}
+              : {
+                  'ownQuantizes': {'$channel': ?command.toJson()['quantize']},
+                },
+        );
       case Play():
         put(StateKeys.transport, {'playing': true});
       case Stop():

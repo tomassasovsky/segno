@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/src/pretend_pedals.dart';
+import 'package:console_link_client/src/pretend_playback.dart';
 import 'package:console_link_client/src/pretend_recording.dart';
 import 'package:console_link_client/src/pretend_rig.dart';
 import 'package:console_link_client/src/pretend_sounds.dart';
@@ -67,6 +68,7 @@ class PretendConsole {
   final List<String> _outputNames = ['Main', 'Monitor'];
   BackingInfo _backing = const BackingInfo(gain: 0.7, pan: 0);
   final PretendRecording _recording = PretendRecording();
+  final PretendPlayback _playback = PretendPlayback();
   double _clickPan = 0;
   FadeUnit _fadeUnit = .loops;
 
@@ -217,7 +219,11 @@ class PretendConsole {
       SetRecordTiming(:final timing) => _setClick(timing: timing),
       SetTrackTiming(:final channel) ||
       SetLoopLength(:final channel?) ||
-      SetLayerFade(
+      SetLayerFade(:final channel?) ||
+      SetPlaysOnce(:final channel?) ||
+      SetFollowsTempo(:final channel?) ||
+      SetPitchMode(:final channel?) ||
+      SetQuantize(
         :final channel?,
       ) when channel < 0 || channel >= _rig.tracks.length => _notFound,
       SetTrackTiming(:final channel, :final timing) => _change(
@@ -234,6 +240,19 @@ class PretendConsole {
       SetLoopLength(:final bars) => _recording.setBars(bars) ? _ok : _invalid,
       SetLayerFade(:final channel, :final percent) =>
         _recording.setFade(channel, percent) ? _ok : _invalid,
+      SetTrackStart(:final start) => _change(() => _playback.start = start),
+      SetTrackStop(:final stop) => _change(() => _playback.stop = stop),
+      SetStopInTracks(:final stop) => _change(
+        () => _playback.stopInTracks = stop,
+      ),
+      SetPlaysOnce(:final channel, :final once) =>
+        _playback.setOnce(channel, once: once) ? _ok : _invalid,
+      SetFollowsTempo(:final channel, :final follows) =>
+        _playback.setFollows(channel, follows: follows) ? _ok : _invalid,
+      SetPitchMode(:final channel, :final pitch) =>
+        _playback.setPitch(channel, pitch) ? _ok : _invalid,
+      SetQuantize(:final channel, :final quantize) =>
+        _playback.setQuantize(channel, quantize) ? _ok : _invalid,
       Play() => _play(now),
       Stop() => _stop(now),
       HitPad() => _hit(command, now),
@@ -961,6 +980,7 @@ class PretendConsole {
       ]),
       StateKeys.trails: TrailsInfo(_trails),
       StateKeys.recording: _recording.infoWith(_click.mode),
+      StateKeys.playback: _playback.info,
       StateKeys.footswitches: _footswitches(language),
       for (final (channel, track) in _rig.tracks.indexed)
         StateKeys.track(channel): TrackInfo(
