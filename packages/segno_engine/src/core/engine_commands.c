@@ -34,6 +34,7 @@
 #include "engine_core.h" /* le_push, valid_channel, le_lanes_active, le_*_reset */
 #include "engine_fx.h"   /* LE_PV_N / LE_PV_BINS */
 #include "engine_heard.h" /* the heard image (#1713) */
+#include "engine_own_ahead.h" /* le_own_ahead_tick */
 #include "engine_own_copy.h" /* le_own_copy_tick */
 #include "engine_own_rate.h" /* images at a rate of their own (SEG-288) */
 #include "engine_instruments.h" /* le_instrument_requested (SEG-109) */
@@ -1997,6 +1998,7 @@ void le_engine_drain_events(le_engine* engine) {
    * cost is bounded: the copy step is chunked and every scan is fixed-size
    * with an under-budget early-out. */
   le_own_copy_tick(engine); /* SEG-288 */
+  le_own_ahead_tick(engine);
   le_cache_tick(engine);
 }
 

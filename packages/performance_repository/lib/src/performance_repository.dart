@@ -65,6 +65,8 @@ class PerformanceRepository {
   /// [_bootRecoveryRenderTimeout] bounds that wait (default
   /// [defaultBootRecoveryRenderTimeout]) so a wedged render can never park
   /// boot recovery — and [arm]'s render-poll refusal — forever.
+  /// [_owedRenderInterval] is the first wait before a render that gave way to
+  /// an opening session is tried again ([resumeRender]).
   ///
   /// [_storageIo] makes the engine's digest and directory sync, without an
   /// engine; it is called on a background isolate too, so it must be a
@@ -87,6 +89,7 @@ class PerformanceRepository {
     this._now = DateTime.now,
     this._bootRecoveryPollInterval = const Duration(milliseconds: 200),
     this._bootRecoveryRenderTimeout = defaultBootRecoveryRenderTimeout,
+    this._owedRenderInterval = const Duration(seconds: 5),
     this._reserveBytes,
     this._partBytes = RecordedPartWriter.defaultPartBytes,
     this._log,
@@ -98,6 +101,7 @@ class PerformanceRepository {
   final DateTime Function() _now;
   final Duration _bootRecoveryPollInterval;
   final Duration _bootRecoveryRenderTimeout;
+  final Duration _owedRenderInterval;
   final StorageIo Function() _storageIo;
   late final StorageIo _io = _storageIo();
   final int _partBytes;
@@ -147,7 +151,7 @@ class PerformanceRepository {
         _status == PerformanceCaptureStatus.finalizing) {
       return PerformanceArmBusy.finalizing;
     }
-    if (!renderProgress.done) return PerformanceArmBusy.rendering;
+    if (_rendersAsked) return PerformanceArmBusy.rendering;
     if (_armHolds > 0) return PerformanceArmBusy.finalizing;
     return null;
   }
@@ -238,6 +242,7 @@ class PerformanceRepository {
       _armedDir == null &&
       !_armInFlight &&
       _finalizesInFlight == 0 &&
+      !_held &&
       renderProgress.done;
 
   /// Whether [bytes] can be written at [path] and leave what a new take needs.
@@ -508,8 +513,112 @@ class PerformanceRepository {
   /// them. A pure passthrough poll, the same on-demand convention
   /// `EngineSnapshot`'s own perf fields use. Done at 100 percent, not failed,
   /// when no render has ever been started (or the most recent one already
-  /// finished and nothing new has started since).
-  StemRenderProgress get renderProgress => _engine.renderPoll().toRepo;
+  /// finished and nothing new has started since). Where it was while it is held
+  /// ([holdRender]).
+  StemRenderProgress get renderProgress => switch (_renderHeldAt) {
+    null => _engine.renderPoll().toRepo,
+    final percent => (done: false, progressPercent: percent, failed: false),
+  };
+
+  /// Whether a session opens ([holdRender]): nothing is rendered meanwhile.
+  bool _held = false;
+
+  /// How far the render that waits for [resumeRender] was, in percent; null
+  /// when none does.
+  int? _renderHeldAt;
+
+  /// The takes whose held render is owed until they have their stems.
+  final Set<String> _owed = {};
+
+  /// Whether the render that runs is a later try for an owed take. It gives way
+  /// to a new take and to any other render, and is tried again after them.
+  bool _retrying = false;
+
+  /// Whether a render runs that is not such a later try: one to wait for.
+  bool get _rendersAsked => !renderProgress.done && !_retrying;
+
+  /// Stops the render that runs, if one does, and the work on finished takes,
+  /// and lets none begin: they give back the memory that the loops of a session
+  /// that opens may need (SEG-288). To everyone else the render runs on;
+  /// [resumeRender] does it again from its start.
+  void holdRender() {
+    if (_held) return;
+    final progress = renderProgress;
+    _held = true;
+    _interruptTakeWork();
+    if (progress.done) return;
+    _engine.renderCancel();
+    _renderHeldAt = progress.progressPercent;
+  }
+
+  /// Ends [holdRender]. Begins what it stopped again, until the take has its
+  /// stems: with the session open there may still be too little memory for
+  /// them. Nothing is begun when the render had ended before it was stopped.
+  void resumeRender() {
+    if (!_held) return;
+    _held = false;
+    final dir = _renderDir;
+    final waits = _renderHeldAt != null;
+    _renderHeldAt = null;
+    if (waits && dir != null && !stemsRendered(dir)) {
+      final retried = _retrying;
+      _retrying = false;
+      _retrying = _beginRender(dir) && retried;
+      _owe(dir);
+    }
+    _wakeTakeWork();
+  }
+
+  void _stopRetry() {
+    if (!_retrying) return;
+    _retrying = false;
+    _engine.renderCancel();
+  }
+
+  void _owe(String dir) {
+    if (_owed.add(dir)) unawaited(_renderOwed(dir));
+  }
+
+  /// The take in [dir] is in [target] now, and so is what it is owed.
+  void _owedMoved(String dir, String target) {
+    if (_owed.remove(dir)) _owe(target);
+  }
+
+  /// Renders the take in [dir] again, each time after a longer wait, until it
+  /// has its stems or is gone, or its render is cancelled.
+  Future<void> _renderOwed(String dir) async {
+    var wait = _owedRenderInterval;
+    while (true) {
+      while (!_disposed && _renderDir == dir && rendering) {
+        await Future<void>.delayed(_bootRecoveryPollInterval);
+      }
+      if (_disposed || !_owed.contains(dir)) return;
+      if (!_isDirectory(dir) || stemsRendered(dir)) break;
+      _warn(dir, 'stems not rendered yet: tried again in ${wait.inSeconds} s');
+      await Future<void>.delayed(wait);
+      if (wait < _owedRenderLongest) wait *= 2;
+      if (!_disposed &&
+          _owed.contains(dir) &&
+          !_held &&
+          _armedDir == null &&
+          !_armInFlight &&
+          armBusy == null &&
+          !rendering &&
+          !stemsRendered(dir)) {
+        _retrying = _beginRender(dir);
+      }
+    }
+    _owed.remove(dir);
+  }
+
+  static const Duration _owedRenderLongest = Duration(minutes: 5);
+
+  void _cancelRender() {
+    _renderHeldAt = null;
+    _retrying = false;
+    _owed.remove(_renderDir);
+    _engine.renderCancel();
+  }
 
   /// Every track's render outcome discovered so far: all of them once the
   /// stems are written, which the tracks finish together (#1747). `succeeded`
@@ -626,6 +735,7 @@ class PerformanceRepository {
     if (busy != null) return _refuseArm(PerformanceArmBusyRefusal(busy));
     _armInFlight = true;
     _interruptTakeWork();
+    _stopRetry();
     final finished = Completer<void>();
     _armFinished = finished;
     try {
@@ -1354,7 +1464,7 @@ class PerformanceRepository {
   /// it did not.
   Future<bool> _renderEnded() async {
     var waited = Duration.zero;
-    while (!renderProgress.done) {
+    while (_rendersAsked) {
       if (_disposed || waited >= _bootRecoveryRenderTimeout) return false;
       await Future<void>.delayed(_bootRecoveryPollInterval);
       waited += _bootRecoveryPollInterval;
@@ -1390,7 +1500,7 @@ class PerformanceRepository {
   Future<void> _discardNow(String directory) async {
     _remadeSounds.removeOf(directory);
     if (_renderDir == directory && !renderProgress.done) {
-      _engine.renderCancel();
+      _cancelRender();
     }
     // Hidden first, as a delete is: a cut halfway through the delete must
     // not leave a checkpoint that the next start recovers as a take.
@@ -1501,10 +1611,11 @@ class PerformanceRepository {
       // renderBegin would be refused, its wait would watch the WRONG
       // render, and the bundle would land in the recovered area stemless
       // with its marker gone. Stop; the remainder waits for the next boot.
-      if (_armedDir != null || _armInFlight || !renderProgress.done) {
+      // A later try for another take gives way instead.
+      if (_armedDir != null || _armInFlight || _rendersAsked) {
         final why = [
           if (_armedDir != null || _armInFlight) 'a take is armed',
-          if (!renderProgress.done) 'a render is running',
+          if (_rendersAsked) 'a render is running',
         ].join(' and ');
         _log?.call(
           'performance: recovery leaves ${pending.length - i} take(s) for '
@@ -1724,7 +1835,7 @@ class PerformanceRepository {
         await recoverCapture(dir);
       }
       var waited = Duration.zero;
-      while (!renderProgress.done) {
+      while (_rendersAsked) {
         if (waited >= _bootRecoveryRenderTimeout) {
           _warn(
             dir,
@@ -1764,7 +1875,7 @@ class PerformanceRepository {
       // The bundle (and its marker) stay for the next boot; a failure the
       // app survived is no reason not to try again then.
       _warn(dir, 'not recovered: $error');
-      if (renderProgress.done) _endAttempt(dir);
+      if (!_rendersAsked) _endAttempt(dir);
       return;
     }
   }
@@ -1817,6 +1928,7 @@ class PerformanceRepository {
       suffix++;
     }
     Directory(dir).renameSync(target);
+    _owedMoved(dir, target);
     _syncRenamedDirectory(target);
     _syncRenamedDirectory(recoveredRoot);
     final marker = File('$target/$recoveryMarkerName');
@@ -1938,6 +2050,7 @@ class PerformanceRepository {
     try {
       Directory(dir).renameSync(target);
       _remadeSounds.moved(dir, target);
+      _owedMoved(dir, target);
       _syncRenamedDirectory(target);
     } finally {
       guard.release();
@@ -2539,7 +2652,7 @@ class PerformanceRepository {
       final progress = renderProgress;
       if (progress.done) return !progress.failed && stemsRendered(dir);
       if (cancelled?.call() ?? false) {
-        _engine.renderCancel();
+        _cancelRender();
         return false;
       }
       onProgress?.call(progress.progressPercent / 100);
@@ -2841,6 +2954,15 @@ class PerformanceRepository {
   /// Starts the render of the take in [dir]; false when the slot is busy or
   /// its manifest does not read.
   bool _beginRender(String dir) {
+    if (_held) {
+      if (_renderHeldAt != null && !_retrying) return false;
+      _renderHeldAt = 0;
+      _retrying = false;
+      _renderDir = dir;
+      return true;
+    }
+    // A later try for another take gives way to a render that was asked for.
+    _stopRetry();
     if (!_engine.renderBegin(dir).isOk) return false;
     _renderDir = dir;
     _interruptTakeWork();

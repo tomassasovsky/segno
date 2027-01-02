@@ -107,6 +107,7 @@ static void test_own_rate_kept_coefficients(void) {
   le_engine* e = own_engine(48000, 1);
   struct le_own_row kept, fresh;
   kept.image = 0;
+  kept.ahead = fresh.ahead = NULL;
   for (int32_t len = 1088; len < 1092; ++len) {
     const le_own_source src = own_source(in, 1000, 44100, len);
     struct le_own_image* img = le_own_make(e, &src);
