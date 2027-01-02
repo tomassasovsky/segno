@@ -442,12 +442,17 @@ class FxArea extends BridgeArea {
           return const CommandAnswer.refused(CommandReason.invalid);
         }
         final home = EffectBoards.soundHomeOf(cables);
-        return await _saved(
+        final answer = await _saved(
           () => _presets.rename(id, name, replacing: replacing),
           then: _sounds.nameOf(home.entries).saved?.id == id
               ? _naming(home, name.trim)
               : null,
         );
+        // It was deleted while the rename waited for its turn.
+        return answer.status == ResultStatus.ok &&
+                !_presets.state.any((preset) => preset.id == id)
+            ? const CommandAnswer.refused(CommandReason.notFound)
+            : answer;
       });
 
   /// Deletes a sound that the player saved.

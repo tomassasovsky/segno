@@ -1484,6 +1484,19 @@ void main() {
         );
       });
 
+      test('with the picture of the ready-made one it was', () async {
+        final rig = await boot();
+        await rig.run(
+          LoadSound(spot: _voice, sound: readyMade.presets.first.id),
+        );
+        final art = fxSoleRack(rig.looper.monitorEffects(0))!.art;
+        expect(art, isNotNull);
+
+        expect(await save(rig, 'My voice'), _ok);
+
+        expect(rig.runtime.fxPresets.state.single.art, art);
+      });
+
       test('and a pedal added before it can still be taken back', () async {
         final rig = await boot();
         final added = await rig.run(
@@ -1641,17 +1654,71 @@ void main() {
         expect(rig.board(_voice), loaded);
       });
 
-      test('for good once another one has its name', () async {
+      test('and has it back in its place among the others', () async {
         final rig = await boot();
+        final sounds = [
+          _mine('m1', 'One'),
+          _mine('m2', 'Two'),
+          _mine('m3', 'Three'),
+        ];
+        await rig.saveSounds(sounds);
+
+        await rig.undo(await rig.run(const DeleteSound('m2')));
+
+        expect(rig.runtime.fxPresets.state, sounds);
+      });
+
+      test('and says so when it cannot be put back, until it can', () async {
+        final disk = FullDisk();
+        final rig = await CompanionRig.boot(
+          store: disk,
+          catalogue: TestFxCatalogue(loaded: readyMade),
+        );
         await rig.saveSounds([_mine('mine-1', 'My voice')]);
         final deleted = await rig.run(const DeleteSound('mine-1'));
-        await rig.saveSounds([_mine('mine-2', 'My voice')]);
 
+        disk.full = true;
         expect(
           await rig.run(UndoEdit(deleted.undo!)),
-          _refused(CommandReason.notFound),
+          const CommandAnswer.failed(CommandReason.notSaved),
         );
+        expect(rig.runtime.fxPresets.state, isEmpty);
+
+        disk.full = false;
+        await rig.undo(deleted);
+        expect(rig.runtime.fxPresets.state.single.id, 'mine-1');
       });
+
+      test(
+        'and a rename that waited for it finds none, and loses no other',
+        () async {
+          final disk = _SlowStore();
+          final rig = await CompanionRig.boot(
+            store: disk,
+            catalogue: TestFxCatalogue(loaded: readyMade),
+          );
+          final other = _mine('m2', 'Two');
+          await rig.saveSounds([_mine('mine-1', 'My voice'), other]);
+          final gate = disk.gate = Completer<void>();
+          final deleting = rig.run(const DeleteSound('mine-1'));
+          await rig.until(() => disk.waits, what: 'the delete');
+          final renaming = rig.run(
+            const RenameSound(
+              spot: _voice,
+              sound: 'mine-1',
+              name: 'Two',
+              replacing: 'm2',
+            ),
+          );
+          gate.complete();
+          expect((await deleting).status, ResultStatus.ok);
+          expect(
+            await renaming,
+            const CommandAnswer.refused(CommandReason.notFound),
+          );
+          expect(rig.runtime.fxPresets.state, [other]);
+        },
+      );
 
       test('only when it is there', () async {
         final rig = await boot();
