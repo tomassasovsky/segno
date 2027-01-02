@@ -262,7 +262,8 @@ class MixArea extends BridgeArea {
   Future<CommandAnswer> setTrackLevel(SetTrackLevel command) => _edits.run(
     command.control,
     refusal: () =>
-        _noTrack(command.channel) ?? _outside(command.gain, to: _loudestTrack),
+        _noTrack(command.channel) ??
+        refusalOutside(command.gain, to: _loudestTrack),
     write: () async => answerOfMix(
       await _mix.setTrackVolume(command.gain, channel: command.channel),
     ),
@@ -271,7 +272,8 @@ class MixArea extends BridgeArea {
   /// Sets the pan of a track.
   Future<CommandAnswer> setTrackPan(SetTrackPan command) => _edits.run(
     command.control,
-    refusal: () => _noTrack(command.channel) ?? _outside(command.pan, from: -1),
+    refusal: () =>
+        _noTrack(command.channel) ?? refusalOutside(command.pan, from: -1),
     write: () async => answerOfMix(
       await _mix.setTrackPan(command.pan, channel: command.channel),
     ),
@@ -315,7 +317,7 @@ class MixArea extends BridgeArea {
   /// Sets how loud an input is heard.
   Future<CommandAnswer> setInputLevel(SetInputLevel command) => _edits.run(
     command.control,
-    refusal: () => _noInput(command.input) ?? _outside(command.gain),
+    refusal: () => _noInput(command.input) ?? refusalOutside(command.gain),
     write: () async => answerOfMix(
       await _mix.setMonitorVolumes({
         for (final member in _membersOf(command.input)) member: command.gain,
@@ -329,7 +331,9 @@ class MixArea extends BridgeArea {
     return _edits.run(
       command.control,
       refusal: () =>
-          _noInput(input) ?? _outside(pan, from: -1) ?? _noInterface(),
+          _noInput(input) ??
+          refusalOutside(pan, from: -1) ??
+          refusalOfInterface(_looper.lastState),
       write: () async => answerOfMix(
         _membersOf(input).length > 1
             ? await _mix.setPairBalance(input: input, balance: pan)
@@ -401,7 +405,7 @@ class MixArea extends BridgeArea {
       command.control,
       refusal: () =>
           _noTrack(channel) ??
-          _noInterface() ??
+          refusalOfInterface(_looper.lastState) ??
           _cannotRecord(input, channel, on: on),
       write: () async => answerOfMix(
         await _mix.setRecordingInput(
@@ -437,7 +441,7 @@ class MixArea extends BridgeArea {
     final (slowest, fastest) = kTempoRange;
     final state = _looper.state;
     final refused =
-        (bpm == 0 ? null : _outside(bpm, from: slowest, to: fastest)) ??
+        (bpm == 0 ? null : refusalOutside(bpm, from: slowest, to: fastest)) ??
         (_fxPersistence.sessionTransitionActive
             ? CommandReason.sessionBusy
             : clockOwnsTempo(state)
@@ -520,19 +524,6 @@ class MixArea extends BridgeArea {
     // over them.
     return _fxPersistence.inputRestoreFailed ? CommandReason.sessionBusy : null;
   }
-
-  /// The mix owner takes no input settings for an interface with no name, and
-  /// says so on the console.
-  CommandReason? _noInterface() => _looper.lastState.status.deviceName.isEmpty
-      ? CommandReason.notReady
-      : null;
-
-  /// Also refuses what is no number.
-  static CommandReason? _outside(
-    double value, {
-    double from = 0,
-    double to = 1,
-  }) => value >= from && value <= to ? null : CommandReason.invalid;
 
   @override
   Future<void> close() async {

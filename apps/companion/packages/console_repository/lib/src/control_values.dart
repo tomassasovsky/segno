@@ -12,6 +12,13 @@ Object? settingOf(Command command, StateValue value) =>
       (SetInputMute(), InputInfo(:final muted)) => muted,
       (SetInputRecords(:final input), TrackInfo(:final inputs)) =>
         inputs.contains(input),
+      (SetOutputLevel(), OutputMixInfo(:final gain)) => gain,
+      (SetOutputPan(), OutputMixInfo(:final pan)) => pan,
+      (SetOutputMute(), OutputMixInfo(:final muted)) => muted,
+      (SetOutputMono(), OutputMixInfo(:final mono)) => mono,
+      (SetBackingLevel(), BackingInfo(:final gain)) => gain,
+      (SetBackingPan(), BackingInfo(:final pan)) => pan,
+      (SetClickPan(), ClickPanInfo(:final pan)) => pan,
       (SetTempo(), TransportInfo(:final bpm)) => bpm,
       (SetSignature(), TransportInfo(:final numerator, :final denominator)) => (
         numerator,
@@ -50,6 +57,23 @@ StateValue withSetting(Command command, StateValue value) => switch ((
     gain: gain,
   ),
   (SetInputPan(:final pan), final InputInfo input) => _input(input, pan: pan),
+  (SetOutputLevel(:final gain), final OutputMixInfo output) => _output(
+    output,
+    gain: gain,
+  ),
+  (SetOutputPan(:final pan), final OutputMixInfo output) => _output(
+    output,
+    pan: pan,
+  ),
+  (SetBackingLevel(:final gain), BackingInfo(:final pan)) => BackingInfo(
+    gain: gain,
+    pan: pan,
+  ),
+  (SetBackingPan(:final pan), BackingInfo(:final gain)) => BackingInfo(
+    gain: gain,
+    pan: pan,
+  ),
+  (SetClickPan(:final pan), ClickPanInfo()) => ClickPanInfo(pan: pan),
   (SetTempo(:final bpm), final TransportInfo transport) => TransportInfo(
     playing: transport.playing,
     canPlay: transport.canPlay,
@@ -95,6 +119,14 @@ InputInfo _input(InputInfo input, {double? gain, double? pan}) => InputInfo(
   heard: input.heard,
   looks: input.looks,
 );
+
+OutputMixInfo _output(OutputMixInfo output, {double? gain, double? pan}) =>
+    OutputMixInfo(
+      gain: gain ?? output.gain,
+      pan: pan ?? output.pan,
+      muted: output.muted,
+      mono: output.mono,
+    );
 
 PedalSettings _turned(PedalSettings pedal, SetKnob knob) => PedalSettings(
   on: pedal.on,
