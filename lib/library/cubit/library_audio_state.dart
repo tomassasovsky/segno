@@ -11,6 +11,9 @@ enum LibraryAudioFolder {
   /// Selected tracks saved as one file (#1202).
   saved,
 
+  /// Files copied from a USB drive (SEG-225).
+  imported,
+
   /// The audio files on the USB drives that are in (SEG-225).
   drive,
 }
@@ -329,6 +332,7 @@ class LibraryAudioState extends Equatable {
     this.recordings = const [],
     this.mixdowns = const [],
     this.saved = const [],
+    this.imported = const [],
     this.drives = const [],
     this.driveAudio = const [],
     this.readingDrives = false,
@@ -364,6 +368,9 @@ class LibraryAudioState extends Equatable {
 
   /// Saved files, newest first.
   final List<LibrarySavedAudio> saved;
+
+  /// Files copied from a USB drive, newest first.
+  final List<LibraryImported> imported;
 
   /// The drives that are in and can be read.
   final List<LibraryAudioDrive> drives;
@@ -417,6 +424,7 @@ class LibraryAudioState extends Equatable {
       LibraryAudioFolder.performances => recordings,
       LibraryAudioFolder.sessions => mixdowns,
       LibraryAudioFolder.saved => saved,
+      LibraryAudioFolder.imported => imported,
       LibraryAudioFolder.drive => driveAudio,
     };
     return [
@@ -450,6 +458,7 @@ class LibraryAudioState extends Equatable {
     List<LibraryRecording>? recordings,
     List<LibraryMixdown>? mixdowns,
     List<LibrarySavedAudio>? saved,
+    List<LibraryImported>? imported,
     List<LibraryAudioDrive>? drives,
     List<LibraryDriveAudio>? driveAudio,
     bool? readingDrives,
@@ -479,6 +488,7 @@ class LibraryAudioState extends Equatable {
     recordings: recordings ?? this.recordings,
     mixdowns: mixdowns ?? this.mixdowns,
     saved: saved ?? this.saved,
+    imported: imported ?? this.imported,
     drives: drives ?? this.drives,
     driveAudio: driveAudio ?? this.driveAudio,
     readingDrives: readingDrives ?? this.readingDrives,
@@ -511,6 +521,7 @@ class LibraryAudioState extends Equatable {
     recordings,
     mixdowns,
     saved,
+    imported,
     drives,
     driveAudio,
     readingDrives,

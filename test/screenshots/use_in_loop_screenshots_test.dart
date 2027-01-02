@@ -70,6 +70,7 @@ void main() {
     String name, {
     Future<void> Function(WidgetTester tester, UseInLoopRig rig)? then,
     bool empty = false,
+    List<(String, DateTime)> imported = const [],
   }) {
     for (final locale in [null, const Locale('es')]) {
       testWidgets('usb $name ${locale ?? 'en'}', (tester) async {
@@ -82,6 +83,7 @@ void main() {
             drive: drive,
             locale: locale,
             empty: empty,
+            imported: imported,
           );
           await then?.call(tester, rig);
         });
@@ -284,6 +286,19 @@ void main() {
         ..present = false
         ..announce()
         ..hold!.complete();
+      await tester.pumpAndSettle();
+    },
+  );
+  shootUsb(
+    'imported',
+    imported: [
+      ('Strings pad.wav', DateTime(2026, 12, 14, 18)),
+      ('Groove idea.mp3', DateTime(2026, 12, 21, 23, 12)),
+      ('Clave 96.wav', DateTime(2026, 12, 20, 20)),
+    ],
+    then: (tester, rig) async {
+      await pressKey(tester, 'library_audio_folder_imported');
+      await tester.tap(find.text('Groove idea.mp3'));
       await tester.pumpAndSettle();
     },
   );

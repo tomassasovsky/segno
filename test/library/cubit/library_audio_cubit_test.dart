@@ -21,6 +21,13 @@ class _MockPerformance extends Mock implements PerformanceRepository;
 
 class _MockFiles extends Mock implements BackingAssetStore;
 
+/// A store that holds nothing.
+BackingAssetStore _noFiles() {
+  final files = _MockFiles();
+  when(files.list).thenAnswer((_) async => []);
+  return files;
+}
+
 class _MockSessions extends Mock implements SessionRepository;
 
 /// A [FakeStorageIo] that reports every volume sync, so a test sees what
@@ -112,7 +119,7 @@ void main() {
     performance: performance,
     sessions: sessions,
     storage: storage ?? drive,
-    files: _MockFiles(),
+    files: _noFiles(),
     guards: guards,
     previewPoll: const Duration(milliseconds: 1),
     dawProject:
@@ -475,7 +482,7 @@ void main() {
         performance: performance,
         sessions: sessions,
         storage: storage,
-        files: _MockFiles(),
+        files: _noFiles(),
         guards: guards,
       );
       addTearDown(cubit.close);
@@ -615,7 +622,7 @@ void main() {
         performance: performance,
         sessions: sessions,
         storage: storage,
-        files: _MockFiles(),
+        files: _noFiles(),
         guards: guards,
         dawProject: (_) async => null,
       );

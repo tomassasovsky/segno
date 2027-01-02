@@ -371,6 +371,19 @@ void main() {
       expect(drive.leasePurposes, equals([WritePurpose.audioImport]));
     });
 
+    test('loads one that was copied before as it is', () async {
+      await cubit.use(song());
+      final kept = (await f.store.list()).single;
+      cubit.dismiss(song().key);
+
+      final item = LibraryImported(kept);
+      await cubit.use(item);
+
+      expect(cubit.state, equals(LibraryBackingDone(item.key, loaded: true)));
+      expect(f.player.state.loaded?.digest, equals(kept.digest));
+      expect(await f.store.list(), equals([kept]));
+    });
+
     test('says that it was not copied when the drive is pulled', () async {
       final item = song();
       drive.present = false;
