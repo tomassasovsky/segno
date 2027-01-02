@@ -64,8 +64,14 @@ class const RecordsTo({required final Color color, super.key})
                         name: track.name,
                         color: color,
                         isOn: track.inputs.contains(state.spot?.index),
-                        onTap: () =>
-                            context.read<SoundsCubit>().switchRecords(channel),
+                        onTap: () {
+                          if (state.spot case final input?) {
+                            context.read<SoundsCubit>().switchRecords(
+                              input: input.index,
+                              channel: channel,
+                            );
+                          }
+                        },
                       ),
                   ],
                 ),

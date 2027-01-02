@@ -10,14 +10,17 @@ import 'package:material_ui/material_ui.dart';
 class SpeakerSizes {
   /// For a board that is [boardHeight] high, with something [below] that high
   /// under the speaker. The cabinet gets smaller where the rest leaves it no
-  /// room.
+  /// room. Without [hasControls] it is a [StillSpeaker].
   factory of(
     BuildContext context, {
     required double boardHeight,
     double below = 0,
+    bool hasControls = true,
   }) {
-    final value = lineOf(context, context.type.sliderValue) + 2;
-    final pan = PanSlider.heightOf(context);
+    final value = hasControls
+        ? lineOf(context, context.type.sliderValue) + 2
+        : 0.0;
+    final pan = hasControls ? PanSlider.heightOf(context) : 0.0;
     return SpeakerSizes._(
       cabinet: ((boardHeight - value - pan - below) / _ratio).clamp(
         _least,
@@ -81,6 +84,38 @@ class const BoardSpeaker({
   );
 }
 
+/// The end of a cable with nothing to turn.
+class const StillSpeaker({
+  required final SpeakerSizes sizes,
+  required final Color color,
+
+  /// As high as the sizes say.
+  required final Widget below,
+  super.key,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SizedBox(
+        height: sizes.cabinetHeight,
+        child: Opacity(
+          opacity: .35,
+          child: Center(
+            child: SliderLife(
+              value: 0,
+              held: false,
+              builder: (context, motion) =>
+                  _Cabinet(sizes: sizes, color: color, motion: motion),
+            ),
+          ),
+        ),
+      ),
+      SizedBox(height: sizes.below, child: below),
+    ],
+  );
+}
+
 /// The cone: how loud it is.
 class const SpeakerLevel({
   required final SpeakerSizes sizes,
@@ -101,10 +136,6 @@ class const SpeakerLevel({
   required final VoidCallback onEnd,
   super.key,
 }) extends StatelessWidget {
-  /// The ring around the cone, and how thick it is, against the cabinet.
-  static const double _ring = 200 / 280;
-  static const double _thickness = 20 / 280;
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -133,24 +164,7 @@ class const SpeakerLevel({
         isLevel: true,
         builder: (context, motion) => Column(
           children: [
-            SizedBox(
-              width: sizes.cabinet,
-              height: sizes.cabinetHeight,
-              child: CustomPaint(
-                painter: const _CabinetPainter(),
-                child: Align(
-                  alignment: const Alignment(0, -3 / 31),
-                  child: SizedBox.square(
-                    dimension: sizes.cabinet * _ring,
-                    child: SliderDial(
-                      motion: motion,
-                      color: color,
-                      thickness: sizes.cabinet * _thickness,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            _Cabinet(sizes: sizes, color: color, motion: motion),
             Expanded(
               child: SliderValue(
                 motion: motion,
@@ -201,6 +215,37 @@ class const SpeakerPan({
       ),
     );
   }
+}
+
+/// The speaker with the ring of its level around the cone.
+class const _Cabinet({
+  required final SpeakerSizes sizes,
+  required final Color color,
+  required final SliderMotion motion,
+}) extends StatelessWidget {
+  /// The ring around the cone, and how thick it is, against the cabinet.
+  static const double _ring = 200 / 280;
+  static const double _thickness = 20 / 280;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: sizes.cabinet,
+    height: sizes.cabinetHeight,
+    child: CustomPaint(
+      painter: const _CabinetPainter(),
+      child: Align(
+        alignment: const Alignment(0, -3 / 31),
+        child: SizedBox.square(
+          dimension: sizes.cabinet * _ring,
+          child: SliderDial(
+            motion: motion,
+            color: color,
+            thickness: sizes.cabinet * _thickness,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class const _CabinetPainter() extends CustomPainter {

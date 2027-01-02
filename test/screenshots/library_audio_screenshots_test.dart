@@ -20,8 +20,10 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/library/cubit/library_backing_cubit.dart';
+import 'package:segno/library/cubit/library_loop_cubit.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart';
@@ -30,10 +32,13 @@ import 'package:storage_repository/testing.dart';
 
 import '../helpers/helpers.dart';
 import '../helpers/mock_backing_player.dart';
+import '../helpers/mock_tracks_cubit.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
 class _MockSessionRepository extends Mock implements SessionRepository;
+
+class _MockLooper extends Mock implements LooperRepository;
 
 class _MockPerformance extends Mock implements PerformanceRepository;
 
@@ -362,6 +367,15 @@ void main() {
             BlocProvider(
               create: (context) => LibraryBackingCubit(
                 player: backing ?? mockBackingPlayer(),
+                performance: context.read<PerformanceRepository>(),
+                sessions: context.read<SessionRepository>(),
+                guards: context.read<GuardRegistry>(),
+              ),
+            ),
+            BlocProvider<TracksCubit>.value(value: mockTracksCubit()),
+            BlocProvider(
+              create: (context) => LibraryLoopCubit(
+                looper: _MockLooper(),
                 performance: context.read<PerformanceRepository>(),
                 sessions: context.read<SessionRepository>(),
                 guards: context.read<GuardRegistry>(),

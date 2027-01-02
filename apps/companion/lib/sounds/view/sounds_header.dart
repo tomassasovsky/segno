@@ -1,6 +1,8 @@
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/outputs.dart';
+import 'package:companion/sounds/board/spot_look.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
+import 'package:companion/sounds/dialogs/more_dialog.dart';
 import 'package:companion/sounds/dialogs/pick_sound_dialog.dart';
 import 'package:companion/sounds/dialogs/show_sounds_dialog.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -8,11 +10,12 @@ import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Whether the mute is on, whether it can be changed, and whose it is.
-typedef _Mute = ({bool isOn, bool isFree, bool isOfInput});
+/// Whether the mute is on, whether it can be changed, and whether a phone has
+/// room for it.
+typedef _Mute = ({bool isOn, bool isFree, bool isOnPhone});
 
-/// Whose board shows and what sound it has, with what silences the input or
-/// its pedals.
+/// Whose board shows and what sound it has, with what silences it or its
+/// pedals.
 class const SoundsHeader({super.key}) extends StatelessWidget {
   /// Up to this width the words need the room of the pictures.
   static const double _iconWidth = 1290;
@@ -24,17 +27,22 @@ class const SoundsHeader({super.key}) extends StatelessWidget {
     final (name, mute, isSolo, hasPedals, areOff) = context
         .select<SoundsCubit, (String, _Mute?, bool?, bool, bool)>(
           (cubit) => (
-            cubit.state.name ?? '',
+            cubit.state.nameIn(l10n),
             switch (cubit.state) {
               SoundsState(:final input?) => (
                 isOn: input.muted,
                 isFree: true,
-                isOfInput: true,
+                isOnPhone: true,
               ),
               SoundsState(:final track?) => (
                 isOn: track.isMutedByPlayer,
                 isFree: track.canMute,
-                isOfInput: false,
+                isOnPhone: false,
+              ),
+              SoundsState(:final output?) => (
+                isOn: output.mix.muted,
+                isFree: true,
+                isOnPhone: true,
               ),
               _ => null,
             },
@@ -84,15 +92,15 @@ class const SoundsHeader({super.key}) extends StatelessWidget {
           spacing: 4,
           runSpacing: 4,
           children: [
-            // A phone has no room for what a track has more than an input.
+            // A phone has them with what else there is to set.
             if (isWide && isSolo != null)
               CompanionButton(
                 label: l10n.soundsSolo,
                 on: isSolo,
                 onPressed: cubit.switchSolo,
               ),
-            if (mute case (:final isOn, :final isFree, :final isOfInput)?
-                when isWide || isOfInput)
+            if (mute case (:final isOn, :final isFree, :final isOnPhone)?
+                when isWide || isOnPhone)
               CompanionButton(
                 label: isOn ? l10n.trackMuted : l10n.soundsMute,
                 on: isOn,
@@ -109,10 +117,9 @@ class const SoundsHeader({super.key}) extends StatelessWidget {
                 on: areOff,
                 onPressed: cubit.switchEffects,
               ),
-            // On a phone there is only room for the way to the outputs of this
-            // one, under the speaker.
             if (isWide)
               OutputsButton(hasIcon: MediaQuery.widthOf(context) > _iconWidth),
+            const MoreButton(),
           ],
         ),
       ],

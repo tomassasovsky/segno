@@ -601,6 +601,9 @@ class FakeAudioEngine
   @override
   bool clearRestorePending({int channel = 0}) => false;
 
+  @override
+  bool emptyPending({int channel = 0}) => false;
+
   /// Result returned by the history preflight until a test changes it.
   EngineResult nextHistoryModeGate = EngineResult.ok;
 
