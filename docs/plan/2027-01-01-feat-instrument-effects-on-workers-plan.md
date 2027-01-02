@@ -215,8 +215,10 @@ longer job, so the first periods with more pads may be over the room until it sh
 
 **Which note gives way** is the oldest on the cores that end last: one let go first, then one that
 is held. A pad on another core beside a longer one stays. Where two cores end together, one note
-alone wins nothing, so the next one follows, until the block fits or one note is left. Each step
-ends one voice and none starts, so there are at most as many steps as voices.
+alone wins nothing, so the next one follows, until the block fits or one note is left. Where the
+cores that end last have no note that may go, for example the newest one beside effects that ring
+out, it is the oldest of all. Each step ends one voice and none starts, so there are at most as many
+steps as voices.
 
 ## 4. Other sizes
 
