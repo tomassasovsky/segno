@@ -1,14 +1,35 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show AudioProbe, MockAudioEngine;
 import 'package:storage_repository/storage_repository.dart';
+import 'package:storage_repository/testing.dart';
 
+import 'backing_fixture.dart';
 import 'save_audio_rig.dart';
+
+/// Reads the files [UseInLoopRig.pumpOnUsb] writes, with a drawn waveform.
+class _UsbDecoder extends ContentAudioDecoder {
+  @override
+  Future<AudioProbe> probe(
+    String path, {
+    int buckets = 512,
+    bool Function()? cancelled,
+  }) async => AudioProbe(
+    info: await measure(path),
+    peaks: Float32List.fromList([
+      for (var i = 0; i < buckets; i++) 0.2 + (i * 37 % 60) / 100,
+    ]),
+  );
+}
 
 /// The Library's Audio section over a rig of eight tracks, with a performance,
 /// `Groove idea, take 1`, that `Use in loop` can load, and [other]. An import
@@ -174,4 +195,60 @@ class UseInLoopRig {
     );
     await pressKey(tester, 'library_audio_row_${take.path}');
   }
+
+  /// Opens the Library on the files of [drive], which holds the drawn ones
+  /// unless it is [empty].
+  Future<void> pumpOnUsb(
+    WidgetTester tester, {
+    required FakeDrive drive,
+    Locale? locale,
+    bool empty = false,
+  }) async {
+    for (final (name, content) in [
+      if (!empty) ...[
+        ('Clave 96.wav', 'frames=${48000 * 10}'),
+        ('Groove idea.mp3', 'frames=${48000 * 8.3 ~/ 1}'),
+        ('Old take.wav', 'fail=invalid'),
+        ('Shaker loop.wav', 'frames=${48000 * 4}'),
+        ('Strings pad.wav', 'frames=${48000 * 23}'),
+        ('Verse chords.m4a', ''),
+      ],
+    ]) {
+      File('${drive.mount}/$name')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('$content;'.padRight(100));
+    }
+    _audio.backingRepository = BackingRepository.forEngine(
+      MockAudioEngine(),
+      decoder: decoder,
+      store: files = BackingAssetStore(
+        root: () async => '${drive.mount}-console',
+        decoder: decoder,
+        copier: (_, _) => throw UnsupportedError('nothing else is copied'),
+        digester: fakeBackingDigest,
+        syncDirectory: (_) {},
+      ),
+    );
+    await pump(tester, storage: drive, locale: locale);
+    await pressKey(tester, 'library_audio_folder_drive');
+  }
+
+  /// Opens the sheet on the drive's `Groove idea.mp3`, and loads it into the
+  /// second track.
+  Future<void> loadFromUsb(WidgetTester tester, FakeDrive drive) async {
+    await selectOnUsb(tester, drive, 'Groove idea.mp3');
+    await pressKey(tester, 'library_audio_main');
+    await pressKey(tester, 'use_in_loop_track_1');
+    await pressKey(tester, 'use_in_loop_load');
+  }
+
+  /// Selects the file [name] on [drive].
+  Future<void> selectOnUsb(WidgetTester tester, FakeDrive drive, String name) =>
+      pressKey(tester, 'library_audio_row_${drive.mount}/$name');
+
+  /// Reads the drive's files.
+  final ContentAudioDecoder decoder = _UsbDecoder();
+
+  /// What the console keeps of the drive's files, once [pumpOnUsb] ran.
+  late BackingAssetStore files;
 }
