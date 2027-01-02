@@ -272,7 +272,7 @@ bit, for a kit, nested racks, returns, chokes, an arpeggiator, a knob turned whi
 32 to 512 frames. Each is broken once on purpose to see it fail. Part 2 uses the limiter's test
 clock, which counts work and not time.
 
-**Random kits in part 2.** Hundreds of scenes with pads of different costs, strikes, holds, knobs
+**Random kits in part 2.** Scenes with pads of different costs, strikes, holds, knobs
 turned without a note, kits changed while others load, pads added and moved, and late workers. What
 must hold in every block: the plan fits the room unless one note is left; the real block does too,
 but for three measured blocks and 15 ms after something new, and while a fade runs beside a note

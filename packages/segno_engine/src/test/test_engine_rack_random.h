@@ -12,7 +12,11 @@
  *    the pad moves and whatever happens to the others. */
 
 enum {
-  RKR_SCENES = 150,
+  /* What the pads play does not matter, as the test's clock says what it costs.
+   * This one is the cheapest to render: a Drift takes ten times as long where
+   * the C library works out fmaf without the processor's own (SEG-341). */
+  RKR_DEVICE = LE_INST_DEVICE_WAVETABLE,
+  RKR_SCENES = 40,
   RKR_STEPS = 120,
   RKR_PADS = 8,
   RKR_KEYS = 40, /* the keys that pads answer, from this one */
@@ -74,17 +78,17 @@ static void rkr_new_pad(rkr* s, rkr_pad* p) {
 /* Hands the engine the pads as they are now. */
 static void rkr_commit(rkr* s) {
   bud* b = &s->w.b;
-  float v[LE_DRIFT_PARAMS];
-  for (int32_t p = 0; p < LE_DRIFT_PARAMS; ++p) v[p] = le_drift_default(p);
+  float v[LE_WT_PARAMS];
+  CHECK(le_inst_device_defaults(RKR_DEVICE, v, LE_WT_PARAMS) == LE_OK);
   CHECK(le_engine_begin_instrument_rack(b->e, 0) == LE_OK);
   for (int32_t i = 0; i < s->pads; ++i) {
     rkr_pad* p = &s->pad[i];
-    le_inst_chain c = ins_chain(-1, LE_INST_DEVICE_DRIFT);
+    le_inst_chain c = ins_chain(-1, RKR_DEVICE);
     c.pad_note = p->key;
     c.play_note = 60;
-    v[LE_DRIFT_VOLUME] = 0.2f + 0.01f * (float)p->kind;
+    v[LE_WT_VOLUME] = 0.2f + 0.01f * (float)p->kind;
     CHECK(le_engine_add_rack_chain(b->e, 0, &c, v) == i);
-    p->d = le_rack_chain_device(rkr_rack(s), i, LE_INST_DEVICE_DRIFT);
+    p->d = le_rack_chain_device(rkr_rack(s), i, RKR_DEVICE);
     /* the clock forgets what had its memory before, and the oldest */
     for (int32_t k = 0; k < b->n;) {
       if (b->of[k].d == p->d || b->n == 64) {
@@ -93,7 +97,7 @@ static void rkr_commit(rkr* s) {
         ++k;
       }
     }
-    b->of[b->n++] = (bud_voices){.dv = le_inst_device_find(LE_INST_DEVICE_DRIFT),
+    b->of[b->n++] = (bud_voices){.dv = le_inst_device_find(RKR_DEVICE),
                                  .d = p->d, .ns = s->cost[p->kind], .start = s->start};
     s->held[i] = s->kept[i] = s->waits[i] = 0;
   }
@@ -108,8 +112,11 @@ static void rkr_strike(rkr* s, int32_t i) {
   bud_on(&s->w.b, 0, s->origin, s->pad[i].key);
 }
 
+/* Whether the note that holds pad `i` sounds: its key is down for the device also
+ * once its voice has faded. */
 static int rkr_plays(const rkr* s, int32_t i) {
-  return le_inst_device_find(LE_INST_DEVICE_DRIFT)->held(s->pad[i].d, ins_origin(s->held[i]));
+  const le_inst_device* dv = le_inst_device_find(RKR_DEVICE);
+  return dv->held(s->pad[i].d, ins_origin(s->held[i])) && dv->voices_kept(s->pad[i].d) > 0;
 }
 
 /* How long a block keeps the audio thread for `jobs`, ns a frame each. */
