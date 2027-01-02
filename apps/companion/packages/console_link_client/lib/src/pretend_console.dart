@@ -55,6 +55,12 @@ class PretendConsole {
   double _position = 0;
   int _movedAt;
 
+  final List<OutputMixInfo> _outputs = [
+    for (final gain in const [0.856, 0.766])
+      OutputMixInfo(gain: gain, pan: 0, muted: false, mono: false),
+  ];
+  BackingInfo _backing = const BackingInfo(gain: 0.7, pan: 0);
+  double _clickPan = 0;
   List<int> _backingOutputs = [0];
   List<int> _clickOutputs = [1];
 
@@ -127,6 +133,31 @@ class PretendConsole {
         },
       ),
       SetPlaysIn() => _playIn(command),
+      SetOutputLevel(:final output, :final gain) => _setOutput(
+        output,
+        gain: gain,
+      ),
+      SetOutputPan(:final output, :final pan) => _setOutput(output, pan: pan),
+      SetOutputMute(:final output, :final muted) => _setOutput(
+        output,
+        muted: muted,
+      ),
+      SetOutputMono(:final output, :final mono) => _setOutput(
+        output,
+        mono: mono,
+      ),
+      SetBackingLevel(:final gain) => _change(
+        () => _backing = BackingInfo(gain: gain, pan: _backing.pan),
+        valid: gain >= 0 && gain <= 2,
+      ),
+      SetBackingPan(:final pan) => _change(
+        () => _backing = BackingInfo(gain: _backing.gain, pan: pan),
+        valid: pan.abs() <= 1,
+      ),
+      SetClickPan(:final pan) => _change(
+        () => _clickPan = pan,
+        valid: pan.abs() <= 1,
+      ),
       SetTempo(:final bpm) => _change(() {
         // The loops go on from where they are, at another speed.
         _moveTo(positionAt(now), now);
@@ -216,6 +247,26 @@ class PretendConsole {
   );
 
   // Outputs.
+
+  CommandAnswer _setOutput(
+    int output, {
+    double? gain,
+    double? pan,
+    bool? muted,
+    bool? mono,
+  }) {
+    if (output < 0 || output >= _outputs.length) return _notFound;
+    final before = _outputs[output];
+    return _change(
+      () => _outputs[output] = OutputMixInfo(
+        gain: gain ?? before.gain,
+        pan: pan ?? before.pan,
+        muted: muted ?? before.muted,
+        mono: mono ?? before.mono,
+      ),
+      valid: (gain == null || gain >= 0 && gain <= 1) && (pan ?? 0).abs() <= 1,
+    );
+  }
 
   CommandAnswer _playIn(SetPlaysIn command) {
     final SetPlaysIn(:source, :output, :on) = command;
@@ -546,6 +597,9 @@ class PretendConsole {
       ),
       StateKeys.click: _click,
       StateKeys.routing: _routing(_plays, language),
+      for (final (id, output) in _outputs.indexed) StateKeys.output(id): output,
+      StateKeys.backing: _backing,
+      StateKeys.clickPan: ClickPanInfo(pan: _clickPan),
       for (final (channel, track) in _rig.tracks.indexed)
         StateKeys.track(channel): TrackInfo(
           name: track.name,

@@ -405,6 +405,76 @@ void main() {
       }
     });
 
+    group('find', () {
+      final link = PairingLink(
+        consoleId: 'console-1',
+        code: '123456',
+        addresses: [
+          (host: _elsewhere.host, port: _elsewhere.port),
+          (host: home.host, port: home.port),
+        ],
+      );
+
+      test('answers with the address at which the console is', () {
+        inFakeTime((rig) {
+          ConsoleAddress? found;
+          unawaited(rig.app.find(link).then((met) => found = met.address));
+          rig.async.flushMicrotasks();
+          expect(found, home);
+        });
+      });
+
+      test('goes past another console that answers first', () {
+        inFakeTime((rig) {
+          rig.network.consoles[_elsewhere] = ScriptedConsole(
+            rig,
+            id: 'console-2',
+          );
+          ConsoleAddress? found;
+          unawaited(rig.app.find(link).then((met) => found = met.address));
+          rig.async.flushMicrotasks();
+          expect(found, home);
+        });
+      });
+
+      test('does not wait for the addresses that say nothing', () {
+        inFakeTime((rig) {
+          // The first one it asks.
+          final late = rig.network.stall = Completer();
+          ConsoleAddress? found;
+          unawaited(rig.app.find(link).then((met) => found = met.address));
+          rig.async.flushMicrotasks();
+          expect(found, home);
+          late.complete();
+        });
+      });
+
+      test('throws $NoConsole when nobody answers', () {
+        inFakeTime((rig) {
+          rig.network.consoles.clear();
+          expect(rig.app.find(link), throwsA(isA<NoConsole>()));
+          rig.async.flushMicrotasks();
+        });
+      });
+
+      test('throws $AnotherConsole when only others answer', () {
+        inFakeTime((rig) {
+          rig.network.consoles[home] = ScriptedConsole(rig, id: 'console-2');
+          expect(
+            rig.app.find(link),
+            throwsA(
+              isA<AnotherConsole>().having(
+                (exception) => '$exception',
+                'text',
+                'AnotherConsole',
+              ),
+            ),
+          );
+          rig.async.flushMicrotasks();
+        });
+      });
+    });
+
     group('pair', () {
       test('keeps the console and links with it', () {
         inFakeTime((rig) {

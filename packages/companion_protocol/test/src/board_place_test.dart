@@ -33,11 +33,13 @@ void main() {
     test('tell which track and input a key is about', () {
       expect(StateKeys.channelOf(StateKeys.track(3)), 3);
       expect(StateKeys.inputOf(StateKeys.input(32)), 32);
+      expect(StateKeys.outputOf(StateKeys.output(1)), 1);
     });
 
     test('tell nothing for any other key', () {
       expect(StateKeys.channelOf(StateKeys.input(3)), isNull);
       expect(StateKeys.inputOf(StateKeys.track(3)), isNull);
+      expect(StateKeys.outputOf(StateKeys.input(3)), isNull);
       expect(StateKeys.channelOf('track/x'), isNull);
     });
   });

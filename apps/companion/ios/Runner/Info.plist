@@ -33,6 +33,8 @@
 	<array>
 		<string>_segno._tcp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Segno uses the camera to scan the code your console shows.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Segno uses your local network to find and control your console.</string>
 	<key>UILaunchStoryboardName</key>

@@ -300,6 +300,81 @@ static void test_track_waits_against_the_callback(void) {
   le_engine_destroy(g_engine);
 }
 
+/* ---- layers staged while checkpoints describe them (SEG-327) ---- */
+
+/* Every `"filename"` in the file at `path`: the layers it describes. */
+static int layers_in(const char* path) {
+  static char text[1 << 20];
+  FILE* f = fopen(path, "rb");
+  if (f == NULL) return -1;
+  const size_t n = fread(text, 1, sizeof(text) - 1, f);
+  fclose(f);
+  text[n] = '\0';
+  int count = 0;
+  for (const char* p = text; (p = strstr(p, "\"filename\"")) != NULL; ++p) {
+    ++count;
+  }
+  return count;
+}
+
+/* Overdubs and Undos stage layers, the drain writes and lists them, and the
+ * checkpoint thread reads the list all the while. At the end the newest slot
+ * lists what the sidecar does. */
+static void test_layers_staged_while_checkpoints_are_written(void) {
+  printf("test_layers_staged_while_checkpoints_are_written\n");
+  char dir[512];
+  const char* tmp = getenv("TMPDIR");
+  snprintf(dir, sizeof(dir), "%s/segno_layer_race_%ld", tmp ? tmp : "/tmp",
+           (long)time(NULL));
+  static float pcm[480];
+  for (int i = 0; i < 480; ++i) pcm[i] = (float)(i % 100) * 0.001f;
+  g_engine = le_engine_create();
+  CHECK(le_engine_configure(g_engine, 48000, 2, 2, 4800) == LE_OK);
+  float out[RACE_BLOCK * 2];
+  float in[RACE_BLOCK * 2] = {0};
+  CHECK(le_engine_import_track(g_engine, 0, pcm, 480) == LE_OK);
+  CHECK(le_engine_commit_session(g_engine, 480, 0) == LE_OK);
+  CHECK(le_engine_play(g_engine, 0) == LE_OK);
+  le_perf_target target;
+  memset(&target, 0, sizeof(target));
+  target.capture_dir = dir;
+  target.volume_generation = -1;
+  target.reserve_bytes = UINT64_MAX;
+  target.checkpoint_ms = 1;
+  CHECK(le_perf_arm(g_engine, &target) == LE_OK);
+  le_engine_process(g_engine, out, in, 0);
+
+  atomic_store(&g_audio_done, 0);
+  pthread_t audio;
+  pthread_create(&audio, NULL, audio_thread, NULL);
+  for (int i = 0; !atomic_load_explicit(&g_audio_done, memory_order_acquire);
+       ++i) {
+    if (i % 8 == 7) {
+      (void)le_engine_undo(g_engine, 0);
+    } else {
+      (void)le_engine_record(g_engine, 0);
+    }
+    le_snapshot s;
+    le_engine_get_snapshot(g_engine, &s);
+    sleep_ms(12);
+  }
+  pthread_join(audio, NULL);
+  CHECK(le_perf_disarm(g_engine) == LE_OK);
+
+  char path[800];
+  snprintf(path, sizeof(path), "%s/performance.json", dir);
+  const int listed = layers_in(path);
+  snprintf(path, sizeof(path), "%s/checkpoint-a.json", dir);
+  const int a = layers_in(path);
+  snprintf(path, sizeof(path), "%s/checkpoint-b.json", dir);
+  const int b = layers_in(path);
+  printf("  %d layers\n", listed);
+  CHECK(listed > 10);
+  CHECK((a > b ? a : b) == listed);
+  le_engine_destroy(g_engine);
+  g_engine = NULL;
+}
+
 int main(void) {
   char dir[512];
   const char* tmp = getenv("TMPDIR");
@@ -357,6 +432,7 @@ int main(void) {
     drop_race(rates[r], r);
   }
   test_track_waits_against_the_callback();
+  test_layers_staged_while_checkpoints_are_written();
   if (g_failures == 0) printf("ALL PASSED\n");
   return g_failures == 0 ? 0 : 1;
 }

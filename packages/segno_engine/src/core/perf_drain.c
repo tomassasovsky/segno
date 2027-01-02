@@ -194,6 +194,13 @@ int32_t le_volume_space(const char* path, uint64_t* out_total_bytes,
   LE_LAYER_STAGING_RING_CAPACITY /* recorded layer-manifest entries; matches
                                   * the ring's capacity 1:1 so a full ring
                                   * never has to drop a manifest entry */
+/* A checkpoint that did not fit would never be written again in that take. */
+_Static_assert(LE_PD_MAX_LAYERS * LE_PERF_LAYER_JSON_MAX +
+                       (LE_PD_MAX_PARTS + LE_PCP_MAX_STREAMS) *
+                           LE_PCP_PART_JSON_MAX +
+                       4096 <=
+                   LE_PCP_BUF_BYTES,
+               "the slot buffer holds every part and layer a take can list");
 #define LE_PD_LAYER_CHUNK_SAMPLES 4096 /* interleave-and-write in bounded
                                         * chunks, same rationale as
                                         * le_pd_catch_up's zero-fill chunking:
@@ -712,32 +719,6 @@ typedef struct le_pd_gap {
   uint64_t duration_frames;
 } le_pd_gap;
 
-/* One retired-layer manifest entry (part 5, D-LAYER) — recorded only after
- * its file has been fclose'd, so a reader never sees an entry naming a file
- * whose last bytes are still sitting in a stdio buffer. That is a VISIBILITY
- * ordering, not a durability one: fclose flushes to the page cache and makes
- * the file complete to other processes, it does not put it on the device.
- * Only the checkpoint thread syncs (see the durability note above the
- * sidecar's descriptor shims), so a power cut can still lose a staged layer
- * whose manifest entry survived. When recovery has to fall back to the
- * checkpoint, it drops the layers the checkpoint does not list and counts
- * them in `layers_dropped`. `channel`/`slot`/
- * `generation` are the same key events.log's LE_PLOG_LAYER_RETIRED entry
- * carries, for a renderer to cross-reference the sample-accurate frame (see
- * layer_staging_ring.h and docs/formats/performance-event-log-format.md). */
-typedef struct le_pd_layer_manifest_entry {
-  int32_t channel;
-  int32_t kind;
-  uint32_t restore_id;
-  int32_t slot;
-  uint32_t generation;
-  uint64_t frame;
-  int32_t frame_count;
-  int32_t lane_count;
-  uint32_t heard_mask; /* lanes whose heard image follows (#1713) */
-  char filename[64];
-} le_pd_layer_manifest_entry;
-
 /* The retired layer being written. */
 typedef struct le_pd_open_layer {
   le_staged_layer entry;
@@ -876,7 +857,7 @@ struct le_perf_drain {
   int gap_count;
 
   le_pd_open_layer layer;
-  le_pd_layer_manifest_entry layers[LE_PD_MAX_LAYERS];
+  le_perf_layer layers[LE_PD_MAX_LAYERS];
   int layer_count;
   /* Retired images that arrived after the manifest filled. They are dropped,
    * not written: master/monitor capture continues, and the renderer fails
@@ -1347,15 +1328,14 @@ static int le_pd_layer_begin(le_perf_drain* d, le_staged_layer* entry) {
 /* Closes the open layer. Only records a manifest entry on success, and only
  * once the file is fclose'd — i.e. once every byte has reached the OS and the
  * file is complete to any other reader, which is not the same as being on the
- * device (only the next checkpoint syncs it) — see
- * le_pd_layer_manifest_entry's doc comment for why. */
+ * device (only the next checkpoint syncs it). */
 static int le_pd_layer_end(le_perf_drain* d, int ok) {
   le_pd_open_layer* w = &d->layer;
   if (fclose(w->file) != 0) ok = 0;
   w->file = NULL;
   w->left = 0;
   if (ok) {
-    le_pd_layer_manifest_entry* m = &d->layers[d->layer_count];
+    le_perf_layer* m = &d->layers[d->layer_count];
     m->channel = w->entry.channel;
     m->kind = w->entry.kind;
     m->restore_id = w->entry.restore_id;
@@ -1823,6 +1803,15 @@ static void le_pd_json_escape(const char* in, char* out, size_t out_cap) {
   out[o] = '\0';
 }
 
+/* Log entries a full ring has lost so far. Read after the log is drained, it
+ * counts every one lost before an entry the file holds. */
+static uint32_t le_pd_log_overruns(const le_perf_drain* d) {
+  return atomic_load_explicit(&d->engine->a_perf_log_overruns,
+                              memory_order_relaxed) +
+         atomic_load_explicit(&d->engine->a_perf_log_ctrl_overruns,
+                              memory_order_relaxed);
+}
+
 /* Builds performance.json and atomically replaces it. Always
  * `"finalized": false` in this slice — flipping it to true happens at
  * finalize, a later part. `stopped_early` is omitted entirely on a normal,
@@ -2003,22 +1992,11 @@ static int le_pd_write_sidecar(le_perf_drain* d, int report_disk_full,
                  "  \"layers\": [");
   for (int i = 0; i < d->layer_count && off >= 0 && off < LE_PD_JSON_BUF;
        ++i) {
-    const le_pd_layer_manifest_entry* m = &d->layers[i];
-    off += snprintf(buf + off, (size_t)LE_PD_JSON_BUF - (size_t)off,
-                   "%s{\"channel\": %d, \"slot\": %d, \"generation\": %u, "
-                   "\"frame\": %llu, \"frame_count\": %d, \"lane_count\": %d, "
-                   "\"kind\": %d, \"restore_id\": %u, \"filename\": \"%s\"",
-                   i == 0 ? "" : ", ", m->channel, m->slot, m->generation,
-                   (unsigned long long)m->frame, m->frame_count,
-                   m->lane_count, m->kind, m->restore_id, m->filename);
-    /* The heard images' lanes (#1713), only on a layer that has them. */
-    if (m->heard_mask != 0u && off >= 0 && off < LE_PD_JSON_BUF) {
-      off += snprintf(buf + off, (size_t)LE_PD_JSON_BUF - (size_t)off,
-                      ", \"heard_mask\": %u", m->heard_mask);
-    }
-    if (off >= 0 && off < LE_PD_JSON_BUF) {
-      off += snprintf(buf + off, (size_t)LE_PD_JSON_BUF - (size_t)off, "}");
-    }
+    off += snprintf(buf + off, (size_t)LE_PD_JSON_BUF - (size_t)off, "%s",
+                    i == 0 ? "" : ", ");
+    if (off >= LE_PD_JSON_BUF) break;
+    off += le_perf_layer_json(&d->layers[i], buf + off,
+                              (size_t)LE_PD_JSON_BUF - (size_t)off);
   }
   if (off < 0 || off >= LE_PD_JSON_BUF) goto done; /* truncated */
   off += snprintf(buf + off, (size_t)LE_PD_JSON_BUF - (size_t)off, "],\n");
@@ -2035,11 +2013,7 @@ static int le_pd_write_sidecar(le_perf_drain* d, int report_disk_full,
                    "  \"layer_overruns\": %u,\n", layer_overruns);
   /* Facts a full log ring lost (SEG-50): any stem may be missing one, so the
    * renderer fails them all. */
-  const uint32_t log_overruns =
-      atomic_load_explicit(&d->engine->a_perf_log_overruns,
-                           memory_order_relaxed) +
-      atomic_load_explicit(&d->engine->a_perf_log_ctrl_overruns,
-                           memory_order_relaxed);
+  const uint32_t log_overruns = le_pd_log_overruns(d);
   if (log_overruns)
     off += snprintf(buf + off, (size_t)LE_PD_JSON_BUF - (size_t)off,
                    "  \"log_overruns\": %u,\n", log_overruns);
@@ -2232,6 +2206,7 @@ static void le_pd_publish_progress(le_perf_drain* d) {
   p.sealed_count = d->sealed_count;
   p.layer_count = d->layer_count;
   p.events_bytes = d->events_bytes;
+  p.log_overruns = le_pd_log_overruns(d);
   p.frames = frames == UINT64_MAX ? 0 : frames;
   p.overs = overs;
   le_pd_mutex_lock(&d->progress_lock);
@@ -2707,8 +2682,7 @@ le_perf_drain* le_perf_drain_start(le_engine* engine,
   d->cp_take.sample_rate = engine->sample_rate;
   d->cp_take.boot_id = d->boot_id;
   d->cp_take.sealed = d->sealed;
-  d->cp_take.layer_names = d->layers[0].filename;
-  d->cp_take.layer_stride = sizeof(d->layers[0]);
+  d->cp_take.layers = d->layers;
   if (!le_pcp_writer_init(&d->cp_writer)) {
     le_pcp_writer_free(&d->cp_writer);
     le_pd_mutex_destroy(&d->progress_lock);

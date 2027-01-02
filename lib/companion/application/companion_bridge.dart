@@ -16,6 +16,7 @@ import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/fx_area.dart';
 import 'package:segno/companion/application/mix_area.dart';
+import 'package:segno/companion/application/output_mix_area.dart';
 import 'package:segno/companion/application/routing_area.dart';
 import 'package:segno/companion/application/sessions_area.dart';
 import 'package:segno/companion/application/takes_area.dart';
@@ -117,6 +118,13 @@ class CompanionBridge implements CompanionConsole {
       shutsDown: _shutsDown,
       log: log,
     );
+    _outputMix = OutputMixArea(
+      looper: looper,
+      mix: mix,
+      fxPersistence: fxPersistence,
+      backing: backing,
+      shutsDown: _shutsDown,
+    );
     _sessions = SessionsArea(
       looper: looper,
       performance: performance,
@@ -148,6 +156,7 @@ class CompanionBridge implements CompanionConsole {
   late final FxArea _fx;
   late final BeatArea _beat;
   late final RoutingArea _routing;
+  late final OutputMixArea _outputMix;
   late final SessionsArea _sessions;
   late final TakesArea _takes;
   late final List<BridgeArea> _areas = [
@@ -155,6 +164,7 @@ class CompanionBridge implements CompanionConsole {
     _fx,
     _beat,
     _routing,
+    _outputMix,
     _sessions,
     _takes,
   ];
@@ -266,6 +276,13 @@ class CompanionBridge implements CompanionConsole {
         SetInputMute() => _mix.setInputMute(command),
         SetInputRecords() => _mix.setInputRecords(command),
         SetPlaysIn() => _routing.setPlaysIn(command, deviceId: deviceId),
+        SetOutputLevel() => _outputMix.setOutputLevel(command),
+        SetOutputPan() => _outputMix.setOutputPan(command),
+        SetOutputMute() => _outputMix.setOutputMute(command),
+        SetOutputMono() => _outputMix.setOutputMono(command),
+        SetBackingLevel() => _outputMix.setBackingLevel(command),
+        SetBackingPan() => _outputMix.setBackingPan(command),
+        SetClickPan() => _outputMix.setClickPan(command),
         SetTempo() => _mix.setTempo(command),
         Play() => _mix.play(),
         Stop() => _mix.stop(),

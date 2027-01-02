@@ -145,12 +145,44 @@ enum CompanionIcons {
     ),
   ]),
 
+  /// What is chosen, or plays there.
+  check([_Line('M5 12l5 5 9-10')]),
+
+  /// An output.
+  speaker([
+    _Box(6, 3, 12, 18, 2.5),
+    _Round(12, 14.5, 3),
+    _Round(12, 7, .6, filled: true),
+  ]),
+
+  /// Where everything plays.
+  outputs([
+    _Round(5, 6, 2),
+    _Round(5, 18, 2),
+    _Round(19, 12, 2),
+    _Line('M7 6c6 0 5 6 10 6M7 18c6 0 5-6 10-6'),
+  ]),
+
+  /// The click.
+  click([_Line('M8 4h8l3.500 16h-15zM12 15l4-8M6 15h12')]),
+
   /// Switches off.
   power([_Line('M12 3v9M6.500 7a8 8 0 1 0 11 0')]),
 
   /// Something the console does not let the app change now. The drawing has no
   /// such icon.
   locked([_Box(5, 11, 14, 9, 2), _Line('M8 11V8a4 4 0 0 1 8 0v3')]),
+
+  /// Reads a code with the camera.
+  scan([
+    _Line(
+      'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 '
+      '1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 8h3v3H8zM13 13h3v3h-3zM14 8h2M8 14v2',
+    ),
+  ]),
+
+  /// Takes the last digit back.
+  backspace([_Line('M9 6h11v12H9l-6-6zM11.500 9.500l5 5M16.500 9.500l-5 5')]),
 
   /// An input with a voice.
   microphone([

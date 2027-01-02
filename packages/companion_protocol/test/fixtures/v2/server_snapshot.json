@@ -94,6 +94,19 @@
         ]
       }
     },
+    "output/1": {
+      "gain": 0.75,
+      "pan": -0.5,
+      "muted": false,
+      "mono": true
+    },
+    "backing": {
+      "gain": 1.25,
+      "pan": 0.5
+    },
+    "clickPan": {
+      "pan": -0.25
+    },
     "board/track:0": {
       "sound": {
         "id": "vocal-close-reverb",

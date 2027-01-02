@@ -14924,6 +14924,8 @@ static void test_perf_checkpoint_on_its_interval(void) {
   le_engine_destroy(e);
 }
 
+#include "test_engine_checkpoint_layers.h"
+
 /* THE STEADY-STATE DRAIN CYCLE IS ALLOCATION-FREE (#722).
  *
  * An invariant, not a bug fix: the drain used to malloc + free a 512 KB
@@ -43505,6 +43507,7 @@ int main(void) {
   SHARD(test_session_load_own_rate_refusals);
   SHARD(test_session_release_loops);
   SHARD(test_session_release_checks);
+  SHARD(test_session_room);
   SHARD(run_memory_sound_tests);
   SHARD(test_memory_random_presses);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -43769,6 +43772,9 @@ int main(void) {
   SHARD(test_perf_checkpoint_failure_keeps_the_other_slot);
   SHARD(test_perf_checkpoint_on_every_stop);
   SHARD(test_perf_checkpoint_on_its_interval);
+  SHARD(test_checkpoint_describes_each_layer);
+  SHARD(test_checkpoint_names_no_layer_before_it_is_safe);
+  SHARD(test_checkpoint_holds_the_most_layers);
   SHARD(test_perf_drain_steady_state_cycle_is_allocation_free);
   SHARD(test_perf_drain_disk_full_stops_cleanly);
   SHARD(test_perf_drain_files_are_crash_consistent_mid_capture);
@@ -44158,6 +44164,8 @@ int main(void) {
   SHARD(test_perf_render_progress_and_cancel);
   SHARD(test_perf_render_memory_is_bounded);
   SHARD(test_perf_render_cancel_leaves_no_partial_stem);
+  SHARD(test_perf_render_cancel_ends_loading_and_sealing);
+  SHARD(test_perf_render_cut_while_sealing_is_completed_later);
   SHARD(test_perf_longest_take_fits_one_fat32_file);
   SHARD(test_perf_raw_tap_is_the_clean_input);
   SHARD(test_perf_raw_ring_overflow_counts);
