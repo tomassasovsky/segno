@@ -5304,6 +5304,7 @@ class LooperRepository {
             mark: _clearMark,
           )
         : null;
+    _clearCount++;
     _clearGroup = group;
     _clearGroupPending = pending;
     _clearGroupIsAll = all;
@@ -5311,6 +5312,11 @@ class LooperRepository {
     _pendingClearGroupUndo = const {};
     _clearMark = _markClear(_engine.snapshot(), refused: refused);
   }
+
+  /// How many undoable clears there were. While it stays the same, an [undo]
+  /// brings back the same loops.
+  int get clearCount => _clearCount;
+  int _clearCount = 0;
 
   /// The channels the last undoable clear ([clear] or [clearAll]) erased
   /// with a restore point.

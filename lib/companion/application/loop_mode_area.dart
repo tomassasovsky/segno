@@ -157,15 +157,15 @@ class LoopModeArea extends BridgeArea {
     }
     if (clears.isEmpty) return await _change(mode);
 
-    final cleared = _cleared;
     _record.clearLooperModeBlock(mode);
+    final clear = _looper.clearCount;
     if (_record.looperModeBlock(mode).gate == LooperModeGate.spans) {
-      _restore(clears);
+      await _restore(clears);
       return const CommandAnswer.refused(CommandReason.notReady);
     }
     final answer = await _change(mode);
     if (answer.status != ResultStatus.ok) {
-      _restore(clears);
+      await _restore(clears);
       return answer;
     }
     return CommandAnswer.ok(
@@ -177,7 +177,7 @@ class LoopModeArea extends BridgeArea {
               _looper.state.transport.looperMode == mode &&
               _cleared.containsAll(clears) &&
               // A later clear would come back in their place.
-              _cleared.difference(clears).every(cleared.contains),
+              _looper.clearCount == clear,
           back: () => _bringBack(clears, from: mode, to: before),
         ),
       ),
@@ -186,7 +186,9 @@ class LoopModeArea extends BridgeArea {
 
   /// Brings back those of [clears] that were cleared, for a switch that did not
   /// happen.
-  void _restore(Set<int> clears) {
+  Future<void> _restore(Set<int> clears) async {
+    // The engine takes no undo of a clear that is still on its way to it.
+    await _looper.clearAllReady;
     final channel = clears.where(_cleared.contains).firstOrNull;
     if (channel != null) _looper.undo(channel: channel);
   }

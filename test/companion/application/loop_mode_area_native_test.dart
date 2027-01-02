@@ -28,7 +28,7 @@ extension on CompanionRig {
   Future<void> stop() async {
     expect(await run(const Stop()), _done);
     await until(
-      () => two.every((state) => state == TrackState.stopped),
+      () => two.every((state) => state != TrackState.playing),
       what: 'the end of the loops',
     );
   }
@@ -222,28 +222,71 @@ void main() {
       expect(rig.modes.lengths, isEmpty);
     });
 
-    test('a mode that cannot be saved clears nothing', () async {
-      final disk = FullDisk();
-      final rig = await CompanionRig.boot(store: disk);
+    for (final plays in const [true, false]) {
+      test('a mode that cannot be saved clears nothing while loops '
+          '${plays ? 'play' : 'are stopped'}', () async {
+        final disk = FullDisk();
+        final rig = await CompanionRig.boot(store: disk);
+        await rig.playTwo();
+        if (!plays) await rig.stop();
+        disk.full = true;
+
+        expect(
+          await rig.run(
+            SetLoopMode(
+              LooperMode.multi,
+              agreed: rig.modes.switches[LooperMode.multi]!,
+            ),
+          ),
+          const CommandAnswer.failed(CommandReason.notSaved),
+        );
+
+        // The clear was on its way at first, with both loops still there.
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(rig.mode, LooperMode.free);
+        expect(rig.modes.lengths, hasLength(2));
+      });
+    }
+
+    test('an undo brings back no other loop than the one it cleared', () async {
+      final rig = await CompanionRig.boot();
       await rig.playTwo();
       await rig.stop();
-      disk.full = true;
+      final needed = rig.modes.switches[LooperMode.multi]!;
+      final channel = needed.clears.single;
+      final answer = await rig.run(
+        SetLoopMode(LooperMode.multi, agreed: needed),
+      );
+
+      await rig.record(channel);
+      expect(rig.looper.clear(channel: channel), EngineResult.ok);
+      await rig.until(() => rig.modes.lengths.length == 1, what: 'the clear');
+      await rig.stop();
 
       expect(
-        await rig.run(
-          SetLoopMode(
-            LooperMode.multi,
-            agreed: rig.modes.switches[LooperMode.multi]!,
-          ),
-        ),
-        const CommandAnswer.failed(CommandReason.notSaved),
+        await rig.run(UndoEdit(answer.undo!)),
+        const CommandAnswer.refused(CommandReason.notFound),
       );
+      expect(rig.mode, LooperMode.multi);
+      expect(rig.modes.lengths, hasLength(1));
+    });
 
-      expect(rig.mode, LooperMode.free);
-      await rig.until(
-        () => rig.modes.lengths.length == 2,
-        what: 'the loop that was cleared',
+    test('leaves a count-in alone', () async {
+      final rig = await CompanionRig.boot();
+      expect(await rig.run(const SetTempo(30)), _done);
+      expect(
+        await rig.run(const SetTakeStart(countIn: 4, onSound: false)),
+        _done,
       );
+      bool counts() => rig.looper.state.transport.countingIn;
+      expect(rig.looper.record(), EngineResult.ok);
+      await rig.until(counts, what: 'count-in');
+
+      expect(await rig.run(const SetLoopMode(LooperMode.free)), _locked);
+
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(counts(), isTrue);
+      expect(rig.mode, LooperMode.multi);
     });
 
     test('moves the timing to another recorded track', () async {
