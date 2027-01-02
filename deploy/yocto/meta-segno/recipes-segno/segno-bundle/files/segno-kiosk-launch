@@ -200,6 +200,10 @@ export SEGNO_ALSA_PERIODS=8
 # environment above rather than a copy of it. The inherited path (the profile
 # bundle's lib/) comes first, so its library is the one found.
 export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}/opt/segno/lib"
+# ivi-homescreen ends a stop that hangs by itself after 10 s, with no core dump.
+# 0 turns that off: segno.service aborts such a stop after 15 s, and the core
+# dump shows what hung.
+export IVI_SHUTDOWN_TIMEOUT_MS=0
 # exec, never a child: segno.service is Type=notify with NotifyAccess=main, so
 # the app has to BE the unit's main pid, and it needs NOTIFY_SOCKET from this
 # environment, which nothing here clears (#976, run_mark_good_tests.sh).

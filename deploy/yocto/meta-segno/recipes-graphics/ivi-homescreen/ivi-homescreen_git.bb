@@ -5,22 +5,21 @@ appliance image runs Segno on (#1318, #1330). It loads libflutter_engine.so \
 at runtime (flutter-engine-prebuilt) and runs one engine per configured view."
 HOMEPAGE = "https://github.com/toyota-connected/ivi-homescreen"
 LICENSE = "Apache-2.0"
-LIC_FILES_CHKSUM = "file://LICENSE;md5=39ae29158ce710399736340c60147314"
+LIC_FILES_CHKSUM = "file://LICENSE;md5=8a62644749cfcbf338f283868701902f"
 
 # Pinned like every other source in this image (see kas-segno-common.yml);
-# bump deliberately. v3.1.0 (090a134, the tip of branch v3.0): the release
-# that keeps one DRM framebuffer per scanout buffer
-# (toyota-connected/ivi-homescreen#914). The MSAA backing store (#861) stays
-# off by default on drm-kms-egl, so homescreen.toml turns it on with
-# [global] msaa_samples. One patch: the present path no longer waits for the
-# GPU, which the kernel does by itself on this board (SEG-251).
+# bump deliberately. v3.4.0 (e0bcbc4, on branch v3.0): the display waits for the
+# GPU through a fence, where the raster thread used to wait
+# (toyota-connected/ivi-homescreen#1077). That is on by default for vc4, and the
+# startup log says so with "scene-fence=yes" (SEG-387). The MSAA backing store
+# (#861) stays off by default on drm-kms-egl, so homescreen.toml turns it on
+# with [global] msaa_samples.
 # gitsm: the build needs every submodule (drm-cxx and its own, fmt,
 # tomlplusplus, cxxopts, asio, rapidjson, Vulkan-Headers, sanitizers-cmake),
 # and fetches nothing at configure or build time once they are present.
-SRCREV = "090a1344e0f2e3234ed047687b8f53f6dd17c74c"
+SRCREV = "e0bcbc49a550cf81985dabded1c2bf699fbdd48e"
 SRC_URI = "gitsm://github.com/toyota-connected/ivi-homescreen.git;protocol=https;branch=v3.0"
-SRC_URI += "file://0001-drm-kms-egl-don-t-wait-for-the-GPU-before-a-commit.patch"
-PV = "3.1.0"
+PV = "3.4.0"
 S = "${WORKDIR}/git"
 
 inherit cmake pkgconfig
