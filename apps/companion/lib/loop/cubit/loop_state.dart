@@ -21,11 +21,19 @@ class const LoopState({
   /// The bars that a first loop gets when its length is set again.
   final int setBars = LoopState.firstBars,
 
-  /// Whether all tracks share one length, whatever they have of their own.
-  final bool isMulti = false,
+  final LooperMode? mode,
+
+  /// What a switch to another mode does, and what the tracks are in this one.
+  final LoopModesInfo? modes,
+
+  /// The switch of the mode that was the last change of the player.
+  final ModeChanged? changed,
 }) extends Equatable {
   static const int firstBars = 4;
   static const int mostBars = 64;
+
+  /// Whether all tracks share one length, whatever they have of their own.
+  bool get isMulti => mode == LooperMode.multi;
 
   TrackInfo? get track => tracks[channel];
 
@@ -87,6 +95,23 @@ class const LoopState({
     click,
     clickPan,
     setBars,
-    isMulti,
+    mode,
+    modes,
+    changed,
   ];
 }
+
+/// The loop mode was switched to [mode]. Each time it is another one, also
+/// when the same is done again.
+class const ModeChanged(
+  final LooperMode mode, {
+
+  /// Whether loops that played stopped for it.
+  required final bool stopped,
+
+  /// The names of the tracks that were cleared for it.
+  required final List<String> cleared,
+
+  /// Whether the console can bring those back.
+  required final bool canUndo,
+});

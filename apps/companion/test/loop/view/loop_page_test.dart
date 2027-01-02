@@ -70,7 +70,11 @@ void main() {
       ]) {
         testWidgets('cuts no text at $size in $locale, for all tracks and for '
             'one', (tester) async {
+          // The rows of tracks scroll where they have no room.
+          final mode = size.width > 1000 ? LooperMode.band : LooperMode.free;
           console
+            ..rig(mode: mode)
+            ..modes(mode: mode)
             ..recording(
               ownTimings: {0: RecordTiming.quarter},
               ownBars: {0: 8},
@@ -104,6 +108,276 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    group('the loop mode', () {
+      const names = [
+        'Drums',
+        'Bass',
+        'Guitar',
+        'Keys',
+        'Voice',
+        'Shaker',
+        'Lead',
+        'Claps',
+      ];
+
+      /// The console is in [mode] now.
+      Future<void> isIn(WidgetTester tester, LooperMode mode) async {
+        console
+          ..rig(mode: mode)
+          ..modes(mode: mode);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      testWidgets('switches at once while that changes no loop, and says so', (
+        tester,
+      ) async {
+        await pumpPage(tester);
+        await tap(tester, find.text('Song'));
+
+        expect(find.byType(CompanionDialog), findsNothing);
+        expect(last(), const SetLoopMode(LooperMode.song));
+        expect(find.text('Switched to Song.'), findsOneWidget);
+
+        console.steps(2);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text('Switched to Song.'), findsNothing);
+      });
+
+      testWidgets('asks before it stops loops', (tester) async {
+        const stops = ModeSwitch(stops: true);
+        console.modes(needs: {LooperMode.song: stops});
+        await pumpPage(tester);
+
+        await tap(tester, find.text('Song'));
+        expect(find.text('Switch to Song?'), findsOneWidget);
+        await tap(tester, find.text('Keep Sync'));
+        expect(find.byType(CompanionDialog), findsNothing);
+        expect(console.edited, isEmpty);
+
+        await tap(tester, find.text('Song'));
+        await tap(tester, find.text('Stop loops and switch'));
+        expect(last(), const SetLoopMode(LooperMode.song, agreed: stops));
+        expect(find.byType(CompanionDialog), findsNothing);
+        expect(find.text('Switched to Song. Loops stopped.'), findsOneWidget);
+      });
+
+      testWidgets('asks before it clears a track, which an undo brings '
+          'back', (tester) async {
+        const clears = ModeSwitch(stops: true, clears: {3});
+        console
+          ..name(names)
+          ..modes(
+            needs: {LooperMode.multi: clears},
+            bars: {3: 3},
+            empty: {4, 6},
+          )
+          ..answer = (_) => const CommandAnswer.ok(undo: 'change-1');
+        await pumpPage(tester);
+
+        await tap(tester, find.text('Multi'));
+        expect(
+          find.text('Multi cannot start with these lengths'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Keys does not fit the other tracks. Clearing it lets Multi '
+            'start, and you can record it again. Playing loops will stop.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('3 bars'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(CompanionDialog),
+            matching: find.text('4 bars'),
+          ),
+          findsNWidgets(5),
+        );
+
+        await tap(tester, find.text('Clear Keys and switch'));
+        expect(last(), const SetLoopMode(LooperMode.multi, agreed: clears));
+        expect(find.text('Switched to Multi. Keys cleared.'), findsOneWidget);
+        await tap(
+          tester,
+          find.descendant(
+            of: find.byType(CompanionToasts),
+            matching: find.text('Undo'),
+          ),
+        );
+        expect(console.undos, 1);
+      });
+
+      testWidgets('names all tracks that it clears, and the length of one '
+          'without whole bars', (tester) async {
+        const clears = ModeSwitch(clears: {1, 2, 3});
+        console
+          ..name(names)
+          ..modes(needs: {LooperMode.multi: clears}, bars: {3: null});
+        await pumpPage(tester);
+        await tap(tester, find.text('Multi'));
+
+        expect(
+          find.text(
+            'Bass, Guitar and Keys do not fit the other tracks. Clearing them '
+            'lets Multi start, and you can record them again.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('7.3 s'), findsOneWidget);
+        await tap(tester, find.text('Clear 3 tracks and switch'));
+        expect(last(), const SetLoopMode(LooperMode.multi, agreed: clears));
+      });
+
+      testWidgets('asks for what the switch does now, and no longer when it '
+          'changes no loop', (tester) async {
+        console.modes(needs: {LooperMode.multi: const ModeSwitch(stops: true)});
+        await pumpPage(tester);
+        await tap(tester, find.text('Multi'));
+
+        const more = ModeSwitch(stops: true, clears: {1, 2});
+        console.modes(needs: {LooperMode.multi: more});
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Clear 2 tracks and switch'), findsOneWidget);
+
+        console.modes();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(CompanionDialog), findsNothing);
+        expect(console.edited, isEmpty);
+      });
+
+      testWidgets('closes its question when the console is in that mode', (
+        tester,
+      ) async {
+        console.modes(needs: {LooperMode.band: const ModeSwitch(stops: true)});
+        await pumpPage(tester);
+        await tap(tester, find.text('Band'));
+        expect(find.byType(CompanionDialog), findsOneWidget);
+
+        await isIn(tester, LooperMode.band);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(CompanionDialog), findsNothing);
+      });
+
+      testWidgets('has the timing source in Sync and Band, and the rhythm '
+          'tracks in Band', (tester) async {
+        console.name(names);
+        await pumpPage(tester);
+
+        for (final (mode, hasSource, hasRhythm) in const [
+          (LooperMode.multi, false, false),
+          (LooperMode.sync, true, false),
+          (LooperMode.song, false, false),
+          (LooperMode.band, true, true),
+          (LooperMode.free, false, false),
+        ]) {
+          await isIn(tester, mode);
+          expect(
+            find.text('Timing source'),
+            hasSource ? findsOneWidget : findsNothing,
+          );
+          expect(
+            find.text('Rhythm tracks'),
+            hasRhythm ? findsOneWidget : findsNothing,
+          );
+        }
+      });
+
+      testWidgets('takes the timing from a recorded track, and asks while '
+          'loops play', (tester) async {
+        console
+          ..name(names)
+          ..modes(empty: {4});
+        await pumpPage(tester);
+
+        await tap(tester, inField('Timing source', 'Voice'));
+        expect(console.edited, isEmpty);
+        await tap(tester, inField('Timing source', 'Bass'));
+        expect(last(), const SetTimingSource(1));
+
+        console.modes(playing: true);
+        await tester.pump();
+        await tester.pump();
+        await tap(tester, inField('Timing source', 'Keys'));
+        expect(find.text('Use Keys for timing?'), findsOneWidget);
+        await tap(tester, find.text('Cancel'));
+        expect(console.edited, hasLength(1));
+
+        await tap(tester, inField('Timing source', 'Keys'));
+        await tap(tester, find.text('Stop and switch'));
+        expect(last(), const SetTimingSource(3, stops: true));
+        expect(find.byType(CompanionDialog), findsNothing);
+      });
+
+      testWidgets('lets several tracks always play, on a phone too', (
+        tester,
+      ) async {
+        console
+          ..name(names)
+          ..rig(mode: LooperMode.band)
+          ..modes(mode: LooperMode.band);
+        await pumpPage(tester, size: _phone);
+
+        await tester.drag(
+          inField('Rhythm tracks', 'Guitar'),
+          const Offset(-400, 0),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        await tap(tester, inField('Rhythm tracks', 'Claps'));
+        expect(last(), const SetRhythmTrack(channel: 7, rhythm: true));
+      });
+
+      for (final locale in const [Locale('en'), Locale('es')]) {
+        for (final size in const [Size(1024, 1400), Size(360, 1400)]) {
+          testWidgets('cuts no text of its questions at $size in $locale', (
+            tester,
+          ) async {
+            console
+              ..name(names)
+              ..rig(mode: LooperMode.band)
+              ..modes(
+                mode: LooperMode.band,
+                playing: true,
+                needs: {
+                  LooperMode.multi: const ModeSwitch(
+                    stops: true,
+                    clears: {3, 5},
+                  ),
+                  LooperMode.free: const ModeSwitch(stops: true),
+                },
+                bars: {3: 12, 5: null},
+              );
+            await pumpPage(tester, size: size, locale: locale);
+            for (final target in [
+              find.text('Multi'),
+              find.text('Free'),
+              find.text('Bass').first,
+            ]) {
+              await tap(tester, target);
+              final dialog = find.byType(CompanionDialog);
+              expect(tester.takeException(), isNull);
+              expect(clippedTexts(tester, within: dialog), isEmpty);
+              await tap(
+                tester,
+                find
+                    .descendant(
+                      of: dialog,
+                      matching: find.byType(CompanionButton),
+                    )
+                    .first,
+              );
+              expect(dialog, findsNothing);
+            }
+          });
+        }
+      }
+    });
 
     testWidgets('sets each setting of all tracks', (tester) async {
       await pumpPage(tester);

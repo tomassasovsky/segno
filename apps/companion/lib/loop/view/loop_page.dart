@@ -1,5 +1,7 @@
 import 'package:companion/loop/cubit/loop_cubit.dart';
 import 'package:companion/loop/view/loop_strip.dart';
+import 'package:companion/loop/view/mode_card.dart';
+import 'package:companion/loop/view/mode_changed_listener.dart';
 import 'package:companion/loop/view/playing_card.dart';
 import 'package:companion/loop/view/recording_card.dart';
 import 'package:companion/loop/view/starting_card.dart';
@@ -24,7 +26,7 @@ class const LoopPage({super.key}) extends StatelessWidget {
             OutputsCubit(console: context.read<ConsoleRepository>()),
       ),
     ],
-    child: const PlayingScaffold(child: LoopView()),
+    child: const PlayingScaffold(child: ModeChangedListener(child: LoopView())),
   );
 }
 
@@ -52,7 +54,14 @@ class const LoopView({super.key}) extends StatelessWidget {
                     // The settings of another track start at the top.
                     key: ValueKey(channel),
                     padding: side.copyWith(bottom: spacing.gap),
-                    child: _Cards(isForAll: channel == null),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: context.scale(12),
+                      children: [
+                        if (channel == null) const ModeCard(),
+                        _Cards(isForAll: channel == null),
+                      ],
+                    ),
                   )
                 : const SizedBox.shrink(),
           ),

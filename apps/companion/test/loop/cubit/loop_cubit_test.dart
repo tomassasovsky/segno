@@ -69,9 +69,122 @@ void main() {
       );
     });
 
+    group('setMode', () {
+      const agreed = ModeSwitch(stops: true, clears: {3});
+
+      blocTest(
+        'sends what the player agreed to, and says what was done until the '
+        'next change',
+        setUp: () {
+          console
+            ..name(['Drums', 'Bass', 'Guitar', 'Keys'])
+            ..answer = (_) => const CommandAnswer.ok(undo: 'change-1');
+        },
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          await cubit.setMode(LooperMode.multi, agreed: agreed);
+          await pumpEventQueue();
+          console.steps(2);
+        },
+        skip: 1,
+        verify: (cubit) {
+          expect(console.edited, const [
+            (
+              SetLoopMode(LooperMode.multi, agreed: agreed),
+              SetLoopMode(LooperMode.sync),
+            ),
+          ]);
+          expect(cubit.state.changed, isNull);
+        },
+      );
+
+      test('knows the names of what was cleared', () async {
+        console
+          ..name(['Drums', 'Bass', 'Guitar', 'Keys'])
+          ..answer = (_) => const CommandAnswer.ok(undo: 'change-1');
+        final cubit = build();
+        addTearDown(cubit.close);
+        await pumpEventQueue();
+
+        await cubit.setMode(LooperMode.multi, agreed: agreed);
+
+        final changed = cubit.state.changed!;
+        expect(changed.mode, LooperMode.multi);
+        expect(changed.cleared, ['Keys']);
+        expect(changed.stopped, isTrue);
+        expect(changed.canUndo, isTrue);
+      });
+
+      blocTest(
+        'says nothing when the console refuses, or the mode is on already',
+        setUp: () =>
+            console.answer = (_) =>
+                const CommandAnswer.refused(CommandReason.wouldInterrupt),
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          await cubit.setMode(LooperMode.song);
+          await cubit.setMode(LooperMode.sync);
+        },
+        verify: (cubit) {
+          expect(console.edited, hasLength(1));
+          expect(cubit.state.changed, isNull);
+        },
+      );
+    });
+
     group('the changes', () {
+      blocTest(
+        'do nothing for the track that gives the timing already, or before '
+        'the console says which one does',
+        build: build,
+        act: (cubit) async {
+          cubit.setSource(1);
+          await pumpEventQueue();
+          cubit.setSource(0);
+        },
+        verify: (_) => expect(console.edited, isEmpty),
+      );
+
+      blocTest(
+        'take the timing from a track while the one before is empty, with '
+        'nothing to go back to',
+        setUp: () => console.modes(source: null),
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          cubit.setSource(1);
+        },
+        verify: (_) {
+          expect(console.sent, [const SetTimingSource(1)]);
+          expect(console.edited, isEmpty);
+        },
+      );
+
       for (final (name, channel, act, to, back)
           in <(String, int?, void Function(LoopCubit), Command, Command)>[
+            (
+              'moves the timing to another track',
+              null,
+              (cubit) => cubit.setSource(2, stops: true),
+              const SetTimingSource(2, stops: true),
+              const SetTimingSource(0),
+            ),
+            (
+              'lets a track always play',
+              null,
+              (cubit) => cubit.switchRhythm(2),
+              const SetRhythmTrack(channel: 2, rhythm: true),
+              const SetRhythmTrack(channel: 2, rhythm: false),
+            ),
+            (
+              'lets a track take turns',
+              null,
+              (cubit) => cubit.switchRhythm(0),
+              const SetRhythmTrack(channel: 0, rhythm: false),
+              const SetRhythmTrack(channel: 0, rhythm: true),
+            ),
             (
               'sets when takes start',
               null,
