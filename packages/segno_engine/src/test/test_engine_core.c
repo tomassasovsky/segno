@@ -43292,6 +43292,8 @@ int main(void) {
   SHARD(test_own_rate_random_presses);
   SHARD(run_own_memory_tests);
   SHARD(test_images_are_the_same_however_slow_the_writer);
+  SHARD(test_images_beside_converted_copies);
+  SHARD(test_image_outlives_the_converted_copy);
   SHARD(test_images_do_not_hold_the_take_back);
   SHARD(test_images_outnumber_the_slots);
   SHARD(test_image_is_copied_before_the_callback_writes);
