@@ -43102,6 +43102,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_drum_sampler.h"
 #include "test_engine_instrument_fx.h"
 #include "test_engine_rack.h"
+#include "test_engine_rack_workers.h"
 #include "test_engine_note_voices.h"
 #include "test_engine_instrument_budget.h"
 #include "test_engine_instrument_budget_changes.h"
@@ -43312,6 +43313,7 @@ int main(void) {
   SHARD(run_drum_sampler_tests);
   SHARD(run_instrument_fx_tests);
   SHARD(run_instrument_rack_tests);
+  SHARD(run_rack_workers_tests);
   SHARD(run_note_timed_tests);
   SHARD(test_device_ranges);
   SHARD(run_le_math_tests);

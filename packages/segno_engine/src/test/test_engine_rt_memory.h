@@ -28,6 +28,7 @@
 #define SEGNO_TEST_ENGINE_RT_MEMORY_H
 
 #include "engine_prefault.h" /* le_prefault_tick, the head and lead */
+#include "rack_every.h"
 #include "rt_alloc.h"
 
 #if defined(__linux__) && !LE_RT_ALLOC_USES_HEAP
@@ -592,6 +593,34 @@ static void test_audio_thread_takes_no_page_faults_with_track_jobs_across_forks(
   CHECK(faults == 0);
   CHECK(g_rt_workers_tm.running == 2);
   CHECK(g_rt_workers_tm.rounds > 0);
+}
+
+/* A rack with every device and effect, its chains on the callback and two
+ * workers (SEG-341): struck, held and let go without a fault. */
+static void test_audio_thread_takes_no_page_faults_with_rack_jobs(void) {
+  printf("test_audio_thread_takes_no_page_faults_with_rack_jobs\n");
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 2, 2, 48000) == LE_OK);
+  CHECK(le_engine_set_fx_workers(e, 2, NULL) == LE_OK);
+  CHECK(le_engine_begin_instrument_rack(e, 0) == LE_OK);
+  for (int32_t i = 0; i < RKE_CHAINS; ++i) rke_every(e, 0, i);
+  CHECK(le_engine_commit_instrument_rack(e, 0) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
+  rt_audio_thread a;
+  CHECK(rt_audio_start(&a, e));
+  rt_run(&a, 8, 0.0f);
+  for (uint32_t k = 0; k < 8; ++k) {
+    CHECK(le_engine_instrument_note_on(e, 0, 1 + k % 3, 60 + (int32_t)k, 100) == LE_OK);
+    rt_run(&a, 100, 0.0f);
+    if (k % 2 == 1) CHECK(le_engine_instrument_note_off(e, 1 + k % 3) == LE_OK);
+  }
+  rt_audio_stop(&a);
+  const uint64_t rounds = atomic_load(&e->inst_round_tm.a_rounds);
+  printf("  %ld blocks: %ld faults on the audio thread, %llu rounds\n", a.blocks_run, a.faults,
+         (unsigned long long)rounds);
+  CHECK(a.faults == 0);
+  CHECK(rounds > 0);
+  le_engine_destroy(e);
 }
 
 static void test_audio_thread_takes_no_page_faults(void) {
@@ -1336,6 +1365,7 @@ static void run_rt_memory_tests(void) {
   test_audio_thread_takes_no_page_faults_across_forks();
   test_audio_thread_takes_no_page_faults_with_track_jobs();
   test_audio_thread_takes_no_page_faults_with_track_jobs_across_forks();
+  test_audio_thread_takes_no_page_faults_with_rack_jobs();
   test_long_take_is_followed_by_the_prefaulter();
   test_late_take_is_walked_from_the_playhead();
   test_prefaulter_paces_and_follows_first();
