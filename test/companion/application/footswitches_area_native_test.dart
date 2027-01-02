@@ -260,6 +260,26 @@ void main() {
         expect(rig.turning('input:0', slot: old), ['3']);
       });
 
+      test('comes back only with its footswitch, and then at the next '
+          'try', () async {
+        final disk = _NoBindings();
+        final rig = await CompanionRig.boot(store: disk);
+        final old = await rig.addPedal();
+        await rig.put('input:0', 'console:2', slot: old);
+        final (slot, swapped) = await swap(rig, old);
+
+        disk.full = true;
+        expect(
+          await rig.run(UndoEdit(swapped.undo!)),
+          const CommandAnswer.failed(CommandReason.notSaved),
+        );
+        expect(rig.turning('input:0', slot: slot), ['3']);
+
+        disk.full = false;
+        expect(await rig.run(UndoEdit(swapped.undo!)), _ok);
+        expect(rig.turning('input:0', slot: old), ['3']);
+      });
+
       test('stays on all its footswitches when one of them cannot be '
           'saved', () async {
         final disk = _NoBindings(key: 'pedal.setup');

@@ -357,11 +357,13 @@ class FxArea extends BridgeArea {
             undo: _keep(
               deviceId,
               {chain.address: _boards.chainAt(chain.address)},
-              () async => write({
-                for (final MapEntry(key: param, :value) in to.entries)
-                  for (final index in fxEntryWrites(entry, param, value).keys)
-                    index: entry.params[index],
-              }),
+              () async => answerOfFx(
+                write({
+                  for (final MapEntry(key: param, :value) in to.entries)
+                    for (final index in fxEntryWrites(entry, param, value).keys)
+                      index: entry.params[index],
+                }),
+              ),
             ),
           )
         : answerOfFx(status);
@@ -549,7 +551,8 @@ class FxArea extends BridgeArea {
   /// Makes [edit] of whole chains and answers it. When the audio opened again
   /// while it was saved, it goes back, but not into another session.
   ///
-  /// [afterBack] is what the footswitches do once it is taken back.
+  /// [afterBack] is what the footswitches do once it is taken back. When they
+  /// cannot, it is not taken back.
   Future<CommandAnswer> _edited(
     Future<FxBoardResult> Function() edit, {
     required String deviceId,
@@ -557,12 +560,20 @@ class FxArea extends BridgeArea {
   }) async {
     final session = _looper.sessionRevision;
     final (:status, :changes) = await edit();
-    Future<FxEditStatus> back() async {
+    Future<CommandAnswer> back() async {
       final status = (await _fxEdits.restoreChains(changes)).status;
-      if (!_isDone(status) || afterBack == null) return status;
-      return (await afterBack()).status == ResultStatus.ok
-          ? status
-          : FxEditStatus.unsaved;
+      if (!_isDone(status) || afterBack == null) return answerOfFx(status);
+      final followed = await afterBack();
+      if (followed.status == ResultStatus.ok) return answerOfFx(status);
+      // Not without its footswitch: the edit stands, and can be taken back
+      // once more.
+      if (session == _looper.sessionRevision) {
+        await _fxEdits.restoreChains([
+          for (final (:address, :before, :after) in changes)
+            (address: address, before: after, after: before),
+        ]);
+      }
+      return followed;
     }
 
     if (!_isDone(status)) {
@@ -611,20 +622,20 @@ class FxArea extends BridgeArea {
       result.status,
       undo: _keep(deviceId, {
         for (final address in addresses) address: _boards.chainAt(address),
-      }, () async => back()),
+      }, () async => answerOfFx(back())),
     );
   }
 
   String _keep(
     String deviceId,
     Map<FxAddress, ChainState> left,
-    Future<FxEditStatus> Function() back,
+    Future<CommandAnswer> Function() back,
   ) => _undo.keep(
     deviceId,
     EditStep(
       revision: _looper.sessionRevision,
       stands: () => chainsStand(left, _boards.chainAt),
-      back: () async => answerOfFx(await back()),
+      back: back,
     ),
   );
 
