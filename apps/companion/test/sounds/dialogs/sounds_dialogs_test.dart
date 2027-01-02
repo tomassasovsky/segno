@@ -1,9 +1,13 @@
+import 'dart:async';
+
+import 'package:companion/common/name_text.dart';
 import 'package:companion/common/small_pedals.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/pedals/board/pedal_picture.dart';
-import 'package:companion/pedals/dialogs/add_pedal_dialog.dart';
 import 'package:companion/pedals/dialogs/knobs_dialog.dart';
+import 'package:companion/pedals/dialogs/pedal_shelf_dialog.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
+import 'package:companion/sounds/dialogs/copy_pedal_dialog.dart';
 import 'package:companion/sounds/dialogs/pick_sound_dialog.dart';
 import 'package:companion/sounds/view/sounds_page.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -11,6 +15,7 @@ import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
 
 import '../../helpers/helpers.dart';
 import '../pump_sounds.dart';
@@ -206,6 +211,202 @@ void main() {
       expect(find.byType(SoundsView), findsOneWidget);
     });
 
+    group('moves the pedal', () {
+      Finder move(String label) => find.bySemanticsLabel(label);
+
+      testWidgets('one place at a time, and not past an end', (tester) async {
+        final handle = tester.ensureSemantics();
+        await open(tester, every('Reverb'));
+        final earlier = move(l10n.soundsMoveEarlier);
+        final later = move(l10n.soundsMoveLater);
+        expect(tester.getSemantics(earlier), isSemantics(isEnabled: false));
+        // The place it is in now shows at once.
+        final answer = Completer<CommandAnswer>();
+        when(() => console.send(any())).thenAnswer((call) {
+          console.sent.add(call.positionalArguments.single as Command);
+          return answer.future;
+        });
+        await tester.tap(later);
+        await tester.pump();
+
+        expect(console.sent, const [
+          MovePedal(chain: 'input:0', slot: 'r', to: 'input:0', index: 1),
+        ]);
+        expect(tester.getSemantics(earlier), isSemantics(isEnabled: true));
+        expect(tester.getSemantics(later), isSemantics(isEnabled: false));
+
+        await tester.tap(earlier);
+        expect(
+          console.sent.last,
+          const MovePedal(chain: 'input:0', slot: 'r', to: 'input:0', index: 0),
+        );
+        handle.dispose();
+      });
+    });
+
+    testWidgets('swaps the pedal, and has the knobs of the one that took its '
+        'place', (tester) async {
+      console
+        ..shelf()
+        ..footswitches();
+      await open(tester, every('Reverb'));
+      await tester.tap(find.text(l10n.soundsSwap));
+      await tester.pump();
+      expect(find.text(l10n.soundsSwapPedal('Reverb')), findsOneWidget);
+      expect(find.byType(KnobsDialog), findsNothing);
+
+      const swap = SwapPedal(chain: 'input:0', slot: 'r', look: 'Amp');
+      console.answer = (_) => const CommandAnswer.ok(undo: '1');
+      await tester.tap(find.bySemanticsLabel('Amp'));
+      await tester.pumpAndSettle();
+      expect(console.sent, const [swap]);
+
+      // The dialog is on the knobs again when the board comes.
+      console
+        ..board('input:0', const [
+          BoardRun(
+            input: 0,
+            chains: ['input:0'],
+            pedals: [
+              PedalInfo(
+                slot: 'a',
+                chain: 'input:0',
+                look: 'Amp',
+                name: 'Amp',
+                plugin: false,
+                controls: [
+                  PedalControl(index: 0, label: 'Gain', rest: .3, face: true),
+                ],
+              ),
+              SoundsConsole.delay,
+            ],
+          ),
+        ])
+        ..knobs('input:0', on: {'a': true, 'd': false});
+      await tester.pumpAndSettle();
+      expect(within(KnobsDialog, find.text('Amp')), findsOneWidget);
+      expect(knob('Gain'), findsOneWidget);
+      await tester.drag(knob('Gain'), const Offset(0, -40));
+      expect((console.holds.single.back as SetKnob).slot, 'a');
+
+      final fifth = within(KnobsDialog, find.widgetWithText(CompanionTap, '5'));
+      await tester.ensureVisible(fifth);
+      await tester.pumpAndSettle();
+      await tester.tap(fifth);
+      expect(
+        console.sent.last,
+        const SetFootswitch(chain: 'input:0', slot: 'a', to: 'console:4'),
+      );
+    });
+
+    testWidgets('has no other pedal to swap for before the console says them', (
+      tester,
+    ) async {
+      await open(tester, every('Reverb'));
+      await tester.tap(find.text(l10n.soundsSwap));
+      await tester.pump();
+      expect(find.byType(KnobsDialog), findsOneWidget);
+    });
+
+    testWidgets('copies the pedal to another board, says so, and takes it '
+        'back', (tester) async {
+      console
+        ..sharedBoards()
+        ..answer = (_) => const CommandAnswer.ok(undo: '1');
+      await open(tester, every('Delay'));
+      await tester.tap(find.text(l10n.soundsCopyTo));
+      await tester.pump();
+      expect(find.text(l10n.soundsCopyPedal('Delay')), findsOneWidget);
+      expect(
+        [
+          for (final name in tester.widgetList<NameText>(
+            within(CopyPedalDialog, find.byType(NameText)),
+          ))
+            name.name,
+        ],
+        [
+          'Guitar',
+          for (var track = 1; track <= 8; track++) 'Track $track',
+          l10n.soundsAllTracks,
+          'Main',
+          'Monitor',
+        ],
+      );
+
+      await tester.tap(within(CopyPedalDialog, find.text('Track 2')));
+      await tester.pumpAndSettle();
+      expect(console.sent, const [
+        CopyPedal(chain: 'input:0', slot: 'd', to: 'track:1'),
+      ]);
+      expect(find.byType(CopyPedalDialog), findsNothing);
+      expect(find.text(l10n.soundsCopied('Delay', 'Track 2')), findsOneWidget);
+
+      await tester.tap(find.text(l10n.undo));
+      await tester.pumpAndSettle();
+      expect(console.undos, 1);
+      expect(find.text(l10n.soundsCopied('Delay', 'Track 2')), findsNothing);
+    });
+
+    testWidgets('puts the pedal back to how it came, and stays', (
+      tester,
+    ) async {
+      console.answer = (_) => const CommandAnswer.ok(undo: '1');
+      await open(tester, every('Delay'));
+      await tester.tap(find.text(l10n.soundsReset));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(console.sent, const [ResetPedal(chain: 'input:0', slot: 'd')]);
+      expect(find.byType(KnobsDialog), findsOneWidget);
+      expect(find.text(l10n.soundsWasReset), findsOneWidget);
+
+      // Another change is what an undo would take back now.
+      console.steps(2);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.soundsWasReset), findsNothing);
+      await tester.tap(find.text(l10n.soundsReset));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.soundsWasReset), findsOneWidget);
+    });
+
+    testWidgets('has no way back from a change that the console cannot take '
+        'back, and says nothing of one it did not do', (tester) async {
+      await open(tester, every('Delay'));
+      await tester.tap(find.text(l10n.soundsReset));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.soundsWasReset), findsOneWidget);
+      expect(find.text(l10n.undo), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      console.answer = (_) => const CommandAnswer.refused(.sessionBusy);
+      await tester.tap(find.text(l10n.soundsReset));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.soundsWasReset), findsNothing);
+    });
+
+    testWidgets('lets the time follow the beat, where the pedal has one', (
+      tester,
+    ) async {
+      await open(tester, every('Delay'));
+      expect(find.text(l10n.soundsTimeOnBeat), findsNothing);
+      console.say(
+        StateKeys.knobs('input:0'),
+        const KnobsInfo({
+          'd': PedalSettings(
+            on: true,
+            onBeat: false,
+            values: {0: KnobValue(1, '2.1 s')},
+          ),
+        }),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text(l10n.soundsTimeOnBeat));
+      expect(console.sent, const [
+        SetPedalOnBeat(chain: 'input:0', slot: 'd', onBeat: true),
+      ]);
+    });
+
     testWidgets('goes away with a pedal that is taken off on the console', (
       tester,
     ) async {
@@ -228,19 +429,24 @@ void main() {
       expect(within(KnobsDialog, find.byType(PlainPedal)), findsOneWidget);
       expect(find.byType(CompanionKnob), findsNothing);
       expect(find.text(l10n.soundsRemove), findsOneWidget);
+      // It does not say how it comes.
+      expect(find.text(l10n.soundsReset), findsNothing);
     });
   });
 
-  group(AddPedalDialog, () {
+  group(PedalShelfDialog, () {
     setUp(() => console = SoundsConsole()..shelf());
 
     testWidgets('has the pedals of the console by group, and a box with a name '
         'for one that this app cannot draw', (tester) async {
       await open(tester, find.bySemanticsLabel(l10n.soundsAddPedal));
-      expect(within(AddPedalDialog, find.text('Drive')), findsOneWidget);
-      expect(within(AddPedalDialog, find.byType(SmallPedal)), findsNWidgets(2));
+      expect(within(PedalShelfDialog, find.text('Drive')), findsOneWidget);
       expect(
-        within(AddPedalDialog, find.widgetWithText(PlainPedal, 'Prism')),
+        within(PedalShelfDialog, find.byType(SmallPedal)),
+        findsNWidgets(2),
+      );
+      expect(
+        within(PedalShelfDialog, find.widgetWithText(PlainPedal, 'Prism')),
         findsOneWidget,
       );
     });
@@ -254,7 +460,7 @@ void main() {
       expect(console.sent, const [
         AddPedal(chain: 'input:0', index: 2, look: 'Amp'),
       ]);
-      expect(find.byType(AddPedalDialog), findsNothing);
+      expect(find.byType(PedalShelfDialog), findsNothing);
     });
 
     testWidgets('goes away when another board opens under it', (tester) async {
@@ -264,7 +470,7 @@ void main() {
           .read<SoundsCubit>()
           .choose(const BoardPlace.track(1));
       await tester.pumpAndSettle();
-      expect(find.byType(AddPedalDialog), findsNothing);
+      expect(find.byType(PedalShelfDialog), findsNothing);
       expect(find.byType(SoundsView), findsOneWidget);
     });
   });
@@ -368,7 +574,7 @@ void main() {
 
     for (final (name, button, dialog) in [
       ('the knobs', spanish.soundsEveryKnob('Reverb'), KnobsDialog),
-      ('the pedals', spanish.soundsAddPedal, AddPedalDialog),
+      ('the pedals', spanish.soundsAddPedal, PedalShelfDialog),
       ('the sounds', spanish.soundsOwn, PickSoundDialog),
     ]) {
       testWidgets('$name cut no text and can be hit by a finger', (

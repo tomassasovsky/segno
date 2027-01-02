@@ -6,8 +6,8 @@ import 'package:companion/edit/track/track_dock.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/pedals/board/main_knob.dart';
 import 'package:companion/pedals/board/pedal_picture.dart';
-import 'package:companion/pedals/dialogs/add_pedal_dialog.dart';
 import 'package:companion/pedals/dialogs/knobs_dialog.dart';
+import 'package:companion/pedals/dialogs/pedal_shelf_dialog.dart';
 import 'package:companion/takes/takes.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -161,7 +161,7 @@ void main() {
 
     for (final (name, dialog, label) in [
       ('the knobs', KnobsDialog, l10n.soundsEveryKnob('Delay')),
-      ('the shelf', AddPedalDialog, l10n.soundsAddPedal),
+      ('the shelf', PedalShelfDialog, l10n.soundsAddPedal),
     ]) {
       testWidgets('closes $name when the console goes away', (tester) async {
         await open(tester);
@@ -234,9 +234,9 @@ void main() {
     testWidgets('adds a pedal from the shelf', (tester) async {
       await open(tester);
       await tap(tester, find.bySemanticsLabel(l10n.soundsAddPedal));
-      expect(find.byType(AddPedalDialog), findsOneWidget);
+      expect(find.byType(PedalShelfDialog), findsOneWidget);
       await tap(tester, find.bySemanticsLabel('Overdrive'));
-      expect(find.byType(AddPedalDialog), findsNothing);
+      expect(find.byType(PedalShelfDialog), findsNothing);
       final chain = edits.saved.last.tracks[guitar].pedals!.chains.values.first;
       expect(chain.last.look, 'Overdrive');
       await close(tester);

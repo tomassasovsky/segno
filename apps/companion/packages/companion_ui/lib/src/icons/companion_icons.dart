@@ -138,6 +138,18 @@ enum CompanionIcons {
   /// Removes it.
   remove([_Line('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13')]),
 
+  /// Puts another one in its place.
+  swap([_Line('M4 8h15l-4-4M20 16H5l4 4')]),
+
+  /// Makes another one like it.
+  copy([
+    _Box(8, 8, 12, 12, 2.5),
+    _Line(
+      'M16 8V6.500A2.500 2.500 0 0 0 13.500 4h-7A2.500 2.500 0 0 0 4 '
+      '6.500v7A2.500 2.500 0 0 0 6.500 16H8',
+    ),
+  ]),
+
   /// Repeats what is picked.
   repeat([
     _Line(
