@@ -2,6 +2,7 @@ import 'package:companion/loop/loop.dart';
 import 'package:companion/playing/playing.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -246,6 +247,18 @@ void main() {
       }
     });
 
+    testWidgets('moves the click out of the middle with one key', (
+      tester,
+    ) async {
+      await pumpPage(tester);
+      Focus.of(tester.element(find.text('Pan'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+
+      final to = console.holds.single.turned.single as SetClickPan;
+      expect(to.pan, closeTo(.04, .001));
+    });
+
     group('the tempo', () {
       Future<void> type(WidgetTester tester, String text) async {
         await tap(tester, find.bySemanticsLabel(RegExp('Type the tempo')));
@@ -281,6 +294,18 @@ void main() {
         });
       }
 
+      testWidgets('is asked for no longer when another device sets it', (
+        tester,
+      ) async {
+        await pumpPage(tester);
+        await tap(tester, find.bySemanticsLabel(RegExp('Type the tempo')));
+        expect(find.byType(CompanionDialog), findsOneWidget);
+
+        console.transport(tempoLocked: true, externalClock: true);
+        await tester.pumpAndSettle();
+        expect(find.byType(CompanionDialog), findsNothing);
+      });
+
       testWidgets('is cleared, and the page says so', (tester) async {
         await pumpPage(tester);
         await tap(tester, find.text('Clear'));
@@ -293,19 +318,29 @@ void main() {
         await tester.pump(const Duration(seconds: 10));
       });
 
-      testWidgets('does not change while the loops hold it, and says why', (
-        tester,
-      ) async {
-        console.transport(tempoLocked: true);
-        await pumpPage(tester);
-        await tester.tap(find.bySemanticsLabel(RegExp('Type the tempo')));
-        await tester.tap(find.text('Clear'));
-        await tester.tap(find.text('4/4 time'));
-        await tester.pump(const Duration(milliseconds: 300));
+      for (final (isOther, why) in const [
+        (false, 'Set by the loops'),
+        (true, 'Set by another device'),
+      ]) {
+        testWidgets('does not change while it is held: $why', (tester) async {
+          console.transport(tempoLocked: true, externalClock: isOther);
+          await pumpPage(tester);
+          expect(
+            find.descendant(
+              of: find.byType(LoopView),
+              matching: find.text(why),
+            ),
+            findsOneWidget,
+          );
 
-        expect(find.byType(CompanionDialog), findsNothing);
-        expect(console.edited, isEmpty);
-      });
+          await tester.tap(find.bySemanticsLabel(RegExp('Type the tempo')));
+          await tester.tap(find.text('Clear'));
+          await tester.tap(find.text('4/4 time'));
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(find.byType(CompanionDialog), findsNothing);
+          expect(console.edited, isEmpty);
+        });
+      }
 
       testWidgets('has its time signature beside it', (tester) async {
         await pumpPage(tester);
@@ -323,7 +358,7 @@ void main() {
         expect(console.edited, isEmpty);
 
         await tap(tester, find.text('×2'));
-        expect(last(), const ScaleLoopBars(twice: true));
+        expect(console.sent.last, const ScaleLoopBars(twice: true));
       });
     });
   });

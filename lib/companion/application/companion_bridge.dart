@@ -116,6 +116,7 @@ class CompanionBridge implements CompanionConsole {
       looksOf: _fx.looksOf,
       now: () => Timeline.now,
       log: log,
+      undo: _undo,
     );
     _beat = BeatArea(
       looper: looper,
@@ -368,7 +369,7 @@ class CompanionBridge implements CompanionConsole {
         Play() => _mix.play(),
         Stop() => _mix.stop(),
         SetSignature() => _beat.setSignature(command),
-        ScaleLoopBars() => _mix.scaleLoopBars(command),
+        ScaleLoopBars() => _mix.scaleLoopBars(command, deviceId: deviceId),
         SetClickMode() => _beat.setClickMode(command),
         SetClickLevel() => _beat.setClickLevel(command),
         SetRecordTiming() => _beat.setRecordTiming(command),
