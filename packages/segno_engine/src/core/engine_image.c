@@ -242,13 +242,16 @@ void le_image_part(le_engine* e, int32_t ch, int32_t slot) {
   }
 }
 
-int le_image_gives_back(const le_engine* e) {
+int64_t le_image_gives_back(const le_engine* e) {
+  int64_t frames = 0;
   for (const le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
     for (int32_t l = 0; l < y->lane_count; ++l) {
-      if (y->ours[l] != 0) return 1;
+      for (int b = 0; b < LE_IMAGE_BUFFERS; ++b) {
+        if ((y->ours[l] >> b) & 1) frames += y->frame_count;
+      }
     }
   }
-  return 0;
+  return frames * (int64_t)sizeof(float);
 }
 
 void le_image_collect(le_engine* e, int all) {
