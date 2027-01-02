@@ -590,8 +590,8 @@ void main() {
         act: (cubit) async {
           await heard();
           cubit
-            ..switchRecords(1)
-            ..switchRecords(2);
+            ..switchRecords(input: 0, channel: 1)
+            ..switchRecords(input: 0, channel: 2);
         },
         verify: (_) => expect(console.edits, const [
           (

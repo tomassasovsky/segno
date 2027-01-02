@@ -2,6 +2,7 @@ import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/outputs.dart';
 import 'package:companion/sounds/board/spot_look.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
+import 'package:companion/sounds/dialogs/more_dialog.dart';
 import 'package:companion/sounds/dialogs/pick_sound_dialog.dart';
 import 'package:companion/sounds/dialogs/show_sounds_dialog.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -91,7 +92,7 @@ class const SoundsHeader({super.key}) extends StatelessWidget {
           spacing: 4,
           runSpacing: 4,
           children: [
-            // A phone has no room for what a track has more than the others.
+            // A phone has them with what else there is to set.
             if (isWide && isSolo != null)
               CompanionButton(
                 label: l10n.soundsSolo,
@@ -116,10 +117,9 @@ class const SoundsHeader({super.key}) extends StatelessWidget {
                 on: areOff,
                 onPressed: cubit.switchEffects,
               ),
-            // On a phone there is only room for the way to the outputs of this
-            // one, under the speaker.
             if (isWide)
               OutputsButton(hasIcon: MediaQuery.widthOf(context) > _iconWidth),
+            const MoreButton(),
           ],
         ),
       ],

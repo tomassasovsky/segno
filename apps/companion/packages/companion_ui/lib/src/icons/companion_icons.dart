@@ -210,6 +210,13 @@ enum CompanionIcons {
   /// The loop of a track.
   loop([_Line('M3 12h2l2-6 3 13 3-15 3 12 2-4h3')]),
 
+  /// What else there is to set.
+  more([
+    _Round(5, 12, 1.6, filled: true),
+    _Round(12, 12, 1.6, filled: true),
+    _Round(19, 12, 1.6, filled: true),
+  ]),
+
   /// All tracks together.
   allTracks([_Line('M3 12h3l2.500-6 3.500 13 3.500-11 2 4H21')]),
 
