@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -7,6 +10,11 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/library/cubit/library_loop_cubit.dart';
 import 'package:segno/library/model/library_audio_item.dart';
 import 'package:session_repository/session_repository.dart';
+import 'package:storage_repository/storage_repository.dart';
+import 'package:storage_repository/testing.dart';
+
+import '../../helpers/backing_fixture.dart';
+import '../../helpers/fake_storage_io.dart';
 
 class _MockLooper extends Mock implements LooperRepository;
 
@@ -38,6 +46,8 @@ void main() {
     late _MockPerformance performance;
     late _MockSessions sessions;
     late GuardRegistry guards;
+    late BackingFixture backing;
+    late FakeDrive drive;
     final item = _recording();
     const timing = AdaptTiming(bars: 4);
 
@@ -54,13 +64,26 @@ void main() {
       performance = _MockPerformance();
       sessions = _MockSessions();
       guards = GuardRegistry();
+      backing = BackingFixture();
+      drive = FakeDrive(
+        '${backing.temp.path}/usb',
+        storageIo: FakeStorageIo(),
+        label: 'SEGNO USB',
+      );
       when(() => performance.listeningParts(any())).thenReturn(const [_part]);
+    });
+
+    tearDown(() async {
+      await drive.close();
+      await backing.dispose();
     });
 
     LibraryLoopCubit build() => LibraryLoopCubit(
       looper: looper,
       performance: performance,
       sessions: sessions,
+      storage: drive,
+      files: backing.store,
       guards: guards,
     );
 
@@ -274,5 +297,133 @@ void main() {
         ..dismiss('a'),
       expect: () => [const LibraryLoopIdle()],
     );
+
+    group('load of a file on a drive', () {
+      late LibraryDriveAudio groove;
+
+      setUp(() {
+        final path = '${drive.mount}/Groove idea.mp3';
+        File(path)
+          ..createSync(recursive: true)
+          ..writeAsStringSync('frames=300;groove');
+        groove = LibraryDriveAudio(
+          path: path,
+          generation: drive.generation,
+          drive: drive.label,
+          frames: 300,
+          sampleRate: 48000,
+        );
+      });
+
+      LibraryLoopLoading copying({
+        double fraction = 0,
+        bool cancelling = false,
+        String? from = 'SEGNO USB',
+      }) => LibraryLoopLoading(
+        groove.key,
+        track: 1,
+        name: 'Groove idea.mp3',
+        drive: from,
+        fraction: fraction,
+        cancelling: cancelling,
+      );
+
+      blocTest<LibraryLoopCubit, LibraryLoopState>(
+        'copies it into the console, then loads the copy',
+        setUp: () {
+          drive
+            ..hold = (Completer()..complete())
+            ..heldAt = File(groove.path).lengthSync() ~/ 2;
+          importing((_, _) => const TrackImportLanded());
+        },
+        build: build,
+        act: (cubit) => cubit.load(groove, track: 1, timing: timing),
+        expect: () => [
+          copying(),
+          isA<LibraryLoopLoading>()
+              .having((s) => s.drive, 'drive', equals('SEGNO USB'))
+              .having((s) => s.fraction, 'fraction', closeTo(0.5, 0.1)),
+          copying(from: null),
+          LibraryLoopLoaded(groove.key, track: 1),
+        ],
+        verify: (_) async {
+          final kept = (await backing.store.list()).single;
+          expect(kept.importedAt, isNotNull);
+          final file = verify(
+            () => looper.importIntoTrack(
+              captureAny(),
+              timing,
+              track: 1,
+              cancelled: any(named: 'cancelled'),
+              onProgress: any(named: 'onProgress'),
+            ),
+          ).captured.single;
+          expect((file as TrackImportFile).path, equals(kept.path));
+        },
+      );
+
+      blocTest<LibraryLoopCubit, LibraryLoopState>(
+        'keeps nothing when it is cancelled during the copy',
+        setUp: () => drive.hold = Completer(),
+        build: build,
+        act: (cubit) async {
+          final load = cubit.load(groove, track: 1, timing: timing);
+          await pumpEventQueue();
+          cubit.cancel();
+          drive.hold!.complete();
+          await load;
+        },
+        expect: () => [
+          copying(),
+          copying(cancelling: true),
+          const LibraryLoopIdle(),
+        ],
+        verify: (_) async => expect(await backing.store.list(), isEmpty),
+      );
+
+      blocTest<LibraryLoopCubit, LibraryLoopState>(
+        'fails, holding nothing, when the drive is pulled during the copy',
+        setUp: () => drive.hold = Completer(),
+        build: build,
+        act: (cubit) async {
+          final load = cubit.load(groove, track: 1, timing: timing);
+          await pumpEventQueue();
+          // Opening another session waits for the copy.
+          expect(guards.active.single.kind, equals(GuardKind.sessionWrite));
+          drive
+            ..present = false
+            ..hold!.complete();
+          await load;
+        },
+        expect: () => [
+          copying(),
+          LibraryLoopFailed(groove.key, track: 1, lostDrive: 'SEGNO USB'),
+        ],
+        verify: (_) async {
+          expect(guards.active, isEmpty);
+          expect(await backing.store.list(), isEmpty);
+        },
+      );
+
+      blocTest<LibraryLoopCubit, LibraryLoopState>(
+        'dismiss drops a failure that lost its drive from any file',
+        build: build,
+        seed: () =>
+            LibraryLoopFailed(groove.key, track: 1, lostDrive: 'SEGNO USB'),
+        act: (cubit) => cubit.dismiss('/takes/a'),
+        expect: () => const [LibraryLoopIdle()],
+      );
+
+      blocTest<LibraryLoopCubit, LibraryLoopState>(
+        'says that the console is full',
+        setUp: () => drive.leaseRefusal = const StorageFailure.full(),
+        build: build,
+        act: (cubit) => cubit.load(groove, track: 1, timing: timing),
+        expect: () => [
+          copying(),
+          LibraryLoopFailed(groove.key, track: 1, noSpace: true),
+        ],
+      );
+    });
   });
 }

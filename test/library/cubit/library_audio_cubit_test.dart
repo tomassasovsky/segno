@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -17,6 +18,15 @@ import 'package:usb_storage_client/usb_storage_client.dart';
 import '../../helpers/fake_storage_io.dart';
 
 class _MockPerformance extends Mock implements PerformanceRepository;
+
+class _MockFiles extends Mock implements BackingAssetStore;
+
+/// A store that holds nothing.
+BackingAssetStore _noFiles() {
+  final files = _MockFiles();
+  when(files.list).thenAnswer((_) async => []);
+  return files;
+}
 
 class _MockSessions extends Mock implements SessionRepository;
 
@@ -109,6 +119,7 @@ void main() {
     performance: performance,
     sessions: sessions,
     storage: storage ?? drive,
+    files: _noFiles(),
     guards: guards,
     previewPoll: const Duration(milliseconds: 1),
     dawProject:
@@ -471,6 +482,7 @@ void main() {
         performance: performance,
         sessions: sessions,
         storage: storage,
+        files: _noFiles(),
         guards: guards,
       );
       addTearDown(cubit.close);
@@ -610,6 +622,7 @@ void main() {
         performance: performance,
         sessions: sessions,
         storage: storage,
+        files: _noFiles(),
         guards: guards,
         dawProject: (_) async => null,
       );
