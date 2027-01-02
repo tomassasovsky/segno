@@ -27,9 +27,9 @@ typedef BackingDirSync = void Function(String path);
 ///
 /// Layout: `<root>/Backing tracks/<16 hex>/<original name>` plus `info.json`
 /// (`digest`, `name`, `sourceRate`, `sourceChannels`, `sourceFrames`,
-/// `peaks`). The directory name is the digest's first 16 hex digits; the
-/// identity is the full digest, which `info.json` carries and [resolve]
-/// checks against the bytes before a load.
+/// `peaks`, and `importedAt` for a file from a drive). The directory name is
+/// the digest's first 16 hex digits; the identity is the full digest, which
+/// `info.json` carries and [resolve] checks against the bytes before a load.
 class BackingAssetStore {
   /// Creates a [BackingAssetStore] under [_root] (the exports root).
   new({
@@ -58,6 +58,49 @@ class BackingAssetStore {
   final BackingDirSync _sync;
 
   Future<Directory> _store() async => Directory('${await _root()}/$folder');
+
+  /// Where a file from a drive is copied before [keep] takes it in: inside
+  /// the store, so that taking it in is a rename.
+  Future<String> staging() async => '${(await _store()).path}/.staging';
+
+  /// How long the file at [path] is, for a list of files that are not in the
+  /// store. Null once [cancelled] says to stop. Throws a [BackingFailure].
+  Future<({int frames, int sampleRate})?> measure(
+    String path, {
+    bool Function()? cancelled,
+  }) async {
+    try {
+      final info = await _decoder.measure(path, cancelled: cancelled);
+      return (frames: info.sourceFrames, sampleRate: info.sourceRate);
+    } on AudioLoadCancelled {
+      return null;
+    } on EngineException catch (e) {
+      throw BackingFailure(
+        BackingFailureReason.fromEngine(e.result.toRepo),
+        name: _basename(path),
+      );
+    }
+  }
+
+  /// [buckets] peaks of the file at [path], in the store or not. Null when it
+  /// does not read, or once [cancelled] says to stop.
+  Future<List<double>?> peaksOf(
+    String path, {
+    required int buckets,
+    bool Function()? cancelled,
+  }) async {
+    try {
+      return (await _decoder.probe(
+        path,
+        buckets: buckets,
+        cancelled: cancelled,
+      )).peaks;
+    } on EngineException {
+      return null;
+    } on AudioLoadCancelled {
+      return null;
+    }
+  }
 
   /// Every asset in the store, available or not, by name.
   Future<List<BackingAsset>> list() async {
@@ -93,10 +136,55 @@ class BackingAssetStore {
     if (hex == null) {
       throw BackingFailure(BackingFailureReason.missing, name: fileName);
     }
+    return await _inTurn(hex, () => _importOne(sourcePath, fileName, hex));
+  }
+
+  /// Takes in the file at [stagedPath], copied off a drive into [staging], as
+  /// [name], brought in at [importedAt]. The staged file is gone when this
+  /// ends, whatever happens.
+  ///
+  /// As [import] it reuses a copy of the same bytes, which is then marked as
+  /// brought in at [importedAt], and leaves nothing new on a failure. Null,
+  /// with nothing new either, once [cancelled] says to stop.
+  Future<BackingAsset?> keep(
+    String stagedPath, {
+    required String name,
+    required DateTime importedAt,
+    bool Function()? cancelled,
+  }) async {
+    final staged = File(stagedPath);
+    try {
+      final hex = await _digester(stagedPath);
+      if (hex == null) {
+        throw BackingFailure(BackingFailureReason.missing, name: name);
+      }
+      if (cancelled?.call() ?? false) return null;
+      return await _inTurn(
+        hex,
+        () => _importOne(
+          stagedPath,
+          name,
+          hex,
+          importedAt: importedAt,
+          cancelled: cancelled,
+        ),
+      );
+    } on AudioLoadCancelled {
+      return null;
+    } finally {
+      if (staged.existsSync()) staged.deleteSync();
+    }
+  }
+
+  /// Runs [work] after what else is being done to the asset [hex].
+  Future<BackingAsset> _inTurn(
+    String hex,
+    Future<BackingAsset> Function() work,
+  ) async {
     final previous = _importing[hex] ?? Future<void>.value();
     final run = previous
         .then<void>((_) {}, onError: (Object _, StackTrace _) {})
-        .then((_) => _importOne(sourcePath, fileName, hex));
+        .then((_) => work());
     final settled = run.then<void>(
       (_) {},
       onError: (Object _, StackTrace _) {},
@@ -113,11 +201,15 @@ class BackingAssetStore {
   /// one directory twice at once.
   final Map<String, Future<void>> _importing = {};
 
+  /// Copies [sourcePath] in, or moves it when it was staged, which
+  /// [importedAt] says.
   Future<BackingAsset> _importOne(
     String sourcePath,
     String fileName,
-    String hex,
-  ) async {
+    String hex, {
+    DateTime? importedAt,
+    bool Function()? cancelled,
+  }) async {
     final digest = 'sha256:$hex';
     final store = await _store();
     final dir = Directory('${store.path}/${BackingAsset.idOf(digest)}');
@@ -126,13 +218,27 @@ class BackingAssetStore {
         existing.digest == digest &&
         existing.available &&
         await _digester(existing.path) == hex) {
-      return existing;
+      if (importedAt == null) return existing;
+      final again = BackingAsset(
+        digest: digest,
+        name: existing.name,
+        path: existing.path,
+        sourceRate: existing.sourceRate,
+        sourceChannels: existing.sourceChannels,
+        sourceFrames: existing.sourceFrames,
+        peaks: existing.peaks,
+        importedAt: importedAt,
+      );
+      _publishInfo(dir, again);
+      return again;
     }
     if (dir.existsSync()) dir.deleteSync(recursive: true);
     try {
-      final path = await _copyIn(sourcePath, dir, fileName);
-      final probe = await _probe(path, fileName, digest);
-      if (await _digester(path) != hex) {
+      final path = importedAt == null
+          ? await _copyIn(sourcePath, dir, fileName)
+          : _moveIn(sourcePath, dir, fileName);
+      final probe = await _probe(path, fileName, digest, cancelled);
+      if (importedAt == null && await _digester(path) != hex) {
         throw BackingFailure(
           BackingFailureReason.damaged,
           name: fileName,
@@ -147,6 +253,8 @@ class BackingAssetStore {
         sourceChannels: probe.info.sourceChannels,
         sourceFrames: probe.info.sourceFrames,
         peaks: probe.peaks,
+        // A repaired copy still came from a drive.
+        importedAt: importedAt ?? existing?.importedAt,
       );
       _publishInfo(dir, asset);
       _sync(store.path);
@@ -197,9 +305,24 @@ class BackingAssetStore {
     }
   }
 
-  Future<AudioProbe> _probe(String path, String name, String digest) async {
+  String _moveIn(String source, Directory dir, String name) {
     try {
-      return await _decoder.probe(path); // 512 peaks, the decoder's default
+      dir.createSync(recursive: true);
+      return File(source).renameSync('${dir.path}/$name').path;
+    } on FileSystemException {
+      throw BackingFailure(BackingFailureReason.storage, name: name);
+    }
+  }
+
+  Future<AudioProbe> _probe(
+    String path,
+    String name,
+    String digest,
+    bool Function()? cancelled,
+  ) async {
+    try {
+      // 512 peaks, the decoder's default.
+      return await _decoder.probe(path, cancelled: cancelled);
     } on EngineException catch (e) {
       throw BackingFailure(
         BackingFailureReason.fromEngine(e.result.toRepo),
@@ -220,6 +343,7 @@ class BackingAssetStore {
           'sourceChannels': asset.sourceChannels,
           'sourceFrames': asset.sourceFrames,
           'peaks': asset.peaks,
+          'importedAt': ?asset.importedAt?.toIso8601String(),
         }),
         flush: true,
       )
@@ -276,6 +400,10 @@ class BackingAssetStore {
       sourceChannels: info['sourceChannels']! as int,
       sourceFrames: info['sourceFrames']! as int,
       peaks: [for (final p in info['peaks']! as List) (p as num).toDouble()],
+      importedAt: switch (info['importedAt']) {
+        final String at => DateTime.tryParse(at),
+        _ => null,
+      },
       problem: File(path).existsSync() ? null : BackingFailureReason.missing,
     );
   }

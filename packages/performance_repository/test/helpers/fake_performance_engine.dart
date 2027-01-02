@@ -707,6 +707,9 @@ class FakePerformanceEngine
   bool clearRestorePending({int channel = 0}) => false;
 
   @override
+  bool emptyPending({int channel = 0}) => false;
+
+  @override
   EngineResult historyModeGate({required int channels, required bool redo}) =>
       EngineResult.ok;
 

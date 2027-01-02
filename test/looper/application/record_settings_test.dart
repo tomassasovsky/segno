@@ -429,6 +429,21 @@ void main() {
       expect(await settings.loadRecDub(), isTrue);
     });
 
+    test('goes back to the last choice that was taken, not to the one of the '
+        'start, when a change is refused', () async {
+      await settings.saveRecDub(value: true);
+      final owner = build();
+      addTearDown(owner.close);
+      await owner.load();
+      expect((await owner.setRecDub(value: false)).isOk, isTrue);
+      when(() => repository.setRecDub(enabled: any(named: 'enabled')))
+          .thenReturn(EngineResult.notReady);
+
+      expect((await owner.setRecDub(value: true)).isOk, isFalse);
+
+      expect(await settings.loadRecDub(), isFalse);
+    });
+
     test('follows recalled and reset recording defaults', () async {
       final owner = build();
       addTearDown(owner.close);

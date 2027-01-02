@@ -8,6 +8,11 @@ sealed class LibraryBackingState extends Equatable {
   /// Whether the file [item] is being added, so nothing else may change it.
   bool holds(String item) => false;
 
+  /// The label of the drive that was pulled before its file was copied, empty
+  /// when it has none; null when none was. Its file left the list with it, so
+  /// this is for whichever file is selected.
+  String? get lostDrive => null;
+
   @override
   List<Object?> get props => [];
 }
@@ -54,7 +59,7 @@ final class LibraryBackingDone extends LibraryBackingState {
 /// The file [key] could not be used, or was only [added].
 final class LibraryBackingFailed extends LibraryBackingState {
   /// Creates the failed state.
-  const new(this.key, this.reason, {this.added = false});
+  const new(this.key, this.reason, {this.added = false, this.lostDrive});
 
   /// The item's key.
   final String key;
@@ -66,5 +71,8 @@ final class LibraryBackingFailed extends LibraryBackingState {
   final bool added;
 
   @override
-  List<Object?> get props => [key, reason, added];
+  final String? lostDrive;
+
+  @override
+  List<Object?> get props => [key, reason, added, lostDrive];
 }

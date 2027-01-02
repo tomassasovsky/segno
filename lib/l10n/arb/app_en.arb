@@ -7016,6 +7016,458 @@
     "@libraryAudioDeleteBusy": {
         "description": "A recording's Delete was refused."
     },
+    "useInLoop": "Use in loop",
+    "@useInLoop": {
+        "description": "Library > Audio: loads the selected file into an empty track. The button, and its sheet's title."
+    },
+    "libraryAudioUsb": "USB",
+    "@libraryAudioUsb": {
+        "description": "Library Audio: the chip of the files on the USB drives that are in."
+    },
+    "libraryImported": "Imported",
+    "@libraryImported": {
+        "description": "Library Audio: the chip of the files copied from a USB drive."
+    },
+    "libraryColumnImported": "Imported",
+    "@libraryColumnImported": {
+        "description": "Library Audio: the column with the day a file was copied from a USB drive."
+    },
+    "libraryImportedKept": "Copied from a USB drive. It stays here when you take the drive out.",
+    "@libraryImportedKept": {
+        "description": "Under the waveform of a file copied from a USB drive."
+    },
+    "libraryAudioColumnType": "Type",
+    "@libraryAudioColumnType": {
+        "description": "Library Audio: heading over WAV or MP3."
+    },
+    "libraryDriveAudioKept": "On {drive}. Segno keeps a copy in Imported when you use it.",
+    "@libraryDriveAudioKept": {
+        "description": "Under the waveform of a file on a USB drive.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryDriveAudioEmpty": "No WAV or MP3 files on {drive}.",
+    "@libraryDriveAudioEmpty": {
+        "description": "Library Audio: the USB drive holds no audio files.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryDriveAudioReading": "Reading {drive}…",
+    "@libraryDriveAudioReading": {
+        "description": "Library Audio: the USB drive is being looked through.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryDriveAudioGone": "{drive} is no longer available.",
+    "@libraryDriveAudioGone": {
+        "description": "Library Audio: the USB drive whose files showed was taken out or ejected.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryDriveAudioUnreadable": "This file cannot be read.",
+    "@libraryDriveAudioUnreadable": {
+        "description": "On the row of a damaged file."
+    },
+    "libraryDriveAudioFormat": "Segno reads WAV and MP3 files.",
+    "@libraryDriveAudioFormat": {
+        "description": "On the row of a file of another kind."
+    },
+    "libraryDriveAudioTooLong": "Segno reads files up to 15 minutes.",
+    "@libraryDriveAudioTooLong": {
+        "description": "On the row of a file that is too long."
+    },
+    "libraryDriveAudioCopying": "Copying from {drive}",
+    "@libraryDriveAudioCopying": {
+        "description": "While a file is copied from a USB drive into the console.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopDriveFile": "{name} · {length} · {format} · Copies from USB into Internal.",
+    "@useInLoopDriveFile": {
+        "description": "Under the title of the Use in loop sheet: a file on a USB drive, as in Groove idea.mp3 · 0:08 · MP3.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            },
+            "format": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopFile": "{name} · {length} · {format}",
+    "@useInLoopFile": {
+        "description": "Under the title of the Use in loop sheet: the file, as in Groove idea · 0:08 · WAV.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            },
+            "format": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopTracks": "Into an empty track",
+    "@useInLoopTracks": {
+        "description": "Use in loop sheet: heading of the tracks."
+    },
+    "useInLoopTracksKept": "Your loops are kept.",
+    "@useInLoopTracksKept": {
+        "description": "Use in loop sheet: under the tracks' heading while some hold audio."
+    },
+    "useInLoopTracksEmpty": "Every track is empty.",
+    "@useInLoopTracksEmpty": {
+        "description": "Use in loop sheet: under the tracks' heading while none holds audio."
+    },
+    "useInLoopTracksFull": "No empty tracks. Clear one to load audio.",
+    "@useInLoopTracksFull": {
+        "description": "Use in loop sheet: under the tracks' heading while all hold audio."
+    },
+    "useInLoopTrackEmpty": "Empty",
+    "@useInLoopTrackEmpty": {
+        "description": "Use in loop sheet: a track that can take the file."
+    },
+    "useInLoopTrackTaken": "Has audio",
+    "@useInLoopTrackTaken": {
+        "description": "Use in loop sheet: a track that cannot take the file."
+    },
+    "useInLoopTiming": "Timing",
+    "@useInLoopTiming": {
+        "description": "Use in loop sheet: heading of the ways to time the file."
+    },
+    "useInLoopRigNone": "No loop yet, and no tempo set.",
+    "@useInLoopRigNone": {
+        "description": "Use in loop sheet: the rig has neither a loop nor a tempo."
+    },
+    "useInLoopRigTempo": "No loop yet. The tempo is {bpm} BPM, {signature}.",
+    "@useInLoopRigTempo": {
+        "description": "Use in loop sheet: the rig has a tempo and no loop.",
+        "placeholders": {
+            "bpm": {
+                "type": "String"
+            },
+            "signature": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopRigLoop": "The loop is {bars, plural, =1{1 bar} other{{bars} bars}} at {bpm} BPM, {signature}.",
+    "@useInLoopRigLoop": {
+        "description": "Use in loop sheet: the loop that the tracks share.",
+        "placeholders": {
+            "bars": {
+                "type": "int"
+            },
+            "bpm": {
+                "type": "String"
+            },
+            "signature": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopRigTracks": "The tempo is {bpm} BPM, {signature}.",
+    "@useInLoopRigTracks": {
+        "description": "Use in loop sheet: the tracks have a tempo and share no loop.",
+        "placeholders": {
+            "bpm": {
+                "type": "String"
+            },
+            "signature": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopRigTracksNone": "No tempo set.",
+    "@useInLoopRigTracksNone": {
+        "description": "Use in loop sheet: the tracks have audio and no tempo."
+    },
+    "useInLoopRigClock": "MIDI clock owns the loop tempo.",
+    "@useInLoopRigClock": {
+        "description": "Use in loop sheet: an external MIDI clock sets the tempo."
+    },
+    "useInLoopFileTempo": "Use file tempo",
+    "@useInLoopFileTempo": {
+        "description": "Use in loop sheet: a way to time the file."
+    },
+    "useInLoopFileTempoBody": "The loop takes the file’s tempo.",
+    "@useInLoopFileTempoBody": {
+        "description": "Use in loop sheet: what Use file tempo does."
+    },
+    "useInLoopFileTempoOthers": "The other tracks keep their timing.",
+    "@useInLoopFileTempoOthers": {
+        "description": "Use in loop sheet: why Use file tempo cannot be chosen beside other tracks."
+    },
+    "useInLoopFileTempoRange": "Segno plays from 30 to 300 BPM. Choose another bar count.",
+    "@useInLoopFileTempoRange": {
+        "description": "Use in loop sheet: the bar count gives a tempo Segno does not play at."
+    },
+    "useInLoopAdapt": "Adapt to loop tempo",
+    "@useInLoopAdapt": {
+        "description": "Use in loop sheet: a way to time the file."
+    },
+    "useInLoopAdaptBody": "{bpm} BPM. The pitch stays the same.",
+    "@useInLoopAdaptBody": {
+        "description": "Use in loop sheet: what Adapt to loop tempo does.",
+        "placeholders": {
+            "bpm": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopAdaptClock": "{bpm} BPM from the MIDI clock. The pitch stays the same.",
+    "@useInLoopAdaptClock": {
+        "description": "Use in loop sheet: what Adapt to loop tempo does under an external MIDI clock.",
+        "placeholders": {
+            "bpm": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopAdaptNoTempo": "Set a tempo first, or use the file tempo.",
+    "@useInLoopAdaptNoTempo": {
+        "description": "Use in loop sheet: there is no tempo to adapt to."
+    },
+    "useInLoopAdaptTooFar": "Too far from {bpm} BPM. Choose another bar count.",
+    "@useInLoopAdaptTooFar": {
+        "description": "Use in loop sheet: the file would be stretched too far.",
+        "placeholders": {
+            "bpm": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopUnchanged": "Leave unchanged",
+    "@useInLoopUnchanged": {
+        "description": "Use in loop sheet: a way to time the file."
+    },
+    "useInLoopUnchangedBody": "Keeps its own length and pitch.",
+    "@useInLoopUnchangedBody": {
+        "description": "Use in loop sheet: what Leave unchanged does."
+    },
+    "useInLoopTooLongFor": "Longer than the loop. Adapt it to {bars, plural, =1{1 bar} other{{bars} bars or fewer}}.",
+    "@useInLoopTooLongFor": {
+        "description": "Use in loop sheet: the file is longer than the loop, and fits when it is adapted.",
+        "placeholders": {
+            "bars": {
+                "type": "int"
+            }
+        }
+    },
+    "useInLoopTooLong": "Longer than the loop.",
+    "@useInLoopTooLong": {
+        "description": "Use in loop sheet: the file is longer than the loop allows."
+    },
+    "useInLoopOverMaximum": "Longer than your maximum loop length, {length}.",
+    "@useInLoopOverMaximum": {
+        "description": "Use in loop sheet: the file is longer than the maximum loop length, such as 1 min.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopNotUnderClock": "Not while a MIDI clock sets the tempo.",
+    "@useInLoopNotUnderClock": {
+        "description": "Use in loop sheet: a timing that an external MIDI clock rules out."
+    },
+    "useInLoopClockWaiting": "Waiting for a stable MIDI clock.",
+    "@useInLoopClockWaiting": {
+        "description": "Use in loop sheet: the external MIDI clock is not steady yet."
+    },
+    "useInLoopLoopRecording": "Record the first loop to its end first.",
+    "@useInLoopLoopRecording": {
+        "description": "Use in loop sheet: the take that sets the loop is still being recorded."
+    },
+    "useInLoopNoDevice": "Connect an audio device to load audio.",
+    "@useInLoopNoDevice": {
+        "description": "Use in loop sheet: no audio device runs."
+    },
+    "useInLoopBars": "Bars in the file",
+    "@useInLoopBars": {
+        "description": "Use in loop sheet: the bar count's label. 220 px wide."
+    },
+    "useInLoopFewerBars": "Fewer bars",
+    "@useInLoopFewerBars": {
+        "description": "Use in loop sheet: spoken name of the bar count's minus."
+    },
+    "useInLoopMoreBars": "More bars",
+    "@useInLoopMoreBars": {
+        "description": "Use in loop sheet: spoken name of the bar count's plus."
+    },
+    "useInLoopConfirmBars": "Use bar count",
+    "@useInLoopConfirmBars": {
+        "description": "Use in loop sheet: says that the bar count is right. 212 px wide."
+    },
+    "useInLoopBarsConfirmed": "Confirmed",
+    "@useInLoopBarsConfirmed": {
+        "description": "Use in loop sheet: the bar count is the player's. 212 px wide."
+    },
+    "useInLoopBpm": "File tempo",
+    "@useInLoopBpm": {
+        "description": "Use in loop sheet: label of the tempo the bar count gives."
+    },
+    "useInLoopBpmUnknown": "Unknown",
+    "@useInLoopBpmUnknown": {
+        "description": "Use in loop sheet: the file's tempo before the bar count is confirmed."
+    },
+    "useInLoopBpmValue": "{bpm} BPM",
+    "@useInLoopBpmValue": {
+        "description": "Use in loop sheet: the file's tempo.",
+        "placeholders": {
+            "bpm": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopBpmConfirm": "Confirm the bars to set it",
+    "@useInLoopBpmConfirm": {
+        "description": "Use in loop sheet: beside the unknown file tempo."
+    },
+    "useInLoopBpmFromBars": "From your bar count",
+    "@useInLoopBpmFromBars": {
+        "description": "Use in loop sheet: where the file tempo comes from."
+    },
+    "useInLoopChooseTrack": "Choose a track.",
+    "@useInLoopChooseTrack": {
+        "description": "Use in loop sheet: what Load waits for."
+    },
+    "useInLoopConfirmToLoad": "Confirm the bars to load.",
+    "@useInLoopConfirmToLoad": {
+        "description": "Use in loop sheet: what Load waits for."
+    },
+    "useInLoopLoadsStopped": "Loads stopped. The file is kept.",
+    "@useInLoopLoadsStopped": {
+        "description": "Use in loop sheet: what Load does."
+    },
+    "useInLoopBecomesLoop": "The loop becomes {bars, plural, =1{1 bar} other{{bars} bars}} at {bpm} BPM. Loads stopped.",
+    "@useInLoopBecomesLoop": {
+        "description": "Use in loop sheet: what Load does with Use file tempo.",
+        "placeholders": {
+            "bars": {
+                "type": "int"
+            },
+            "bpm": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopBecomes": "Becomes {length} long, {bars, plural, =1{1 bar} other{{bars} bars}} at {bpm} BPM. Loads stopped.",
+    "@useInLoopBecomes": {
+        "description": "Use in loop sheet: what Load does with Adapt to loop tempo.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            },
+            "bars": {
+                "type": "int"
+            },
+            "bpm": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopLoad": "Load into {track}",
+    "@useInLoopLoad": {
+        "description": "Use in loop sheet: the button that loads the file.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopLoadAny": "Load into a track",
+    "@useInLoopLoadAny": {
+        "description": "Use in loop sheet: the load button before a track is chosen."
+    },
+    "useInLoopLoading": "Loading into {track}",
+    "@useInLoopLoading": {
+        "description": "Library > Audio: the selected file is being loaded into a track.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopOtherLoading": "Loading {name} into {track}. You can load this one when it finishes.",
+    "@useInLoopOtherLoading": {
+        "description": "Library > Audio: another file is being loaded into a track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopLoaded": "On {track}, stopped",
+    "@useInLoopLoaded": {
+        "description": "Library > Audio: the selected file is on its track.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopFailed": "The audio did not load. {track} is still empty.",
+    "@useInLoopFailed": {
+        "description": "Library > Audio: the load failed and changed nothing.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopTaken": "The audio did not load. {track} has other audio now.",
+    "@useInLoopTaken": {
+        "description": "Library > Audio: the track got audio before the file was ready.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "noticeAudioLoaded": "Audio loaded",
+    "@noticeAudioLoaded": {
+        "description": "On a track's column, under Use in loop: a file is on the track."
+    },
+    "noticeAudioLoadedBody": "Stopped, ready to play",
+    "@noticeAudioLoadedBody": {
+        "description": "Under Audio loaded."
+    },
+    "noticeAudioNotLoaded": "Audio did not load",
+    "@noticeAudioNotLoaded": {
+        "description": "On a track's column, under Use in loop: a file did not reach the track."
+    },
+    "noticeAudioNotLoadedBody": "The track is still empty",
+    "@noticeAudioNotLoadedBody": {
+        "description": "Under Audio did not load."
+    },
+    "noticeAudioNotLoadedTaken": "The track has other audio now",
+    "@noticeAudioNotLoadedTaken": {
+        "description": "Under Audio did not load, when something was recorded on the track first."
+    },
     "libraryUseAsBacking": "Use as backing",
     "@libraryUseAsBacking": {
         "description": "Library > Audio: loads the selected file in the backing player."

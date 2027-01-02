@@ -1136,6 +1136,12 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  bool emptyPending({int channel = 0}) {
+    _checkAlive();
+    return le_engine_empty_pending(_engine, channel) != 0;
+  }
+
+  @override
   EngineResult undo({int channel = 0}) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_undo(_engine, channel));
@@ -4634,7 +4640,8 @@ Float32List? _filePeaks(String path, int buckets) {
   final peaks = calloc<Float>(buckets);
   final cPath = path.toNativeUtf8();
   try {
-    if (le_backing_probe_file(cPath.cast(), info, peaks, buckets) != 0) {
+    if (le_backing_probe_file(cPath.cast(), info, peaks, buckets, nullptr) !=
+        0) {
       return null;
     }
     return Float32List.fromList(peaks.asTypedList(buckets));

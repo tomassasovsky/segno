@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:backing_repository/backing_repository.dart';
+import 'package:backing_repository/backing_repository.dart' hide EngineResult;
 import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart' show LooperRepository;
 import 'package:segno/backing/application/backing_player.dart';
@@ -29,14 +29,15 @@ Future<String?> fakeBackingDigest(String path) async {
   return out.toString();
 }
 
-/// A decoder that learns each file from its contents, `frames=N;tag`,
-/// so a managed copy decodes like its source.
+/// A decoder that learns each file from its contents, `frames=N;tag`, or
+/// `fail=<result name>` for one it refuses, so a managed copy decodes like its
+/// source.
 class ContentAudioDecoder implements AudioDecoder {
   /// The decoder doing the work and counting buffers.
   final MockAudioDecoder mock = MockAudioDecoder();
 
-  /// Runs before each decode completes (a test seam for what happens while
-  /// a decode is in flight).
+  /// Runs before each decode or measure completes (a test seam for what
+  /// happens while one is in flight).
   Future<void> Function()? beforeDecode;
 
   void _learn(String path) {
@@ -46,10 +47,13 @@ class ContentAudioDecoder implements AudioDecoder {
       for (final part in file.readAsStringSync().split(';'))
         if (part.contains('=')) part.split('=').first: part.split('=').last,
     };
-    mock.files[path] = MockAudioFile(
-      sourceRate: 48000,
-      sourceFrames: int.parse(fields['frames'] ?? '100'),
-    );
+    mock.files[path] = switch (fields['fail']) {
+      final fail? => MockAudioFile.refused(EngineResult.values.byName(fail)),
+      null => MockAudioFile(
+        sourceRate: 48000,
+        sourceFrames: int.parse(fields['frames'] ?? '100'),
+      ),
+    };
   }
 
   @override
@@ -87,9 +91,23 @@ class ContentAudioDecoder implements AudioDecoder {
   );
 
   @override
-  Future<AudioProbe> probe(String path, {int buckets = 512}) {
+  Future<AudioProbe> probe(
+    String path, {
+    int buckets = 512,
+    bool Function()? cancelled,
+  }) {
     _learn(path);
-    return mock.probe(path, buckets: buckets);
+    return mock.probe(path, buckets: buckets, cancelled: cancelled);
+  }
+
+  @override
+  Future<AudioFileInfo> measure(
+    String path, {
+    bool Function()? cancelled,
+  }) async {
+    _learn(path);
+    await beforeDecode?.call();
+    return await mock.measure(path, cancelled: cancelled);
   }
 }
 
