@@ -55,7 +55,7 @@ le_staged_layer* le_image_new(le_engine* e, int32_t ch, int32_t slot,
 void le_image_drop(le_engine* e, le_staged_layer* y);
 
 /* Something that keeps nothing of it is about to write [slot] of [ch], or its
- * live slot, with -1: copies what is still read of it. An image that cannot be
+ * live slot, with -1: copies every image that still reads some of it there. An image that cannot be
  * copied is lost, and counted as a layer overrun. */
 void le_image_before_write(le_engine* e, int32_t ch, int32_t slot);
 
@@ -85,7 +85,8 @@ int le_image_pinned(const le_track* t, int32_t slot);
 void le_image_settle(le_engine* e, int32_t ch);
 
 /* Offers a buffer that is about to be freed or retired to the entries that read
- * it. Returns 1 when one has it now: the caller lets go of it. */
+ * it, in the loop or where a layer saved some of it. Returns 1 when one has it
+ * now: the caller lets go of it. */
 int le_image_take(le_engine* e, float* buf);
 
 /* Whether the writer is in the middle of a chunk of a source that its entry has

@@ -43310,6 +43310,7 @@ int main(void) {
   SHARD(test_image_write_failure_ends_the_take);
   SHARD(test_image_failed_sync_ends_the_take);
   SHARD(test_image_survives_the_engine);
+  SHARD(test_image_survives_what_takes_its_slot);
   SHARD(test_sound_waits_for_an_image);
   SHARD(run_own_copy_tests);
   SHARD(test_own_copies_play_and_edit);

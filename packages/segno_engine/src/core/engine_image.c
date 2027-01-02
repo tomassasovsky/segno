@@ -342,22 +342,32 @@ static int le_image_open(const le_staged_layer* y, int32_t ch) {
          !atomic_load_explicit(&y->lost, memory_order_relaxed);
 }
 
-void le_image_before_write(le_engine* e, int32_t ch, int32_t slot) {
-  /* With a command on its way another slot may be the live one by then. */
-  const int any = slot < 0 && !le_commands_applied(e);
-  if (slot < 0) slot = load_i32(&e->tracks[ch].lanes[0].a_live);
-  for (le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
-    if (!le_image_open(y, ch)) continue;
-    const le_image_bufs* p = le_image_last(le_image_now(y));
-    if (p->in_slot && (any || p->slot == slot)) le_image_copy(e, y);
-  }
-}
-
 /* Whether shadow [f] was filled from the buffers that [y] reads. */
 static int le_image_saved_by(const le_staged_layer* y, const le_dub_saved* f) {
   return f != NULL && atomic_load_explicit(&y->covered, memory_order_relaxed) &&
          atomic_load_explicit(&f->from, memory_order_relaxed) ==
              le_image_last(le_image_now(y))->buf[0][0];
+}
+
+/* Whether [y] reads anything in [slot] of its track, or in any slot with -1. */
+static int le_image_reads(const le_staged_layer* y, int32_t slot) {
+  const le_image_source* s = le_image_now(y);
+  for (int i = 0; i < s->parts; ++i) {
+    if (s->part[i].in_slot && (slot < 0 || s->part[i].slot == slot)) return 1;
+  }
+  const le_dub_saved* f =
+      atomic_load_explicit(y->first_saved, memory_order_acquire);
+  return slot >= 0 && le_image_saved_by(y, f) &&
+         atomic_load_explicit(&f->slot, memory_order_relaxed) == slot;
+}
+
+void le_image_before_write(le_engine* e, int32_t ch, int32_t slot) {
+  /* With a command on its way another slot may be the live one by then. */
+  const int any = slot < 0 && !le_commands_applied(e);
+  if (slot < 0 && !any) slot = load_i32(&e->tracks[ch].lanes[0].a_live);
+  for (le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
+    if (le_image_open(y, ch) && le_image_reads(y, slot)) le_image_copy(e, y);
+  }
 }
 
 /* Has [y] read what shadow [f] holds from that slot, whatever becomes of the
@@ -560,7 +570,25 @@ void le_image_shadows_back(le_engine* e, int32_t ch) {
   }
 }
 
+/* [buf] is about to go. Where the first shadow of a track has it, no pass writes
+ * there any more, and what it saved is a part of the images from here on. */
+static void le_image_take_saved(le_engine* e, const float* buf) {
+  for (le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
+    const le_dub_saved* f =
+        atomic_load_explicit(y->first_saved, memory_order_acquire);
+    if (!le_image_open(y, y->channel) || !le_image_saved_by(y, f)) continue;
+    int has = 0;
+    for (int32_t l = 0; l < y->lane_count; ++l) {
+      for (int b = 0; b < LE_IMAGE_BUFFERS; ++b) {
+        has |= atomic_load_explicit(&f->buf[l][b], memory_order_relaxed) == buf;
+      }
+    }
+    if (has) le_image_keep_saved(e, y, f, 0);
+  }
+}
+
 int le_image_take(le_engine* e, float* buf) {
+  le_image_take_saved(e, buf);
   int taken = 0;
   for (le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
     le_image_source* const s = le_image_now(y);
