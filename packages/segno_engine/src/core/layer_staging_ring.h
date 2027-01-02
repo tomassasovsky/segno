@@ -87,9 +87,10 @@ typedef struct le_staged_layer {
 
   _Atomic(le_image_source*) source;
   /* 1: a chunk that the track's first saved shadow has is read there
-   * (le_track.a_first_saved). */
+   * (le_track.a_first_saved), or the one that a Clear or the performance's Stop
+   * found (le_track.a_cut_saved). */
   _Atomic int covered;
-  struct le_dub_saved* _Atomic* first_saved;
+  _Atomic(struct le_dub_saved* _Atomic*) first_saved;
   _Atomic int lost; /* its audio is gone: no file */
 
   /* The writer's. */

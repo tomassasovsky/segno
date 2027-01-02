@@ -3427,6 +3427,29 @@ static int le_dub_writing(le_track* t) {
          (st == LE_TRACK_PLAYING && t->od_gain > 0.0f);
 }
 
+/* Notes for control what [t] plays after its last finished pass
+ * (le_track.a_cut): the first pass since then saved all that was written over.
+ * Not while a fold still puts the take in its place, nor after a pass without a
+ * shadow. The first note stays until control has read it. */
+static void le_dub_cut(le_engine* e, le_track* t) {
+  if (atomic_load_explicit(&t->a_cut, memory_order_relaxed) != 0u) return;
+  const int32_t slot = t->dub_retire_slot >= 0 ? t->dub_retire_slot : t->dub_slot;
+  uint32_t cut = LE_CUT_SEEN |
+                 atomic_load_explicit(&e->perf.a_results[t - e->tracks],
+                                      memory_order_relaxed) << LE_CUT_SHIFT;
+  if (load_i32(&t->a_layer_in_flight)) {
+    cut |= LE_CUT_PASS;
+    if (slot >= 0 && t->fold.left <= 0 && t->dub_fold <= 0 &&
+        t->seam_capture <= 0) {
+      cut |= LE_CUT_WHOLE;
+    }
+  }
+  atomic_store_explicit(&t->a_cut_saved,
+                        cut & LE_CUT_WHOLE ? le_dub_saved_of(t, slot) : NULL,
+                        memory_order_relaxed);
+  atomic_store_explicit(&t->a_cut, cut, memory_order_release);
+}
+
 /* Takes the idle shadows into the callback's hands again, unless control has
  * them. */
 static void le_dub_unpark(le_track* t) {
@@ -5440,6 +5463,7 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
   e->launch_grace[ch] = 0;
   store_i32(&e->tracks[ch].a_launch_grace, 0);
   le_track* t = &e->tracks[ch];
+  le_dub_cut(e, t);
   const float fade_amount = le_fade_own(e, t);
   const uint32_t key = le_track_settled_key(t); /* the slot keeps its audio */
   int32_t frozen_len = 0;
@@ -8811,6 +8835,9 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       }
       break;
     case LE_CMD_PERF_DISARM:
+      for (int32_t c = 0; e->perf.armed && c < e->track_count; ++c) {
+        le_dub_cut(e, &e->tracks[c]);
+      }
       /* Stop touching the rings for good before le_perf_disarm's quiescent
        * wait starts counting buffer boundaries. */
       e->perf.armed = 0;

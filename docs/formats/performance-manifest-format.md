@@ -204,7 +204,9 @@ writes the live buffer in place and backs the old values up into the slot it
 retires. So the first pass's layer is the take, each later pass's layer is
 the previous pass's result, and the last pass's result is the disarm image
 (#1808), or the `kind: 2` entry staged before an operation replaced it (SEG-50;
-`kind` is described in the event log format). The renderer plays pass j's result from `a_j + L - d`, where `a_j` is
+`kind` is described in the event log format). A Clear or the performance's Stop
+during a later pass leaves one too: the result that pass was writing over
+(SEG-389). The renderer plays pass j's result from `a_j + L - d`, where `a_j` is
 the frame of the pass's first write, `L` the loop length and `d` the
 `armSnapshot`'s `latencyOffsetFrames`: the write head trails the read head by
 the record offset, so a pass is first heard `L - d` frames after it starts.

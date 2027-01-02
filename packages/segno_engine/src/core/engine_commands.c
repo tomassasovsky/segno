@@ -1535,6 +1535,8 @@ static int le_stage_calm(le_engine* e, int32_t ch) {
   return !e->armed[ch] && le_stage_calm_but_armed(e, ch);
 }
 
+static void le_cut_collect(le_engine* engine);
+
 /* Retired-layer persistence (part 5, D-LAYER): has an image written to the
  * performance's folder. From here on the slot's audio stays readable until its
  * file is complete, whatever is done to the slot (engine_image.h). No-op when no
@@ -1572,7 +1574,10 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
   const uint32_t rev =
       atomic_load_explicit(&t->a_audio_rev, memory_order_acquire);
   const int calm = kind == 0 || le_stage_calm(engine, channel);
-  if (calm && kind != 0) le_image_settle(engine, channel);
+  if (calm && kind != 0) {
+    le_cut_collect(engine); /* a Clear applied since the last poll */
+    le_image_settle(engine, channel);
+  }
   le_staged_layer* y = le_image_new(engine, channel, slot, frame_count);
   if (y == NULL) {
     atomic_fetch_add_explicit(&engine->a_perf_layer_overruns, 1u,
@@ -1647,12 +1652,17 @@ static void le_keep_played(le_engine* engine, int32_t channel, int calm) {
       atomic_load_explicit(&t->a_audio_rev, memory_order_acquire);
   const int32_t live = load_i32(&t->lanes[0].a_live);
   const int32_t len = load_i32(&t->lanes[0].a_len);
-  if (len <= 0 || le_played_has_file(engine, channel, live, rev)) return;
+  const uint32_t results = atomic_load_explicit(
+      &engine->perf.a_results[channel], memory_order_acquire);
+  if (len <= 0) return;
+  if (le_played_has_file(engine, channel, live, rev)) {
+    engine->perf.played_results[channel] = results + 1;
+    return;
+  }
   le_staged_layer* y = le_image_new(engine, channel, live, len);
   if (y == NULL) return;
   y->kind = 2;
-  y->generation = atomic_load_explicit(&engine->perf.a_results[channel],
-                                       memory_order_acquire);
+  y->generation = results;
   engine->perf.kept[channel] = y;
   engine->perf.kept_rev[channel] = rev;
 }
@@ -1676,6 +1686,7 @@ static int le_stage_kept(le_engine* engine, int32_t channel, int32_t live) {
   }
   engine->perf.played_slot[channel] = live;
   engine->perf.played_rev[channel] = engine->perf.kept_rev[channel];
+  engine->perf.played_results[channel] = y->generation + 1;
   return 1;
 }
 
@@ -1697,13 +1708,110 @@ static void le_stage_played_image(le_engine* engine, int32_t channel) {
       le_stage_kept(engine, channel, live) || !le_live_image_settled(t)) {
     return;
   }
-  if (le_stage_layer(engine, channel, 2, live,
-                     atomic_load_explicit(&engine->perf.a_results[channel],
-                                          memory_order_acquire),
+  const uint32_t results = atomic_load_explicit(
+      &engine->perf.a_results[channel], memory_order_acquire);
+  if (le_stage_layer(engine, channel, 2, live, results,
                      load_i32(&t->lanes[0].a_len), 0,
                      le_perf_now(engine))) {
     engine->perf.played_slot[channel] = live;
     engine->perf.played_rev[channel] = rev;
+    engine->perf.played_results[channel] = results + 1;
+  }
+}
+
+static void le_cut_stage(le_engine* engine, le_staged_layer* y,
+                         uint32_t results) {
+  const int32_t c = y->channel;
+  y->generation = results;
+  y->frame = le_perf_now(engine);
+  engine->perf.played_results[c] = results + 1;
+  if (le_layer_staging_ring_push(&engine->perf.layer_staging_ring, y)) return;
+  le_image_drop(engine, y);
+  atomic_fetch_add_explicit(&engine->a_perf_layer_overruns, 1u,
+                            memory_order_relaxed);
+}
+
+/* A Clear of [channel] is about to be posted, and an overdub may write the loop
+ * until the callback applies it. The layers so far have what the track played
+ * before each pass; what it played after the last one is in the loop and in the
+ * shadow of the pass that is cut short. Both are kept from here on, at the cost
+ * of no copy (le_cut_collect). */
+static void le_cut_expect(le_engine* engine, int32_t channel) {
+  le_track* t = &engine->tracks[channel];
+  const int32_t len = load_i32(&t->lanes[0].a_len);
+  if (engine->perf.drain == NULL || le_perf_drain_closed(engine->perf.drain) ||
+      engine->perf.cut[channel] != NULL || len <= 0 ||
+      le_effective_state(t) == LE_TRACK_RECORDING ||
+      le_stage_calm(engine, channel)) {
+    return;
+  }
+  le_staged_layer* y =
+      le_image_new(engine, channel, load_i32(&t->lanes[0].a_live), len);
+  if (y == NULL) return;
+  y->kind = 2;
+  y->generation = atomic_load_explicit(&engine->perf.a_results[channel],
+                                       memory_order_acquire);
+  atomic_store_explicit(&t->a_cut, 0u, memory_order_relaxed);
+  atomic_store_explicit(&t->a_cut_saved, NULL, memory_order_relaxed);
+  le_image_expect_cut(engine, y);
+  engine->perf.cut[channel] = y;
+  engine->perf.cut_command[channel] = engine->commands_posted + 1;
+}
+
+/* Hands the images that le_cut_expect started to the writer, once the callback
+ * has applied the Clear. */
+static void le_cut_collect(le_engine* engine) {
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_staged_layer* y = engine->perf.cut[c];
+    if (y == NULL) continue;
+    const int applied =
+        atomic_load_explicit(&engine->a_commands_published,
+                             memory_order_acquire) >=
+        engine->perf.cut_command[c];
+    const uint32_t cut =
+        atomic_load_explicit(&engine->tracks[c].a_cut, memory_order_acquire);
+    if (cut == 0u && !applied) continue;
+    const uint32_t results = cut >> LE_CUT_SHIFT;
+    /* A pass that began and ended meanwhile left a loop that nothing writes. */
+    int whole = cut & LE_CUT_PASS ? (cut & LE_CUT_WHOLE) != 0u
+                                  : results != y->generation;
+    /* What a loop at a rate of its own missed (SEG-288) was noted before it. */
+    if (y->own != NULL && results != y->generation) whole = 0;
+    engine->perf.cut[c] = NULL;
+    atomic_store_explicit(&engine->tracks[c].a_cut, 0u, memory_order_relaxed);
+    if (cut == 0u || !whole ||
+        engine->perf.played_results[c] == results + 1 ||
+        !le_image_take_cut(engine, y, 0)) {
+      le_image_drop(engine, y);
+      continue;
+    }
+    le_cut_stage(engine, y, results);
+  }
+}
+
+/* The same for the performance's Stop, which the overdub goes on over. Before
+ * the layers that came since are taken. */
+static void le_cut_at_disarm(le_engine* engine) {
+  le_cut_collect(engine);
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_track* t = &engine->tracks[c];
+    const uint32_t cut = atomic_load_explicit(&t->a_cut, memory_order_acquire);
+    const uint32_t results = cut >> LE_CUT_SHIFT;
+    if (!(cut & LE_CUT_WHOLE) ||
+        engine->perf.played_results[c] == results + 1) {
+      continue;
+    }
+    le_staged_layer* y =
+        le_image_new(engine, c, load_i32(&t->lanes[0].a_live),
+                     load_i32(&t->lanes[0].a_len));
+    if (y == NULL) continue; /* the renderer finds it missing */
+    y->kind = 2;
+    le_image_expect_cut(engine, y);
+    if (!le_image_take_cut(engine, y, 1)) {
+      le_image_drop(engine, y);
+      continue;
+    }
+    le_cut_stage(engine, y, results);
   }
 }
 
@@ -1969,6 +2077,7 @@ void le_engine_drain_events(le_engine* engine) {
   if (engine->perf.saving && le_perf_drain_finished(engine->perf.drain)) {
     le_perf_finish(engine);
   }
+  le_cut_collect(engine);
   le_image_collect(engine, le_perf_drain_ended(engine->perf.drain));
   le_collect_retired(engine, 0);
   /* Before anything asks for memory. */
@@ -3884,8 +3993,14 @@ static int32_t le_clear_track(le_engine* engine, int32_t channel,
    * thread mirrors in handle_clear — one bump per applied CLEAR keeps the two
    * counters equal without sharing a variable). */
   le_stage_played_image(engine, channel);
+  le_cut_expect(engine, channel);
   const int32_t rc = le_push(engine, LE_CMD_CLEAR, channel, freeze ? 1.0f : 0.0f);
-  if (rc != LE_OK) return rc;
+  if (rc != LE_OK) {
+    if (engine->perf.cut[channel] != NULL) {
+      le_image_drop(engine, engine->perf.cut[channel]);
+    }
+    return rc;
+  }
   le_prepare_clear(t, freeze);
 #ifdef LE_NATIVE_TESTS
   /* Deterministically schedule the audio consumer in the native regression.
@@ -7627,6 +7742,7 @@ int32_t le_perf_arm(le_engine* engine, const le_perf_target* target) {
      * (le_stage_played_image). */
     engine->perf.played_slot[c] = engine->perf.exported_slot[c];
     engine->perf.played_rev[c] = engine->perf.exported_rev[c];
+    engine->perf.played_results[c] = 0u;
     atomic_store_explicit(&engine->perf.a_results[c], 0u,
                           memory_order_relaxed);
   }
@@ -7744,6 +7860,9 @@ int32_t le_perf_disarm(le_engine* engine) {
               atomic_load_explicit(&t->a_audio_rev, memory_order_acquire)) {
         le_stage_played_image(engine, c);
       }
+      if (engine->perf.cut[c] == NULL) {
+        atomic_store_explicit(&t->a_cut, 0u, memory_order_relaxed);
+      }
     }
   }
   const int32_t rc = le_push(engine, LE_CMD_PERF_DISARM, 0, 0.0f);
@@ -7802,6 +7921,7 @@ int32_t le_perf_disarm(le_engine* engine) {
    * the last poll are staged first, so that the drain's final pass takes them
    * too. The images it has still to write keep nobody waiting: the poll ends
    * the capture once they are on the drive. */
+  le_cut_at_disarm(engine);
   le_perf_stage_queued(engine, 1);
   le_perf_drain_close(engine->perf.drain);
   engine->perf.saving = 1;

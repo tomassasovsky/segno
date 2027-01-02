@@ -1669,6 +1669,11 @@ static inline void le_dub_map_saved(_Atomic uint32_t* map, int32_t first,
 /* Those, and the one that le_track.a_first_saved names. */
 #define LE_DUB_SAVES (LE_DUB_POSTED_MAX + LE_IMAGE_PINS + 1)
 
+#define LE_CUT_SEEN 1u  /* the callback applied it */
+#define LE_CUT_PASS 2u  /* an overdub or its layer was under way */
+#define LE_CUT_WHOLE 4u /* and a_cut_saved has all that it wrote over */
+#define LE_CUT_SHIFT 3
+
 /* A posted shadow as the thread that writes a performance's images reads it
  * (engine_image.h). */
 typedef struct le_dub_saved {
@@ -1852,6 +1857,13 @@ typedef struct le_track {
   /* The first shadow that a pass saved into since control set it to NULL: of
    * all that come after, it holds every chunk first. */
   _Atomic(le_dub_saved*) a_first_saved;
+  /* What the track played as the callback applied a Clear, or the performance's
+   * Stop, while an overdub wrote it (le_dub_cut): its loop, and for what the
+   * passes since the last finished one wrote, the shadow of the first of them.
+   * a_cut: 0 none, else LE_CUT_* and the results finished by then
+   * (perf.a_results) from LE_CUT_SHIFT up. */
+  _Atomic(le_dub_saved*) a_cut_saved;
+  _Atomic uint32_t a_cut;
   int32_t dub_spare; /* next shadow, pre-posted by control (-1 = none) */
   /* The one after it: both come during a pass that runs without a shadow, when
    * two passes ended between two polls (-1 = none). */
@@ -2609,6 +2621,14 @@ typedef struct le_perf_capture {
    * (le_keep_played). */
   le_staged_layer* kept[LE_MAX_TRACKS];
   uint32_t kept_rev[LE_MAX_TRACKS];
+  /* One more for each track that a Clear is on its way to while an overdub may
+   * write it: what it plays by then is known once the callback has applied it,
+   * at command [cut_command] (le_cut_collect). */
+  le_staged_layer* cut[LE_MAX_TRACKS];
+  uint32_t cut_command[LE_MAX_TRACKS];
+  /* One more than the results after which the bundle has what the track plays,
+   * 0 for none. */
+  uint32_t played_results[LE_MAX_TRACKS];
 
   /* The capture-to-disk drain thread (perf_drain.h), spawned by le_perf_arm
    * right after the ring set above is published and joined by le_perf_finish

@@ -76,7 +76,8 @@ static le_engine* img_rig_for(int take, int32_t mode, int32_t longest) {
     src.pcm[1] = pcm[1];
     CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
     CHECK(finalize_layer_history(e, 0, 0, 0, IMG_LEN) == LE_OK);
-    CHECK(le_engine_commit_session(e, 0, 0) == LE_OK);
+    CHECK(le_engine_commit_session(
+              e, mode == LE_LOOPER_MODE_FREE ? 0 : IMG_LEN, 0) == LE_OK);
     drain(e);
     CHECK(le_engine_play(e, 0) == LE_OK);
     img_run(e, 512);
@@ -193,6 +194,111 @@ static size_t img_files(const char* dir, unsigned char* got, size_t cap,
   }
   CHECK(at < cap);
   return at;
+}
+
+/* The [n]th layer that the sidecar in [dir] lists, or with -1 the first played
+ * image, in [got]. Returns its bytes, and which result it is of in [n]. */
+static size_t img_listed(const char* dir, int* n, unsigned char* got,
+                         size_t cap) {
+  static char json[1 << 20];
+  char path[900], name[64], found[64] = "";
+  snprintf(path, sizeof(path), "%s/performance.json", dir);
+  CHECK(read_file_for_test(path, json, sizeof(json)) > 0);
+  const int want = *n;
+  int layers = 0;
+  for (int i = 0; nth_layer_filename_for_test(json, i, name, sizeof(name));
+       ++i) {
+    const int layer = strncmp(name, "layer-", 6) == 0;
+    if (found[0] == '\0' && (want < 0 ? strncmp(name, "played-", 7) == 0
+                                      : layer && layers == want)) {
+      snprintf(found, sizeof(found), "%s", name);
+    }
+    layers += layer;
+  }
+  CHECK(found[0] != '\0');
+  if (found[0] == '\0') return 0;
+  if (want < 0) { /* every layer in the capture is one result */
+    const char* at = strstr(json, found);
+    while (at > json && *at != '{') --at;
+    const char* field = strstr(at, "\"generation\":");
+    CHECK(field != NULL);
+    if (field != NULL) *n = atoi(field + 13);
+  }
+  snprintf(path, sizeof(path), "%s/%s", dir, found);
+  return (size_t)read_binary_file_for_test(path, got, cap);
+}
+
+/* What is written of an overdub that a Clear or the performance's Stop cuts
+ * short (SEG-389) is the layer that the lap would have left, had it gone on: of
+ * two lanes, with heard images, and at a rate of their own. The second
+ * lap of one; the first of a second overdub, whose Record kept the loop already;
+ * and the first of one that waited for the loop top as the layer before it came
+ * back, which kept nothing and begins over a loop that is not all there. */
+static void test_cut_image_is_the_layer_it_would_be(void) {
+  printf("test_cut_image_is_the_layer_it_would_be\n");
+  static const char* hows[] = {"", ", again", ", after a wait"};
+  static unsigned char want[1 << 20], got[1 << 20];
+  for (int k = 0; k < IMG_TAKES * 2 * 3 * 2; ++k) {
+    const int take = k % IMG_TAKES;
+    const int stop = k / IMG_TAKES % 2;
+    const int how = k / (IMG_TAKES * 2) % 3;
+    const int slow = k / (IMG_TAKES * 6);
+    size_t bytes[2];
+    int result = -1;
+    for (int cut = 1; cut >= 0; --cut) {
+      char dir[700];
+      snprintf(dir, sizeof(dir), "%s", render_test_dir("images-cut"));
+      le_engine* e = how == 2 ? img_rig_in(take, LE_LOOPER_MODE_MULTI)
+                              : img_rig(take);
+      image_gate gate = {.pass = 0};
+      if (cut && slow) le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+      CHECK(perf_arm_dir(e, dir) == LE_OK);
+      img_run(e, 256);
+      if (how == 2) {
+        img_press(e, 0, IMG_LEN / 4);
+        img_press(e, 0, 64);
+        timing_gate(e, 1);
+        img_press(e, 0, 64);
+        CHECK(load_i32(&e->tracks[0].a_pending));
+        while (load_i32(&e->tracks[0].a_pending)) img_run(e, 64);
+        timing_gate(e, 0);
+        CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_OVERDUBBING);
+        img_run(e, IMG_LEN / 3);
+      } else if (how == 1) {
+        img_press(e, 0, IMG_LEN / 4);
+        img_press(e, 0, IMG_LEN);
+        img_press(e, 0, IMG_LEN / 3);
+      } else {
+        img_press(e, 0, IMG_LEN + IMG_LEN / 3);
+      }
+      if (cut) {
+        if (stop) {
+          CHECK(le_perf_disarm(e) == LE_OK);
+          img_run(e, 2 * IMG_LEN);
+        }
+        CHECK(le_engine_clear(e, 0) == LE_OK);
+        img_press(e, 0, IMG_LEN);
+        img_press(e, 0, 512);
+      } else {
+        img_run(e, IMG_LEN);
+        img_press(e, 0, IMG_LEN);
+      }
+      CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+      atomic_store(&gate.release, 1);
+      if (e->perf.saving) {
+        le_perf_finish(e);
+      }
+      img_disarm(e, NULL);
+      bytes[cut] = img_listed(dir, &result, cut ? got : want, sizeof(want));
+      le_engine_destroy(e);
+      le_test_heard_force = 0;
+    }
+    CHECK(bytes[0] > 0 && bytes[0] == bytes[1] &&
+          memcmp(want, got, bytes[0]) == 0);
+    printf("  take %d%s%s%s: result %d, %zu bytes\n", take,
+           stop ? ", Stop" : ", Clear", hows[how],
+           slow ? ", slow" : "", result, bytes[0]);
+  }
 }
 
 static void test_images_are_the_same_however_slow_the_writer(void) {

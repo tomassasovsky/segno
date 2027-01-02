@@ -443,10 +443,9 @@ static void test_stem_keeps_a_cleared_take(void) {
   }
 }
 
-/* A capture that ends while a pass is written: the stem is exact while the
- * loop before the pass is all that was heard, and fails once a finished pass
- * was heard whose result the running one is changing. A Clear in the middle
- * of a pass is the same. */
+/* A capture that ends while a pass is written, the first or a later one, or
+ * while its punch-out fades: the stem is exact. So it is after a Clear in the
+ * middle of a pass (SEG-389). */
 static void test_stem_of_an_unfinished_pass(void) {
   printf("test_stem_of_an_unfinished_pass\n");
   const char* dir;
@@ -459,13 +458,13 @@ static void test_stem_of_an_unfinished_pass(void) {
   e = sst_armed("sst-second-pass", &dir);
   CHECK(le_engine_record(e, 0) == LE_OK);
   sst_run(e, 7, 0.2f, SST_LEN + 2000, 1);
-  sst_expect("the second pass runs", sst_finish(e, dir, 0), SST_FAILED);
+  sst_expect("the second pass runs", sst_finish(e, dir, 0), SST_EXACT);
   le_engine_destroy(e);
 
   e = sst_armed("sst-punch-out", &dir);
   sst_dub(e, 7, SST_LEN + 2000);
   sst_run(e, 0, 0.0f, 64, 1);
-  sst_expect("the punch-out still fades", sst_finish(e, dir, 0), SST_FAILED);
+  sst_expect("the punch-out still fades", sst_finish(e, dir, 0), SST_EXACT);
   le_engine_destroy(e);
 
   /* It settles after the disarm snapshot deferred it, before the disarm. */
@@ -484,8 +483,95 @@ static void test_stem_of_an_unfinished_pass(void) {
   sst_run(e, 7, 0.2f, SST_LEN + 2000, 1);
   CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
   sst_run(e, 0, 0.0f, 1000, 1);
-  sst_expect("Clear in the second pass", sst_finish(e, dir, 0), SST_FAILED);
+  sst_expect("Clear in the second pass", sst_finish(e, dir, 0), SST_EXACT);
   le_engine_destroy(e);
+}
+
+/* A Record as soon as what came before lets it in. */
+static void sst_record_soon(le_engine* e) {
+  int32_t rc = le_engine_record(e, 0);
+  for (int i = 0; i < 100 && rc == LE_ERR_NOT_READY; ++i) {
+    sst_run(e, 0, 0.0f, 64, 1);
+    rc = le_engine_record(e, 0);
+  }
+  CHECK(rc == LE_OK);
+}
+
+typedef enum sst_cut {
+  SST_C_CLEAR, SST_C_CLEAR_TWICE, SST_C_CLEAR_UNDOABLE, SST_C_CLEAR_UNDO,
+  SST_C_CLEAR_RECORD,
+  SST_C_STOP, SST_C_STOP_GOES_ON, SST_CUTS
+} sst_cut;
+
+/* An overdub cut short by a Clear, or by the performance's Stop, in each of its
+ * laps, early and late in them and as its punch-out fades (SEG-389). Nothing but
+ * the loop and a part of a layer has what was heard last. With [slow] the writer
+ * begins only after the loop, the layers and what followed were changed again. */
+static void test_stem_keeps_what_a_cut_overdub_played(void) {
+  printf("test_stem_keeps_what_a_cut_overdub_played\n");
+  static const char* names[SST_CUTS] = {
+      "Clear", "Clear twice", "undoable Clear", "Clear and Undo", "Clear and Record",
+      "Stop", "Stop under an overdub that goes on"};
+  static const int ats[] = {0, 40, 900, SST_LEN / 2, SST_LEN - 30};
+  for (int k = 0; k < SST_CUTS * 2 * 3 * 5 * 2; ++k) {
+    const sst_cut cut = (sst_cut)(k % SST_CUTS);
+    const int slow = k / SST_CUTS % 2;
+    const int lap = k / (SST_CUTS * 2) % 3;
+    const int at = ats[k / (SST_CUTS * 6) % 5];
+    const int out = k / (SST_CUTS * 30); /* in the punch-out's fade */
+    char name[32];
+    snprintf(name, sizeof(name), "sst-cut-%d", k);
+    const char* dir;
+    le_engine* e = sst_armed(name, &dir);
+    image_gate gate = {.pass = 0};
+    if (slow) le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+    /* Each lap another level, and a different one at every frame of it. */
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    for (int l = 0; l < lap; ++l) sst_run(e, 7 + 2 * l, 0.1f, SST_LEN, 1);
+    if (at > 0) sst_run(e, 5, 0.1f, at, 1);
+    if (out) {
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      sst_run(e, 5, 0.1f, 64, 1);
+    }
+    const int stop = cut >= SST_C_STOP;
+    if (!stop) {
+      CHECK((cut <= SST_C_CLEAR_TWICE ? le_engine_clear(e, 0)
+                                      : le_engine_clear_undoable(e, 0)) ==
+            LE_OK);
+      if (cut == SST_C_CLEAR_TWICE) CHECK(le_engine_clear(e, 0) == LE_OK);
+      if (cut != SST_C_CLEAR_RECORD) sst_run(e, 0, 0.0f, 300, 1);
+      if (cut == SST_C_CLEAR_UNDO) CHECK(le_engine_undo(e, 0) == LE_OK);
+      if (cut == SST_C_CLEAR_RECORD) sst_record_soon(e);
+      sst_run(e, 3, 0.1f, SST_LEN + 100, 1);
+      /* A take that records still has no sound in the stem. */
+      if (cut == SST_C_CLEAR_RECORD) {
+        CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_RECORDING);
+        CHECK(le_engine_clear(e, 0) == LE_OK);
+      }
+      sst_run(e, 0, 0.0f, 200, 1);
+    }
+    sst_snapshot(e, dir, "disarm.wav", sst_disarm_json,
+                 sizeof(sst_disarm_json));
+    CHECK(le_perf_disarm(e) == LE_OK);
+    if (cut == SST_C_STOP_GOES_ON) { /* over all that the image is read from */
+      const int heard = sst_at;
+      sst_run(e, 11, 0.2f, 3 * SST_LEN, 1);
+      CHECK(le_engine_clear(e, 0) == LE_OK);
+      sst_record_soon(e);
+      sst_run(e, 2, 0.3f, SST_LEN, 1);
+      sst_at = heard;
+    }
+    atomic_store(&gate.release, 1);
+    le_perf_finish(e);
+    le_perf_drain_set_image_hook_for_test(NULL, NULL);
+    CHECK(e->perf.images == NULL && e->perf.cut[0] == NULL);
+    char what[80];
+    snprintf(what, sizeof(what), "%s, lap %d frame %d%s%s", names[cut], lap + 1,
+             at, out ? ", fading" : "", slow ? ", slow" : "");
+    sst_expect(what, sst_render(e, dir, 0), SST_EXACT);
+    CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+    le_engine_destroy(e);
+  }
 }
 
 /* A pass that retires after the last poll is staged by whatever ends the
@@ -969,6 +1055,7 @@ static void run_stem_staging_tests(void) {
   test_stem_after_a_record_called_off();
   test_stem_keeps_a_cleared_take();
   test_stem_of_an_unfinished_pass();
+  test_stem_keeps_what_a_cut_overdub_played();
   test_stem_keeps_an_unpolled_retire();
   test_stem_of_more_passes_than_slots();
   test_stem_survives_a_dropped_take();

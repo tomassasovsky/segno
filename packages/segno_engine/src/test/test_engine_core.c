@@ -16250,8 +16250,9 @@ static void test_perf_layer_persists_through_redo_invalidation(void) {
    * the undo restored the track to exactly the same content the fresh
    * punch-in then dubbed over again. The undo itself staged what the track
    * played until then (kind 2, SEG-50) and its target as a kind-1 source
-   * image (#1143) between them, so the manifest lists four. */
-  CHECK(count_layer_entries_for_test(json) == 4);
+   * image (#1143) between them. The Stop comes while the last punch-out fades, so
+   * what that pass left is there as well (kind 2, SEG-389): five. */
+  CHECK(count_layer_entries_for_test(json) == 5);
   CHECK(strstr(json, "\"filename\": \"played-0-") != NULL);
   CHECK(strstr(json, "restore-0-1.pcm") != NULL);
 
@@ -16277,6 +16278,18 @@ static void test_perf_layer_persists_through_redo_invalidation(void) {
     CHECK(fread(pcm, sizeof(float), LOOP_N, f) == LOOP_N);
     fclose(f);
     for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(pcm[i] - 1.0f) < 1e-6f);
+  }
+
+  CHECK(nth_layer_filename_for_test(json, 4, filename, sizeof(filename)));
+  CHECK(strncmp(filename, "played-0-", 9) == 0);
+  snprintf(path, sizeof(path), "%s/%s", perf_test_dir(), filename);
+  f = fopen(path, "rb");
+  CHECK(f != NULL);
+  if (f != NULL) {
+    float pcm[LOOP_N];
+    CHECK(fread(pcm, sizeof(float), LOOP_N, f) == LOOP_N);
+    fclose(f);
+    for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(pcm[i] - 1.25f) < 1e-6f);
   }
 
   le_engine_destroy(e);
@@ -43320,6 +43333,7 @@ int main(void) {
   SHARD(test_short_take_copies_no_long_image);
   SHARD(test_image_reads_no_shadow_of_another_loop);
   SHARD(test_image_reads_no_later_pass_over_its_loop);
+  SHARD(test_cut_image_is_the_layer_it_would_be);
   SHARD(test_first_shadow_is_not_given_out);
   SHARD(test_sound_waits_for_an_image);
   SHARD(run_own_copy_tests);
