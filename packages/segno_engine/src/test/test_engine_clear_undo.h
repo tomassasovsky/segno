@@ -767,6 +767,12 @@ static void test_empty_pending_until_the_callback_empties(void) {
     le_engine_drain_events(e);
     CHECK((by == 0 ? le_engine_undo(e, 0) : le_engine_redo(e, 0)) == LE_OK);
     CHECK(le_engine_empty_pending(e, 0) == 0);
+    if (by == 0) { /* nor is a Clear whose Undo is held for it */
+      pump_frames(e, 0.0f, 64);
+      CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      CHECK(le_engine_empty_pending(e, 0) == 0);
+    }
     le_engine_destroy(e);
   }
 }

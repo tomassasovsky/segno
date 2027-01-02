@@ -3053,7 +3053,9 @@ class ControlCubit({
       _looper.cancelArm(channel: channel);
       selectTrack(channel);
     } else {
-      _looper.record(channel: capturing); // finalize the running capture
+      // Finalize the running capture, and start nothing where a Clear has
+      // just ended it.
+      _looper.record(channel: capturing, resume: false);
       if (!_bounceTook(channel)) {
         _looper.record(channel: channel); // start the pressed one
       }

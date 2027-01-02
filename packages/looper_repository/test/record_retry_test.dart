@@ -406,6 +406,18 @@ void main() {
       expect(refusals, [0]);
     });
 
+    test('is made again while the rest of the rig has not landed', () async {
+      // Settled, but the track's own state is read a moment earlier.
+      engine.commandsAreSettled = true;
+      await poll();
+      expect(repo.recordRetryPending(0), isTrue);
+      expect(refusals, isEmpty);
+      empty();
+      await poll();
+      expect(recordCalls(), 1);
+      expect(refusals, isEmpty);
+    });
+
     test('is reported when the callback does not answer', () async {
       for (var i = 0; i < 4; i++) {
         await poll();

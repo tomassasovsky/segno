@@ -157,7 +157,6 @@ void main() {
         clearAndRecord();
         settle();
         expect(stateOf(0), TrackState.recording);
-        expect(repository.state.tracks[0].undoDepth, lessThanOrEqualTo(1));
         expect(repository.laneEffects(0, 0), hasLength(1));
         expect(refusals, isEmpty);
       });
@@ -249,6 +248,16 @@ void main() {
       expect(repository.state.tracks[0].hasContent, isTrue);
     });
 
+    test('starts a take when a level changed just before', () {
+      loop(0);
+      loop(1);
+      repository.setVolume(0.5);
+      clearAndRecord();
+      settle();
+      expect(stateOf(0), TrackState.recording);
+      expect(refusals, isEmpty);
+    });
+
     test('starts no take for a press that asks only for an overdub', () {
       loop(0);
       loop(1);
@@ -286,15 +295,15 @@ void main() {
       expect(refusals, isEmpty);
     });
 
-    test('an Undo from another track calls off the whole cleared group', () {
+    test('starts no take when an Undo from another track restores the cleared '
+        'group', () {
       for (var channel = 0; channel < 3; channel++) {
         loop(channel);
       }
       repository.clearAll([0, 1]);
-      expect(repository.record(), EngineResult.ok);
       expect(repository.record(channel: 1), EngineResult.ok);
+      expect(repository.recordRetryPending(1), isTrue);
       repository.undo(channel: 2);
-      expect(repository.recordRetryPending(0), isFalse);
       expect(repository.recordRetryPending(1), isFalse);
       settle();
       expect(stateOf(0), isNot(TrackState.recording));

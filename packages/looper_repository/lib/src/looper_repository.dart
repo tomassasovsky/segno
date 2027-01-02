@@ -288,6 +288,8 @@ class LooperRepository {
   /// [recordRefusals].
   bool refuseRecordAfterBounce(int channel, {required int pressedAt}) {
     if ((_bounceCleared[channel] ?? 0) <= pressedAt) return false;
+    // The newest press is the one that counts, a refused one included.
+    _waitingRecord = null;
     _refusalNotices++;
     if (!_recordRefusals.isClosed) _recordRefusals.add(channel);
     return true;
@@ -4588,6 +4590,10 @@ class LooperRepository {
   }
 
   EngineResult _record(int channel, {required bool resume}) {
+    final due = _dueRecord;
+    final waiting = _waitingRecord;
+    // The newest press is the one that counts, a refused one included.
+    if (due == null) _waitingRecord = null;
     if (_transportReserved) {
       return EngineResult.notReady;
     }
@@ -4598,10 +4604,7 @@ class LooperRepository {
       if (!_recordRefusals.isClosed) _recordRefusals.add(channel);
       return EngineResult.notReady;
     }
-    final due = _dueRecord;
     if (due == null) {
-      final waiting = _waitingRecord;
-      _waitingRecord = null;
       if (waiting != null && waiting.channel == channel && !waiting.refused) {
         return EngineResult.ok;
       }
@@ -4946,8 +4949,8 @@ class LooperRepository {
   }
 
   /// A later action on [channels]: a Record press that waits there is not
-  /// wanted any more. Every transport action calls this, so that no take
-  /// starts behind it.
+  /// wanted any more, and no take may start behind it. Play, the Stops, Clear,
+  /// Undo, Redo, Peel, Bounce and what ends a take call this.
   void _callOffRecord(Iterable<int> channels) {
     if (channels.contains(_waitingRecord?.channel)) _waitingRecord = null;
   }
@@ -8672,8 +8675,9 @@ class LooperRepository {
   }
 
   /// Retires only Count-in membership/grace, preserving ordinary live work.
-  /// Every Stop of the whole rig starts with this, so a [record] that waits on
-  /// any track is called off too.
+  /// The console's Stop of the whole rig starts with this, so a [record] that
+  /// waits on any track is called off too. A Stop that goes track by track
+  /// calls it off in [stopTrack].
   EngineResult cancelCountIn() {
     _waitingRecord = null;
     if (!_intendRunning) return EngineResult.ok;
@@ -12693,6 +12697,14 @@ class LooperRepository {
         _recordRefusals.isClosed) {
       return;
     }
+    // Something else of the rig has not landed yet, such as a level or an
+    // effect changed just before: the next poll may find it has.
+    if (result == EngineResult.notReady &&
+        !waiting.refused &&
+        ++waiting.polls < _waitingRecordPollLimit) {
+      _waitingRecord = waiting;
+      return;
+    }
     _refusalNotices++;
     _recordRefusals.add(waiting.channel);
   }
@@ -13703,7 +13715,7 @@ class _WaitingRecord {
   /// press waiting for its track to be emptied.
   final bool refused;
 
-  /// Polls waited without the ring settling.
+  /// Polls waited, without the ring settling or for the rest of the rig.
   int polls = 0;
 
   /// Whether the track was no fresh target any more when the press was made.

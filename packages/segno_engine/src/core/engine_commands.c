@@ -4269,7 +4269,9 @@ int32_t le_engine_empty_pending(le_engine* engine, int32_t channel) {
   if (channel < 0 || channel >= engine->track_count) return 0;
   le_engine_drain_events(engine);
   le_track* t = &engine->tracks[channel];
-  return t->state_cmds_posted >
+  /* An Undo held for the Clear's landing brings the take back. */
+  return !le_clear_undo_held(t) &&
+         t->state_cmds_posted >
              atomic_load_explicit(&t->a_state_acks, memory_order_acquire) &&
          t->pending_target == LE_TRACK_EMPTY;
 }
