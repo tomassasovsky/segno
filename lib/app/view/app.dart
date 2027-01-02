@@ -35,6 +35,7 @@ import 'package:segno/app/setlists_sessions.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
 import 'package:segno/app/view/offscreen_pass_warmup.dart';
 import 'package:segno/app/view/standing_notices.dart';
+import 'package:segno/app/view/use_in_loop_notices.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
@@ -2435,7 +2436,7 @@ class _AppViewState extends State<_AppView> {
           },
         ),
       ],
-      child: StandingNotices(child: rooted),
+      child: StandingNotices(child: UseInLoopNotices(child: rooted)),
     );
   }
 }

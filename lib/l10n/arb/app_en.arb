@@ -7356,6 +7356,26 @@
             }
         }
     },
+    "noticeAudioLoaded": "Audio loaded",
+    "@noticeAudioLoaded": {
+        "description": "On a track's column, under Use in loop: a file is on the track."
+    },
+    "noticeAudioLoadedBody": "Stopped, ready to play",
+    "@noticeAudioLoadedBody": {
+        "description": "Under Audio loaded."
+    },
+    "noticeAudioNotLoaded": "Audio did not load",
+    "@noticeAudioNotLoaded": {
+        "description": "On a track's column, under Use in loop: a file did not reach the track."
+    },
+    "noticeAudioNotLoadedBody": "The track is still empty",
+    "@noticeAudioNotLoadedBody": {
+        "description": "Under Audio did not load."
+    },
+    "noticeAudioNotLoadedTaken": "The track has other audio now",
+    "@noticeAudioNotLoadedTaken": {
+        "description": "Under Audio did not load, when something was recorded on the track first."
+    },
     "libraryUseAsBacking": "Use as backing",
     "@libraryUseAsBacking": {
         "description": "Library > Audio: loads the selected file in the backing player."
