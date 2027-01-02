@@ -3596,6 +3596,9 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
   const uint32_t pre_key =
       atomic_load_explicit(&t->a_src_key, memory_order_relaxed);
   le_audio_rev_bump(t);
+  /* Who copies the loop meanwhile and sees a frame of the pass sees the new
+   * revision too, and drops the copy (le_stage_layer). */
+  atomic_thread_fence(memory_order_release);
   const int32_t pre_timed = le_track_timed(t);
   le_track_time_pass(e, t);
   if (goes_on) {
