@@ -416,6 +416,25 @@ static void test_rack_budget_knob_drops_what_is_not_measured(void) {
   }
 }
 
+/* A pad nothing is known of yet may be a long one: it plays beside the others
+ * from its first block. */
+static void test_rack_budget_first_notes_are_shared(void) {
+  printf("test_rack_budget_first_notes_are_shared\n");
+  rkb w;
+  rkb_begin(&w, RKB_THREADS, 32);
+  rkb_kit(&w, 1000.0f);
+  bud_room(&w.b, 1000000);
+  bud_on(&w.b, 0, 1, 40);
+  bud_run(&w.b, 40);
+  bud_on(&w.b, 0, 2, 41);
+  bud_run(&w.b, 1);
+  CHECK(rkb_kept(&w) == 2 && w.rounds == 1);
+  bud_run(&w.b, 40); /* and is planned with the hand-over */
+  const le_rack* r = le_instruments_device(w.b.e, LE_INST_DEVICE_RACK, 0);
+  CHECK(le_rack_round_ns(r, LE_RACK_KEPT, 2, 1e6f, 32) >= 32e3f + LE_RACK_HANDOFF_NS);
+  rkb_end(&w);
+}
+
 /* Another kit takes over nothing. The app names the device first, and the kit
  * comes once its samples are read: the one before is measured meanwhile. */
 static void test_rack_budget_new_kit_is_measured_anew(void) {
@@ -466,6 +485,15 @@ static void test_rack_budget_knob_fits_the_room(void) {
     for (uint32_t i = 11; i <= 16; ++i) CHECK(bud_held(&w.b, (int32_t)i - 5, i));
     rkb_end(&w);
   }
+  /* one that leaves has a thread to itself, and holds up no pad */
+  rkb w;
+  rkb_known_kit(&w);
+  bud_room(&w.b, 1700);
+  rkb_set(&w, 6, 0, 1000.0f);
+  bud_run(&w.b, 1);
+  bud_on(&w.b, 0, 2, 41);
+  CHECK(rkb_play(&w, 1, 1700, NULL) == 0 && bud_held(&w.b, 7, 2));
+  rkb_end(&w);
 }
 
 static void run_rack_budget_tests(void) {
@@ -481,6 +509,7 @@ static void run_rack_budget_tests(void) {
   test_rack_budget_counts_effects_once();
   test_rack_budget_knob_keeps_what_is_known();
   test_rack_budget_knob_drops_what_is_not_measured();
+  test_rack_budget_first_notes_are_shared();
   test_rack_budget_new_kit_is_measured_anew();
   test_rack_budget_knob_fits_the_room();
 }

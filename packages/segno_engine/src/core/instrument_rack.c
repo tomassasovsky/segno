@@ -852,7 +852,6 @@ uint32_t le_rack_stolen(const le_rack* r) {
 static int32_t own_first(const le_rack* r) { return r->live != NULL ? r->live->row.first : -1; }
 
 void le_rack_count(le_rack* r, int32_t* kept, int32_t* fading) {
-  take_set(r); /* so that what leaves for it counts from its first block */
   *kept = *fading = 0;
   for (le_rack_set* s = first_set(r); s != NULL; s = next_set(r, s)) {
     for (int32_t i = s->row.first; i >= 0; i = s->c[i].next) s->c[i].voices[0] = s->c[i].voices[1] = 0;

@@ -138,9 +138,8 @@ void le_rack_set_jobs(le_rack* r, le_rack_run run, void* ctx, int32_t threads);
 
 /* ---- what the limiter asks while its chains play apart ---- */
 
-/* Takes the set that waits. Counts LE_RACK_KEPT anew, as le_rack_voices_kept
- * does, and LE_RACK_FADING: what fades, and every voice of the sets that
- * leave. */
+/* Counts LE_RACK_KEPT anew, as le_rack_voices_kept does, and LE_RACK_FADING:
+ * what fades, and every voice of the sets that leave. */
 void le_rack_count(le_rack* r, int32_t* kept, int32_t* fading);
 /* Counts LE_RACK_NOTE: what le_rack_voices_added counts, by chain. */
 void le_rack_count_note(le_rack* r, int32_t note, float velocity);
