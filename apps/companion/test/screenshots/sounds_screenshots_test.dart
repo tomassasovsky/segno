@@ -380,9 +380,43 @@ void main() {
   );
   shows(
     'sounds-saved',
+    act: (tester, console) async {
+      for (final name in ['My vocal', 'Warm room']) {
+        console.repository
+            .send(SaveSound(spot: 'input:0', name: name))
+            .ignore();
+      }
+      console.repository.send(const DeleteSound('mine-1')).ignore();
+      console.repository
+          .send(const LoadSound(spot: 'input:0', sound: 'mine-2'))
+          .ignore();
+      await tap(tester, sound);
+    },
+  );
+  shows(
+    'sounds-name',
     act: (tester, _) async {
       await tap(tester, sound);
-      await tap(tester, find.text(l10n.soundsSaved));
+      await tap(tester, find.text(l10n.soundsSave));
+    },
+  );
+  shows(
+    'sounds-replace',
+    act: (tester, _) async {
+      await tap(tester, sound);
+      await tap(tester, find.text(l10n.soundsSave));
+      await tester.enterText(find.byType(EditableText), 'Old tape');
+      await tap(tester, find.text(l10n.save));
+    },
+  );
+  shows(
+    'sounds-deleted',
+    act: (tester, console) async {
+      console.repository
+          .send(const LoadSound(spot: 'input:0', sound: 'mine-1'))
+          .ignore();
+      await tap(tester, sound);
+      await tap(tester, find.text(l10n.soundsDelete));
     },
   );
   for (final (name, spot) in const [

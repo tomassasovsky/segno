@@ -5,13 +5,14 @@ import 'package:companion/common/small_pedals.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/sounds/board/spot_look.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
+import 'package:companion/sounds/dialogs/saved_sounds.dart';
 import 'package:companion/sounds/dialogs/sound_families.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The ready sounds of the console by family, and those the player saved. A
+/// The sounds the player saved, and the ready ones of the console by family. A
 /// tap loads one at once, and the dialog stays for the next.
 class const PickSoundDialog({super.key}) extends StatefulWidget {
   @override
@@ -31,13 +32,8 @@ class _PickSoundDialogState extends State<PickSoundDialog> {
     final (name, shelf) = context.select<SoundsCubit, (String, ShelfInfo?)>(
       (cubit) => (cubit.state.nameIn(l10n), cubit.state.shelf),
     );
-    final families = [
-      ...?shelf?.families,
-      if (shelf != null && shelf.saved.isNotEmpty)
-        SoundFamily(name: l10n.soundsSaved, sounds: shelf.saved),
-    ];
+    final families = shelf?.families ?? const [];
     _first ??= context.read<SoundsCubit>().state.familyIn(families);
-    // The last saved sound can go away on the console.
     final shown = math.max(
       0,
       math.min(_picked ?? _first!, families.length - 1),
@@ -52,6 +48,7 @@ class _PickSoundDialogState extends State<PickSoundDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: context.scale(14),
         children: [
+          const SavedSounds(),
           _Families(
             names: [for (final family in families) family.name],
             selected: shown,

@@ -852,9 +852,52 @@
             }
         }
     },
-    "soundsSaved": "Mine",
+    "soundsSave": "Save this sound",
+    "@soundsSave": {
+        "description": "Button and title: saves the pedals of the board as a sound of the player"
+    },
+    "soundsSaved": "{name} is saved",
     "@soundsSaved": {
-        "description": "Beside the families of ready sounds: those that the player saved on Segno"
+        "description": "Toast after a sound was saved",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsRename": "Rename",
+    "@soundsRename": {
+        "description": "Button and title: another name for a saved sound"
+    },
+    "soundsDelete": "Delete",
+    "@soundsDelete": {
+        "description": "Button: deletes a saved sound"
+    },
+    "soundsDeleted": "{name} deleted",
+    "@soundsDeleted": {
+        "description": "Toast after a saved sound was deleted",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsReplaceTitle": "Replace {name}?",
+    "@soundsReplaceTitle": {
+        "description": "Title of the question when another saved sound has the name",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsReplaceText": "You already have a sound with that name.",
+    "@soundsReplaceText": {
+        "description": "The question when another saved sound has the name"
+    },
+    "soundsReplace": "Replace",
+    "@soundsReplace": {
+        "description": "Button: the sound takes the place of the saved one"
     },
     "soundsAllTracks": "All tracks",
     "@soundsAllTracks": {

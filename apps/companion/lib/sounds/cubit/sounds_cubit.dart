@@ -88,7 +88,7 @@ class SoundsCubit extends Cubit<SoundsState> {
   /// The swaps whose new pedal is not on the board yet.
   final List<SwapPedal> _swaps = [];
   Map<String, String> _swapped = const {};
-  PedalDone? _done;
+  SoundsDone? _done;
   KnobsInfo? _knobs;
   int? _pickedInput;
   bool _isPlaying = false;
@@ -437,7 +437,7 @@ class SoundsCubit extends Cubit<SoundsState> {
 
   Future<void> _do(
     Command command,
-    PedalDone Function(bool canUndo) doneOf,
+    SoundsDone Function(bool canUndo) doneOf,
   ) async {
     final answer = await _console.send(command);
     if (answer.status != ResultStatus.ok) return;
@@ -488,6 +488,41 @@ class SoundsCubit extends Cubit<SoundsState> {
     if (spot == null) return;
     unawaited(_console.send(LoadSound(spot: spot.text, sound: sound)));
   }
+
+  /// Saves what the board plays under [name], over the saved sound [replacing]
+  /// when that has it.
+  Future<void> saveSound(String name, {SoundInfo? replacing}) async {
+    final spot = _spot;
+    if (spot == null) return;
+    await _do(
+      SaveSound(spot: spot.text, name: name, replacing: replacing?.id),
+      // A replaced one keeps its name.
+      (canUndo) => SoundSaved(name: replacing?.name ?? name, canUndo: canUndo),
+    );
+  }
+
+  /// Calls the saved sound with the id [sound], which the board has, [name].
+  /// The one with the id [replacing], which has that name, goes.
+  void renameSound(String sound, String name, {String? replacing}) {
+    final spot = _spot;
+    if (spot == null) return;
+    unawaited(
+      _console.send(
+        RenameSound(
+          spot: spot.text,
+          sound: sound,
+          name: name,
+          replacing: replacing,
+        ),
+      ),
+    );
+  }
+
+  /// Deletes the saved [sound]. The board keeps its pedals.
+  Future<void> deleteSound(SoundInfo sound) => _do(
+    DeleteSound(sound.id),
+    (canUndo) => SoundDeleted(name: sound.name, canUndo: canUndo),
+  );
 
   /// Switches every pedal of the board off, or on again when none is on.
   void switchEffects() {

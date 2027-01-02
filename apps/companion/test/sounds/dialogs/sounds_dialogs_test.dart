@@ -9,6 +9,7 @@ import 'package:companion/pedals/dialogs/pedal_shelf_dialog.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion/sounds/dialogs/copy_pedal_dialog.dart';
 import 'package:companion/sounds/dialogs/pick_sound_dialog.dart';
+import 'package:companion/sounds/dialogs/saved_sounds.dart';
 import 'package:companion/sounds/view/sounds_page.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -539,26 +540,217 @@ void main() {
       expect(isChosen(tester, 'Vocal'), isTrue);
     });
 
-    testWidgets('has the sounds the player saved, until there are none', (
-      tester,
-    ) async {
-      await open(tester, sound);
-      await tester.tap(tile(l10n.soundsSaved).first);
-      await tester.pump();
-      expect(tile('My voice'), findsWidgets);
+    group('has the sounds the player saved,', () {
+      Finder button(String name) => find.widgetWithText(CompanionButton, name);
 
-      console.shelf(
+      void saved(List<SoundInfo> sounds) => console.shelf(
         ShelfInfo(
           groups: const [],
           families: SoundsConsole.shelfInfo.families,
-          saved: const [],
+          saved: sounds,
         ),
       );
-      await tester.pump();
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-      expect(tile(l10n.soundsSaved), findsNothing);
-      expect(isChosen(tester, 'Guitar'), isTrue);
+
+      /// Has the board run the saved sound [id].
+      void has(String? id, {String? name}) => console.board(
+        'input:0',
+        const [
+          BoardRun(chains: ['input:0'], pedals: [SoundsConsole.reverb]),
+        ],
+        soundId: id,
+        sound: name,
+      );
+
+      Future<void> name(WidgetTester tester, String name) async {
+        await tester.enterText(find.byType(EditableText), name);
+        await tester.tap(button(l10n.save));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('which a tap loads', (tester) async {
+        await open(tester, sound);
+        await tester.tap(button('My voice'));
+        expect(console.sent, const [
+          LoadSound(spot: 'input:0', sound: 'mine-1'),
+        ]);
+        expect(button(l10n.soundsRename), findsNothing);
+        expect(button(l10n.soundsDelete), findsNothing);
+      });
+
+      testWidgets('and saves one more, named after the one it has', (
+        tester,
+      ) async {
+        has('vocal-double', name: 'Double');
+        await open(tester, sound);
+        await tester.tap(button(l10n.soundsSave));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .controller
+              .text,
+          'Double',
+        );
+
+        await name(tester, ' Lead voice ');
+
+        expect(console.sent, const [
+          SaveSound(spot: 'input:0', name: 'Lead voice'),
+        ]);
+        expect(find.byType(PickSoundDialog), findsNothing);
+        expect(find.text(l10n.soundsSaved('Lead voice')), findsOneWidget);
+        expect(find.text(l10n.undo), findsNothing);
+      });
+
+      testWidgets('and saves over one only after asking', (tester) async {
+        await open(tester, sound);
+        await tester.tap(button(l10n.soundsSave));
+        await tester.pumpAndSettle();
+        await name(tester, 'my voice');
+        expect(find.text(l10n.soundsReplaceTitle('My voice')), findsOneWidget);
+        await tester.tap(button(l10n.cancel));
+        await tester.pumpAndSettle();
+        expect(console.sent, isEmpty);
+
+        await tester.tap(button(l10n.soundsSave));
+        await tester.pumpAndSettle();
+        await name(tester, 'my voice');
+        await tester.tap(button(l10n.soundsReplace));
+        await tester.pumpAndSettle();
+
+        expect(console.sent, const [
+          SaveSound(spot: 'input:0', name: 'my voice', replacing: 'mine-1'),
+        ]);
+        expect(find.text(l10n.soundsSaved('My voice')), findsOneWidget);
+      });
+
+      testWidgets('and keeps quiet about one that is not saved', (
+        tester,
+      ) async {
+        console.answer = (_) => const CommandAnswer.failed(.notSaved);
+        await open(tester, sound);
+        await tester.tap(button(l10n.soundsSave));
+        await tester.pumpAndSettle();
+        await name(tester, 'Lead voice');
+        expect(find.text(l10n.soundsSaved('Lead voice')), findsNothing);
+      });
+
+      testWidgets('and renames the one the board has', (tester) async {
+        saved(const [
+          SoundInfo(id: 'mine-1', name: 'My voice', looks: []),
+          SoundInfo(id: 'mine-2', name: 'Big voice', looks: []),
+        ]);
+        has('mine-1', name: 'My voice');
+        await open(tester, sound);
+        await tester.tap(button(l10n.soundsRename));
+        await tester.pumpAndSettle();
+        // The same name in another case is its own.
+        await name(tester, 'MY voice');
+        expect(console.sent, const [
+          RenameSound(spot: 'input:0', sound: 'mine-1', name: 'MY voice'),
+        ]);
+        expect(find.byType(PickSoundDialog), findsNothing);
+
+        await tester.tap(sound);
+        await tester.pumpAndSettle();
+        await tester.tap(button(l10n.soundsRename));
+        await tester.pumpAndSettle();
+        await name(tester, 'Big voice');
+        await tester.tap(button(l10n.soundsReplace));
+        await tester.pumpAndSettle();
+        expect(
+          console.sent.last,
+          const RenameSound(
+            spot: 'input:0',
+            sound: 'mine-1',
+            name: 'Big voice',
+            replacing: 'mine-2',
+          ),
+        );
+      });
+
+      testWidgets('and deletes the one the board has, with a way back', (
+        tester,
+      ) async {
+        console.answer = (_) => const CommandAnswer.ok(undo: '1');
+        has('mine-1', name: 'My voice');
+        await open(tester, sound);
+        await tester.tap(button(l10n.soundsDelete));
+        await tester.pumpAndSettle();
+        expect(console.sent, const [DeleteSound('mine-1')]);
+        expect(find.byType(PickSoundDialog), findsOneWidget);
+        expect(find.text(l10n.soundsDeleted('My voice')), findsOneWidget);
+
+        await tester.tap(find.text(l10n.undo));
+        await tester.pumpAndSettle();
+        expect(console.undos, 1);
+        expect(find.text(l10n.soundsDeleted('My voice')), findsNothing);
+      });
+
+      testWidgets('until there are none, and nothing to save without '
+          'pedals', (tester) async {
+        await open(tester, sound);
+        saved(const []);
+        console.board('input:0', const [
+          BoardRun(chains: ['input:0'], pedals: []),
+        ]);
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(button('My voice'), findsNothing);
+        expect(button(l10n.soundsSave), findsNothing);
+      });
+
+      group('with Rename and Delete', () {
+        // The letters of the test font are too wide for one line.
+        setUpAll(loadScreenshotFonts);
+
+        testWidgets('at the end of the line they share', (tester) async {
+          has('mine-1', name: 'My voice');
+          await open(tester, sound);
+          final row = tester.getRect(find.byType(SavedSounds));
+          final voice = tester.getRect(button('My voice'));
+          final rename = tester.getRect(button(l10n.soundsRename));
+          final delete = tester.getRect(button(l10n.soundsDelete));
+          expect(rename.top, voice.top);
+          expect(delete.top, voice.top);
+          expect(rename.left, greaterThan(voice.right + 8));
+          expect(delete.left, moreOrLessEquals(rename.right + 8));
+          expect(delete.right, moreOrLessEquals(row.right));
+        });
+
+        testWidgets('and Delete below when only Rename fits', (tester) async {
+          saved(const [
+            SoundInfo(id: 'mine-1', name: 'My vocal', looks: []),
+            SoundInfo(id: 'mine-2', name: 'Warm room', looks: []),
+          ]);
+          has('mine-1', name: 'My vocal');
+          await open(tester, sound, size: const Size(390, 844));
+          final row = tester.getRect(find.byType(SavedSounds));
+          final rename = tester.getRect(button(l10n.soundsRename));
+          final delete = tester.getRect(button(l10n.soundsDelete));
+          expect(rename.top, tester.getRect(button('Warm room')).top);
+          expect(rename.right, moreOrLessEquals(row.right));
+          expect(delete.top, greaterThan(rename.bottom));
+          expect(delete.left, moreOrLessEquals(row.left));
+        });
+      });
+
+      testWidgets('as many as there are, without hiding the ready ones', (
+        tester,
+      ) async {
+        saved([
+          for (var index = 0; index < 40; index++)
+            SoundInfo(id: 'mine-$index', name: 'Sound $index', looks: const []),
+        ]);
+        await open(tester, sound, size: const Size(390, 844));
+        expect(tester.takeException(), isNull);
+        expect(tile(l10n.soundsNone).hitTestable(), findsWidgets);
+        await tester.ensureVisible(button('Sound 39'));
+        await tester.pumpAndSettle();
+        await tester.tap(button('Sound 39'));
+        expect(console.sent, hasLength(1));
+      });
     });
   });
 
