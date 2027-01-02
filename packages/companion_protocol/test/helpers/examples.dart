@@ -37,6 +37,11 @@ const List<Command> commandExamples = [
   SetBackingLevel(1.25),
   SetBackingPan(0.5),
   SetClickPan(-0.25),
+  RenameSpot(spot: 'track:2', name: 'Lead'),
+  SetTrails(spot: 'input:0', on: false),
+  SetFadeTime(channel: 2, time: 0.5),
+  SetFadeUnit(FadeUnit.seconds),
+  SetTrackReversed(channel: 1, reversed: true),
   SetTempo(92.5),
   SetSignature(numerator: 6, denominator: 8),
   SetClickMode(ClickMode.recFirst),
@@ -185,6 +190,15 @@ final Map<String, StateValue> stateExamples = {
   }),
   StateKeys.backing: const BackingInfo(gain: 1.25, pan: 0.5),
   StateKeys.clickPan: const ClickPanInfo(pan: -0.25),
+  StateKeys.fade: const FadeInfo(unit: FadeUnit.loops, time: 1, own: {2: 0.25}),
+  StateKeys.directions: const DirectionsInfo([
+    TrackDirection(reversed: true, canTurn: true),
+    TrackDirection(reversed: false, canTurn: false),
+  ]),
+  StateKeys.trails: const TrailsInfo({
+    'input:0': Trails.off,
+    'track:0': Trails.mixed,
+  }),
   StateKeys.board('track:0'): const BoardInfo(
     sound: BoardSound(
       id: 'vocal-close-reverb',

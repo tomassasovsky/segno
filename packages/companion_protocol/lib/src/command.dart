@@ -33,6 +33,11 @@ sealed class Command extends WireValue {
         'backingLevel' => SetBackingLevel.fromJson(json),
         'backingPan' => SetBackingPan.fromJson(json),
         'clickPan' => SetClickPan.fromJson(json),
+        'spotName' => RenameSpot.fromJson(json),
+        'trails' => SetTrails.fromJson(json),
+        'fadeTime' => SetFadeTime.fromJson(json),
+        'fadeUnit' => SetFadeUnit.fromJson(json),
+        'trackReversed' => SetTrackReversed.fromJson(json),
         'tempo' => SetTempo.fromJson(json),
         'signature' => SetSignature.fromJson(json),
         'clickMode' => SetClickMode.fromJson(json),
@@ -633,6 +638,157 @@ final class SetClickPan extends Command {
 
   @override
   List<Object?> get props => [pan];
+}
+
+/// Sets what an input, a track or an output is called.
+final class RenameSpot extends Command {
+  /// Creates a [RenameSpot].
+  const new({required this.spot, required this.name});
+
+  /// Reads a [RenameSpot].
+  factory fromJson(Map<String, Object?> json) =>
+      RenameSpot(spot: json.read('spot'), name: json.read('name'));
+
+  /// Which one, a `BoardPlace.text`.
+  final String spot;
+
+  /// What it is called from now on. An input or an output without a name is
+  /// called by its jack.
+  final String name;
+
+  @override
+  String get kind => 'spotName';
+
+  @override
+  Object get control => (kind, spot);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'spot': spot,
+    'name': name,
+  };
+
+  @override
+  List<Object?> get props => [spot, name];
+}
+
+/// Sets whether the echoes of a board's pedals ring out after Stop.
+final class SetTrails extends Command {
+  /// Creates a [SetTrails].
+  const new({required this.spot, required this.on});
+
+  /// Reads a [SetTrails].
+  factory fromJson(Map<String, Object?> json) =>
+      SetTrails(spot: json.read('spot'), on: json.read('on'));
+
+  /// The board of an input or a track, a `BoardPlace.text`.
+  final String spot;
+
+  /// Whether they do.
+  final bool on;
+
+  @override
+  String get kind => 'trails';
+
+  @override
+  Object get control => (kind, spot);
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'spot': spot, 'on': on};
+
+  @override
+  List<Object?> get props => [spot, on];
+}
+
+/// Sets how long Fade takes.
+final class SetFadeTime extends Command {
+  /// Creates a [SetFadeTime].
+  const new({required this.time, this.channel});
+
+  /// Reads a [SetFadeTime].
+  factory fromJson(Map<String, Object?> json) => SetFadeTime(
+    channel: json.readOrNull('ch'),
+    time: json.readDoubleOrNull('time'),
+  );
+
+  /// The track, from 0, or null for every track without a time of its own.
+  final int? channel;
+
+  /// The time, in the `FadeUnit` in use. Null takes a track's own away.
+  final double? time;
+
+  @override
+  String get kind => 'fadeTime';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': ?channel,
+    'time': ?time,
+  };
+
+  @override
+  List<Object?> get props => [channel, time];
+}
+
+/// Sets what every Fade time counts in.
+final class SetFadeUnit extends Command {
+  /// Creates a [SetFadeUnit].
+  const new(this.unit);
+
+  /// Reads a [SetFadeUnit].
+  factory fromJson(Map<String, Object?> json) =>
+      SetFadeUnit(json.readEnum('unit', FadeUnit.values));
+
+  /// The unit.
+  final FadeUnit unit;
+
+  @override
+  String get kind => 'fadeUnit';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'unit': unit.name};
+
+  @override
+  List<Object?> get props => [unit];
+}
+
+/// Sets which way a track plays.
+final class SetTrackReversed extends Command {
+  /// Creates a [SetTrackReversed].
+  const new({required this.channel, required this.reversed});
+
+  /// Reads a [SetTrackReversed].
+  factory fromJson(Map<String, Object?> json) => SetTrackReversed(
+    channel: json.read('ch'),
+    reversed: json.read('reversed'),
+  );
+
+  /// The track, from 0.
+  final int channel;
+
+  /// Whether it plays backwards.
+  final bool reversed;
+
+  @override
+  String get kind => 'trackReversed';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': channel,
+    'reversed': reversed,
+  };
+
+  @override
+  List<Object?> get props => [channel, reversed];
 }
 
 /// Sets the tempo, or clears it.

@@ -24,6 +24,12 @@ Object? settingOf(Command command, StateValue value) =>
       (SetBackingLevel(), BackingInfo(:final gain)) => gain,
       (SetBackingPan(), BackingInfo(:final pan)) => pan,
       (SetClickPan(), ClickPanInfo(:final pan)) => pan,
+      (SetFadeTime(channel: null), FadeInfo(:final time)) => time,
+      // A track without a time of its own says so, which is a setting too.
+      (SetFadeTime(:final channel?), FadeInfo(:final own)) => (own[channel],),
+      (SetFadeUnit(), FadeInfo(:final unit)) => unit,
+      (SetTrackReversed(:final channel), DirectionsInfo(:final tracks)) =>
+        tracks.elementAtOrNull(channel)?.reversed,
       (SetTempo(), TransportInfo(:final bpm)) => bpm,
       (SetSignature(), TransportInfo(:final numerator, :final denominator)) => (
         numerator,
@@ -79,6 +85,7 @@ StateValue withSetting(Command command, StateValue value) => switch ((
     pan: pan,
   ),
   (SetClickPan(:final pan), ClickPanInfo()) => ClickPanInfo(pan: pan),
+  (final SetFadeTime fade, final FadeInfo info) => _faded(info, fade),
   (SetTempo(:final bpm), final TransportInfo transport) => TransportInfo(
     playing: transport.playing,
     canPlay: transport.canPlay,
@@ -132,6 +139,21 @@ OutputMixInfo _output(OutputMixInfo output, {double? gain, double? pan}) =>
       muted: output.muted,
       mono: output.mono,
     );
+
+FadeInfo _faded(FadeInfo info, SetFadeTime fade) {
+  final SetFadeTime(:channel, :time) = fade;
+  // The unit changed under the finger, and the new one has other times.
+  if (time != null && !info.unit.has(time)) return info;
+  return FadeInfo(
+    unit: info.unit,
+    time: channel == null ? time ?? info.time : info.time,
+    own: {
+      for (final MapEntry(key: each, value: own) in info.own.entries)
+        if (each != channel) each: own,
+      ?channel: ?time,
+    },
+  );
+}
 
 PedalSettings _turned(PedalSettings pedal, SetKnob knob) => PedalSettings(
   on: pedal.on,

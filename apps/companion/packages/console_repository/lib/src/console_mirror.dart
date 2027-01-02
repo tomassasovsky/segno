@@ -121,6 +121,8 @@ class ConsoleMirror {
     SetOutputMono(:final output) => StateKeys.output(output),
     SetBackingLevel() || SetBackingPan() => StateKeys.backing,
     SetClickPan() => StateKeys.clickPan,
+    SetFadeTime() || SetFadeUnit() => StateKeys.fade,
+    SetTrackReversed() => StateKeys.directions,
     SetTempo() || SetSignature() => StateKeys.transport,
     SetClickMode() || SetClickLevel() || SetRecordTiming() => StateKeys.click,
     SetKitSound() => StateKeys.instruments,
@@ -128,6 +130,8 @@ class ConsoleMirror {
     // What they change is no value of its own. Each by its name, so that a new
     // command has to say where its value is.
     SetPlaysIn() ||
+    RenameSpot() ||
+    SetTrails() ||
     Play() ||
     Stop() ||
     HitPad() ||

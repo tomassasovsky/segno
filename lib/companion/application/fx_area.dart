@@ -61,6 +61,7 @@ class FxArea extends BridgeArea {
   void addTo(Map<String, StateValue> view, ViewAsk ask) {
     final (:boards, :l10n, :shelf) = ask;
     view[StateKeys.sharedBoards] = _boards.sharedBoards();
+    view[StateKeys.trails] = _boards.trails();
     if (shelf || boards.isNotEmpty) _sounds.follow();
     for (final text in boards) {
       final spot = BoardPlace.tryParse(text);
@@ -270,6 +271,34 @@ class FxArea extends BridgeArea {
     return FxSwitchResult(
       outcomes: [for (final result in results) ...result.outcomes],
       back: [for (final result in results.reversed) ...result.back],
+    );
+  }
+
+  /// Lets the echoes of every pedal on a board ring out after Stop, or ends
+  /// them there.
+  Future<CommandAnswer> setTrails(
+    SetTrails command, {
+    required String deviceId,
+  }) async {
+    final spot = BoardPlace.tryParse(command.spot);
+    // The others are after the mix, where a Stop cuts nothing.
+    final canBeSet = switch (spot?.stage) {
+      BoardStage.input || BoardStage.track => true,
+      BoardStage.loop ||
+      BoardStage.allTracks ||
+      BoardStage.output ||
+      null => false,
+    };
+    if (!canBeSet) return const CommandAnswer.refused(CommandReason.notFound);
+    return await _onSpot(
+      spot,
+      (cables) => _edited(
+        () => _fxEdits.setPlacements([
+          for (final chain in _chainsOf(cables))
+            if (chain.entries.isNotEmpty) chain.address,
+        ], command.on ? FxPlacement.post : FxPlacement.pre),
+        deviceId: deviceId,
+      ),
     );
   }
 
