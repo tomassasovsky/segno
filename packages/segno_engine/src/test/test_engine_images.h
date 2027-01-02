@@ -1112,6 +1112,92 @@ static void test_short_take_copies_no_long_image(void) {
   le_engine_destroy(e);
 }
 
+typedef struct img_turn {
+  le_dub_saved* shadow;
+  const float* loop[2];
+  float (*saved)[LE_DUB_CHUNK];
+  int calls;
+} img_turn;
+
+/* The shadow goes to a pass over `loop` as the writer looks into it, and that
+ * saves the chunk once the writer has read. */
+static void img_turn_shadow(void* ctx) {
+  img_turn* const turn = (img_turn*)ctx;
+  ++turn->calls;
+  if (turn->calls == 2) {
+    le_dub_map_fill(turn->shadow->map[0], LE_DUB_CHUNK, 0u);
+    atomic_store(&turn->shadow->from, turn->loop[0]);
+  } else if (turn->calls == 3) {
+    for (int l = 0; l < 2; ++l) {
+      memcpy(turn->saved[l], turn->loop[l], sizeof(turn->saved[l]));
+    }
+    le_dub_map_saved(turn->shadow->map[0], 0, 1);
+  }
+}
+
+/* The writer is between two reads as a shadow that held another loop is given to
+ * a pass over the one it writes: it takes no chunk from there that the pass has
+ * not saved. */
+static void test_image_reads_no_shadow_of_another_loop(void) {
+  printf("test_image_reads_no_shadow_of_another_loop\n");
+  static float saved[2][LE_DUB_CHUNK], other[1];
+  le_engine* e = img_rig(IMG_PLAIN);
+  le_track* t = &e->tracks[0];
+  const int32_t live = load_i32(&t->lanes[0].a_live);
+  le_staged_layer* y = le_image_new(e, 0, live, LE_DUB_CHUNK);
+  CHECK(y != NULL);
+  for (int i = 0; i < LE_DUB_CHUNK; ++i) saved[0][i] = saved[1][i] = 9.0f;
+  le_dub_saved* const f = &t->dub_saves[0];
+  atomic_store(&f->from, other);
+  for (int l = 0; l < 2; ++l) atomic_store(&f->buf[l][0], saved[l]);
+  le_dub_map_add(f->map[0], 0);
+  atomic_store(&t->a_first_saved, f);
+  atomic_store(&y->covered, 1);
+  img_turn turn = {.shadow = f,
+                   .loop = {t->lanes[0].pool[live], t->lanes[1].pool[live]},
+                   .saved = saved};
+  le_test_image_ctx = &turn;
+  le_test_image_find_hook = img_turn_shadow;
+  float chunk[LE_IMAGE_CHUNK_SAMPLES];
+  int32_t width;
+  CHECK(le_image_read(y, chunk, &width) == LE_DUB_CHUNK && width == 2);
+  le_test_image_find_hook = NULL;
+  CHECK(turn.calls > 3);
+  int same = 1;
+  for (int i = 0; i < 2 * LE_DUB_CHUNK; ++i) {
+    same &= chunk[i] == turn.loop[i % 2][i / 2];
+  }
+  CHECK(same);
+  atomic_store(&t->a_first_saved, NULL);
+  for (int l = 0; l < 2; ++l) atomic_store(&f->buf[l][0], NULL);
+  le_image_drop(e, y);
+  le_engine_destroy(e);
+}
+
+/* While the first shadow of an overdub can be read, no later one gets its map,
+ * however many laps the overdub goes on for. */
+static void test_first_shadow_is_not_given_out(void) {
+  printf("test_first_shadow_is_not_given_out\n");
+  le_engine* e = img_rig(IMG_PLAIN);
+  le_track* t = &e->tracks[0];
+  img_press(e, 0, 3000);
+  const le_dub_saved* const f = atomic_load(&t->a_first_saved);
+  CHECK(f != NULL);
+  const int32_t slot = atomic_load(&f->slot);
+  for (int lap = 0; lap < LE_DUB_SAVES + 2; ++lap) {
+    img_run(e, IMG_LEN);
+    CHECK(atomic_load(&t->a_first_saved) == f);
+    CHECK(atomic_load(&f->slot) == slot);
+    for (int k = 0; k < t->outstanding_count; ++k) {
+      for (int n = 0; n < k; ++n) {
+        CHECK(le_dub_saved_of(t, t->outstanding_slots[k]) !=
+              le_dub_saved_of(t, t->outstanding_slots[n]));
+      }
+    }
+  }
+  le_engine_destroy(e);
+}
+
 /* A Peel while the callback has still to take a Record press: the overdub goes
  * over the image that the Peel brought back, which is written to its file as it
  * came back. */

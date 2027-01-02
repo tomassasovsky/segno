@@ -1644,6 +1644,15 @@ static inline void le_dub_map_add(_Atomic uint32_t* map, int32_t chunk) {
       atomic_load_explicit(word, memory_order_relaxed) | 1u << (chunk & 31),
       memory_order_release);
 }
+/* The writer of a performance's images may still look at the map of a shadow
+ * that an image was read from before. */
+static inline void le_dub_map_fill(_Atomic uint32_t* map, int32_t len,
+                                   uint32_t word) {
+  const size_t words = le_dub_map_words(len);
+  for (size_t w = 0; w < words; ++w) {
+    atomic_store_explicit(&map[w], word, memory_order_relaxed);
+  }
+}
 /* Marks the chunks from [first] up to [end], which the layer has now. A
  * performance's image may be read from live meanwhile (engine_image.h): who
  * sees what the pass writes there next sees the marks too. */
@@ -1657,14 +1666,16 @@ static inline void le_dub_map_saved(_Atomic uint32_t* map, int32_t first,
  * needs (le_track.image_pins). */
 #define LE_DUB_POSTED_MAX 4
 #define LE_IMAGE_PINS 4
-#define LE_DUB_SAVES (LE_DUB_POSTED_MAX + LE_IMAGE_PINS)
+/* Those, and the one that le_track.a_first_saved names. */
+#define LE_DUB_SAVES (LE_DUB_POSTED_MAX + LE_IMAGE_PINS + 1)
 
 /* A posted shadow as the thread that writes a performance's images reads it
  * (engine_image.h). */
 typedef struct le_dub_saved {
   /* Callback: lane 0's buffer that the pass writes, and the chunks of it that
    * the shadow holds: its clean takes, and its heard images, which the block's
-   * post-pass copies later. */
+   * post-pass copies later. [from] comes after the map was cleared for the
+   * pass, so who reads it first sees no chunk of another loop. */
   _Atomic(const float*) from;
   _Atomic uint32_t* map[2];
   /* Control, before it posts the shadow. */

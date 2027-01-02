@@ -33,7 +33,14 @@ static le_image_bufs* le_image_last(le_image_source* s) {
 
 #ifdef LE_NATIVE_TESTS
 void (*_Atomic le_test_image_hook)(void*) = NULL;
+void (*_Atomic le_test_image_find_hook)(void*) = NULL;
 void* _Atomic le_test_image_ctx = NULL;
+#define LE_IMAGE_TEST(hook)                    \
+  do {                                         \
+    if (hook != NULL) hook(le_test_image_ctx); \
+  } while (0)
+#else
+#define LE_IMAGE_TEST(hook) ((void)0)
 #endif
 
 static int le_image_has(const uint32_t* map, int32_t c) {
@@ -57,6 +64,7 @@ typedef struct le_image_place {
 static le_image_place le_image_find(const le_staged_layer* y,
                                     const le_image_source* s, int heard,
                                     int32_t c) {
+  LE_IMAGE_TEST(le_test_image_find_hook);
   const int last = s->parts - 1;
   for (int i = 0; i < last; ++i) {
     if (le_image_has(s->part[i].chunks[heard], c)) {
@@ -66,11 +74,15 @@ static le_image_place le_image_find(const le_staged_layer* y,
   if (atomic_load_explicit(&y->covered, memory_order_acquire)) {
     const le_dub_saved* f =
         atomic_load_explicit(y->first_saved, memory_order_acquire);
-    if (f != NULL &&
+    /* Which loop first: the shadow may be given to a pass over this one between
+     * the two, and its map holds nothing of the loop before by then. */
+    const int same =
+        f != NULL && atomic_load_explicit(&f->from, memory_order_acquire) ==
+                         s->part[last].buf[0][0];
+    LE_IMAGE_TEST(le_test_image_find_hook);
+    if (same &&
         ((atomic_load_explicit(&f->map[heard][c >> 5], memory_order_acquire) >>
-          (c & 31)) & 1u) &&
-        atomic_load_explicit(&f->from, memory_order_relaxed) ==
-            s->part[last].buf[0][0]) {
+          (c & 31)) & 1u)) {
       return (le_image_place){NULL, f};
     }
   }
@@ -122,11 +134,7 @@ static void le_image_chunk(const le_staged_layer* y, const le_image_source* s,
     /* Nothing was written there before it was read. */
     if (in.part == got.part && in.saved == got.saved) return;
     got = in;
-#ifdef LE_NATIVE_TESTS
-    if (own && le_test_image_hook != NULL) {
-      le_test_image_hook(le_test_image_ctx);
-    }
-#endif
+    if (own) LE_IMAGE_TEST(le_test_image_hook);
     for (int32_t at = from; at < from + n;) {
       int32_t end = (at | (LE_OWN_PIECE - 1)) + 1;
       if (end > from + n) end = from + n;
@@ -532,13 +540,16 @@ int le_image_pinned(const le_track* t, int32_t slot) {
 
 void le_image_shadow(le_engine* e, int32_t ch, int32_t slot) {
   le_track* t = &e->tracks[ch];
+  const le_dub_saved* const first =
+      atomic_load_explicit(&t->a_first_saved, memory_order_acquire);
   int i = 0;
   for (; i < LE_DUB_SAVES - 1; ++i) {
-    const int32_t has =
-        atomic_load_explicit(&t->dub_saves[i].slot, memory_order_relaxed);
-    if (has == slot || (!le_image_pinned(t, has) &&
-                        !le_image_named(t->outstanding_slots,
-                                        t->outstanding_count, has))) {
+    const le_dub_saved* const at = &t->dub_saves[i];
+    if (at == first) continue; /* the writer can look into it */
+    const int32_t has = atomic_load_explicit(&at->slot, memory_order_relaxed);
+    if (has < 0 || at != le_dub_saved_of(t, has) ||
+        (!le_image_pinned(t, has) &&
+         !le_image_named(t->outstanding_slots, t->outstanding_count, has))) {
       break;
     }
   }
