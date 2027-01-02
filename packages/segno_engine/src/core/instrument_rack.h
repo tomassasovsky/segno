@@ -30,6 +30,12 @@ typedef struct le_rack_set le_rack_set;
 
 #define LE_RACK_SUSTAIN_MAX 16
 
+/* What the timer is charged for each round of chains that play apart, beside
+ * the chains themselves: the wake, the claims, and the workers' late start. The
+ * app charges a round of effects the same, measured on the console with two
+ * workers (kFxHandoffUs). */
+#define LE_RACK_HANDOFF_NS 5184
+
 /* Calls job(arg, k) for each k under `jobs`, in any order and on any threads,
  * and returns once all are done. */
 typedef void (*le_rack_run)(void* ctx, void (*job)(void* arg, uint32_t k), void* arg,

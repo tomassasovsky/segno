@@ -250,8 +250,8 @@ static void test_rack_workers_stack_is_enough(void) {
   le_engine_destroy(e);
 }
 
-/* The limiter hears what the chains take on every thread together, and not
- * what this one waits: as many notes play as without workers. */
+/* The limiter hears what the chains take on every thread together and a
+ * hand-over for each round, and not what this one waits. */
 static void test_rack_workers_limiter_counts_the_sum(void) {
   printf("test_rack_workers_limiter_counts_the_sum\n");
   static float l[256], r[256];
@@ -277,7 +277,8 @@ static void test_rack_workers_limiter_counts_the_sum(void) {
   CHECK(voices[0] > 0 && voices[1] == voices[0]);
   /* beside it a reading for each of five jobs, and one for the round */
   printf("  %lld ticks, apart %lld\n", (long long)all[0], (long long)all[1]);
-  CHECK(all[1] >= all[0] && all[1] <= all[0] + 20 * (5 + 1));
+  const int64_t more = all[1] - all[0] - 20 * LE_RACK_HANDOFF_NS;
+  CHECK(more >= 0 && more <= 20 * (5 + 1));
 }
 
 static void run_rack_workers_tests(void) {

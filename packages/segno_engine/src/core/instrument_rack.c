@@ -1006,7 +1006,11 @@ static void play_apart(le_rack* r, le_rack_set* s, int32_t n) {
   rack_round w = {r, s, n, beat_of(r)};
   const uint64_t from = r->timer != NULL ? le_timer_read(r->timer, NULL, 0) : 0;
   r->run(r->run_ctx, play_job, &w, (uint32_t)jobs);
-  if (r->timer != NULL) r->timer->apart -= (int64_t)(le_timer_read(r->timer, NULL, 0) - from);
+  if (r->timer != NULL) {
+    /* not the time the round took here, which has the wait for the others' chains
+     * in it, but every chain's own, and the hand-over */
+    r->timer->apart += LE_RACK_HANDOFF_NS - (int64_t)(le_timer_read(r->timer, NULL, 0) - from);
+  }
   for (int32_t k = 0; k < jobs; ++k) {
     const rack_chain* c = &s->c[s->job[k]];
     if (r->timer != NULL) {
