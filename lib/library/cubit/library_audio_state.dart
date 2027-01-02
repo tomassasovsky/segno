@@ -10,6 +10,9 @@ enum LibraryAudioFolder {
 
   /// Selected tracks saved as one file (#1202).
   saved,
+
+  /// The audio files on the USB drives that are in (SEG-225).
+  drive,
 }
 
 /// What an `Export to USB` writes.
@@ -206,7 +209,7 @@ enum LibraryRenameProblem {
   failed,
 }
 
-/// Why the recording the Library was asked to show is not in its list.
+/// Why nothing is selected, when there is more to say than to choose a file.
 sealed class LibraryUnlisted extends Equatable {
   const new();
 
@@ -232,6 +235,33 @@ final class LibraryRecordingOnDrive extends LibraryUnlisted {
 final class LibraryRecordingGone extends LibraryUnlisted {
   /// Creates the reason.
   const new();
+}
+
+/// The drive whose files showed is out, or being ejected.
+final class LibraryDriveGone extends LibraryUnlisted {
+  /// Creates the reason for [drive].
+  const new(this.drive);
+
+  /// The drive's label; empty when it has none.
+  final String drive;
+
+  @override
+  List<Object?> get props => [drive];
+}
+
+/// A drive whose files can be listed.
+class LibraryAudioDrive extends Equatable {
+  /// Creates the drive [generation], called [label].
+  const new(this.generation, this.label);
+
+  /// Which drive it is ([RemovableVolume.generation]).
+  final int generation;
+
+  /// Its label; empty when it has none.
+  final String label;
+
+  @override
+  List<Object?> get props => [generation, label];
 }
 
 /// A file playing through Listen.
@@ -296,6 +326,9 @@ class LibraryAudioState extends Equatable {
     this.recordings = const [],
     this.mixdowns = const [],
     this.saved = const [],
+    this.drives = const [],
+    this.driveAudio = const [],
+    this.readingDrives = false,
     this.selectedKey,
     this.unlisted,
     this.peaks,
@@ -329,11 +362,20 @@ class LibraryAudioState extends Equatable {
   /// Saved files, newest first.
   final List<LibrarySavedAudio> saved;
 
+  /// The drives that are in and can be read.
+  final List<LibraryAudioDrive> drives;
+
+  /// Their audio files, by drive and then by name.
+  final List<LibraryDriveAudio> driveAudio;
+
+  /// Whether the drives are still being looked through.
+  final bool readingDrives;
+
   /// The selected item's key.
   final String? selectedKey;
 
   /// Why the recording the Library was asked to show is not in the list, or
-  /// null. A selection clears it.
+  /// that the drive that showed is gone; or null. A selection clears it.
   final LibraryUnlisted? unlisted;
 
   /// The selected item's waveform, once read; null while reading or when it
@@ -372,6 +414,7 @@ class LibraryAudioState extends Equatable {
       LibraryAudioFolder.performances => recordings,
       LibraryAudioFolder.sessions => mixdowns,
       LibraryAudioFolder.saved => saved,
+      LibraryAudioFolder.drive => driveAudio,
     };
     return [
       for (final item in all)
@@ -404,6 +447,9 @@ class LibraryAudioState extends Equatable {
     List<LibraryRecording>? recordings,
     List<LibraryMixdown>? mixdowns,
     List<LibrarySavedAudio>? saved,
+    List<LibraryAudioDrive>? drives,
+    List<LibraryDriveAudio>? driveAudio,
+    bool? readingDrives,
     String? selectedKey,
     LibraryUnlisted? unlisted,
     List<double>? peaks,
@@ -430,6 +476,9 @@ class LibraryAudioState extends Equatable {
     recordings: recordings ?? this.recordings,
     mixdowns: mixdowns ?? this.mixdowns,
     saved: saved ?? this.saved,
+    drives: drives ?? this.drives,
+    driveAudio: driveAudio ?? this.driveAudio,
+    readingDrives: readingDrives ?? this.readingDrives,
     selectedKey: clearSelection ? null : (selectedKey ?? this.selectedKey),
     unlisted: clearSelection || selectedKey != null
         ? unlisted
@@ -459,6 +508,9 @@ class LibraryAudioState extends Equatable {
     recordings,
     mixdowns,
     saved,
+    drives,
+    driveAudio,
+    readingDrives,
     selectedKey,
     unlisted,
     peaks,

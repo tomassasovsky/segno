@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -18,6 +19,7 @@ import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 import 'pump_app.dart';
+import 'test_backing.dart';
 import 'test_log.dart';
 import 'test_storage_cubit.dart';
 
@@ -222,6 +224,9 @@ class SetlistsLibrary {
           RepositoryProvider<LooperRepository>.value(value: looper),
           RepositoryProvider<PedalRepository>.value(value: pedal),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
+          RepositoryProvider<BackingRepository>(
+            create: (_) => testBackingRepository(),
+          ),
           RepositoryProvider<StorageRepository>.value(value: NoDrive()),
         ],
         child: MultiBlocProvider(
