@@ -1,4 +1,5 @@
 import 'package:audio_values/audio_values.dart';
+import 'package:companion_protocol/src/state_value.dart';
 import 'package:companion_protocol/src/wire.dart';
 
 /// Something the player did on the app, for the console to do.
@@ -21,7 +22,23 @@ sealed class Command extends WireValue {
         'inputPan' => SetInputPan.fromJson(json),
         'inputMute' => SetInputMute.fromJson(json),
         'inputRecords' => SetInputRecords.fromJson(json),
+        'inputHeard' => SetInputHeard.fromJson(json),
+        'monitorThrough' => SetMonitorThrough.fromJson(json),
+        'trackSolo' => SetTrackSolo.fromJson(json),
         'playsIn' => SetPlaysIn.fromJson(json),
+        'outputLevel' => SetOutputLevel.fromJson(json),
+        'outputPan' => SetOutputPan.fromJson(json),
+        'outputMute' => SetOutputMute.fromJson(json),
+        'outputMono' => SetOutputMono.fromJson(json),
+        'backingLevel' => SetBackingLevel.fromJson(json),
+        'backingPan' => SetBackingPan.fromJson(json),
+        'clickPan' => SetClickPan.fromJson(json),
+        'spotName' => RenameSpot.fromJson(json),
+        'trails' => SetTrails.fromJson(json),
+        'fadeTime' => SetFadeTime.fromJson(json),
+        'fadeUnit' => SetFadeUnit.fromJson(json),
+        'trackReversed' => SetTrackReversed.fromJson(json),
+        'footswitch' => SetFootswitch.fromJson(json),
         'tempo' => SetTempo.fromJson(json),
         'signature' => SetSignature.fromJson(json),
         'clickMode' => SetClickMode.fromJson(json),
@@ -250,6 +267,106 @@ final class SetInputMute extends Command {
   List<Object?> get props => [input, muted];
 }
 
+/// Sets when an input is heard while it is played.
+final class SetInputHeard extends Command {
+  /// Creates a [SetInputHeard].
+  const new({required this.input, required this.heard});
+
+  /// Reads a [SetInputHeard].
+  factory fromJson(Map<String, Object?> json) => SetInputHeard(
+    input: json.read('input'),
+    heard: json.readEnum('heard', InputHeard.values),
+  );
+
+  /// The input, by its id.
+  final int input;
+
+  /// When it is heard.
+  final InputHeard heard;
+
+  @override
+  String get kind => 'inputHeard';
+
+  @override
+  Object get control => (kind, input);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'input': input,
+    'heard': heard.name,
+  };
+
+  @override
+  List<Object?> get props => [input, heard];
+}
+
+/// Sets when a track's pedals are heard on the inputs it records.
+final class SetMonitorThrough extends Command {
+  /// Creates a [SetMonitorThrough].
+  const new({required this.channel, required this.mode});
+
+  /// Reads a [SetMonitorThrough].
+  factory fromJson(Map<String, Object?> json) => SetMonitorThrough(
+    channel: json.read('ch'),
+    mode: json.readEnum('mode', MonitorThrough.values),
+  );
+
+  /// The track, from 0.
+  final int channel;
+
+  /// When they are heard.
+  final MonitorThrough mode;
+
+  @override
+  String get kind => 'monitorThrough';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': channel,
+    'mode': mode.name,
+  };
+
+  @override
+  List<Object?> get props => [channel, mode];
+}
+
+/// Lets only the tracks that play alone be heard, or ends that for a track.
+final class SetTrackSolo extends Command {
+  /// Creates a [SetTrackSolo].
+  const new({required this.channel, required this.solo});
+
+  /// Reads a [SetTrackSolo].
+  factory fromJson(Map<String, Object?> json) =>
+      SetTrackSolo(channel: json.read('ch'), solo: json.read('solo'));
+
+  /// The track, from 0.
+  final int channel;
+
+  /// Whether it plays alone, with the others that do.
+  final bool solo;
+
+  @override
+  String get kind => 'trackSolo';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': channel,
+    'solo': solo,
+  };
+
+  @override
+  List<Object?> get props => [channel, solo];
+}
+
 /// Sets whether an input records to a track.
 final class SetInputRecords extends Command {
   /// Creates a [SetInputRecords].
@@ -326,6 +443,392 @@ final class SetPlaysIn extends Command {
 
   @override
   List<Object?> get props => [source, output, on];
+}
+
+/// Sets how loud an output is.
+final class SetOutputLevel extends Command {
+  /// Creates a [SetOutputLevel].
+  const new({required this.output, required this.gain});
+
+  /// Reads a [SetOutputLevel].
+  factory fromJson(Map<String, Object?> json) => SetOutputLevel(
+    output: json.read('output'),
+    gain: json.readDouble('gain'),
+  );
+
+  /// The output, an `OutputInfo.id`.
+  final int output;
+
+  /// Its linear gain, 0 to 1.
+  final double gain;
+
+  @override
+  String get kind => 'outputLevel';
+
+  @override
+  Object get control => (kind, output);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'output': output,
+    'gain': gain,
+  };
+
+  @override
+  List<Object?> get props => [output, gain];
+}
+
+/// Sets the balance between the jacks of an output.
+final class SetOutputPan extends Command {
+  /// Creates a [SetOutputPan].
+  const new({required this.output, required this.pan});
+
+  /// Reads a [SetOutputPan].
+  factory fromJson(Map<String, Object?> json) =>
+      SetOutputPan(output: json.read('output'), pan: json.readDouble('pan'));
+
+  /// The output, an `OutputInfo.id`.
+  final int output;
+
+  /// -1 to 1.
+  final double pan;
+
+  @override
+  String get kind => 'outputPan';
+
+  @override
+  Object get control => (kind, output);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'output': output,
+    'pan': pan,
+  };
+
+  @override
+  List<Object?> get props => [output, pan];
+}
+
+/// Silences an output or lets it be heard.
+final class SetOutputMute extends Command {
+  /// Creates a [SetOutputMute].
+  const new({required this.output, required this.muted});
+
+  /// Reads a [SetOutputMute].
+  factory fromJson(Map<String, Object?> json) =>
+      SetOutputMute(output: json.read('output'), muted: json.read('muted'));
+
+  /// The output, an `OutputInfo.id`.
+  final int output;
+
+  /// Whether it is silent.
+  final bool muted;
+
+  @override
+  String get kind => 'outputMute';
+
+  @override
+  Object get control => (kind, output);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'output': output,
+    'muted': muted,
+  };
+
+  @override
+  List<Object?> get props => [output, muted];
+}
+
+/// Sets whether both jacks of an output play the same.
+final class SetOutputMono extends Command {
+  /// Creates a [SetOutputMono].
+  const new({required this.output, required this.mono});
+
+  /// Reads a [SetOutputMono].
+  factory fromJson(Map<String, Object?> json) =>
+      SetOutputMono(output: json.read('output'), mono: json.read('mono'));
+
+  /// The output, an `OutputInfo.id`.
+  final int output;
+
+  /// Whether they do.
+  final bool mono;
+
+  @override
+  String get kind => 'outputMono';
+
+  @override
+  Object get control => (kind, output);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'output': output,
+    'mono': mono,
+  };
+
+  @override
+  List<Object?> get props => [output, mono];
+}
+
+/// Sets how loud the backing track is.
+final class SetBackingLevel extends Command {
+  /// Creates a [SetBackingLevel].
+  const new(this.gain);
+
+  /// Reads a [SetBackingLevel].
+  factory fromJson(Map<String, Object?> json) =>
+      SetBackingLevel(json.readDouble('gain'));
+
+  /// Its linear gain, 0 to 2.
+  final double gain;
+
+  @override
+  String get kind => 'backingLevel';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'gain': gain};
+
+  @override
+  List<Object?> get props => [gain];
+}
+
+/// Sets the balance of the backing track.
+final class SetBackingPan extends Command {
+  /// Creates a [SetBackingPan].
+  const new(this.pan);
+
+  /// Reads a [SetBackingPan].
+  factory fromJson(Map<String, Object?> json) =>
+      SetBackingPan(json.readDouble('pan'));
+
+  /// -1 to 1.
+  final double pan;
+
+  @override
+  String get kind => 'backingPan';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'pan': pan};
+
+  @override
+  List<Object?> get props => [pan];
+}
+
+/// Sets where the click is between left and right.
+final class SetClickPan extends Command {
+  /// Creates a [SetClickPan].
+  const new(this.pan);
+
+  /// Reads a [SetClickPan].
+  factory fromJson(Map<String, Object?> json) =>
+      SetClickPan(json.readDouble('pan'));
+
+  /// -1 to 1.
+  final double pan;
+
+  @override
+  String get kind => 'clickPan';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'pan': pan};
+
+  @override
+  List<Object?> get props => [pan];
+}
+
+/// Sets what an input, a track or an output is called.
+final class RenameSpot extends Command {
+  /// Creates a [RenameSpot].
+  const new({required this.spot, required this.name});
+
+  /// Reads a [RenameSpot].
+  factory fromJson(Map<String, Object?> json) =>
+      RenameSpot(spot: json.read('spot'), name: json.read('name'));
+
+  /// Which one, a `BoardPlace.text`.
+  final String spot;
+
+  /// What it is called from now on. An input or an output without a name is
+  /// called by its jack.
+  final String name;
+
+  @override
+  String get kind => 'spotName';
+
+  @override
+  Object get control => (kind, spot);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'spot': spot,
+    'name': name,
+  };
+
+  @override
+  List<Object?> get props => [spot, name];
+}
+
+/// Sets whether the echoes of a board's pedals ring out after Stop.
+final class SetTrails extends Command {
+  /// Creates a [SetTrails].
+  const new({required this.spot, required this.on});
+
+  /// Reads a [SetTrails].
+  factory fromJson(Map<String, Object?> json) =>
+      SetTrails(spot: json.read('spot'), on: json.read('on'));
+
+  /// The board of an input or a track, a `BoardPlace.text`.
+  final String spot;
+
+  /// Whether they do.
+  final bool on;
+
+  @override
+  String get kind => 'trails';
+
+  @override
+  Object get control => (kind, spot);
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'spot': spot, 'on': on};
+
+  @override
+  List<Object?> get props => [spot, on];
+}
+
+/// Sets how long Fade takes.
+final class SetFadeTime extends Command {
+  /// Creates a [SetFadeTime].
+  const new({required this.time, this.channel});
+
+  /// Reads a [SetFadeTime].
+  factory fromJson(Map<String, Object?> json) => SetFadeTime(
+    channel: json.readOrNull('ch'),
+    time: json.readDoubleOrNull('time'),
+  );
+
+  /// The track, from 0, or null for every track without a time of its own.
+  final int? channel;
+
+  /// The time, in the `FadeUnit` in use. Null takes a track's own away.
+  final double? time;
+
+  @override
+  String get kind => 'fadeTime';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': ?channel,
+    'time': ?time,
+  };
+
+  @override
+  List<Object?> get props => [channel, time];
+}
+
+/// Sets what every Fade time counts in.
+final class SetFadeUnit extends Command {
+  /// Creates a [SetFadeUnit].
+  const new(this.unit);
+
+  /// Reads a [SetFadeUnit].
+  factory fromJson(Map<String, Object?> json) =>
+      SetFadeUnit(json.readEnum('unit', FadeUnit.values));
+
+  /// The unit.
+  final FadeUnit unit;
+
+  @override
+  String get kind => 'fadeUnit';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'unit': unit.name};
+
+  @override
+  List<Object?> get props => [unit];
+}
+
+/// Sets which way a track plays.
+final class SetTrackReversed extends Command {
+  /// Creates a [SetTrackReversed].
+  const new({required this.channel, required this.reversed});
+
+  /// Reads a [SetTrackReversed].
+  factory fromJson(Map<String, Object?> json) => SetTrackReversed(
+    channel: json.read('ch'),
+    reversed: json.read('reversed'),
+  );
+
+  /// The track, from 0.
+  final int channel;
+
+  /// Whether it plays backwards.
+  final bool reversed;
+
+  @override
+  String get kind => 'trackReversed';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': channel,
+    'reversed': reversed,
+  };
+
+  @override
+  List<Object?> get props => [channel, reversed];
+}
+
+/// Has one footswitch turn a pedal, or a whole board, on and off in FX mode.
+final class SetFootswitch extends Command {
+  /// Creates a [SetFootswitch].
+  const new({required this.chain, required this.to, this.slot});
+
+  /// Reads a [SetFootswitch].
+  factory fromJson(Map<String, Object?> json) => SetFootswitch(
+    chain: json.read('chain'),
+    slot: json.readOrNull('slot'),
+    to: json.readOrNull('to'),
+  );
+
+  /// The chain that the pedal is in, a `BoardPlace.text`, or the whole board.
+  final String chain;
+
+  /// The pedal, by its `PedalInfo.slot`, or null for the whole board.
+  final String? slot;
+
+  /// The footswitch, by its `FootswitchInfo.id`, or null for none.
+  final String? to;
+
+  @override
+  String get kind => 'footswitch';
+
+  @override
+  Object get control => (kind, chain, slot);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'chain': chain,
+    'slot': ?slot,
+    'to': ?to,
+  };
+
+  @override
+  List<Object?> get props => [chain, slot, to];
 }
 
 /// Sets the tempo, or clears it.

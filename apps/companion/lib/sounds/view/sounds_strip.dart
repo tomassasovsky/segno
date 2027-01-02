@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:companion/common/input_picture.dart';
+import 'package:companion/common/name_text.dart';
 import 'package:companion/common/small_pedals.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/sounds/board/spot_look.dart';
@@ -12,9 +13,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Every input and every track with what is on its board. A tap opens it.
+/// Everything with a board, and what is on it. A tap opens it.
 class const SoundsStrip({super.key}) extends StatelessWidget {
   static const double _lowBelow = 790;
+
+  /// The least width of a tile where all are in sight. With less they scroll.
+  static const double _leastTile = 54;
 
   static bool _isLow(BuildContext context) =>
       context.isWide && MediaQuery.heightOf(context) <= _lowBelow;
@@ -42,38 +46,46 @@ class const SoundsStrip({super.key}) extends StatelessWidget {
       height: heightOf(context),
       child: BlocBuilder<SoundsCubit, SoundsState>(
         buildWhen: (previous, current) =>
-            !listEquals([...previous.inputs.keys], [...current.inputs.keys]) ||
-            previous.tracks.length != current.tracks.length,
+            !listEquals(previous.spots, current.spots),
         builder: (context, state) {
-          final spots = [
-            for (final id in state.inputs.keys) BoardPlace.input(id),
-            for (final channel in state.tracks.keys) BoardPlace.track(channel),
-          ];
-          // The tracks stand a little apart from the inputs.
-          double before(int index) => index == 0
-              ? 0
-              : index == state.inputs.length
-              ? 18
-              : 6;
-          if (context.isWide) {
-            return Row(
-              children: [
-                for (final (index, spot) in spots.indexed) ...[
-                  SizedBox(width: before(index)),
-                  Expanded(child: _Tile(spot: spot)),
-                ],
-              ],
-            );
-          }
-          return _ScrollingTiles(spots: spots, before: before);
+          final spots = state.spots;
+          double before(int index) => switch (index) {
+            0 => 0,
+            // Inputs, tracks and what plays them stand a little apart.
+            _ when _groupOf(spots[index]) != _groupOf(spots[index - 1]) => 18,
+            _ => 6,
+          };
+          final gaps = [
+            for (var index = 0; index < spots.length; index++) before(index),
+          ].fold<double>(0, (sum, gap) => sum + gap);
+          return LayoutBuilder(
+            builder: (context, constraints) =>
+                context.isWide &&
+                    constraints.maxWidth - gaps >= _leastTile * spots.length
+                ? Row(
+                    children: [
+                      for (final (index, spot) in spots.indexed) ...[
+                        SizedBox(width: before(index)),
+                        Expanded(child: _Tile(spot: spot)),
+                      ],
+                    ],
+                  )
+                : _ScrollingTiles(spots: spots, before: before),
+          );
         },
       ),
     ),
   );
+
+  static int _groupOf(BoardPlace spot) => switch (spot.stage) {
+    BoardStage.input => 0,
+    BoardStage.track || BoardStage.loop => 1,
+    BoardStage.allTracks || BoardStage.output => 2,
+  };
 }
 
-/// The tiles on a phone, which has no room for all. The chosen one is in
-/// sight, also when another page chose it.
+/// The tiles where there is no room for all, as on a phone. The chosen one is
+/// in sight, also when another page chose it.
 class const _ScrollingTiles({
   required final List<BoardPlace> spots,
 
@@ -140,49 +152,84 @@ typedef _TileFacts = ({
   CompanionIcons? icon,
   bool isMuted,
   bool isEmpty,
+  bool isSilenced,
   bool isChosen,
   Color color,
   List<LookInfo> looks,
 });
 
 class const _Tile({required final BoardPlace spot}) extends StatelessWidget {
-  _TileFacts? _factsIn(SoundsState state, CompanionColors colors) {
+  _TileFacts? _factsIn(
+    SoundsState state,
+    CompanionColors colors,
+    AppLocalizations l10n,
+  ) {
+    final BoardPlace(:stage, :index) = spot;
     final isChosen = state.spot == spot;
     final color = state.colorOf(spot, colors);
-    if (spot.stage == BoardStage.input) {
-      final input = state.inputs[spot.index];
-      if (input == null) return null;
-      return (
-        name: input.name,
-        icon: input.source.icon,
-        isMuted: input.muted,
+    final sharedLooks = state.shared?.looks[spot.text] ?? const [];
+    return switch (stage) {
+      BoardStage.input => switch (state.inputs[index]) {
+        final input? => (
+          name: input.name,
+          icon: input.source.icon,
+          isMuted: input.muted,
+          isEmpty: false,
+          isSilenced: false,
+          isChosen: isChosen,
+          color: color,
+          looks: input.looks,
+        ),
+        null => null,
+      },
+      BoardStage.track || BoardStage.loop => switch (state.tracks[index]) {
+        final track? => (
+          name: track.name,
+          icon: null,
+          isMuted: track.muted,
+          isEmpty: track.state == TrackState.empty,
+          isSilenced: state.isSilenced(index),
+          isChosen: isChosen,
+          color: color,
+          looks: track.looks,
+        ),
+        null => null,
+      },
+      BoardStage.allTracks => (
+        name: l10n.soundsAllTracksTile,
+        icon: CompanionIcons.allTracks,
+        isMuted: false,
         isEmpty: false,
+        isSilenced: false,
         isChosen: isChosen,
         color: color,
-        looks: input.looks,
-      );
-    }
-    final track = state.tracks[spot.index];
-    if (track == null) return null;
-    return (
-      name: track.name,
-      icon: null,
-      isMuted: track.muted,
-      isEmpty: track.state == TrackState.empty,
-      isChosen: isChosen,
-      color: color,
-      looks: track.looks,
-    );
+        looks: sharedLooks,
+      ),
+      BoardStage.output => switch (state.outputs[index]) {
+        final output? => (
+          name: output.name,
+          icon: CompanionIcons.speaker,
+          isMuted: output.mix.muted,
+          isEmpty: false,
+          isSilenced: false,
+          isChosen: isChosen,
+          color: color,
+          looks: sharedLooks,
+        ),
+        null => null,
+      },
+    };
   }
 
   @override
   Widget build(BuildContext context) =>
       BlocSelector<SoundsCubit, SoundsState, Object?>(
-        selector: (state) => _factsIn(state, context.colors),
+        selector: (state) => _factsIn(state, context.colors, context.l10n),
         builder: (context, _) {
           final facts = _factsIn(
             context.read<SoundsCubit>().state,
             context.colors,
+            context.l10n,
           );
           return facts == null
               ? const SizedBox.shrink()
@@ -201,15 +248,22 @@ class const _TileBody({
     final colors = context.colors;
     final isLow = SoundsStrip._isLow(context);
     final radius = context.spacing.tileCorner;
-    final isDim = facts.isMuted || facts.isEmpty;
+    final isDim = facts.isMuted || facts.isEmpty || facts.isSilenced;
     final mark = facts.isChosen ? colors.onInk : facts.color;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: CompanionTap(
         onTap: () => context.read<SoundsCubit>().choose(spot),
-        label: facts.isMuted
-            ? '${facts.name}, ${context.l10n.trackMuted}'
-            : facts.name,
+        label: [
+          if (spot.stage == BoardStage.allTracks)
+            context.l10n.soundsAllTracks
+          else
+            facts.name,
+          if (facts.isMuted)
+            context.l10n.trackMuted
+          else if (facts.isSilenced)
+            context.l10n.soundsSilencedBySolo,
+        ].join(', '),
         selected: facts.isChosen,
         radius: radius,
         ground: facts.isChosen ? facts.color : colors.tile,
@@ -252,10 +306,9 @@ class const _TileBody({
                       most: 3,
                       height: scale(isLow ? 18 : 24),
                     ),
-                    Text(
+                    NameText(
                       facts.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      isOwn: spot.stage == BoardStage.allTracks,
                       style: context.type.small.copyWith(
                         fontWeight: FontWeight.w600,
                         color: facts.isChosen

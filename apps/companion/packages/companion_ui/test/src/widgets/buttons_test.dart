@@ -12,6 +12,9 @@ void main() {
       () => taps.add(what);
 
   group('The buttons', () {
+    // How wide the words are counts here.
+    setUpAll(loadInter);
+
     setUp(() => taps = []);
 
     for (final size in const [Size(1194, 834), Size(390, 844)]) {
@@ -123,6 +126,136 @@ void main() {
 
       final elsewhere = await groundOf(onCard: false);
       expect(await groundOf(onCard: true), isNot(elsewhere));
+    });
+
+    testWidgets('of a few choices get narrower alike where they do not fit, '
+        'and stay as high', (tester) async {
+      Future<(Size, Size)> sizesIn(double width) async {
+        await tester.pumpLook(
+          SizedBox(
+            width: width,
+            child: Align(
+              child: CompanionSegmented<int>(
+                segments: const {0: 'Mix', 1: 'Inputs and outputs'},
+                selected: 0,
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        );
+        final [short, long] = [
+          for (final tap in find.byType(CompanionTap).evaluate()) tap.size!,
+        ];
+        return (short, long);
+      }
+
+      final (short, long) = await sizesIn(700);
+      final (shorter, lessLong) = await sizesIn(
+        (short.width + long.width) * .8,
+      );
+
+      expect(lessLong.width, lessThan(long.width));
+      expect(
+        lessLong.width / long.width,
+        closeTo(shorter.width / short.width, .05),
+      );
+      expect(shorter.height, short.height);
+      expect(lessLong.height, long.height);
+    });
+
+    testWidgets('of a few choices take no tap when there is nothing to choose '
+        'now', (tester) async {
+      await tester.pumpLook(
+        const CompanionSegmented<int>(
+          segments: {0: 'Forward', 1: 'Reverse'},
+          selected: 0,
+          onSelected: null,
+        ),
+      );
+
+      for (final tap in tester.widgetList<CompanionTap>(
+        find.byType(CompanionTap),
+      )) {
+        expect(tap.onTap, isNull);
+      }
+    });
+
+    testWidgets('of many choices go on in another row, each row as wide as '
+        'the card', (tester) async {
+      final taps = <int>[];
+      Future<List<Rect>> rowsIn(double width) async {
+        await tester.pumpLook(
+          Center(
+            child: SizedBox(
+              width: width,
+              child: CompanionChoices<int>(
+                choices: const {0: 'Guitar', 1: 'Vocal mic', 2: 'Keys'},
+                chosen: const {0, 2},
+                areToggles: true,
+                onTap: taps.add,
+              ),
+            ),
+          ),
+        );
+        return [
+          for (final word in ['Guitar', 'Vocal mic', 'Keys'])
+            tester.getRect(find.widgetWithText(CompanionTap, word)),
+        ];
+      }
+
+      final [guitar, mic, keys] = await rowsIn(600);
+      expect(guitar.top, mic.top);
+      expect(mic.top, keys.top);
+      expect(keys.right - guitar.left, closeTo(600, 12));
+
+      final [first, second, third] = await rowsIn(200);
+      expect(first.top, second.top);
+      expect(third.top, greaterThan(second.top));
+      expect(third.width, closeTo(second.right - first.left, 1));
+
+      expect(
+        [
+          for (final tap in tester.widgetList<CompanionTap>(
+            find.byType(CompanionTap),
+          ))
+            tap.toggled,
+        ],
+        [true, false, true],
+      );
+      await tester.tap(find.text('Keys'));
+      expect(taps, [2]);
+    });
+
+    testWidgets('share the whole width equally, or by their words', (
+      tester,
+    ) async {
+      Future<List<double>> widths({required bool even}) async {
+        await tester.pumpLook(
+          Center(
+            child: SizedBox(
+              width: 400,
+              child: CompanionSegmented<int>(
+                segments: const {0: 'Never', 1: 'While recording'},
+                selected: 0,
+                expanded: true,
+                even: even,
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        );
+        return [
+          for (final word in ['Never', 'While recording'])
+            tester.getSize(find.widgetWithText(CompanionTap, word)).width,
+        ];
+      }
+
+      final [never, recording] = await widths(even: true);
+      expect(never, recording);
+
+      final [short, long] = await widths(even: false);
+      expect(long, greaterThan(short * 1.5));
+      expect(short + long, closeTo(never + recording, .1));
     });
 
     testWidgets('say whether they are on, chosen or out of use', (

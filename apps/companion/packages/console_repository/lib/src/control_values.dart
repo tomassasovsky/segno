@@ -10,8 +10,26 @@ Object? settingOf(Command command, StateValue value) =>
       (SetInputLevel(), InputInfo(:final gain)) => gain,
       (SetInputPan(), InputInfo(:final pan)) => pan,
       (SetInputMute(), InputInfo(:final muted)) => muted,
+      (SetInputHeard(), InputInfo(:final heard)) => heard,
+      (SetMonitorThrough(:final channel), ListenInfo(:final tracks)) =>
+        tracks.elementAtOrNull(channel)?.through,
+      (SetTrackSolo(:final channel), ListenInfo(:final tracks)) =>
+        tracks.elementAtOrNull(channel)?.solo,
       (SetInputRecords(:final input), TrackInfo(:final inputs)) =>
         inputs.contains(input),
+      (SetOutputLevel(), OutputMixInfo(:final gain)) => gain,
+      (SetOutputPan(), OutputMixInfo(:final pan)) => pan,
+      (SetOutputMute(), OutputMixInfo(:final muted)) => muted,
+      (SetOutputMono(), OutputMixInfo(:final mono)) => mono,
+      (SetBackingLevel(), BackingInfo(:final gain)) => gain,
+      (SetBackingPan(), BackingInfo(:final pan)) => pan,
+      (SetClickPan(), ClickPanInfo(:final pan)) => pan,
+      (SetFadeTime(channel: null), FadeInfo(:final time)) => time,
+      // A track without a time of its own says so, which is a setting too.
+      (SetFadeTime(:final channel?), FadeInfo(:final own)) => (own[channel],),
+      (SetFadeUnit(), FadeInfo(:final unit)) => unit,
+      (SetTrackReversed(:final channel), DirectionsInfo(:final tracks)) =>
+        tracks.elementAtOrNull(channel)?.reversed,
       (SetTempo(), TransportInfo(:final bpm)) => bpm,
       (SetSignature(), TransportInfo(:final numerator, :final denominator)) => (
         numerator,
@@ -50,6 +68,24 @@ StateValue withSetting(Command command, StateValue value) => switch ((
     gain: gain,
   ),
   (SetInputPan(:final pan), final InputInfo input) => _input(input, pan: pan),
+  (SetOutputLevel(:final gain), final OutputMixInfo output) => _output(
+    output,
+    gain: gain,
+  ),
+  (SetOutputPan(:final pan), final OutputMixInfo output) => _output(
+    output,
+    pan: pan,
+  ),
+  (SetBackingLevel(:final gain), BackingInfo(:final pan)) => BackingInfo(
+    gain: gain,
+    pan: pan,
+  ),
+  (SetBackingPan(:final pan), BackingInfo(:final gain)) => BackingInfo(
+    gain: gain,
+    pan: pan,
+  ),
+  (SetClickPan(:final pan), ClickPanInfo()) => ClickPanInfo(pan: pan),
+  (final SetFadeTime fade, final FadeInfo info) => _faded(info, fade),
   (SetTempo(:final bpm), final TransportInfo transport) => TransportInfo(
     playing: transport.playing,
     canPlay: transport.canPlay,
@@ -95,6 +131,29 @@ InputInfo _input(InputInfo input, {double? gain, double? pan}) => InputInfo(
   heard: input.heard,
   looks: input.looks,
 );
+
+OutputMixInfo _output(OutputMixInfo output, {double? gain, double? pan}) =>
+    OutputMixInfo(
+      gain: gain ?? output.gain,
+      pan: pan ?? output.pan,
+      muted: output.muted,
+      mono: output.mono,
+    );
+
+FadeInfo _faded(FadeInfo info, SetFadeTime fade) {
+  final SetFadeTime(:channel, :time) = fade;
+  // The unit changed under the finger, and the new one has other times.
+  if (time != null && !info.unit.has(time)) return info;
+  return FadeInfo(
+    unit: info.unit,
+    time: channel == null ? time ?? info.time : info.time,
+    own: {
+      for (final MapEntry(key: each, value: own) in info.own.entries)
+        if (each != channel) each: own,
+      ?channel: ?time,
+    },
+  );
+}
 
 PedalSettings _turned(PedalSettings pedal, SetKnob knob) => PedalSettings(
   on: pedal.on,

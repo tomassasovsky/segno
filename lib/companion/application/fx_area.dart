@@ -5,6 +5,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/companion/application/board_infos.dart';
 import 'package:segno/companion/application/bridge_area.dart';
+import 'package:segno/companion/application/command_answers.dart';
 import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/effect_boards.dart';
 import 'package:segno/companion/application/effect_sounds.dart';
@@ -59,6 +60,8 @@ class FxArea extends BridgeArea {
   @override
   void addTo(Map<String, StateValue> view, ViewAsk ask) {
     final (:boards, :l10n, :shelf) = ask;
+    view[StateKeys.sharedBoards] = _boards.sharedBoards();
+    view[StateKeys.trails] = _boards.trails();
     if (shelf || boards.isNotEmpty) _sounds.follow();
     for (final text in boards) {
       final spot = BoardPlace.tryParse(text);
@@ -74,6 +77,20 @@ class FxArea extends BridgeArea {
 
   /// The small pictures of the pedals of [place].
   List<LookInfo> looksOf(BoardPlace place) => _boards.looksOf(place);
+
+  /// Whether the rig has the [chain], and a pedal at [slot] in it when that is
+  /// given.
+  bool has(BoardPlace chain, {String? slot}) {
+    final found = _chainsOf(_boards.cablesOf(_spotOf(chain)) ?? const [])
+        .where((each) => each.text == chain.text)
+        .firstOrNull;
+    return found != null &&
+        (slot == null || found.entries.any((each) => each.slotId == slot));
+  }
+
+  /// The board that [chain] is on.
+  static BoardPlace _spotOf(BoardPlace chain) =>
+      chain.stage == BoardStage.loop ? BoardPlace.track(chain.index) : chain;
 
   /// Switches a pedal, and no other.
   Future<CommandAnswer> setPedalOn(
@@ -116,7 +133,7 @@ class FxArea extends BridgeArea {
           index,
           control.written(to),
         );
-        return _answerOf(result.status);
+        return answerOfFx(result.status);
       });
 
   /// Puts a pedal on a board.
@@ -271,6 +288,34 @@ class FxArea extends BridgeArea {
     );
   }
 
+  /// Lets the echoes of every pedal on a board ring out after Stop, or ends
+  /// them there.
+  Future<CommandAnswer> setTrails(
+    SetTrails command, {
+    required String deviceId,
+  }) async {
+    final spot = BoardPlace.tryParse(command.spot);
+    // The others are after the mix, where a Stop cuts nothing.
+    final canBeSet = switch (spot?.stage) {
+      BoardStage.input || BoardStage.track => true,
+      BoardStage.loop ||
+      BoardStage.allTracks ||
+      BoardStage.output ||
+      null => false,
+    };
+    if (!canBeSet) return const CommandAnswer.refused(CommandReason.notFound);
+    return await _onSpot(
+      spot,
+      (cables) => _edited(
+        () => _fxEdits.setPlacements([
+          for (final chain in _chainsOf(cables))
+            if (chain.entries.isNotEmpty) chain.address,
+        ], command.on ? FxPlacement.post : FxPlacement.pre),
+        deviceId: deviceId,
+      ),
+    );
+  }
+
   /// Runs [run] on the chain that a message calls [text] and the cables of its
   /// board, or says why not: the chain has to be on a board, and to have
   /// [slot] when that is given.
@@ -281,10 +326,7 @@ class FxArea extends BridgeArea {
     String? slot,
   }) {
     final place = BoardPlace.tryParse(text);
-    final spot = place?.stage == BoardStage.loop
-        ? BoardPlace.track(place!.index)
-        : place;
-    return _onSpot(spot, (cables) async {
+    return _onSpot(place == null ? null : _spotOf(place), (cables) async {
       final chain = _chainsOf(cables)
           .where((chain) => chain.text == text)
           .firstOrNull;
@@ -334,13 +376,12 @@ class FxArea extends BridgeArea {
       cables.expand((cable) => cable.chains);
 
   /// Where the first pedal of a chain goes: with the others on its board, or
-  /// null for an input and where they do not agree. The Sound page has the
-  /// same rule.
+  /// null where they do not agree or it is not a track's. The Sound page has
+  /// the same rule.
   static FxPlacement? _placementOn(List<BoardCable> cables) {
     final chains = _chainsOf(cables);
-    if (chains.last.destination.kind == FxDestinationKind.liveInput) {
-      return null;
-    }
+    final FxDestination(:kind, :isAllTracks) = chains.last.destination;
+    if (kind != FxDestinationKind.recordedTrack || isAllTracks) return null;
     return switch (BoardTrails.of(chains.expand((chain) => chain.entries))) {
       BoardTrails.on => FxPlacement.post,
       BoardTrails.off => FxPlacement.pre,
@@ -371,10 +412,10 @@ class FxArea extends BridgeArea {
       if (changes.isNotEmpty && session == _looper.sessionRevision) {
         await back();
       }
-      return _answerOf(status);
+      return answerOfFx(status);
     }
     if (changes.isEmpty) return const CommandAnswer.ok();
-    return _answerOf(
+    return answerOfFx(
       status,
       undo: _keep(deviceId, {
         for (final (:address, before: _, :after) in changes)
@@ -406,10 +447,10 @@ class FxArea extends BridgeArea {
 
     if (!_isDone(result.status)) {
       back();
-      return _answerOf(result.status);
+      return answerOfFx(result.status);
     }
     if (result.back.isEmpty) return const CommandAnswer.ok();
-    return _answerOf(
+    return answerOfFx(
       result.status,
       undo: _keep(deviceId, {
         for (final address in addresses) address: _boards.chainAt(address),
@@ -426,7 +467,7 @@ class FxArea extends BridgeArea {
     EditStep(
       revision: _looper.sessionRevision,
       stands: () => chainsStand(left, _boards.chainAt),
-      back: () async => _answerOf(await back()),
+      back: () async => answerOfFx(await back()),
     ),
   );
 
@@ -437,23 +478,6 @@ class FxArea extends BridgeArea {
     FxEditStatus.refused ||
     FxEditStatus.overBudget ||
     FxEditStatus.stale => false,
-  };
-
-  static CommandAnswer _answerOf(
-    FxEditStatus status, {
-    String? undo,
-  }) => switch (status) {
-    FxEditStatus.applied ||
-    FxEditStatus.unchanged => CommandAnswer.ok(undo: undo),
-    FxEditStatus.unsaved => CommandAnswer.ok(
-      reason: CommandReason.notSaved,
-      undo: undo,
-    ),
-    FxEditStatus.overBudget => const CommandAnswer.refused(
-      CommandReason.noRoom,
-    ),
-    FxEditStatus.stale => const CommandAnswer.refused(CommandReason.notFound),
-    FxEditStatus.refused => const CommandAnswer.refused(CommandReason.notReady),
   };
 
   @override

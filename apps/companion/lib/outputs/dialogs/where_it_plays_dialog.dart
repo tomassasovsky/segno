@@ -1,3 +1,5 @@
+import 'package:companion/common/cubit_dialog.dart';
+import 'package:companion/common/titled_row.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/cubit/outputs_cubit.dart';
 import 'package:companion/outputs/view/source_look.dart';
@@ -9,6 +11,14 @@ import 'package:material_ui/material_ui.dart';
 /// The outputs, for one [source] to play in or not.
 class const WhereItPlaysDialog({required final PlaySource source, super.key})
     extends StatelessWidget {
+  /// Opens it over the page, for as long as [source] and the outputs are there.
+  static Future<void> show(BuildContext context, PlaySource source) =>
+      showCubitDialog<OutputsCubit, OutputsState>(
+        context,
+        WhereItPlaysDialog(source: source),
+        staysWhile: (state) => state.hasOutputs && state.find(source) != null,
+      );
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -35,26 +45,101 @@ class const WhereItPlaysDialog({required final PlaySource source, super.key})
                 ),
             ],
           ),
-          // Its room stays, so the dialog never changes its size.
-          Visibility(
-            visible: plays.isEmpty,
-            maintainState: true,
-            maintainAnimation: true,
-            maintainSize: true,
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                l10n.outputsNobody(name),
-                style: context.type.label.copyWith(
-                  color: context.colors.attention,
-                ),
-              ),
+          if ((source, found?.heard) case (
+            PlaySource(kind: .input, :final index!),
+            final heard?,
+          ))
+            _Choice(
+              title: l10n.outputsHear,
+              segments: {
+                InputHeard.off: l10n.outputsHearNever,
+                InputHeard.auto: l10n.outputsHearRecording,
+                InputHeard.on: l10n.outputsHearAlways,
+              },
+              selected: heard,
+              onSelected: (heard) =>
+                  context.read<OutputsCubit>().hear(index, heard),
             ),
+          if ((source, found?.through) case (
+            PlaySource(kind: .track, :final index!),
+            final through?,
+          )) ...[
+            _Choice(
+              title: l10n.outputsThrough,
+              segments: {
+                MonitorThrough.off: l10n.outputsThroughOff,
+                MonitorThrough.armed: l10n.outputsThroughArmed,
+                MonitorThrough.recording: l10n.outputsThroughRecording,
+              },
+              selected: through,
+              onSelected: (mode) =>
+                  context.read<OutputsCubit>().monitorThrough(index, mode),
+            ),
+            _OneOf(
+              shown: through,
+              texts: {
+                MonitorThrough.off: l10n.outputsThroughOffHelp,
+                MonitorThrough.armed: l10n.outputsThroughArmedHelp,
+                MonitorThrough.recording: l10n.outputsThroughRecordingHelp,
+              },
+              color: context.colors.sub,
+            ),
+          ],
+          _OneOf(
+            shown: plays.isEmpty,
+            texts: {true: l10n.outputsNobody(name)},
+            color: context.colors.attention,
           ),
         ],
       ),
     );
   }
+}
+
+/// A [title] and the choices of it, beside it where there is room.
+class const _Choice<T extends Object>({
+  required final String title,
+  required final Map<T, String> segments,
+  required final T selected,
+  required final ValueChanged<T> onSelected,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => TitledRow(
+    title: title,
+    child: CompanionSegmented<T>(
+      segments: segments,
+      selected: selected,
+      onSelected: onSelected,
+      expanded: true,
+      even: false,
+      onCard: true,
+    ),
+  );
+}
+
+/// The one of [texts] that is [shown], or none, in the room of the largest: the
+/// dialog never changes its size.
+class const _OneOf<T extends Object>({
+  required final T shown,
+  required final Map<T, String> texts,
+  required final Color color,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Stack(
+      children: [
+        for (final MapEntry(key: value, value: text) in texts.entries)
+          Visibility(
+            visible: value == shown,
+            maintainState: true,
+            maintainAnimation: true,
+            maintainSize: true,
+            child: Text(text, style: context.type.label.copyWith(color: color)),
+          ),
+      ],
+    ),
+  );
 }
 
 /// [children] in rows of [columns], each row as high as its highest.

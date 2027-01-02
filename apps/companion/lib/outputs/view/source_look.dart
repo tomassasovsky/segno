@@ -20,6 +20,17 @@ extension SourceLook on OutputSource {
   };
 }
 
+/// The outputs that something plays in, in words.
+extension OutputsText on OutputsState {
+  String outputsText(AppLocalizations l10n, OutputSource source) {
+    final names = [
+      for (final output in outputs)
+        if (source.plays.contains(output.id)) output.name,
+    ];
+    return names.isEmpty ? l10n.outputsNowhere : names.join(' + ');
+  }
+}
+
 /// The number of a track, and the picture of anything else.
 class const SourceMark({
   required final OutputSource source,

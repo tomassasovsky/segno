@@ -167,6 +167,11 @@ typedef struct le_cb_window {
   _Atomic uint64_t a_bucket[LE_CB_BUCKETS];
   _Atomic uint64_t a_xruns[LE_XRUN_KINDS];
   _Atomic uint64_t a_over_share; /* services past the effects budget's share */
+  /* Pieces of loops from another sample rate that the callback began to read:
+   * converted ahead, and not there in time, so that it converted them itself
+   * (engine_own_ahead.h). The session window's only. */
+  _Atomic uint64_t a_ahead_found;
+  _Atomic uint64_t a_ahead_missed;
 } le_cb_window;
 
 /* The whole telemetry state, embedded in le_engine. */
@@ -227,6 +232,8 @@ static inline void le_cb_window_reset(le_cb_window* w) {
     atomic_store_explicit(&w->a_xruns[i], 0u, memory_order_relaxed);
   }
   atomic_store_explicit(&w->a_over_share, 0u, memory_order_relaxed);
+  atomic_store_explicit(&w->a_ahead_found, 0u, memory_order_relaxed);
+  atomic_store_explicit(&w->a_ahead_missed, 0u, memory_order_relaxed);
 }
 
 /* Seeds the negotiated rate + nominal period and clears BOTH windows — a fresh

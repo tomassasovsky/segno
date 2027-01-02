@@ -174,6 +174,12 @@ class StageConsole implements CompanionConsole {
         put(_input, {'pan': pan});
       case SetInputMute(:final muted):
         put(_input, {'muted': muted});
+      case SetInputHeard(:final heard):
+        return _undoably(_input, {'heard': heard.name});
+      case SetMonitorThrough(:final channel, :final mode):
+        _listen(channel, {'through': mode.name});
+      case SetTrackSolo(:final channel, :final solo):
+        _listen(channel, {'solo': solo});
       case SetInputRecords(:final input, :final channel, :final on):
         final TrackInfo(:inputs) =
             state[StateKeys.track(channel)]! as TrackInfo;
@@ -190,6 +196,52 @@ class StageConsole implements CompanionConsole {
               if (on) output,
             ],
           },
+        });
+      case SetOutputLevel(:final output, :final gain):
+        put(StateKeys.output(output), {'gain': gain});
+      case SetOutputPan(:final output, :final pan):
+        put(StateKeys.output(output), {'pan': pan});
+      case SetOutputMute(:final output, :final muted):
+        put(StateKeys.output(output), {'muted': muted});
+      case SetOutputMono(:final output, :final mono):
+        put(StateKeys.output(output), {'mono': mono});
+      case SetBackingLevel(:final gain):
+        put(StateKeys.backing, {'gain': gain});
+      case SetBackingPan(:final pan):
+        put(StateKeys.backing, {'pan': pan});
+      case SetClickPan(:final pan):
+        put(StateKeys.clickPan, {'pan': pan});
+      case RenameSpot(:final name):
+        return _undoably(_input, {'name': name});
+      case SetTrails(:final spot, :final on):
+        return _undoably(StateKeys.trails, {
+          'spots': {spot: (on ? Trails.on : Trails.off).name},
+        });
+      case SetFadeTime(:final time):
+        put(StateKeys.fade, {'time': time});
+      case SetFadeUnit(:final unit):
+        put(StateKeys.fade, {'unit': unit.name});
+      case SetTrackReversed(:final channel, :final reversed):
+        final DirectionsInfo(:tracks) =
+            state[StateKeys.directions]! as DirectionsInfo;
+        put(StateKeys.directions, {
+          'tracks': [
+            for (final (each, track) in tracks.indexed)
+              {...track.toJson(), if (each == channel) 'reversed': reversed},
+          ],
+        });
+      case SetFootswitch(:final chain, :final slot, :final to):
+        final FootswitchesInfo(:switches) =
+            state[StateKeys.footswitches]! as FootswitchesInfo;
+        final turn = FootswitchTurn(chain: chain, slot: slot).toJson();
+        return _undoably(StateKeys.footswitches, {
+          'switches': [
+            for (final each in switches)
+              {
+                ...each.toJson(),
+                'turns': [if (each.id == to) turn],
+              },
+          ],
         });
       case SetTempo(:final bpm):
         put(StateKeys.transport, {'bpm': bpm});
@@ -260,6 +312,16 @@ class StageConsole implements CompanionConsole {
         if (setting != null) 0: KnobValue(setting, '$setting s'),
       },
     ).toJson();
+  }
+
+  void _listen(int channel, Map<String, Object?> fields) {
+    final ListenInfo(:tracks) = state[StateKeys.listen]! as ListenInfo;
+    put(StateKeys.listen, {
+      'tracks': [
+        for (final (each, track) in tracks.indexed)
+          {...track.toJson(), if (each == channel) ...fields},
+      ],
+    });
   }
 
   CommandAnswer _undoably(String key, Map<String, Object?> fields) {

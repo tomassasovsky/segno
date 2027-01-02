@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:companion/common/cubit_dialog.dart';
 import 'package:companion/common/dialog_scroll.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/cubit/outputs_cubit.dart';
@@ -12,6 +13,14 @@ import 'package:material_ui/material_ui.dart';
 /// Everything that plays against every output. A tap on a square changes
 /// whether that plays there.
 class const OutputsTableDialog({super.key}) extends StatelessWidget {
+  /// Opens it over the page, for as long as the console has outputs.
+  static Future<void> show(BuildContext context) =>
+      showCubitDialog<OutputsCubit, OutputsState>(
+        context,
+        const OutputsTableDialog(),
+        staysWhile: (state) => state.hasOutputs,
+      );
+
   @override
   Widget build(BuildContext context) => CompanionDialog(
     title: context.l10n.outputsTitle,

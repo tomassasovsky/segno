@@ -1,6 +1,6 @@
 import 'package:companion_protocol/companion_protocol.dart' as wire;
 import 'package:companion_protocol/companion_protocol.dart'
-    show BoardPlace, KnobValue, KnobsInfo, PedalSettings;
+    show BoardPlace, BoardStage, KnobValue, KnobsInfo, PedalSettings;
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/companion/application/effect_sounds.dart';
@@ -28,17 +28,33 @@ class BoardChain {
   FxAddress get address => destination.address!;
 
   /// How messages name it.
-  String get text => switch (destination) {
-    FxDestination(kind: FxDestinationKind.liveInput, :final index) =>
-      BoardPlace.input(index).text,
-    FxDestination(:final index, part: FxRecordedPart(:final lane)) =>
-      BoardPlace.loop(index, lane).text,
-    FxDestination(:final index) => BoardPlace.track(index).text,
-  };
+  String get text => placeOfChain(address).text;
 }
 
+/// Where the chain at [address] is, for the companion app.
+BoardPlace placeOfChain(FxAddress address) => switch (address.stage) {
+  FxStage.input => BoardPlace.input(address.index),
+  FxStage.loop => BoardPlace.loop(address.index, address.lane!),
+  FxStage.track => BoardPlace.track(address.index),
+  FxStage.allTracks => const BoardPlace.allTracks(),
+  FxStage.output => BoardPlace.output(address.index),
+};
+
+/// The address of the chain at [place] on the rig.
+FxAddress chainAddressOf(BoardPlace place) => FxAddress(
+  stage: switch (place.stage) {
+    BoardStage.input => FxStage.input,
+    BoardStage.loop => FxStage.loop,
+    BoardStage.track => FxStage.track,
+    BoardStage.allTracks => FxStage.allTracks,
+    BoardStage.output => FxStage.output,
+  },
+  index: place.index,
+  lane: place.lane,
+);
+
 /// A cable of a board: the chains it runs through, and the one input it comes
-/// from, or null when several share it.
+/// from, or null when several share it or none is its own.
 typedef BoardCable = ({int? input, List<BoardChain> chains});
 
 /// The pedals of [cables], with [sound] as their name. [lookOf] says which

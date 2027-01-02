@@ -1,6 +1,7 @@
 /// Persists Segno settings (per-device latency calibration, audio config, UI).
 library;
 
+export 'package:audio_values/audio_values.dart' show FadeUnit;
 export 'package:local_storage_client/local_storage_client.dart'
     show KeyValueStore, KeyValueStoreException;
 

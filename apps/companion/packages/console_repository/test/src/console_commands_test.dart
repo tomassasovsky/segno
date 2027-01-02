@@ -264,6 +264,26 @@ void main() {
       });
     });
 
+    test('of a fade shows no time that a new unit does not have', () {
+      inFakeTime((rig) {
+        FadeInfo? shown() => rig.app.value<FadeInfo>(StateKeys.fade);
+        rig.console.state[StateKeys.fade] = fadeOf(
+          unit: FadeUnit.seconds,
+          time: 4000,
+        );
+        rig.link();
+        final hold = rig.app.hold(
+          back: const SetFadeTime(channel: 1, time: null),
+        )..turn(const SetFadeTime(channel: 1, time: 3000));
+        expect(shown()?.of(1), 3000);
+
+        rig.console.patch({StateKeys.fade: fadeOf()});
+
+        expect(shown(), fadeOf());
+        unawaited(hold.release());
+      });
+    });
+
     test(
       'gives the control back when the console refuses, and says it once',
       () {
@@ -415,6 +435,58 @@ void main() {
         expect(hold.ended, isFalse);
         expect(rig.console.commands.single.command, _level(0.3));
         unawaited(hold.release());
+      });
+    });
+  });
+
+  group('switchTrackMute', () {
+    for (final (name, before, muted, steps) in [
+      ('mutes a track, as one step to undo', trackOf(), true, 1),
+      ('brings a muted track in, as one step', trackOf(muted: true), false, 1),
+      (
+        'mutes a track that Stop silenced, with no step to undo',
+        trackOf(muted: true, parked: true),
+        true,
+        0,
+      ),
+    ]) {
+      test(name, () {
+        inFakeTime((rig) {
+          rig
+            ..link()
+            ..console.patch({_track: before});
+          unawaited(rig.app.switchTrackMute(0));
+          expect(
+            rig.console.commands.single.command,
+            SetTrackMute(channel: 0, muted: muted),
+          );
+          rig.console.answer(_ok);
+          expect(depth(rig), steps);
+        });
+      });
+    }
+
+    for (final state in [
+      TrackState.empty,
+      TrackState.recording,
+      TrackState.overdubbing,
+    ]) {
+      test('sends nothing for a track that is ${state.name}', () {
+        inFakeTime((rig) {
+          rig
+            ..link()
+            ..console.patch({_track: trackOf(state: state)});
+          unawaited(rig.app.switchTrackMute(0));
+          expect(rig.console.commands, isEmpty);
+        });
+      });
+    }
+
+    test('sends nothing for a track that is gone', () {
+      inFakeTime((rig) {
+        rig.link();
+        unawaited(rig.app.switchTrackMute(9));
+        expect(rig.console.commands, isEmpty);
       });
     });
   });
@@ -603,7 +675,26 @@ void main() {
       });
     });
 
+    for (final command in const [OpenSession('b'), UnknownCommand('later')]) {
+      test(
+        'of ${command.kind}, which no value shows, sends what was given',
+        () {
+          inFakeTime((rig) {
+            rig.link();
+            unawaited(rig.app.edit(command, back: const OpenSession('a')));
+            rig.console.answer(_ok);
+
+            unawaited(rig.app.undo());
+            rig.async.flushMicrotasks();
+
+            expect(rig.console.commands.last.command, const OpenSession('a'));
+          });
+        },
+      );
+    }
+
     const input = 'input/1';
+    const output = 'output/1';
     for (final (command, back, key, before, after)
         in <(Command, Command, String, StateValue, StateValue)>[
           (_level(0.5), _level(1), _track, trackOf(), trackOf(gain: 0.5)),
@@ -648,6 +739,104 @@ void main() {
             input,
             inputOf(),
             inputOf(muted: true),
+          ),
+          (
+            const SetInputHeard(input: 1, heard: InputHeard.auto),
+            const SetInputHeard(input: 1, heard: InputHeard.on),
+            input,
+            inputOf(),
+            inputOf(heard: InputHeard.auto),
+          ),
+          (
+            const SetMonitorThrough(channel: 1, mode: MonitorThrough.armed),
+            const SetMonitorThrough(channel: 1, mode: MonitorThrough.off),
+            StateKeys.listen,
+            listenOf(),
+            listenOf(through: MonitorThrough.armed),
+          ),
+          (
+            const SetTrackSolo(channel: 1, solo: true),
+            const SetTrackSolo(channel: 1, solo: false),
+            StateKeys.listen,
+            listenOf(),
+            listenOf(solo: true),
+          ),
+          (
+            const SetOutputLevel(output: 1, gain: 0.5),
+            const SetOutputLevel(output: 1, gain: 1),
+            output,
+            outputOf(),
+            outputOf(gain: 0.5),
+          ),
+          (
+            const SetOutputPan(output: 1, pan: -1),
+            const SetOutputPan(output: 1, pan: 0),
+            output,
+            outputOf(),
+            outputOf(pan: -1),
+          ),
+          (
+            const SetOutputMute(output: 1, muted: true),
+            const SetOutputMute(output: 1, muted: false),
+            output,
+            outputOf(),
+            outputOf(muted: true),
+          ),
+          (
+            const SetOutputMono(output: 1, mono: true),
+            const SetOutputMono(output: 1, mono: false),
+            output,
+            outputOf(),
+            outputOf(mono: true),
+          ),
+          (
+            const SetBackingLevel(2),
+            const SetBackingLevel(1),
+            StateKeys.backing,
+            const BackingInfo(gain: 1, pan: 0),
+            const BackingInfo(gain: 2, pan: 0),
+          ),
+          (
+            const SetBackingPan(1),
+            const SetBackingPan(0),
+            StateKeys.backing,
+            const BackingInfo(gain: 1, pan: 0),
+            const BackingInfo(gain: 1, pan: 1),
+          ),
+          (
+            const SetClickPan(1),
+            const SetClickPan(0),
+            StateKeys.clickPan,
+            const ClickPanInfo(pan: 0),
+            const ClickPanInfo(pan: 1),
+          ),
+          (
+            const SetFadeTime(time: 2),
+            const SetFadeTime(time: 1),
+            StateKeys.fade,
+            fadeOf(),
+            fadeOf(time: 2),
+          ),
+          (
+            const SetFadeTime(channel: 1, time: 2),
+            const SetFadeTime(channel: 1, time: null),
+            StateKeys.fade,
+            fadeOf(own: {0: 4}),
+            fadeOf(own: {0: 4, 1: 2}),
+          ),
+          (
+            const SetFadeUnit(FadeUnit.seconds),
+            const SetFadeUnit(FadeUnit.loops),
+            StateKeys.fade,
+            fadeOf(),
+            fadeOf(unit: FadeUnit.seconds),
+          ),
+          (
+            const SetTrackReversed(channel: 1, reversed: true),
+            const SetTrackReversed(channel: 1, reversed: false),
+            StateKeys.directions,
+            directionsOf(),
+            directionsOf(reversed: true),
           ),
           (
             const SetTempo(90),
@@ -717,6 +906,12 @@ void main() {
               SetTrackPan() ||
               SetInputLevel() ||
               SetInputPan() ||
+              SetOutputLevel() ||
+              SetOutputPan() ||
+              SetBackingLevel() ||
+              SetBackingPan() ||
+              SetClickPan() ||
+              SetFadeTime() ||
               SetTempo() ||
               SetClickLevel()) {
         test('of ${command.kind}: a finger on it has its value at once', () {

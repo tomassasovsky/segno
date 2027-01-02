@@ -327,6 +327,8 @@ void main() {
     when(() => looper.sessionRevision).thenReturn(0);
     when(() => looper.stopMutedLanes).thenReturn(const {});
     when(() => looper.mixGeneration).thenReturn(0);
+    when(() => looper.loopsFit(any(), freed: any(named: 'freed')))
+        .thenReturn(true);
     addTearDown(looperStates.close);
     settings = SettingsRepository(store: FakeKeyValueStore());
     fade = FadeSettings(
@@ -4294,6 +4296,151 @@ void main() {
       final current = await coordinator.forConversion();
       expect(current.backing, saved);
       expect(current.clickPan, -0.5);
+    });
+
+    group('and the memory for the loops (SEG-288)', () {
+      late BackingAsset file;
+      late SessionCubit cubit;
+      late SessionBacking own;
+      late List<SessionTrack> tracks;
+
+      setUp(() async {
+        own = const SessionBacking();
+        tracks = const [];
+        file = await backing.asset('a.wav');
+        await backing.player.useAsBacking(file);
+        expect(backing.repository.heldBytes, isPositive);
+        when(() => repository.bundlePathOf(any()))
+            .thenAnswer((_) async => '/b/X');
+        when(
+          () =>
+              repository.open(any(), liveSettings: any(named: 'liveSettings')),
+        ).thenAnswer(
+          _opened(
+            (_) async => (
+              session: Session(
+                sampleRate: 48000,
+                channels: 1,
+                baseLengthFrames: tracks.isEmpty ? 0 : 128,
+                tracks: tracks,
+                backing: own,
+              ),
+              heardStems: const <(int, int), List<RecordedAudio>>{},
+              laneStems: <(int, int), List<RecordedAudio>>{
+                for (final track in tracks)
+                  (track.channel, 0): [RecordedSamples(Float32List(128))],
+              },
+            ),
+          ),
+        );
+        when(() => looper.applySession(any())).thenAnswer((_) async {});
+        when(repository.listSessions).thenAnswer((_) async => const []);
+        cubit = SessionCubit(
+          controls: SessionControls(),
+          log: silentLog,
+          captureSettings: withBacking(),
+          fxPersistence: fxPersistence,
+          settings: settings,
+          repository: repository,
+          looper: looper,
+          performance: performance,
+          mixSettings: mixSettings,
+          mixPersistence: mixPersistence,
+          guards: GuardRegistry(),
+        );
+        addTearDown(cubit.close);
+      });
+
+      void fits(bool Function(int freed) answer) => when(
+        () => looper.loopsFit(any(), freed: any(named: 'freed')),
+      ).thenAnswer((call) => answer(call.namedArguments[#freed] as int? ?? 0));
+
+      test('Open gives them that of the loaded backing', () async {
+        fits((freed) => freed >= backing.repository.heldBytes);
+
+        await cubit.open('X');
+
+        expect(cubit.state.error, isNull);
+        expect(cubit.state.status, SessionStatus.success);
+        expect(backing.repository.heldBytes, 0);
+        verify(() => looper.applySession(any())).called(1);
+      });
+
+      test('and its own backing is loaded once they are in', () async {
+        final b = await backing.asset('b.wav');
+        final item = SessionBackingItem(digest: b.digest, name: 'b.wav');
+        own = SessionBacking(prepared: [item], loaded: item);
+        fits((freed) => freed >= backing.repository.heldBytes);
+
+        await cubit.open('X');
+
+        expect(cubit.state.status, SessionStatus.success);
+        expect(backing.repository.state.loaded, b.digest);
+        expect(backing.player.state.loaded?.digest, b.digest);
+      });
+
+      test('the backing is loaded again when the loops do not fit after '
+          'all', () async {
+        fits((freed) => freed > 0);
+
+        await cubit.open('X');
+
+        expect(cubit.state.error, SessionError.notEnoughMemory);
+        expect(backing.repository.state.loaded, file.digest);
+        expect(backing.player.state.loaded?.digest, file.digest);
+        verifyNever(() => looper.applySession(any()));
+      });
+
+      test('the backing stays when the loops would not fit without it '
+          'either', () async {
+        fits((_) => false);
+
+        await cubit.open('X');
+
+        expect(cubit.state.error, SessionError.notEnoughMemory);
+        expect(backing.repository.state.loaded, file.digest);
+      });
+
+      test('nothing is rendered of finished takes from before they are '
+          'looked at until the session is open', () async {
+        tracks = const [
+          SessionTrack(
+            fadeAmount: 1,
+            reversed: false,
+            channel: 0,
+            multiple: 1,
+            lengthFrames: 128,
+            lanes: [
+              SessionLane(
+                lane: 0,
+                volume: 1,
+                muted: false,
+                outputMask: 1,
+                inputChannel: 0,
+                layers: [SessionLayer(file: 'track0_lane0_L0.wav')],
+                history: TrackHistory.none,
+              ),
+            ],
+          ),
+        ];
+        when(() => looper.state).thenReturn(
+          const LooperState(
+            transport: TransportState(deviceRunning: true),
+            status: EngineStatus(devicePresent: true),
+          ),
+        );
+        fits((_) => true);
+
+        await cubit.open('X');
+
+        expect(cubit.state.status, SessionStatus.success);
+        verifyInOrder([
+          () => performance.holdRender(),
+          () => looper.loopsFit(any(), freed: any(named: 'freed')),
+          () => looper.applySession(any()),
+          () => performance.resumeRender(),
+        ]);
+      });
     });
   });
 

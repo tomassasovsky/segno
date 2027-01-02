@@ -32,6 +32,9 @@ final Matcher _isDone = isA<CommandAnswer>()
 
 Matcher _refused(CommandReason reason) => equals(CommandAnswer.refused(reason));
 
+/// The pedals of a chain, and whether the chain is on.
+typedef _ChainOf = (List<TrackEffect>, bool) Function(LooperRepository looper);
+
 extension on CompanionRig {
   BoardInfo board(String spot, {String language = 'en'}) =>
       shown(StateKeys.board(spot), boards: {spot}, language: language);
@@ -769,6 +772,259 @@ void main() {
         [(0, 'loop:0:0'), (1, 'loop:0:1'), (null, 'track:0')],
       );
       expect(runs[1].pedals.single.look, 'Echo');
+    });
+
+    for (final (spot, chainOf) in <(String, _ChainOf)>[
+      (
+        'allTracks',
+        (looper) => (looper.allTracksEffects, looper.allTracksChainEnabled),
+      ),
+      (
+        'output:1',
+        (looper) => (looper.outputEffects(1), looper.outputChainEnabled(1)),
+      ),
+    ]) {
+      group('on the board of $spot', () {
+        Future<CompanionRig> boot({CompanionRig? after}) => CompanionRig.boot(
+          catalogue: TestFxCatalogue(loaded: readyMade),
+          outputs: 4,
+          store: after?.store,
+          folder: after?.folder,
+        );
+
+        List<LookInfo>? looks(CompanionRig rig) =>
+            rig.shown<SharedBoardsInfo>(StateKeys.sharedBoards).looks[spot];
+
+        test('has one cable, of no input', () async {
+          final rig = await boot();
+          expect(rig.board(spot).runs, [
+            BoardRun(chains: [spot], pedals: const []),
+          ]);
+          expect(looks(rig), isEmpty);
+        });
+
+        test('makes each edit, and takes each back', () async {
+          final rig = await boot();
+          final first = await rig.add('Overdrive', chain: spot);
+          final second = await rig.add('Reverb', chain: spot);
+          const before = [('Overdrive', true), ('Reverb', true)];
+          expect(rig.lit(spot), before);
+          expect([
+            for (final entry in chainOf(rig.looper).$1) entry.placement,
+          ], everyElement(FxPlacement.post));
+
+          final sound = readyMade.presets.first.id;
+          for (final (command, after) in [
+            (
+              AddPedal(chain: spot, index: 1, look: 'Wah'),
+              const [('Overdrive', true), ('Wah', true), ('Reverb', true)],
+            ),
+            (
+              RemovePedal(chain: spot, slot: first.slot),
+              const [('Reverb', true)],
+            ),
+            (
+              MovePedal(chain: spot, slot: first.slot, to: spot, index: 1),
+              const [('Reverb', true), ('Overdrive', true)],
+            ),
+            (
+              SetPedalOn(chain: spot, slot: second.slot, on: false),
+              const [('Overdrive', true), ('Reverb', false)],
+            ),
+            (
+              SetEffectsOn(spot: spot, on: false),
+              const [('Overdrive', false), ('Reverb', false)],
+            ),
+            (LoadSound(spot: spot, sound: null), const <(String, bool)>[]),
+            (LoadSound(spot: spot, sound: sound), null),
+          ]) {
+            final answer = await rig.run(command);
+            expect(answer, _isDone, reason: '$command');
+            if (after == null) {
+              expect(rig.board(spot).sound.id, sound);
+            } else {
+              expect(rig.lit(spot), after, reason: '$command');
+            }
+            expect(looks(rig), [
+              for (final (look, on) in rig.lit(spot))
+                LookInfo(look: look, on: on),
+            ]);
+            await rig.undo(answer);
+            expect(rig.lit(spot), before, reason: 'undo of $command');
+          }
+        });
+
+        test('turns a knob', () async {
+          final rig = await boot();
+          final PedalInfo(:slot) = await rig.add('Reverb', chain: spot);
+
+          expect(
+            await rig.run(
+              SetKnob(chain: spot, slot: slot, index: 0, setting: .25),
+            ),
+            _ok,
+          );
+
+          final setting = rig.knobs(spot)[slot]!.values[0]!.setting;
+          expect(setting, closeTo(.25, .0001));
+        });
+
+        test('keeps its pedals over a restart', () async {
+          var rig = await boot();
+          final PedalInfo(:slot) = await rig.add('Reverb', chain: spot);
+          await rig.add('Overdrive', chain: spot);
+          await rig.run(SetPedalOn(chain: spot, slot: slot, on: false));
+          await rig.run(SetEffectsOn(spot: spot, on: false));
+          await rig.close();
+
+          rig = await boot(after: rig);
+
+          const dark = [('Reverb', false), ('Overdrive', false)];
+          expect(rig.lit(spot), dark);
+          await rig.run(SetEffectsOn(spot: spot, on: true));
+          expect(rig.lit(spot), const [('Reverb', false), ('Overdrive', true)]);
+        });
+
+        test('tells the link what the console changes', () async {
+          final rig = await boot();
+          await rig.add('Reverb', chain: spot);
+          final address = spot == 'allTracks'
+              ? const FxAddress(stage: FxStage.allTracks)
+              : const FxAddress(stage: FxStage.output, index: 1);
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+
+          final change = rig.bridge.changes.first;
+          rig.runtime.fxEdits.setChainEnabled(address, enabled: false);
+          await change.timeout(const Duration(seconds: 5));
+
+          expect(looks(rig), const [LookInfo(look: 'Reverb', on: false)]);
+        });
+      });
+    }
+
+    group('the echoes', () {
+      Map<String, Trails> trails(CompanionRig rig) =>
+          rig.shown<TrailsInfo>(StateKeys.trails).spots;
+
+      for (final (spot, first) in const [
+        // What an input's pedals do goes into the loop.
+        (_voice, Trails.off),
+        ('track:0', Trails.on),
+      ]) {
+        test(
+          'of $spot ring out after Stop or end there, as one step',
+          () async {
+            final rig = await CompanionRig.boot();
+            expect(trails(rig), isEmpty);
+            await rig.add('Delay', chain: spot);
+            await rig.add('Reverb', chain: spot);
+            expect(trails(rig), {spot: first});
+
+            final on = first != Trails.on;
+            final answer = await rig.run(SetTrails(spot: spot, on: on));
+            expect(answer, _isDone);
+            expect(trails(rig), {spot: on ? Trails.on : Trails.off});
+
+            await rig.undo(answer);
+            expect(trails(rig), {spot: first});
+          },
+        );
+      }
+
+      test('of a track are set with those of what it recorded', () async {
+        final rig = await CompanionRig.boot(inputs: 1);
+        await rig.add('Delay');
+        await rig.add('Reverb', chain: 'track:0');
+        await rig.record(0);
+        expect(trails(rig)['track:0'], Trails.mixed);
+
+        final answer = await rig.run(
+          const SetTrails(spot: 'track:0', on: true),
+        );
+        expect(answer, _isDone);
+        expect(trails(rig)['track:0'], Trails.on);
+        // The input keeps its own.
+        expect(trails(rig)[_voice], Trails.off);
+
+        await rig.undo(answer);
+        expect(trails(rig)['track:0'], Trails.mixed);
+      });
+
+      test('are never mixed while they are set for the whole board', () async {
+        final rig = await CompanionRig.boot();
+        await rig.add('Delay');
+        await rig.record(0);
+        await rig.add('Reverb', chain: 'track:0');
+        await rig.run(const SetTrails(spot: 'track:0', on: false));
+        final seen = <Trails?>{};
+        final states = rig.looper.looperState.listen(
+          (_) => seen.add(trails(rig)['track:0']),
+        );
+        addTearDown(states.cancel);
+
+        expect(
+          await rig.run(const SetTrails(spot: 'track:0', on: true)),
+          _isDone,
+        );
+        await rig.until(
+          () => seen.contains(Trails.on),
+          what: 'the trails that are on',
+        );
+        expect(seen, isNot(contains(Trails.mixed)));
+      });
+
+      test(
+        'stay on the whole board when one chain does not take them',
+        () async {
+          final rig = await CompanionRig.boot();
+          await rig.add('Delay');
+          await rig.record(0);
+          await rig.add('Reverb', chain: 'track:0');
+          await rig.run(const SetTrails(spot: 'track:0', on: false));
+          expect(trails(rig)['track:0'], Trails.off);
+
+          rig.engine.refusesTrackChains = true;
+          expect(
+            await rig.run(const SetTrails(spot: 'track:0', on: true)),
+            _refused(CommandReason.notReady),
+          );
+          expect(trails(rig)['track:0'], Trails.off);
+        },
+      );
+
+      test('have nothing to take back when they are so already', () async {
+        final rig = await CompanionRig.boot();
+        await rig.add('Delay');
+
+        expect(await rig.run(const SetTrails(spot: _voice, on: false)), _ok);
+      });
+
+      for (final spot in ['allTracks', 'output:0', 'loop:0:0', 'input:9', '']) {
+        test('cannot be set for "$spot"', () async {
+          final rig = await CompanionRig.boot();
+
+          expect(
+            await rig.run(SetTrails(spot: spot, on: true)),
+            _refused(CommandReason.notFound),
+          );
+        });
+      }
+    });
+
+    test('has a board for each output there is, and for no other', () async {
+      final rig = await boot();
+      expect(rig.shown<SharedBoardsInfo>(StateKeys.sharedBoards).looks.keys, [
+        'allTracks',
+        'output:0',
+      ]);
+      expect(
+        rig.bridge.view(boards: {'output:1'}, language: 'en', shelf: false),
+        isNot(contains(StateKeys.board('output:1'))),
+      );
+      expect(
+        await rig.run(const AddPedal(chain: 'output:1', index: 0, look: 'Wah')),
+        _refused(CommandReason.notFound),
+      );
     });
 
     test('a plugin is a box with a name and a switch', () async {

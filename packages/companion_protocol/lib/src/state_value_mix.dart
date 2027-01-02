@@ -273,6 +273,17 @@ final class TrackInfo extends StateValue {
   /// Its pedals.
   final List<LookInfo> looks;
 
+  /// Whether the player silenced it. Stop silences the tracks as well, and Play
+  /// brings those back.
+  bool get isMutedByPlayer => muted && !parked;
+
+  /// Whether the player can mute it, or bring it in. A mute would end what it
+  /// records.
+  bool get canMute => switch (state) {
+    TrackState.playing || TrackState.stopped => true,
+    TrackState.empty || TrackState.recording || TrackState.overdubbing => false,
+  };
+
   @override
   Map<String, Object?> toJson() => {
     'name': name,
