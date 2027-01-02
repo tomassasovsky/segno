@@ -29,9 +29,7 @@ static void rkb_run(void* ctx, void (*job)(void*, uint32_t), void* arg, uint32_t
     int32_t next = 0;
     for (int32_t t = 1; t < RKB_THREADS; ++t) next = at[t] < at[next] ? t : next;
     w->b.t = at[next];
-    w->b.inside = 1;
     job(arg, k);
-    w->b.inside = 0;
     at[next] = w->b.t;
     if (at[next] > last) last = at[next];
   }
@@ -278,6 +276,36 @@ static void test_rack_budget_fades_where_threads_tie(void) {
   rkb_end(&w);
 }
 
+/* The newest note, 1050 with its effects, has a thread with the effects of a pad
+ * that rings out, 500. On the other two are four pads at 600, 500 without their
+ * note: only once three of those have ended do the effects move over. No single
+ * one of them helps, and still they go, until the block fits. */
+static void test_rack_budget_fades_where_none_helps_alone(void) {
+  printf("test_rack_budget_fades_where_none_helps_alone\n");
+  rkb w;
+  rkb_begin(&w, RKB_THREADS, 32);
+  w.b.effects = 16000; /* 500 ns a frame */
+  rkb_kit(&w, 100.0f);
+  w.b.of[0].ns = 550.0f;
+  rkb_know(&w, 6);
+  const le_rack* r = le_instruments_device(w.b.e, LE_INST_DEVICE_RACK, 0);
+  bud_on(&w.b, 0, 1, 45);
+  for (uint32_t i = 2; i <= 5; ++i) bud_on(&w.b, 0, i, 39 + (int32_t)i);
+  bud_run(&w.b, 20);
+  CHECK(le_engine_instrument_note_off(w.b.e, 1) == LE_OK);
+  while (le_rack_active(r) + le_rack_fading(r) > 4) bud_run(&w.b, 1);
+  bud_on(&w.b, 0, 6, 40);
+  bud_run(&w.b, 4);
+  CHECK(rkb_kept(&w) == 5);
+  const int32_t room = 1580 + LE_RACK_HANDOFF_NS / 32;
+  bud_room(&w.b, room);
+  bud_run(&w.b, 1);
+  CHECK(rkb_kept(&w) == 2 && bud_held(&w.b, 0, 6) && bud_held(&w.b, 4, 5));
+  bud_run(&w.b, INS_SR / 100 / 32 + 1);
+  CHECK(rkb_play(&w, 20, room, NULL) == 0);
+  rkb_end(&w);
+}
+
 /* Chains whose notes the audio thread plays itself (an arpeggio), and effects
  * that share it: both count in full beside the longest thread. */
 static void test_rack_budget_counts_what_stays_here(void) {
@@ -325,13 +353,13 @@ static void test_rack_budget_starts_and_rests(void) {
     w.b.times = 1.0f;
     bud_run(&w.b, 3);
   }
-  const float one = le_rack_round_ns(r, LE_RACK_LAST, 1, 1e6f, 32);
+  const float one = le_rack_round_ns(r, LE_RACK_LAST, 32);
   CHECK(one > 32e3f && one < 40e3f);
-  CHECK(le_rack_round_ns(r, 0, 0, 0.0f, 32) > 0.0f);
+  CHECK(le_rack_round_ns(r, 0, 32) > 0.0f);
   CHECK(le_engine_instrument_note_off(w.b.e, 1) == LE_OK);
   while (le_rack_active(r) + le_rack_fading(r) > 0) bud_run(&w.b, 1);
   bud_run(&w.b, INS_SR * 3 / 20 / 32);
-  CHECK(le_rack_round_ns(r, 0, 0, 0.0f, 32) == 0.0f);
+  CHECK(le_rack_round_ns(r, 0, 32) == 0.0f);
   rkb_end(&w);
 }
 
@@ -340,7 +368,7 @@ static void test_rack_budget_counts_effects_once(void) {
   printf("test_rack_budget_counts_effects_once\n");
   rkb w;
   rkb_begin(&w, RKB_THREADS, 32);
-  w.b.effects = 8000; /* 500 ns a frame beside a voice, else 250 */
+  w.b.effects = 16000; /* 500 ns a frame */
   rkb_kit(&w, 1000.0f);
   rkb_know(&w, 6);
   bud_room(&w.b, 3400);
@@ -355,26 +383,30 @@ static void test_rack_budget_counts_effects_once(void) {
   rkb_end(&w);
 }
 
-/* Whether the voice pad 40 last played is known: else it counts as what it is
- * asked with. */
+/* Whether pad 40, the first, was measured. */
 static int rkb_known(const rkb* w) {
+  le_test_chain c;
   const le_rack* r = le_instruments_device(w->b.e, LE_INST_DEVICE_RACK, 0);
-  return le_rack_round_ns(r, LE_RACK_LAST, 1, 1e6f, 32) < 32e6f;
+  return le_test_rack_chain(r, 0, 0, &c) && c.voice > 0.0f;
 }
 
-/* A new set of the rack, of `pads` pads at `ns`, the first with an arpeggio if
- * `arp`. What played before is still in `of`, before them. */
+/* A new set of the rack, of `pads` pads at `ns`, which play what those of
+ * rkb_kit at the same do; the first with an arpeggio if `arp`. What played before
+ * is still in `of`, before them. */
 static void rkb_set(rkb* w, int32_t pads, int arp, float ns) {
+  float v[LE_DRIFT_PARAMS];
+  CHECK(le_inst_device_defaults(LE_INST_DEVICE_DRIFT, v, LE_DRIFT_PARAMS) == LE_OK);
+  if (ns != 1000.0f) v[LE_DRIFT_VOLUME] = ns / 10000.0f;
   CHECK(le_engine_begin_instrument_rack(w->b.e, 0) == LE_OK);
   for (int32_t i = 0; i < pads; ++i) {
     le_inst_chain c = ins_chain(-1, LE_INST_DEVICE_DRIFT);
     c.pad_note = 40 + i;
     c.play_note = 60;
-    CHECK(le_engine_add_rack_chain(w->b.e, 0, &c, NULL) == i);
+    CHECK(le_engine_add_rack_chain(w->b.e, 0, &c, v) == i);
     if (arp && i == 0) rke_arp(w->b.e, 0, i, 50);
     le_rack* r = le_instruments_device(w->b.e, LE_INST_DEVICE_RACK, 0);
-    w->b.of[w->b.n++] = (bud_voices){le_inst_device_find(LE_INST_DEVICE_DRIFT),
-                                     le_rack_chain_device(r, i, LE_INST_DEVICE_DRIFT), ns};
+    w->b.of[w->b.n++] = (bud_voices){.dv = le_inst_device_find(LE_INST_DEVICE_DRIFT),
+                                     .d = le_rack_chain_device(r, i, LE_INST_DEVICE_DRIFT), .ns = ns};
   }
   CHECK(le_engine_commit_instrument_rack(w->b.e, 0) == LE_OK);
 }
@@ -389,31 +421,109 @@ static void rkb_known_kit(rkb* w) {
   CHECK(rkb_known(w));
 }
 
-/* A knob of the rack makes a new set of it, and what is known stays. */
-static void test_rack_budget_knob_keeps_what_is_known(void) {
-  printf("test_rack_budget_knob_keeps_what_is_known\n");
-  rkb w;
-  rkb_known_kit(&w);
-  rkb_set(&w, 6, 0, 1000.0f);
-  bud_run(&w.b, 1);
-  CHECK(rkb_known(&w));
-  rkb_end(&w);
-}
-
-/* But not of a pad that is no longer measured the same way: one whose notes the
- * audio thread plays from now on, or that is the only one left. */
-static void test_rack_budget_knob_drops_what_is_not_measured(void) {
-  printf("test_rack_budget_knob_drops_what_is_not_measured\n");
-  for (int32_t how = 0; how < 2; ++how) {
+/* A new set of the same pads, or of some of them, knows what was known of them. */
+static void test_rack_budget_same_pads_stay_known(void) {
+  printf("test_rack_budget_same_pads_stay_known\n");
+  for (int32_t pads = 6; pads > 0; pads -= 5) {
     rkb w;
     rkb_known_kit(&w);
-    rkb_set(&w, how == 0 ? 6 : 1, how == 0, 1000.0f);
-    bud_run(&w.b, 40);
-    bud_on(&w.b, 0, 2, 40);
-    bud_run(&w.b, 40);
-    CHECK(!rkb_known(&w));
+    rkb_set(&w, pads, 0, 1000.0f);
+    bud_run(&w.b, 1);
+    CHECK(rkb_known(&w));
     rkb_end(&w);
   }
+}
+
+/* A pad that plays something else is not known until it was measured, whether it
+ * is a knob of it, another kit in its place, or its notes, which the audio thread
+ * then plays. The app names the device before it hands over a kit, or not. */
+static void test_rack_budget_other_pads_are_measured(void) {
+  printf("test_rack_budget_other_pads_are_measured\n");
+  for (int32_t how = 0; how < 3; ++how) {
+    rkb w;
+    rkb_known_kit(&w);
+    if (how == 2) rkb_set(&w, 6, 0, 1000.0f); /* not taken yet */
+    if (how > 0) CHECK(le_engine_set_instrument_device(w.b.e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
+    if (how > 0) bud_run(&w.b, 1);
+    rkb_set(&w, 6, how == 0, how == 0 ? 1000.0f : 500.0f);
+    bud_run(&w.b, 1);
+    CHECK(!rkb_known(&w));
+    bud_on(&w.b, 0, 2, 40);
+    bud_run(&w.b, 40);
+    CHECK(rkb_known(&w));
+    rkb_end(&w);
+  }
+}
+
+/* What a chain plays, `how` of the 17 ways it can differ: its key. */
+enum { RKB_WAYS = 17 };
+static uint64_t rkb_key(le_engine* e, int32_t how) {
+  static float wave[4800];
+  const int32_t samples = how >= 8 && how < 13, pads = how >= 13 && how < 15;
+  float v[LE_DRIFT_PARAMS], z[LE_SAMPLER_ZONE_SETTINGS] = {0};
+  const double pad[LE_PAD_SAMPLE_SETTINGS] = {0.0, 0.0, how == 14 ? 2000.0 : 4000.0};
+  CHECK(le_inst_device_defaults(LE_INST_DEVICE_DRIFT, v, LE_DRIFT_PARAMS) == LE_OK);
+  if (how == 1) v[LE_DRIFT_VOLUME] = 0.3f;
+  z[LE_SMP_ZONE_KEY_MAX] = z[LE_SMP_ZONE_KEY_FADE_MAX] = how == 9 ? 60.0f : 127.0f;
+  z[LE_SMP_ZONE_VEL_MIN] = z[LE_SMP_ZONE_VEL_FADE_MIN] = 1.0f;
+  z[LE_SMP_ZONE_VEL_MAX] = z[LE_SMP_ZONE_VEL_FADE_MAX] = 127.0f;
+  z[LE_SMP_ZONE_TUNE_SCALE] = 100.0f;
+  z[LE_SMP_ZONE_VOLUME] = 1.0f;
+  z[LE_SMP_ZONE_END] = 2000.0f;
+  CHECK(le_engine_begin_instrument_rack(e, 0) == LE_OK);
+  const le_inst_chain rack = ins_chain(-1, LE_INST_DEVICE_RACK);
+  if (how == 2 || how == 3) CHECK(le_engine_add_rack_chain(e, 0, &rack, NULL) == 0);
+  le_inst_chain c = ins_chain(how == 2 || how == 3 ? 0 : -1, samples ? LE_INST_DEVICE_SAMPLER
+                              : pads      ? LE_INST_DEVICE_DRUM_SAMPLER
+                              : how >= 15 ? LE_INST_DEVICE_WAVETABLE
+                                          : LE_INST_DEVICE_DRIFT);
+  if (how == 3) v[LE_DRIFT_VOLUME] = 0.3f;
+  const int32_t at = le_engine_add_rack_chain(e, 0, &c, c.device == LE_INST_DEVICE_DRIFT ? v : NULL);
+  CHECK(at >= 0);
+  const int32_t fx = LE_INST_FX_MIXER;
+  const float mixer[LE_IFX_MIXER_PARAMS] = {1.0f, how == 5 ? 0.5f : 1.0f, 0.0f};
+  if (how == 4 || how == 5) {
+    CHECK(le_engine_set_rack_chain_effects(e, 0, at, &fx, 1, mixer, NULL) == LE_OK);
+  }
+  if (how == 6 || how == 7) rke_arp(e, 0, at, how == 6 ? 50.0f : 60.0f);
+  if (samples) {
+    const le_sampler_warp warp = {.mode = LE_SAMPLER_WARP_REPITCH, .grid = 1.0,
+                                  .point_count = 2, .frames = (double[]){0.0, 4000.0},
+                                  .beats = (double[]){0.0, 1.0}};
+    const int32_t frames = how == 10 ? 4000 : how == 12 ? 2400 : 4800;
+    CHECK(le_engine_begin_instrument_samples(e, 0, at) == LE_OK);
+    CHECK(le_engine_add_instrument_sample(e, 0, at, z, NULL, wave, frames, how == 12 ? 2 : 1, INS_SR,
+                                          NULL, 0, how == 11 ? &warp : NULL) == LE_OK);
+    CHECK(le_engine_commit_instrument_samples(e, 0, at) == LE_OK);
+  }
+  if (pads) {
+    CHECK(le_engine_begin_pad_samples(e, c.device, 0, at) == LE_OK);
+    CHECK(le_engine_add_pad_sample(e, c.device, 0, at, pad, NULL, wave, 4800, 1, INS_SR, NULL, 0) == LE_OK);
+    CHECK(le_engine_commit_pad_samples(e, c.device, 0, at) == LE_OK);
+  }
+  if (how == 16) CHECK(le_engine_set_instrument_wavetable(e, 0, at, 0, wave, 1) == LE_OK);
+  CHECK(le_engine_commit_instrument_rack(e, 0) == LE_OK);
+  ins_pump(e, 32, 32, NULL);
+  le_test_chain is;
+  CHECK(le_test_rack_chain(le_instruments_device(e, LE_INST_DEVICE_RACK, 0), 0, 0, &is));
+  return is.key;
+}
+
+/* Everything that a chain plays tells it from the others, and nothing else. */
+static void test_rack_budget_key_is_what_it_plays(void) {
+  printf("test_rack_budget_key_is_what_it_plays\n");
+  le_engine* e = ins_engine(INS_SR);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
+  uint64_t key[RKB_WAYS];
+  for (int32_t how = 0; how < RKB_WAYS; ++how) {
+    key[how] = rkb_key(e, how);
+    for (int32_t k = 0; k < how; ++k) {
+      if (key[k] == key[how]) printf("  %d is %d\n", how, k);
+      CHECK(key[k] != key[how]);
+    }
+  }
+  for (int32_t how = 0; how < RKB_WAYS; ++how) CHECK(rkb_key(e, how) == key[how]);
+  le_engine_destroy(e);
 }
 
 /* A pad nothing is known of yet may be a long one: it plays beside the others
@@ -431,33 +541,7 @@ static void test_rack_budget_first_notes_are_shared(void) {
   CHECK(rkb_kept(&w) == 2 && w.rounds == 1);
   bud_run(&w.b, 40); /* and is planned with the hand-over */
   const le_rack* r = le_instruments_device(w.b.e, LE_INST_DEVICE_RACK, 0);
-  CHECK(le_rack_round_ns(r, LE_RACK_KEPT, 2, 1e6f, 32) >= 32e3f + LE_RACK_HANDOFF_NS);
-  rkb_end(&w);
-}
-
-/* Another kit takes over nothing. The app names the device first, and the kit
- * comes once its samples are read: the one before is measured meanwhile. */
-static void test_rack_budget_new_kit_is_measured_anew(void) {
-  printf("test_rack_budget_new_kit_is_measured_anew\n");
-  rkb w;
-  rkb_known_kit(&w);
-  CHECK(le_engine_set_instrument_device(w.b.e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
-  bud_run(&w.b, 1);
-  CHECK(!rkb_known(&w));
-  bud_on(&w.b, 0, 2, 40);
-  bud_run(&w.b, 40);
-  CHECK(rkb_known(&w));
-  rkb_set(&w, 6, 0, 100.0f);
-  bud_run(&w.b, 1);
-  CHECK(!rkb_known(&w));
-  /* and a knob of it keeps what is known of it */
-  bud_on(&w.b, 0, 3, 40);
-  bud_run(&w.b, 40);
-  CHECK(rkb_known(&w));
-  w.b.n = 0;
-  rkb_set(&w, 6, 0, 100.0f);
-  bud_run(&w.b, 1);
-  CHECK(rkb_known(&w));
+  CHECK(le_rack_round_ns(r, LE_RACK_KEPT, 32) >= 32e3f + LE_RACK_HANDOFF_NS);
   rkb_end(&w);
 }
 
@@ -466,7 +550,8 @@ static void test_rack_budget_new_kit_is_measured_anew(void) {
  * no longer than for a fade. */
 static void test_rack_budget_knob_fits_the_room(void) {
   printf("test_rack_budget_knob_fits_the_room\n");
-  for (int32_t frames = 32; frames <= 128; frames *= 4) {
+  for (int32_t how = 0; how < 4; ++how) { /* 32 and 128 frames; pads struck or not */
+    const int32_t frames = how % 2 == 0 ? 32 : 128;
     rkb w;
     rkb_begin(&w, RKB_THREADS, frames);
     rkb_kit(&w, 1000.0f);
@@ -475,14 +560,14 @@ static void test_rack_budget_knob_fits_the_room(void) {
     for (int32_t i = 0; i < 6; ++i) bud_on(&w.b, 0, 1 + (uint32_t)i, 40 + i);
     CHECK(rkb_play(&w, 60, 2700, NULL) == 0 && rkb_kept(&w) == 6);
     rkb_set(&w, 6, 0, 1000.0f);
-    for (int32_t i = 0; i < 6; ++i) bud_on(&w.b, 0, 11 + (uint32_t)i, 40 + i);
+    for (int32_t i = 0; i < 6 && how < 2; ++i) bud_on(&w.b, 0, 11 + (uint32_t)i, 40 + i);
     const int32_t rounds = w.rounds;
     float most = 0.0f;
     CHECK(rkb_play(&w, 2, 2700, &most) == 0);
     CHECK(w.rounds - rounds == 2);
     CHECK(rkb_play(&w, INS_SR * 15 / 1000 / frames, 2700, &most) == 0);
     printf("  %d frames: longest %.0f\n", frames, (double)most);
-    for (uint32_t i = 11; i <= 16; ++i) CHECK(bud_held(&w.b, (int32_t)i - 5, i));
+    for (uint32_t i = 11; i <= 16 && how < 2; ++i) CHECK(bud_held(&w.b, (int32_t)i - 5, i));
     rkb_end(&w);
   }
   /* one that leaves has a thread to itself, and holds up no pad */
@@ -504,12 +589,13 @@ static void run_rack_budget_tests(void) {
   test_rack_budget_late_is_no_share();
   test_rack_budget_fades_what_helps();
   test_rack_budget_fades_where_threads_tie();
+  test_rack_budget_fades_where_none_helps_alone();
   test_rack_budget_counts_what_stays_here();
   test_rack_budget_starts_and_rests();
   test_rack_budget_counts_effects_once();
-  test_rack_budget_knob_keeps_what_is_known();
-  test_rack_budget_knob_drops_what_is_not_measured();
+  test_rack_budget_same_pads_stay_known();
+  test_rack_budget_other_pads_are_measured();
+  test_rack_budget_key_is_what_it_plays();
   test_rack_budget_first_notes_are_shared();
-  test_rack_budget_new_kit_is_measured_anew();
   test_rack_budget_knob_fits_the_room();
 }

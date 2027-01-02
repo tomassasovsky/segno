@@ -44,7 +44,7 @@ static void rck_play(void) {
     g_rck_device[i] = le_rack_chain_device(&g_rck, i, LE_INST_DEVICE_COLLISION);
   }
   CHECK(le_rack_commit(&g_rck) == LE_OK);
-  le_rack_set_values(&g_rck, NULL);
+  le_rack_take(&g_rck);
   le_rack_render(&g_rck, g_rck_l, g_rck_r, 480); /* the one before has left */
 }
 
@@ -767,6 +767,7 @@ static void test_rack_shares_and_changes(void) {
   const float before = g_rck_l[RCK_N - 1];
   /* one with no chains */
   CHECK(le_rack_begin(&g_rck) == LE_OK && le_rack_commit(&g_rck) == LE_OK);
+  le_rack_take(&g_rck);
   CHECK(le_rack_fading(&g_rck) > 0); /* the engine renders it, to let it go */
   le_rack_render(&g_rck, g_rck_l, g_rck_r, RCK_N);
   CHECK(fabsf(g_rck_l[0] - before) < 0.1f);

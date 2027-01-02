@@ -29,6 +29,8 @@ typedef struct le_note_out {
 
 /* ---- the setting thread ---- */
 
+/* How many values note effect `kind` takes; below 0: there is no such one. */
+int32_t le_note_fx_params(int32_t kind);
 /* Builds `count` effects in series into `*out`, NULL for none, with every
  * effect's values one after another. Returns LE_OK, LE_ERR_INVALID or
  * LE_ERR_CAPACITY. */

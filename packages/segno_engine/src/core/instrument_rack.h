@@ -7,9 +7,9 @@
  * To its slot a rack is a device like the others, so it takes the slot's
  * notes, pedals and voice limit; it gives each chain's instrument its own.
  * What it holds is built whole off the audio thread
- * (le_rack_begin .. le_rack_commit), and the audio thread takes it at its
- * next block. What it lets go fades out and goes back on a list the next
- * call from the other side frees.
+ * (le_rack_begin .. le_rack_commit), and the audio thread takes it as its
+ * next block begins (le_rack_take). What it lets go fades out and goes back on
+ * a list the next call from the other side frees.
  */
 #ifndef SEGNO_INSTRUMENT_RACK_H
 #define SEGNO_INSTRUMENT_RACK_H
@@ -44,13 +44,22 @@ typedef void (*le_rack_run)(void* ctx, void (*job)(void* arg, uint32_t k), void*
 /* Plays the engine's rounds of chains instead of the workers, `ctx` the engine;
  * for a test's clock. */
 extern le_rack_run le_test_rack_run;
+struct le_rack;
+/* What the limiter knows of chain `i` of the set that plays, or with `set` of
+ * one that leaves, as the last block was planned. Returns 0 without one. */
+typedef struct le_test_chain {
+  float voice, effects; /* ns a frame, 0: not known */
+  int32_t kept, fading, awake;
+  uint64_t key; /* of what it plays */
+} le_test_chain;
+int le_test_rack_chain(const struct le_rack* r, int32_t set, int32_t i, le_test_chain* out);
 #endif
 
 /* The voices the limiter of the notes counts on each chain that can play
  * apart (le_rack_round_ns). */
 enum {
   LE_RACK_KEPT = 1,   /* what plays, as le_rack_voices_kept counts */
-  LE_RACK_FADING = 2, /* and le_rack_fading */
+  LE_RACK_FADING = 2, /* what fades, and every voice of the sets that leave */
   LE_RACK_NOTE = 4,   /* what the note last counted adds */
   LE_RACK_LAST = 8,   /* what the last note that started added */
   LE_RACK_LINE = 16,  /* what the notes that wait will add */
@@ -78,6 +87,8 @@ typedef struct le_rack {
    * of it, which is forgotten with time. */
   le_cost waits;
   float late;
+  float guess; /* a voice of a chain that was not measured yet, ns a frame */
+  float known; /* what the voices counted last take in all; 0: not known */
   le_note_time time;    /* where the note effects are in the song */
   /* the pedals, which a set taken later starts with */
   float expression[3];
@@ -95,11 +106,15 @@ int32_t le_rack_begin(le_rack* r);
 int32_t le_rack_add_chain(le_rack* r, const le_inst_chain* chain, const float* values);
 int32_t le_rack_set_effects(le_rack* r, int32_t chain, const int32_t* effects, int32_t count,
                             const float* values, const le_inst_fx_sound* sounds);
-/* The instance of `device` chain `chain` of the set being built plays, or
- * NULL: its samples and tables are handed to it as to a slot's. */
 int32_t le_rack_set_note_effects(le_rack* r, int32_t chain, const int32_t* effects,
                                  int32_t count, const float* values);
+/* The instance of `device` chain `chain` of the set being built plays, or
+ * NULL: its samples and tables are handed to it as to a slot's, and what tells
+ * them from others to le_rack_plays. */
 void* le_rack_chain_device(le_rack* r, int32_t chain, int32_t device);
+/* `data` is part of what the chain plays. What a chain was measured to take goes
+ * on to one of the next set that plays the same, and to no other. */
+void le_rack_plays(le_rack* r, int32_t chain, const void* data, size_t bytes);
 /* The audio thread takes the set at its next block; one with no chains plays
  * nothing. */
 int32_t le_rack_commit(le_rack* r);
@@ -115,6 +130,9 @@ float le_rack_default(int32_t p);
 float le_rack_clamp(int32_t p, float v);
 int32_t le_rack_init(le_rack* r, int32_t sample_rate);
 void le_rack_set_values(le_rack* r, const float* values);
+/* Takes the set last committed, if there is one: the one before it fades out.
+ * Once a block, before its notes and before they are counted. */
+void le_rack_take(le_rack* r);
 int32_t le_rack_note_on(le_rack* r, uint32_t origin, int32_t note, float velocity, int chord);
 void le_rack_note_off(le_rack* r, uint32_t origin);
 int32_t le_rack_sustain(le_rack* r, uint32_t origin, int on);
@@ -138,28 +156,23 @@ void le_rack_set_jobs(le_rack* r, le_rack_run run, void* ctx, int32_t threads);
 
 /* ---- what the limiter asks while its chains play apart ---- */
 
-/* Counts LE_RACK_KEPT anew, as le_rack_voices_kept does, and LE_RACK_FADING:
- * what fades, and every voice of the sets that leave. */
-void le_rack_count(le_rack* r, int32_t* kept, int32_t* fading);
+/* Counts LE_RACK_KEPT and LE_RACK_FADING anew. Returns what a voice takes, the
+ * average of the chains that were measured, ns a frame: what one of the others
+ * counts as. 0 when none was, and it counts as `guess`. */
+float le_rack_count(le_rack* r, float guess);
 /* Counts LE_RACK_NOTE: what le_rack_voices_added counts, by chain. */
 void le_rack_count_note(le_rack* r, int32_t note, float velocity);
-/* What its chains took is no longer its sound's, nor that of the set it takes
- * next. */
-void le_rack_forget(le_rack* r);
 /* Makes the voices `to` the sum of those `from` names. */
 void le_rack_put(le_rack* r, int to, int from);
 /* How long a block of `frames` would keep this thread, in ns, for the chains
  * that play apart: with the voices `which` names, each thread taking the next
  * chain as it is free, the dearest first, with the hand-over and what the
- * others were late, and never longer than one after another here. `voices` is
- * how many there are in all; those on no such chain, or on one not measured
- * yet, play on this thread at `voice` ns a frame. */
-float le_rack_round_ns(const le_rack* r, int which, int32_t voices, float voice, int32_t frames);
-/* Whether it would be shorter without the notes of the chain that plays the
- * oldest one. If not, le_rack_oldest and le_rack_fade_oldest pass over that
- * chain until le_rack_spare_none. */
-int le_rack_oldest_helps(le_rack* r, int released, int which, int32_t frames);
-void le_rack_spare_none(le_rack* r);
+ * others were late, and never longer than one after another here. */
+float le_rack_round_ns(const le_rack* r, int which, int32_t frames);
+/* le_rack_oldest and le_rack_fade_oldest among the chains that such a block
+ * waits for: those on a thread that ends last. */
+uint64_t le_rack_oldest_waited(const le_rack* r, int released, int which, int32_t frames);
+int32_t le_rack_fade_waited(le_rack* r, int released, int which, int32_t frames);
 
 void le_rack_render(le_rack* r, float* left, float* right, int32_t frames);
 int32_t le_rack_active(const le_rack* r);

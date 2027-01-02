@@ -45,6 +45,17 @@ static le_rack* rack_apart(le_engine* e, int32_t load) {
   return r->run != NULL ? r : NULL;
 }
 
+/* Until it is known, a guess, or what was seen if that is less: so one odd
+ * block makes no sound dear, and a light one keeps its chord in long blocks,
+ * where the wait ends before the third measurement. */
+static float guess_ns(const le_budget_load* l) {
+  return l->seen > 0.0f && l->seen < LE_BUDGET_UNMEASURED_NS ? l->seen : LE_BUDGET_UNMEASURED_NS;
+}
+
+static float voice_ns(const le_budget_load* l) {
+  return l->voice.ns > 0.0f ? l->voice.ns : guess_ns(l);
+}
+
 static void recount(le_engine* e, int32_t load) {
   le_budget_load* l = &e->inst_budget->load[load];
   const le_synth* s = e->synth;
@@ -62,13 +73,8 @@ static void recount(le_engine* e, int32_t load) {
     if (!e->inst_dev_used[load][i]) continue;
     const le_inst_device* dv = &le_inst_devices[i];
     const void* d = device_at(e, i, load);
-    int32_t kept, fading;
-    if (d == apart) {
-      le_rack_count(apart, &kept, &fading);
-    } else {
-      kept = dv->voices_kept(d);
-      fading = dv->fading(d);
-    }
+    const int32_t kept = dv->voices_kept(d), fading = dv->fading(d);
+    if (d == apart) l->voice.ns = le_rack_count(apart, guess_ns(l)); /* its chains know */
     l->kept += kept;
     l->fading += fading;
     if (dv->id != e->inst_device[load]) continue;
@@ -108,23 +114,17 @@ void le_budget_close(le_engine* e, int32_t load, const void* timed, uint32_t fra
   if (l->clean && n > 0.0f) {
     const float one = voices / n / (float)frames;
     if (l->seen <= 0.0f || one < l->seen) l->seen = one;
-    if (l->started == 0) {
+    const le_rack* r = rack_apart(e, load);
+    const float known = r != NULL ? r->known : l->voice.ns * n;
+    if (l->started > 0 && known > 0.0f) {
+      le_cost_put(&l->start, (voices - known * (float)frames) / (float)l->started);
+    } else if (l->started == 0 && r == NULL) {
       le_cost_put(&l->voice, one);
-    } else if (l->voice.ns > 0.0f) {
-      le_cost_put(&l->start, (voices - l->voice.ns * n * (float)frames) / (float)l->started);
     }
   }
 }
 
 /* ---- predicting ---- */
-
-/* Until it is known, a guess, or what was seen if that is less: so one odd
- * block makes no sound dear, and a light one keeps its chord in long blocks,
- * where the wait ends before the third measurement. */
-static float voice_ns(const le_budget_load* l) {
-  if (l->voice.ns > 0.0f) return l->voice.ns;
-  return l->seen > 0.0f && l->seen < LE_BUDGET_UNMEASURED_NS ? l->seen : LE_BUDGET_UNMEASURED_NS;
-}
 
 /* A block as this file sees it: what each load costs over its frames. */
 typedef struct block {
@@ -143,7 +143,7 @@ static float voices_ns(le_engine* e, const block* k, int32_t i, int which, int32
   const le_budget_load* l = &e->inst_budget->load[i];
   le_rack* r = rack_apart(e, i);
   if (r == NULL) return (float)voices * voice_ns(l) * k->frames;
-  return le_rack_round_ns(r, which, voices, voice_ns(l), (int32_t)k->frames) - k->idle[i];
+  return le_rack_round_ns(r, which, (int32_t)k->frames) - k->idle[i];
 }
 
 /* Whether voices of load `l` that take `ns` do not fit even alone. */
@@ -183,9 +183,11 @@ static int32_t all_fading(const le_budget* b) {
 }
 
 /* The oldest note of the dear loads, or of the others, that started before
- * `end`: its load and its device, -1 for a patch; 0 when there is none. */
-static int find_oldest(le_engine* e, const block* k, int dear, int released, uint64_t end,
-                       int32_t* load, int32_t* device) {
+ * `end`: its load and its device, -1 for a patch; 0 when there is none. With
+ * `which`, of a rack that plays apart only a note that the block with those
+ * voices waits for. */
+static int find_oldest(le_engine* e, const block* k, int dear, int released, int which,
+                       uint64_t end, int32_t* load, int32_t* device) {
   const le_budget* b = e->inst_budget;
   uint64_t oldest = end;
   *load = *device = -1;
@@ -197,7 +199,10 @@ static int find_oldest(le_engine* e, const block* k, int dear, int released, uin
     if (b->load[j].kept == 0 || k->dear[j] != dear) continue;
     for (int32_t i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
       if (!e->inst_dev_used[j][i]) continue;
-      const uint64_t start = le_inst_devices[i].oldest(device_at(e, i, j), released);
+      const void* d = device_at(e, i, j);
+      const uint64_t start = d == rack_apart(e, j)
+                                 ? le_rack_oldest_waited(d, released, which, (int32_t)k->frames)
+                                 : le_inst_devices[i].oldest(d, released);
       if (start >= oldest) continue;
       oldest = start;
       *load = j;
@@ -209,32 +214,26 @@ static int find_oldest(le_engine* e, const block* k, int dear, int released, uin
 
 /* Fades the oldest note of the dear loads, or of the others: one let go or
  * held by the pedal, and only without one, one that is held. `spare` leaves
- * the newest note of all alone. Of the others, in a rack that plays apart, only
- * a note without which the block with the voices `which` is shorter: one beside
- * a longer chain would be lost for nothing. Returns 0 when there is none. */
+ * the newest note of all alone. Of the others, one that the block with the
+ * voices `which` waits for goes first: one beside a longer chain might be lost
+ * for nothing. Returns 0 when there is none. So whoever fades until the block
+ * fits is done after as many as play. */
 static int fade_oldest(le_engine* e, const block* k, int dear, int spare, int which) {
   const uint64_t end = spare ? e->inst_clock : UINT64_MAX;
-  int faded = 0;
-  for (int released = 1; released >= 0 && !faded; --released) {
+  for (int32_t n = dear ? 2 : 0; n < 4; ++n) {
+    const int released = n % 2 == 0, waited = n < 2 ? which : 0;
     int32_t load, device;
-    while (!faded && find_oldest(e, k, dear, released, end, &load, &device)) {
-      le_rack* r = rack_apart(e, load);
-      void* d = load == LE_BUDGET_PATCHES ? NULL : device_at(e, device, load);
-      /* if it does not help it is spared, and the next one is the oldest */
-      if (!dear && r != NULL && d == r &&
-          !le_rack_oldest_helps(r, released, which, (int32_t)k->frames)) {
-        continue;
-      }
-      faded = d == NULL ? le_synth_fade_oldest(e->synth, released)
-                        : le_inst_devices[device].fade_oldest(d, released);
-      if (faded <= 0) break;
-      recount(e, load);
-    }
+    if (!find_oldest(e, k, dear, released, waited, end, &load, &device)) continue;
+    void* d = load == LE_BUDGET_PATCHES ? NULL : device_at(e, device, load);
+    const int32_t faded = d == NULL ? le_synth_fade_oldest(e->synth, released)
+                          : d == rack_apart(e, load)
+                              ? le_rack_fade_waited(d, released, waited, (int32_t)k->frames)
+                              : le_inst_devices[device].fade_oldest(d, released);
+    if (faded <= 0) continue;
+    recount(e, load);
+    return 1;
   }
-  for (int32_t i = 0; i < LE_BUDGET_LOADS; ++i) {
-    if (rack_apart(e, i) != NULL) le_rack_spare_none(rack_apart(e, i));
-  }
-  return faded > 0;
+  return 0;
 }
 
 /* ---- the line ---- */
@@ -463,7 +462,7 @@ void le_budget_begin(le_engine* e, uint32_t frames) {
     le_rack* r = rack_apart(e, i);
     if (r == NULL) continue;
     le_rack_put(r, LE_RACK_LINE, 0);
-    k.idle[i] = le_rack_round_ns(r, 0, 0, 0.0f, (int32_t)frames);
+    k.idle[i] = le_rack_round_ns(r, 0, (int32_t)frames);
     k.effects += k.idle[i];
   }
   for (int32_t i = 0; i < LE_BUDGET_LOADS; ++i) {
@@ -529,6 +528,4 @@ void le_budget_set_room(le_engine* e, int32_t ns_per_frame) {
 void le_budget_new_sound(le_engine* e, int32_t slot) {
   le_budget_forget(e, slot, 0u, 0u);
   memset(&e->inst_budget->load[slot], 0, sizeof(le_budget_load));
-  const int32_t rack = LE_INST_DEVICE_RACK - LE_INST_DEVICE_DRIFT;
-  if (e->dev[rack] != NULL) le_rack_forget(device_at(e, rack, slot));
 }

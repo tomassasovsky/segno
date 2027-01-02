@@ -63,7 +63,7 @@ typedef struct span {
   int whole;
 } span;
 
-static int32_t params_of(int32_t kind) {
+int32_t le_note_fx_params(int32_t kind) {
   switch (kind) {
     case LE_NOTE_FX_VELOCITY: return LE_NFX_VEL_PARAMS;
     case LE_NOTE_FX_CHORD: return LE_NFX_CHORD_PARAMS;
@@ -171,7 +171,7 @@ int32_t le_note_fx_new(const int32_t* effects, int32_t count, const float* value
     note_fx* f = &fx->fx[i];
     f->kind = effects[i];
     f->last = -1;
-    const int32_t params = params_of(f->kind);
+    const int32_t params = le_note_fx_params(f->kind);
     int bad = params < 0;
     for (int32_t p = 0; p < params; ++p) {
       const span s = span_of(f->kind, p);

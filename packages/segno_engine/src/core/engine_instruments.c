@@ -523,6 +523,15 @@ static void* instance_at(le_engine* e, int32_t device, int32_t slot, int32_t cha
   return le_instruments_device(e, device, slot);
 }
 
+/* What tells the samples of a chain from others: where they play, and `is`. */
+static void chain_plays(le_engine* e, int32_t slot, int32_t chain, const void* zone, size_t bytes,
+                        const double is[4], const le_sampler_warp* warp) {
+  le_rack* r = chain >= 0 ? rack_at(e, slot) : NULL;
+  le_rack_plays(r, chain, zone, bytes);
+  le_rack_plays(r, chain, is, 4 * sizeof(*is));
+  le_rack_plays(r, chain, warp, offsetof(le_sampler_warp, frames));
+}
+
 LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t slot,
                                                      int32_t chain, int32_t osc,
                                                      const float* samples,
@@ -531,6 +540,7 @@ LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t 
   if (w == NULL || osc < 0 || osc > 1 || frames < 0 || frames > LE_WT_FRAMES_MAX || (frames > 0 && samples == NULL)) {
     return LE_ERR_INVALID;
   }
+  chain_plays(engine, slot, chain, &osc, sizeof(osc), (double[4]){frames}, NULL);
   return le_wavetable_prepare_table(w, osc, samples, frames) == 0 ? LE_OK : LE_ERR_INVALID;
 }
 
@@ -563,6 +573,8 @@ LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slo
   le_sampler* d = (le_sampler*)instance_at(engine, LE_INST_DEVICE_SAMPLER, slot, chain);
   if (d == NULL) return LE_ERR_INVALID;
   if (!sample_fits(engine, frames, channels, int16 != NULL)) return LE_ERR_CAPACITY;
+  chain_plays(engine, slot, chain, zone, LE_SAMPLER_ZONE_SETTINGS * sizeof(*zone),
+              (double[4]){sample_rate, frames, channels, marker_count}, warp);
   return sampler_result(le_sampler_add_sample(d, zone, int16, float32, frames, channels,
                                               sample_rate, markers, marker_count, warp));
 }
@@ -573,6 +585,8 @@ LE_EXPORT int32_t le_engine_share_instrument_sample(le_engine* engine, int32_t s
                                                     int32_t marker_count,
                                                     const le_sampler_warp* warp) {
   le_sampler* d = (le_sampler*)instance_at(engine, LE_INST_DEVICE_SAMPLER, slot, chain);
+  chain_plays(engine, slot, chain, zone, LE_SAMPLER_ZONE_SETTINGS * sizeof(*zone),
+              (double[4]){of, marker_count}, warp);
   return sampler_result(le_sampler_share_sample(d, zone, of, markers, marker_count, warp));
 }
 
@@ -602,6 +616,8 @@ LE_EXPORT int32_t le_engine_add_pad_sample(le_engine* engine, int32_t device, in
   le_pad_samples* d = pads_at(engine, device, slot, chain);
   if (d == NULL) return LE_ERR_INVALID;
   if (!sample_fits(engine, frames, channels, int16 != NULL)) return LE_ERR_CAPACITY;
+  chain_plays(engine, slot, chain, zone, LE_PAD_SAMPLE_SETTINGS * sizeof(*zone),
+              (double[4]){sample_rate, frames, channels, marker_count}, NULL);
   return sampler_result(le_pad_samples_add(d, zone, int16, float32, frames, channels,
                                            sample_rate, markers, marker_count));
 }
@@ -609,6 +625,8 @@ LE_EXPORT int32_t le_engine_add_pad_sample(le_engine* engine, int32_t device, in
 LE_EXPORT int32_t le_engine_share_pad_sample(le_engine* engine, int32_t device, int32_t slot,
                                              int32_t chain, const double* zone, int32_t of,
                                              const int32_t* markers, int32_t marker_count) {
+  chain_plays(engine, slot, chain, zone, LE_PAD_SAMPLE_SETTINGS * sizeof(*zone),
+              (double[4]){of, marker_count}, NULL);
   return sampler_result(le_pad_samples_share(pads_at(engine, device, slot, chain), zone, of,
                                              markers, marker_count));
 }
@@ -1298,6 +1316,13 @@ static void end_device(le_engine* e, int32_t k) {
   store_i32(&e->a_inst_device[k], LE_INST_DEVICE_NONE);
 }
 
+/* Every rack that renders takes the chains it was given. */
+static void take_racks(le_engine* e) {
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+    if (e->inst_dev_used[k][LE_INST_DEVICE_RACK - LE_INST_DEVICE_DRIFT]) le_rack_take(rack_at(e, k));
+  }
+}
+
 static void apply_event(le_engine* e, le_synth* s, const le_inst_event* ev) {
   switch (ev->kind) {
     case LE_INST_NOTE_ON:
@@ -1343,6 +1368,7 @@ static void apply_event(le_engine* e, le_synth* s, const le_inst_event* ev) {
       cut_devices(e, ev->slot);
       /* the next configure re-initialises it */
       e->inst_dev_used[ev->slot][ev->note - LE_INST_DEVICE_DRIFT] = 1;
+      take_racks(e);
       e->inst_device[ev->slot] = ev->note;
       e->inst_device_slots |= 1u << ev->slot;
       e->dev_request[ev->slot] = ev->seq;
@@ -1400,6 +1426,7 @@ static void publish_sustain(le_engine* e, const le_synth* s) {
 void le_instruments_apply(le_engine* e) {
   le_synth* s = (le_synth*)e->synth;
   if (s == NULL) return;
+  take_racks(e);
   apply_params(e, s);
   drain_events(e, s);
 }

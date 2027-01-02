@@ -46,7 +46,8 @@ extern "C" {
 
 /* One instrument slot, or all patch voices together: one synth renders them. */
 typedef struct le_budget_load {
-  le_cost voice;          /* one voice, ns a frame */
+  le_cost voice;          /* one voice, ns a frame; where chains play apart, what
+                           * le_rack_count says */
   float seen;             /* the least one took in a block since the sound came */
   le_cost effects;        /* everything but the voices, and but the chains of a
                            * rack that play apart, ns a frame */
@@ -112,7 +113,8 @@ int le_budget_held(const le_engine* e, int32_t slot, uint32_t origin);
 /* Drops from the line what was pressed on `slot` (-1: any) by an origin that,
  * masked by `mask`, is `value`. */
 void le_budget_forget(le_engine* e, int32_t slot, uint32_t mask, uint32_t value);
-/* `slot` plays another sound: its line empties and its costs are unknown. */
+/* `slot` plays another sound: its line empties and its costs are unknown. The
+ * chains of a rack keep theirs (le_rack_plays). */
 void le_budget_new_sound(le_engine* e, int32_t slot);
 
 /* Before a block of `frames` is rendered: fades what no longer fits and
