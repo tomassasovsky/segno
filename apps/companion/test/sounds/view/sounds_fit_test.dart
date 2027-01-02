@@ -1,13 +1,14 @@
 import 'package:companion/sounds/board/sound_board.dart';
+import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion/sounds/view/board_note.dart';
 import 'package:companion/sounds/view/sounds_header.dart';
 import 'package:companion/sounds/view/sounds_page.dart';
 import 'package:companion_protocol/companion_protocol.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/helpers.dart';
-import '../../outputs/routing.dart';
 import '../pump_sounds.dart';
 import '../sounds_console.dart';
 
@@ -32,7 +33,7 @@ void main() {
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         final console = SoundsConsole()
           ..twoCables()
-          ..route()
+          ..sharedBoards()
           ..input(0, name: 'Vocal mic', heard: InputHeard.auto);
         await tester.pumpSounds(
           console,
@@ -57,8 +58,19 @@ void main() {
         }
 
         isWhole();
-        await tester.tapTile('Track 1');
-        isWhole();
+        for (final spot in const [
+          BoardPlace.track(0),
+          BoardPlace.allTracks(),
+          BoardPlace.output(0),
+        ]) {
+          tester
+              .element(find.byType(SoundBoard))
+              .read<SoundsCubit>()
+              .choose(spot);
+          await tester.pump();
+          await tester.pump();
+          isWhole();
+        }
       });
     }
   });

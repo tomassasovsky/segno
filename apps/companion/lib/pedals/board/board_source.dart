@@ -36,7 +36,7 @@ class const BoardSource({
       ),
       Text(
         name,
-        maxLines: 2,
+        maxLines: 3,
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.center,
         style: context.type.button.copyWith(color: context.colors.ink),

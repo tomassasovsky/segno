@@ -19,7 +19,7 @@ class const TrackFader({
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final mix = context.read<MixCubit>();
-    final MixTrack(:name, :gain, :travel, :status) = track;
+    final MixTrack(:name, :gain, :travel, :isOut) = track;
     return LevelFader(
       axis: context.isWide ? Axis.vertical : Axis.horizontal,
       label: l10n.levelOf(name),
@@ -28,7 +28,7 @@ class const TrackFader({
       textAt: (travel) => levelText(l10n, mixerGainAt(travel)),
       value: travel,
       color: context.colors.track(channel),
-      muted: status == MixTrackStatus.muted,
+      muted: isOut,
       loop: sound,
       resetValue: mixerTravelFor(1),
       onStart: () => mix.holdLevel(channel),

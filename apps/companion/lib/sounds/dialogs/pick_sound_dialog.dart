@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:companion/common/dialog_scroll.dart';
 import 'package:companion/common/small_pedals.dart';
 import 'package:companion/l10n/l10n.dart';
+import 'package:companion/sounds/board/spot_look.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion/sounds/dialogs/sound_families.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -28,7 +29,7 @@ class _PickSoundDialogState extends State<PickSoundDialog> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final (name, shelf) = context.select<SoundsCubit, (String, ShelfInfo?)>(
-      (cubit) => (cubit.state.name ?? '', cubit.state.shelf),
+      (cubit) => (cubit.state.nameIn(l10n), cubit.state.shelf),
     );
     final families = [
       ...?shelf?.families,

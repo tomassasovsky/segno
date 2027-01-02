@@ -112,7 +112,9 @@ class ConsoleMirror {
     SetInputRecords(:final channel) => StateKeys.track(channel),
     SetInputLevel(:final input) ||
     SetInputPan(:final input) ||
-    SetInputMute(:final input) => StateKeys.input(input),
+    SetInputMute(:final input) ||
+    SetInputHeard(:final input) => StateKeys.input(input),
+    SetMonitorThrough() || SetTrackSolo() => StateKeys.listen,
     SetOutputLevel(:final output) ||
     SetOutputPan(:final output) ||
     SetOutputMute(:final output) ||

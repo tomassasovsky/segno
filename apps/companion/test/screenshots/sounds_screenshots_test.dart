@@ -4,6 +4,7 @@ library;
 import 'package:companion/app/app.dart';
 import 'package:companion/app/app_tab.dart';
 import 'package:companion/l10n/l10n.dart';
+import 'package:companion/outputs/outputs.dart';
 import 'package:companion/sounds/board/sound_board.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion_protocol/companion_protocol.dart';
@@ -76,6 +77,68 @@ void main() {
     'track',
     sizes: _all,
     act: (tester, _) async => cubit(tester).choose(const BoardPlace.track(0)),
+  );
+
+  shows(
+    'all-tracks',
+    sizes: _all,
+    act: (tester, _) async =>
+        cubit(tester).choose(const BoardPlace.allTracks()),
+  );
+  shows(
+    'output',
+    sizes: _all,
+    act: (tester, _) async => cubit(tester).choose(const BoardPlace.output(0)),
+  );
+  for (final locale in ['en', 'es']) {
+    for (final (name, spot) in const [
+      ('all-tracks', BoardPlace.allTracks()),
+      ('output', BoardPlace.output(0)),
+    ]) {
+      shows(
+        '$name-speaker-$locale',
+        sizes: const [Size(390, 844)],
+        locale: locale,
+        act: (tester, _) async {
+          cubit(tester).choose(spot);
+          await tester.pumpASecond();
+          await tester.drag(find.byType(SoundBoard), const Offset(-1500, 0));
+        },
+      );
+    }
+  }
+  shows(
+    'output-pedals-mono',
+    act: (tester, console) async {
+      cubit(tester)
+        ..choose(const BoardPlace.output(1))
+        ..setMono(mono: true)
+        ..switchMute();
+      console.repository
+          .send(const LoadSound(spot: 'output:1', sound: 'vocal-long-reverb'))
+          .ignore();
+    },
+  );
+  shows(
+    'all-tracks-pedals',
+    act: (tester, console) async {
+      cubit(tester).choose(const BoardPlace.allTracks());
+      for (final look in ['Compressor', 'Reverb']) {
+        console.repository
+            .send(AddPedal(chain: 'allTracks', index: 0, look: look))
+            .ignore();
+      }
+    },
+  );
+  shows(
+    'output-plays',
+    act: (tester, _) async {
+      cubit(tester).choose(const BoardPlace.output(0));
+      await tester.pumpASecond();
+      await tester.ensureVisible(find.byType(PlaysHereButton));
+      await tester.pump();
+      await tester.tap(find.byType(PlaysHereButton));
+    },
   );
 
   /// Holds the first pedal of the first input and takes it to the second place.

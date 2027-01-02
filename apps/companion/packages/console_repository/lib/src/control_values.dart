@@ -10,6 +10,11 @@ Object? settingOf(Command command, StateValue value) =>
       (SetInputLevel(), InputInfo(:final gain)) => gain,
       (SetInputPan(), InputInfo(:final pan)) => pan,
       (SetInputMute(), InputInfo(:final muted)) => muted,
+      (SetInputHeard(), InputInfo(:final heard)) => heard,
+      (SetMonitorThrough(:final channel), ListenInfo(:final tracks)) =>
+        tracks.elementAtOrNull(channel)?.through,
+      (SetTrackSolo(:final channel), ListenInfo(:final tracks)) =>
+        tracks.elementAtOrNull(channel)?.solo,
       (SetInputRecords(:final input), TrackInfo(:final inputs)) =>
         inputs.contains(input),
       (SetOutputLevel(), OutputMixInfo(:final gain)) => gain,

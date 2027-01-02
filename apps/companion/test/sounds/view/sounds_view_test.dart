@@ -1,4 +1,5 @@
 import 'package:companion/l10n/l10n.dart';
+import 'package:companion/outputs/outputs.dart';
 import 'package:companion/pedals/board/board_cables.dart';
 import 'package:companion/pedals/board/board_speaker.dart';
 import 'package:companion/pedals/board/pedal_picture.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_art/pedal_art.dart';
 
+import '../../outputs/routing.dart';
 import '../pump_sounds.dart';
 import '../sounds_console.dart';
 
@@ -40,6 +42,28 @@ void main() {
 
     AppLocalizations l10nOf(WidgetTester tester) =>
         tester.element(find.byType(SoundsStrip)).l10n;
+
+    double levelOf(WidgetTester tester, String name) =>
+        (tester
+                    .widget<CustomPaint>(
+                      find.descendant(
+                        of: find.descendant(
+                          of: find.ancestor(
+                            of: find.descendant(
+                              of: find.byType(SoundsStrip),
+                              matching: find.text(name),
+                            ),
+                            matching: find.byType(CompanionTap),
+                          ),
+                          matching: find.byType(LevelLine),
+                        ),
+                        matching: find.byType(CustomPaint),
+                      ),
+                    )
+                    .painter!
+                as LevelLinePainter)
+            .level
+            .value;
 
     group('the strip', () {
       testWidgets('opens the board of the one that is tapped', (tester) async {
@@ -70,43 +94,190 @@ void main() {
 
       testWidgets('shows how loud each is, and lets it sink', (tester) async {
         await open(tester);
-        double levelOf(String name) =>
-            (tester
-                        .widget<CustomPaint>(
-                          find.descendant(
-                            of: find.descendant(
-                              of: find.ancestor(
-                                of: find.descendant(
-                                  of: find.byType(SoundsStrip),
-                                  matching: find.text(name),
-                                ),
-                                matching: find.byType(CompanionTap),
-                              ),
-                              matching: find.byType(LevelLine),
-                            ),
-                            matching: find.byType(CustomPaint),
-                          ),
-                        )
-                        .painter!
-                    as LevelLinePainter)
-                .level
-                .value;
 
         console.loud(const LiveLevels(tracks: [255], inputs: {1: 64}));
         await tester.pump();
-        expect(levelOf('Track 1'), 1);
-        expect(levelOf('Guitar'), closeTo(.5, .01));
-        expect(levelOf('Track 2'), 0);
+        expect(levelOf(tester, 'Track 1'), 1);
+        expect(levelOf(tester, 'Guitar'), closeTo(.5, .01));
+        expect(levelOf(tester, 'Track 2'), 0);
 
         console.loud(const LiveLevels(tracks: [0], inputs: {}));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 16));
         await tester.pump(const Duration(milliseconds: 100));
-        expect(levelOf('Track 1'), inExclusiveRange(.3, .8));
+        expect(levelOf(tester, 'Track 1'), inExclusiveRange(.3, .8));
         await tester.pumpAndSettle();
-        expect(levelOf('Track 1'), 0);
+        expect(levelOf(tester, 'Track 1'), 0);
+      });
+
+      testWidgets('shows how loud the next one is where an input was that '
+          'goes', (tester) async {
+        await open(tester);
+        console.loud(const LiveLevels(tracks: [], inputs: {0: 255}));
+        await tester.pump();
+
+        console.plugIn([1]);
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(levelOf(tester, 'Guitar'), 0);
+      });
+
+      testWidgets('shows the loudest track on all tracks, and on an output '
+          'only of those that play there', (tester) async {
+        console
+          ..sharedBoards()
+          ..route(
+            plays: {
+              'track:0': [1],
+              'track:1': [0, 1],
+            },
+          );
+        await open(tester);
+        console.loud(const LiveLevels(tracks: [255, 64], inputs: {}));
+        await tester.pump();
+
+        expect(levelOf(tester, 'All tracks'), 1);
+        expect(levelOf(tester, 'Main'), closeTo(.5, .01));
+        expect(levelOf(tester, 'Monitor'), 1);
+
+        console.route(
+          plays: {
+            'track:0': [0],
+            'track:1': [0],
+          },
+        );
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(levelOf(tester, 'Main'), 1);
+        expect(levelOf(tester, 'Monitor'), 0);
+      });
+
+      testWidgets('scrolls on a tablet too when there are many outputs', (
+        tester,
+      ) async {
+        console.say(
+          StateKeys.sharedBoards,
+          SharedBoardsInfo({
+            'allTracks': const [],
+            for (var id = 0; id < 16; id++) 'output:$id': const [],
+          }),
+        );
+        for (var id = 0; id < 16; id++) {
+          console.output(id);
+        }
+        console.route(outputs: manyOutputs(16));
+        await open(tester);
+        expect(tester.takeException(), isNull);
+        final scroll = find.descendant(
+          of: find.byType(SoundsStrip),
+          matching: find.byType(ListView),
+        );
+        expect(scroll, findsOneWidget);
+      });
+
+      testWidgets('has no tile for a board that an older console does not '
+          'open', (tester) async {
+        console
+          ..route()
+          ..output(0);
+        await open(tester);
+        final tiles = find.descendant(
+          of: find.byType(SoundsStrip),
+          matching: find.byType(CompanionTap),
+        );
+        expect(tiles, findsNWidgets(2 + 8));
       });
     });
+
+    group('an output', () {
+      setUp(() => console.sharedBoards());
+
+      testWidgets('has a level up to 0 dB and a mute, and is heard as stereo '
+          'or mono', (tester) async {
+        console.output(1, gain: .5);
+        await open(tester);
+        final l10n = l10nOf(tester);
+        await tapTile(tester, 'Monitor');
+        expect(find.text(l10n.soundsEverything), findsOneWidget);
+        expect(find.text(l10n.soundsRecordsTo), findsNothing);
+        expect(find.text(l10n.soundsSolo), findsNothing);
+
+        await tester.drag(control('Monitor level'), const Offset(0, -400));
+        expect(
+          (console.holds.last.turned.last as SetOutputLevel).gain,
+          closeTo(1, .001),
+        );
+        await tester.tap(find.text(l10n.soundsMute));
+        await tester.tap(find.text(l10n.soundsMono));
+        expect(console.edits.map((edit) => edit.to), const [
+          SetOutputMute(output: 1, muted: true),
+          SetOutputMono(output: 1, mono: true),
+        ]);
+
+        console.output(1, muted: true, mono: true);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(l10n.trackMuted), findsOneWidget);
+        expect(
+          tester
+              .widget<CompanionSegmented<bool>>(
+                find.byType(CompanionSegmented<bool>),
+              )
+              .selected,
+          isTrue,
+        );
+      });
+
+      testWidgets('says how much plays there, and opens what does', (
+        tester,
+      ) async {
+        console.route(
+          plays: {
+            'click': [1],
+            'track:0': [0, 1],
+          },
+        );
+        await open(tester);
+        final l10n = l10nOf(tester);
+        await tapTile(tester, 'Monitor');
+        await tester.tap(
+          find.bySemanticsLabel(l10n.outputsPlaysHereNow('Monitor', 2)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(WhatPlaysDialog), findsOneWidget);
+        expect(find.text(l10n.outputsPlays('Monitor')), findsOneWidget);
+      });
+
+      testWidgets('keeps its mute on a phone', (tester) async {
+        await open(tester, size: const Size(390, 720));
+        final l10n = l10nOf(tester);
+        tester
+            .element(find.byType(SoundBoard))
+            .read<SoundsCubit>()
+            .choose(const BoardPlace.output(0));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(l10n.soundsMute), findsOneWidget);
+      });
+    });
+
+    testWidgets(
+      'all tracks say that each keeps its output, and have no level',
+      (tester) async {
+        console.sharedBoards();
+        await open(tester);
+        final l10n = l10nOf(tester);
+        await tapTile(tester, l10n.soundsAllTracksTile);
+
+        expect(find.text(l10n.soundsOwnOutputs), findsOneWidget);
+        // The speaker is there, and does not turn.
+        expect(find.byType(StillSpeaker), findsOneWidget);
+        expect(find.byType(SpeakerLevel), findsNothing);
+        expect(find.byType(SpeakerPan), findsNothing);
+        expect(find.byType(PlaysInButton), findsNothing);
+        expect(find.text(l10n.soundsMute), findsNothing);
+      },
+    );
 
     group('the board', () {
       testWidgets('moves with the loop of a track that is heard, and with no '
@@ -424,9 +595,8 @@ void main() {
         ]);
       });
 
-      testWidgets('mutes an input. A track has no such button here', (
-        tester,
-      ) async {
+      testWidgets('mutes an input', (tester) async {
+        console.listen(solo: {0});
         await open(tester);
         final l10n = l10nOf(tester);
         await tester.tap(find.text(l10n.soundsMute));
@@ -439,10 +609,85 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(find.text(l10n.trackMuted), findsOneWidget);
+        expect(find.text(l10n.soundsSolo), findsNothing);
+      });
 
+      testWidgets('mutes a track, or lets it play alone, on a tablet', (
+        tester,
+      ) async {
+        console.listen();
+        await open(tester);
+        final l10n = l10nOf(tester);
         await tapTile(tester, 'Track 1');
-        expect(find.text(l10n.soundsMute), findsNothing);
         expect(find.text(l10n.soundsRecordsTo), findsNothing);
+
+        await tester.tap(find.text(l10n.soundsSolo));
+        await tester.tap(find.text(l10n.soundsMute));
+        expect(
+          console.edits.single.to,
+          const SetTrackSolo(channel: 0, solo: true),
+        );
+        expect(console.muteSwitches, [0]);
+
+        console
+          ..listen(solo: {0})
+          ..rigTrack(0, muted: true);
+        await tester.pump();
+        await tester.pump();
+        CompanionButton button(String label) =>
+            tester.widget(find.widgetWithText(CompanionButton, label));
+        expect(button(l10n.soundsSolo).on, isTrue);
+        expect(button(l10n.trackMuted).on, isTrue);
+      });
+
+      testWidgets('cannot mute a track that is empty or records', (
+        tester,
+      ) async {
+        console.rigTrack(0, state: TrackState.recording);
+        await open(tester);
+        await tapTile(tester, 'Track 1');
+
+        expect(
+          tester
+              .widget<CompanionButton>(
+                find.widgetWithText(CompanionButton, l10nOf(tester).soundsMute),
+              )
+              .onPressed,
+          isNull,
+        );
+      });
+
+      testWidgets('tells a screen reader which tracks a solo silences', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        console
+          ..rigTrack(3, muted: true)
+          ..listen(solo: {0});
+        await open(tester);
+        final l10n = l10nOf(tester);
+
+        for (final label in [
+          'Track 1',
+          'Track 2, ${l10n.soundsSilencedBySolo}',
+          'Track 4, ${l10n.trackMuted}',
+        ]) {
+          expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+        }
+        handle.dispose();
+      });
+
+      testWidgets('leaves the mute and the solo of a track out on a phone', (
+        tester,
+      ) async {
+        console.listen();
+        await open(tester, size: const Size(390, 720));
+        final l10n = l10nOf(tester);
+        expect(find.text(l10n.soundsMute), findsOneWidget);
+        await tapTile(tester, 'Track 1');
+
+        expect(find.text(l10n.soundsMute), findsNothing);
+        expect(find.text(l10n.soundsSolo), findsNothing);
       });
 
       testWidgets('switches the effects, and the button says that they are '
