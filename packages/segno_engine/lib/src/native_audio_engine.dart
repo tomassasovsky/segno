@@ -4640,7 +4640,8 @@ Float32List? _filePeaks(String path, int buckets) {
   final peaks = calloc<Float>(buckets);
   final cPath = path.toNativeUtf8();
   try {
-    if (le_backing_probe_file(cPath.cast(), info, peaks, buckets) != 0) {
+    if (le_backing_probe_file(cPath.cast(), info, peaks, buckets, nullptr) !=
+        0) {
       return null;
     }
     return Float32List.fromList(peaks.asTypedList(buckets));
