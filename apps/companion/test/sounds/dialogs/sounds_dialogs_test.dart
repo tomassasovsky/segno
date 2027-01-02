@@ -701,6 +701,21 @@ void main() {
         expect(button(l10n.soundsSave), findsNothing);
       });
 
+      testWidgets('and saves what all inputs of a track share, when there is '
+          'something', (tester) async {
+        console.twoCables(shared: const []);
+        await tester.pumpSounds(console, size: const Size(1194, 834));
+        await tester.tapTile('Track 1');
+        await tester.tap(sound);
+        await tester.pumpAndSettle();
+        expect(button(l10n.soundsSave), findsNothing);
+
+        console.twoCables();
+        await tester.pump();
+        await tester.pump();
+        expect(button(l10n.soundsSave), findsOneWidget);
+      });
+
       group('with Rename and Delete', () {
         // The letters of the test font are too wide for one line.
         setUpAll(loadScreenshotFonts);
@@ -736,21 +751,26 @@ void main() {
         });
       });
 
-      testWidgets('as many as there are, without hiding the ready ones', (
-        tester,
-      ) async {
-        saved([
-          for (var index = 0; index < 40; index++)
-            SoundInfo(id: 'mine-$index', name: 'Sound $index', looks: const []),
-        ]);
-        await open(tester, sound, size: const Size(390, 844));
-        expect(tester.takeException(), isNull);
-        expect(tile(l10n.soundsNone).hitTestable(), findsWidgets);
-        await tester.ensureVisible(button('Sound 39'));
-        await tester.pumpAndSettle();
-        await tester.tap(button('Sound 39'));
-        expect(console.sent, hasLength(1));
-      });
+      for (final size in const [Size(390, 844), Size(844, 390)]) {
+        testWidgets('as many as there are, without hiding the ready ones at '
+            '${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+          saved([
+            for (var index = 0; index < 40; index++)
+              SoundInfo(
+                id: 'mine-$index',
+                name: 'Sound $index',
+                looks: const [],
+              ),
+          ]);
+          await open(tester, sound, size: size);
+          expect(tester.takeException(), isNull);
+          expect(tile(l10n.soundsNone).hitTestable(), findsWidgets);
+          await tester.ensureVisible(button('Sound 39'));
+          await tester.pumpAndSettle();
+          await tester.tap(button('Sound 39'));
+          expect(console.sent, hasLength(1));
+        });
+      }
     });
   });
 

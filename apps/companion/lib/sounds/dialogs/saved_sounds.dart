@@ -12,11 +12,12 @@ import 'package:material_ui/material_ui.dart';
 /// The sounds that the player saved: a tap loads one. Before them what saves
 /// the board as one more, and at the end what renames and deletes the one that
 /// the board has.
-class const SavedSounds({super.key}) extends StatelessWidget {
+class const SavedSounds({
+  /// What is higher scrolls.
+  required final double maxHeight,
+  super.key,
+}) extends StatelessWidget {
   static const double _gap = 8;
-
-  /// More rows than this scroll.
-  static const double _rows = 3.5;
 
   /// Asks for a name until it is a free one or may be replaced, and hands it to
   /// [use] with the sound that has it. The picker closes then.
@@ -51,23 +52,19 @@ class const SavedSounds({super.key}) extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final cubit = context.read<SoundsCubit>();
-    final (
-      saved,
-      chosen,
-      hasPedals,
-    ) = context.select<SoundsCubit, (List<SoundInfo>, String?, bool)>(
-      (cubit) => (
-        cubit.state.shelf?.saved ?? const [],
-        cubit.state.board?.sound.id,
-        cubit.state.board?.runs.any((run) => run.pedals.isNotEmpty) ?? false,
-      ),
-    );
+    final (saved, chosen, hasPedals) = context
+        .select<SoundsCubit, (List<SoundInfo>, String?, bool)>(
+          (cubit) => (
+            cubit.state.shelf?.saved ?? const [],
+            cubit.state.board?.sound.id,
+            // The console saves what all inputs of a track share: the last run.
+            cubit.state.board?.runs.lastOrNull?.pedals.isNotEmpty ?? false,
+          ),
+        );
     final mine = saved.where((sound) => sound.id == chosen).firstOrNull;
     if (saved.isEmpty && !hasPedals) return const SizedBox.shrink();
     return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: (context.scale(context.isWide ? 52 : 48) + _gap) * _rows,
-      ),
+      constraints: BoxConstraints(maxHeight: maxHeight),
       child: SingleChildScrollView(
         primary: false,
         child: _Row(

@@ -43,33 +43,36 @@ class _PickSoundDialogState extends State<PickSoundDialog> {
       title: l10n.soundsPick(name),
       closeLabel: l10n.close,
       scrolls: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: context.scale(14),
-        children: [
-          const SavedSounds(),
-          _Families(
-            names: [for (final family in families) family.name],
-            selected: shown,
-            onSelected: (index) => setState(() => _picked = index),
-          ),
-          Flexible(
-            child: DialogScroll(
-              // Another family starts at its top.
-              key: ValueKey(shown),
-              slivers: [
-                TileRows(
-                  count: sounds.length + 1,
-                  tileWidth: context.scale(200),
-                  rowGap: 8,
-                  builder: (context, index) =>
-                      _Sound(index == 0 ? null : sounds[index - 1]),
-                ),
-              ],
+      child: LayoutBuilder(
+        builder: (context, room) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: context.scale(14),
+          children: [
+            // The ready ones keep most of the room, however many are saved.
+            SavedSounds(maxHeight: room.maxHeight * .3),
+            _Families(
+              names: [for (final family in families) family.name],
+              selected: shown,
+              onSelected: (index) => setState(() => _picked = index),
             ),
-          ),
-        ],
+            Flexible(
+              child: DialogScroll(
+                // Another family starts at its top.
+                key: ValueKey(shown),
+                slivers: [
+                  TileRows(
+                    count: sounds.length + 1,
+                    tileWidth: context.scale(200),
+                    rowGap: 8,
+                    builder: (context, index) =>
+                        _Sound(index == 0 ? null : sounds[index - 1]),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
