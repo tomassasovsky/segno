@@ -769,7 +769,7 @@ static int silent(const float* l, const float* r, int32_t n) {
 static void finish(rack_chain* c, float* l, float* r, int32_t n, const le_inst_beat* beat,
                    int busy) {
   if (c->strip != NULL && !busy && c->quiet >= c->rest_from && silent(l, r, n) &&
-      le_fx_strip_rests(c->strip)) {
+      (c->rested > 0 || le_fx_strip_rests(c->strip))) {
     c->rested += n;
   } else if (c->strip != NULL) {
     if (c->rested > 0) le_fx_strip_rest(c->strip, c->rested);
