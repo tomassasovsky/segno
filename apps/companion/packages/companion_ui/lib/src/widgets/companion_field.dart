@@ -12,6 +12,7 @@ class CompanionField extends StatelessWidget {
     required this.maxLength,
     this.focusNode,
     this.autofocus = false,
+    this.keyboardType,
     this.onSubmitted,
     this.onTapOutside,
     super.key,
@@ -31,6 +32,9 @@ class CompanionField extends StatelessWidget {
 
   /// Whether the player writes in it as soon as it is there.
   final bool autofocus;
+
+  /// The keyboard to write with. That for words when null.
+  final TextInputType? keyboardType;
 
   /// Called when the keyboard says it is done.
   final ValueChanged<String>? onSubmitted;
@@ -52,6 +56,7 @@ class CompanionField extends StatelessWidget {
             controller: controller,
             focusNode: focusNode,
             autofocus: autofocus,
+            keyboardType: keyboardType,
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.done,
             inputFormatters: [LengthLimitingTextInputFormatter(maxLength)],

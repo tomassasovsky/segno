@@ -84,6 +84,13 @@ enum CompanionIcons {
     _Box(13.5, 13.5, 7, 7, 1.8),
   ]),
 
+  /// The tab of how loops record and play.
+  loops([
+    _Line(
+      'M4 12a7 7 0 0 1 12-5l3 3M20 12a7 7 0 0 1-12 5l-3-3M19 5v5h-5M5 19v-5h5',
+    ),
+  ]),
+
   /// The tab of the words.
   words([_Line('M4 5h16v11H4zM12 16v4M8 20h8M7.500 9h9M7.500 12h5')]),
 

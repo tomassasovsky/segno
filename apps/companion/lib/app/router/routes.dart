@@ -3,6 +3,7 @@ import 'package:companion/beat/beat.dart';
 import 'package:companion/connect/connect.dart';
 import 'package:companion/edit/edit.dart';
 import 'package:companion/l10n/l10n.dart';
+import 'package:companion/loop/loop.dart';
 import 'package:companion/mix/mix.dart';
 import 'package:companion/songs/songs.dart';
 import 'package:companion/sounds/sounds.dart';
@@ -23,8 +24,8 @@ GoRouter createRouter() => GoRouter(
   initialLocation: const MixRoute().location,
 );
 
-/// The six tabs. Each keeps its own pages while another one shows. Their order
-/// is `AppTab`'s.
+/// The seven tabs. Each keeps its own pages while another one shows. Their
+/// order is `AppTab`'s.
 @TypedStatefulShellRoute<TabsRoute>(
   branches: [
     TypedStatefulShellBranch<MixBranch>(
@@ -35,6 +36,9 @@ GoRouter createRouter() => GoRouter(
     ),
     TypedStatefulShellBranch<BeatBranch>(
       routes: [TypedGoRoute<BeatRoute>(path: '/beat')],
+    ),
+    TypedStatefulShellBranch<LoopBranch>(
+      routes: [TypedGoRoute<LoopRoute>(path: '/loop')],
     ),
     TypedStatefulShellBranch<WordsBranch>(
       routes: [TypedGoRoute<WordsRoute>(path: '/words')],
@@ -67,6 +71,8 @@ class const SoundsBranch() extends StatefulShellBranchData;
 
 class const BeatBranch() extends StatefulShellBranchData;
 
+class const LoopBranch() extends StatefulShellBranchData;
+
 class const WordsBranch() extends StatefulShellBranchData;
 
 class const SongsBranch() extends StatefulShellBranchData;
@@ -86,6 +92,11 @@ class const SoundsRoute() extends GoRouteData with $SoundsRoute {
 class const BeatRoute() extends GoRouteData with $BeatRoute {
   @override
   Widget build(BuildContext context, GoRouterState state) => const BeatPage();
+}
+
+class const LoopRoute() extends GoRouteData with $LoopRoute {
+  @override
+  Widget build(BuildContext context, GoRouterState state) => const LoopPage();
 }
 
 class const WordsRoute() extends GoRouteData with $WordsRoute {
