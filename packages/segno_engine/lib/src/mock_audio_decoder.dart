@@ -130,8 +130,7 @@ class MockAudioDecoder implements AudioDecoder {
     int buckets = 512,
     bool Function()? cancelled,
   }) async {
-    final info = await measure(path);
-    if (cancelled?.call() ?? false) throw const AudioLoadCancelled();
+    final info = await measure(path, cancelled: cancelled);
     return AudioProbe(
       info: info,
       peaks: _rampPeaks(info.sourceFrames, buckets),
@@ -139,12 +138,16 @@ class MockAudioDecoder implements AudioDecoder {
   }
 
   @override
-  Future<AudioFileInfo> measure(String path) async {
+  Future<AudioFileInfo> measure(
+    String path, {
+    bool Function()? cancelled,
+  }) async {
     requests.add(path);
     final file = _file(path);
     if (file.sourceFrames > 900 * file.sourceRate) {
       throw EngineException(EngineResult.tooLong, 'measure $path');
     }
+    if (cancelled?.call() ?? false) throw const AudioLoadCancelled();
     return AudioFileInfo(
       sourceRate: file.sourceRate,
       sourceChannels: file.channels,

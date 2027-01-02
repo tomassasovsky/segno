@@ -100,9 +100,9 @@ class ContentDecoder implements AudioDecoder {
   }
 
   @override
-  Future<AudioFileInfo> measure(String path) {
+  Future<AudioFileInfo> measure(String path, {bool Function()? cancelled}) {
     if (File(path).existsSync()) _register(path);
-    return mock.measure(path);
+    return mock.measure(path, cancelled: cancelled);
   }
 }
 

@@ -237,6 +237,7 @@ void main() {
       await store.measure(path),
       equals((frames: 4800, sampleRate: 48000)),
     );
+    expect(await store.measure(path, cancelled: () => true), isNull);
     final bad = File('${temp.path}/bad.wav')..writeAsStringSync('fail=tooLong');
     await expectLater(
       store.measure(bad.path),

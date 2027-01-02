@@ -419,6 +419,7 @@ abstract interface class AudioDecoder {
 
   /// How long [path] is, for a list of files: from the header of a WAV, and
   /// by reading an MP3 through, as an MP3 states no length. The same refusals
-  /// as [probe], except that damage past the header is not seen.
-  Future<AudioFileInfo> measure(String path);
+  /// as [probe], except that damage past the header is not seen. [cancelled] is
+  /// as for [decode].
+  Future<AudioFileInfo> measure(String path, {bool Function()? cancelled});
 }

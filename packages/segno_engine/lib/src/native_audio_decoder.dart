@@ -148,9 +148,17 @@ class NativeAudioDecoder implements AudioDecoder {
   }
 
   @override
-  Future<AudioFileInfo> measure(String path) async {
-    final r = await _runner(() => _measureHere(path));
+  Future<AudioFileInfo> measure(
+    String path, {
+    bool Function()? cancelled,
+  }) async {
+    final r = await _watched(
+      (job) => _measureHere(path, job),
+      cancelled: cancelled,
+      onProgress: null,
+    );
     final result = EngineResult.fromCode(r.code);
+    if (result == EngineResult.notReady) throw const AudioLoadCancelled();
     if (!result.isOk) throw EngineException(result, 'measure $path');
     return AudioFileInfo(
       sourceRate: r.sourceRate,
@@ -258,11 +266,16 @@ _Probed _probeHere(String path, int buckets, int job) {
 /// The measure, in whatever isolate calls it.
 ({int code, int sourceRate, int sourceChannels, int sourceFrames}) _measureHere(
   String path,
+  int job,
 ) {
   final pathPtr = path.toNativeUtf8();
   final info = calloc<le_backing_decode_info>();
   try {
-    final code = le_backing_measure_file(pathPtr.cast(), info);
+    final code = le_backing_measure_file(
+      pathPtr.cast(),
+      info,
+      Pointer<le_load_job>.fromAddress(job),
+    );
     return (
       code: code,
       sourceRate: info.ref.source_rate,

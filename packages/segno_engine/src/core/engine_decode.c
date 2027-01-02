@@ -664,8 +664,8 @@ static int32_t le_decode_count(le_decode_src* s, float* chunk, int64_t cap,
 
 /* ---- the measure: how long the file says it is ---- */
 
-int32_t le_backing_measure_file(const char* path,
-                                le_backing_decode_info* info) {
+int32_t le_backing_measure_file(const char* path, le_backing_decode_info* info,
+                                le_load_job* job) {
   if (info == NULL) return LE_ERR_INVALID;
   memset(info, 0, sizeof(*info));
   le_decode_src s;
@@ -676,7 +676,7 @@ int32_t le_backing_measure_file(const char* path,
     rc = LE_ERR_TOO_LONG;
   } else if (s.stated == 0) {
     float* chunk = (float*)malloc(sizeof(float) * LE_DECODE_CHUNK * 2);
-    rc = chunk == NULL ? LE_ERR_CAPACITY : le_decode_count(&s, chunk, cap, NULL);
+    rc = chunk == NULL ? LE_ERR_CAPACITY : le_decode_count(&s, chunk, cap, job);
     free(chunk);
   }
   info->source_rate = s.rate;

@@ -3753,9 +3753,11 @@ LE_EXPORT int32_t le_backing_probe_file(const char* path,
  * WAV, and by reading an MP3 through, as an MP3 states no length. The header
  * is checked as a decode checks it, and the audio is not: a file it accepts
  * can still be damaged further in, which le_backing_probe_file finds. Refuses
- * with LE_ERR_TOO_LONG past LE_BACKING_MAX_SECONDS. */
+ * with LE_ERR_TOO_LONG past LE_BACKING_MAX_SECONDS. [job] (may be NULL)
+ * watches the reading. */
 LE_EXPORT int32_t le_backing_measure_file(const char* path,
-                                          le_backing_decode_info* info);
+                                          le_backing_decode_info* info,
+                                          le_load_job* job);
 
 /* Stretches [in] to exactly [frames] frames in a new buffer, its pitch
  * unchanged (SEG-225: a file made to fit the loop's tempo). [in] stays the

@@ -64,11 +64,16 @@ class BackingAssetStore {
   Future<String> staging() async => '${(await _store()).path}/.staging';
 
   /// How long the file at [path] is, for a list of files that are not in the
-  /// store. Throws a [BackingFailure].
-  Future<({int frames, int sampleRate})> measure(String path) async {
+  /// store. Null once [cancelled] says to stop. Throws a [BackingFailure].
+  Future<({int frames, int sampleRate})?> measure(
+    String path, {
+    bool Function()? cancelled,
+  }) async {
     try {
-      final info = await _decoder.measure(path);
+      final info = await _decoder.measure(path, cancelled: cancelled);
       return (frames: info.sourceFrames, sampleRate: info.sourceRate);
+    } on AudioLoadCancelled {
+      return null;
     } on EngineException catch (e) {
       throw BackingFailure(
         BackingFailureReason.fromEngine(e.result.toRepo),

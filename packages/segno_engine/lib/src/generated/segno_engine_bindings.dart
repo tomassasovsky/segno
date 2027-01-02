@@ -157,13 +157,19 @@ external int le_backing_decode_watched(
 /// WAV, and by reading an MP3 through, as an MP3 states no length. The header
 /// is checked as a decode checks it, and the audio is not: a file it accepts
 /// can still be damaged further in, which le_backing_probe_file finds. Refuses
-/// with LE_ERR_TOO_LONG past LE_BACKING_MAX_SECONDS.
+/// with LE_ERR_TOO_LONG past LE_BACKING_MAX_SECONDS. [job] (may be NULL)
+/// watches the reading.
 @ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Pointer<le_backing_decode_info>)
+  ffi.Int32 Function(
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<le_backing_decode_info>,
+    ffi.Pointer<le_load_job>,
+  )
 >()
 external int le_backing_measure_file(
   ffi.Pointer<ffi.Char> path,
   ffi.Pointer<le_backing_decode_info> info,
+  ffi.Pointer<le_load_job> job,
 );
 
 /// Decodes all of [path] in small chunks, retaining no PCM, to prove it plays

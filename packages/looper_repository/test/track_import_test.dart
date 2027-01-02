@@ -116,7 +116,8 @@ class _SlowDecoder implements AudioDecoder {
   }) => inner.probe(path, buckets: buckets, cancelled: cancelled);
 
   @override
-  Future<AudioFileInfo> measure(String path) => inner.measure(path);
+  Future<AudioFileInfo> measure(String path, {bool Function()? cancelled}) =>
+      inner.measure(path, cancelled: cancelled);
 }
 
 /// A decoder that reads every file and has no memory left to stretch one.

@@ -1075,19 +1075,19 @@ static void test_backing_measure(void) {
   int16_t s16[64] = {0};
   bk_write_wav(bk_path("measure.wav"), 1, 16, 1, 44100, s16, 64, 0);
   le_backing_decode_info info;
-  CHECK(le_backing_measure_file(bk_path("measure.wav"), &info) == LE_OK);
+  CHECK(le_backing_measure_file(bk_path("measure.wav"), &info, NULL) == LE_OK);
   CHECK(info.source_rate == 44100 && info.source_channels == 1);
   CHECK(info.source_frames == 64);
   CHECK(le_backing_measure_file(
-            "src/test/fixtures/backing/sine1k_44k1_stereo.mp3", &info) ==
+            "src/test/fixtures/backing/sine1k_44k1_stereo.mp3", &info, NULL) ==
         LE_OK);
   CHECK(info.source_frames == 47232);
   bk_write_long_wav();
-  CHECK(le_backing_measure_file(bk_path("long.wav"), &info) ==
+  CHECK(le_backing_measure_file(bk_path("long.wav"), &info, NULL) ==
         LE_ERR_TOO_LONG);
-  CHECK(le_backing_measure_file(bk_path("absent.wav"), &info) ==
+  CHECK(le_backing_measure_file(bk_path("absent.wav"), &info, NULL) ==
         LE_ERR_INVALID);
-  CHECK(le_backing_measure_file(bk_path("measure.wav"), NULL) ==
+  CHECK(le_backing_measure_file(bk_path("measure.wav"), NULL, NULL) ==
         LE_ERR_INVALID);
 
   le_load_job* job = le_load_job_create();
@@ -1095,6 +1095,9 @@ static void test_backing_measure(void) {
         LE_OK);
   le_load_job_cancel(job);
   CHECK(le_backing_probe_file(bk_path("measure.wav"), &info, NULL, 0, job) ==
+        LE_ERR_NOT_READY);
+  CHECK(le_backing_measure_file(
+            "src/test/fixtures/backing/sine1k_44k1_stereo.mp3", &info, job) ==
         LE_ERR_NOT_READY);
   le_load_job_free(job);
 }
