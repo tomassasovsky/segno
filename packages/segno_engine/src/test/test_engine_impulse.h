@@ -113,6 +113,8 @@ static void test_impulse_solo_and_mute(void) {
   const double z0[LE_PAD_SAMPLE_SETTINGS] = {0.0, 0.0, (double)IMP_FRAMES};
   CHECK(le_pad_samples_add(&g_imp.samples, z0, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
   CHECK(le_pad_samples_add(&g_imp.samples, z, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
+  /* in a mapping of its own, which the system has back once it is freed */
+  CHECK(le_rt_size(g_imp.samples.building->samples[0].samples) >= IMP_FRAMES * sizeof(float));
   CHECK(le_pad_samples_commit(&g_imp.samples) == 0);
   imp_set(&g_imp, LE_IMP_PAD_INDEX(2, LE_IMP_SOLO), 1.0f);
   CHECK(le_impulse_note_on(&g_imp, 1, 60, 100, 1) == 0);

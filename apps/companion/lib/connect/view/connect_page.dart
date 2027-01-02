@@ -1,14 +1,14 @@
 import 'package:companion/connect/cubit/connect_cubit.dart';
 import 'package:companion/connect/view/code_step.dart';
 import 'package:companion/connect/view/console_step.dart';
-import 'package:companion/connect/view/link_notice.dart';
+import 'package:companion/connect/view/scan_step.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Finds a console and connects to it, on a card over the page.
+/// Finds a console and connects to it.
 class const ConnectPage({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BlocProvider(
@@ -23,6 +23,7 @@ class const ConnectView({super.key}) extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final state = context.watch<ConnectCubit>().state;
+    final isPastList = state.isScanning || state.pairing != null;
     return BlocListener<ConnectCubit, ConnectState>(
       listenWhen: (before, now) => !before.isDone && now.isDone,
       listener: (context, state) {
@@ -32,30 +33,19 @@ class const ConnectView({super.key}) extends StatelessWidget {
       },
       child: _Closing(
         closes: state.isDone && (ModalRoute.isCurrentOf(context) ?? true),
-        child: CompanionDialog(
-          title: _titleOf(l10n, state),
-          closeLabel: l10n.close,
-          child: switch (state.pairing) {
-            final pairing? => CodeStep(pairing: pairing),
-            null => const ConsoleStep(),
+        child: PopScope(
+          canPop: !isPastList,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) context.read<ConnectCubit>().back();
           },
+          child: state.isScanning
+              ? const ScanStep()
+              : state.pairing != null
+              ? const CodeStep()
+              : const ConsoleStep(),
         ),
       ),
     );
-  }
-
-  static String _titleOf(AppLocalizations l10n, ConnectState state) {
-    if (state.pairing != null) return l10n.connectCodeTitle;
-    return switch (state.console.link) {
-      ConsoleLinkStatus.connecting => switch (state.chosen) {
-        final console? => l10n.connectConnectingTo(console.name),
-        null => l10n.connectConnecting,
-      },
-      ConsoleLinkStatus.quiet => l10n.connectQuiet,
-      ConsoleLinkStatus.online =>
-        state.isPretend ? l10n.connectNotReal : l10n.segnoOn,
-      _ => LinkNotice.of(l10n, state.console).title,
-    };
   }
 }
 
