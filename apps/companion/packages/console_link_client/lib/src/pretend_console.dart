@@ -222,6 +222,22 @@ class PretendConsole {
         (pedals, at) => pedals.removeAt(at),
       ),
       MovePedal() => _movePedal(command),
+      SwapPedal(:final chain, :final slot, :final look) =>
+        pretendKindOf(look) == null
+            ? _notFound
+            : _onPedal(
+                chain,
+                slot,
+                // Under the same slot, which its footswitch goes by.
+                (pedals, at) => pedals[at] = .fresh(slot, pretendKindOf(look)!),
+              ),
+      CopyPedal() => _copyPedal(command),
+      ResetPedal(:final chain, :final slot) => _onPedal(
+        chain,
+        slot,
+        (pedals, at) => pedals[at] = pedals[at].reset(),
+      ),
+      SetPedalOnBeat() => _setOnBeat(command),
       SetKnob() => _turn(command),
       AddPedal() => _addPedal(command),
       LoadSound() => _loadSound(command),
@@ -733,6 +749,28 @@ class PretendConsole {
     if (joined.length == _maxPedals) return const .refused(.noRoom);
     joined.insert(index, pedal);
     return _setPedals(_spotOf(chain), {chain: left, to: joined});
+  }
+
+  CommandAnswer _copyPedal(CopyPedal command) {
+    final CopyPedal(:chain, :slot, :to) = command;
+    final (pedals, at) = _find(chain, slot);
+    if (at < 0 || !_hasChain(to)) return _notFound;
+    final target = _rig.pedalsOf(to);
+    if (target.length == _maxPedals) return const .refused(.noRoom);
+    return _setPedals(_spotOf(to), {
+      to: [...target, pedals[at].copyWith(slot: 'pedal-${++_lastPedal}')],
+    });
+  }
+
+  CommandAnswer _setOnBeat(SetPedalOnBeat command) {
+    final SetPedalOnBeat(:chain, :slot, :onBeat) = command;
+    final (pedals, at) = _find(chain, slot);
+    if (at >= 0 && pedals[at].onBeat == null) return _invalid;
+    return _onPedal(
+      chain,
+      slot,
+      (pedals, at) => pedals[at] = pedals[at].copyWith(onBeat: onBeat),
+    );
   }
 
   CommandAnswer _loadSound(LoadSound command) {

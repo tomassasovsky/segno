@@ -281,6 +281,18 @@ class StageConsole implements CompanionConsole {
         return _undoably(_board, {
           'sound': {'name': slot, 'changed': true},
         });
+      case SwapPedal(:final look):
+        return _undoably(_board, {
+          'sound': {'name': look, 'changed': true},
+        });
+      case CopyPedal(:final to):
+        return _undoably(_board, {
+          'sound': {'name': to, 'changed': true},
+        });
+      case ResetPedal():
+        return _undoably(_knobs, {_slot: _pedal(setting: 0.5)});
+      case SetPedalOnBeat(:final onBeat):
+        return _undoably(_knobs, {_slot: _pedal(onBeat: onBeat)});
       case LoadSound(:final sound):
         return _undoably(_board, {
           'sound': {'id': ?sound, 'changed': false},
@@ -303,7 +315,7 @@ class StageConsole implements CompanionConsole {
   static final String _knobs = StateKeys.knobs('track:0');
   static const String _slot = '1f2e3d4c-1';
 
-  Map<String, Object?> _pedal({bool? on, double? setting}) {
+  Map<String, Object?> _pedal({bool? on, double? setting, bool? onBeat}) {
     final now = (state[_knobs]! as KnobsInfo).pedals[_slot]!;
     return PedalSettings(
       on: on ?? now.on,
@@ -311,6 +323,7 @@ class StageConsole implements CompanionConsole {
         ...now.values,
         if (setting != null) 0: KnobValue(setting, '$setting s'),
       },
+      onBeat: onBeat ?? now.onBeat,
     ).toJson();
   }
 

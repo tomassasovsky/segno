@@ -1048,17 +1048,27 @@ BuiltInEffect fxEntryWithSettings(
 
 /// The settings [entry] has to change to be as it comes, with the value each
 /// takes: every control it has ([fxEntryControls]), the ones its mode does
-/// not read included, so the other mode is as it comes too.
-Map<int, double> fxEntryResets(BuiltInEffect entry) => {
-  for (final param in fxEntryControls(entry).params)
-    if (fxEntryKindSetting(
-          entry,
-          param,
-          fxEntryParam(entry, param).defaultValue,
-        )
-        case final value when (entry.params[param] - value).abs() >= 0.0005)
-      param: value,
-};
+/// not read included, so the other mode is as it comes too. One that another of
+/// them sets too ([fxEntryWrites]) is among them, to keep its own.
+Map<int, double> fxEntryResets(BuiltInEffect entry) {
+  final comes = {
+    for (final param in fxEntryControls(entry).params)
+      param: fxEntryKindSetting(
+        entry,
+        param,
+        fxEntryParam(entry, param).defaultValue,
+      ),
+  };
+  final written = {
+    for (final MapEntry(key: param, :value) in comes.entries)
+      if ((entry.params[param] - value).abs() >= 0.0005)
+        ...fxEntryWrites(entry, param, value).keys,
+  };
+  return {
+    for (final MapEntry(key: param, :value) in comes.entries)
+      if (written.contains(param)) param: value,
+  };
+}
 
 /// A time an effect takes as a note value ([note]) or, in its place, as a
 /// time ([time]), and the parameter that chooses ([choice]: 0 the note, 1 the
@@ -1130,6 +1140,21 @@ class FxNoteTime {
         .settingFor(length.clamp(params[time].atMin, longest))
         .clamp(0.0, 1.0);
   }
+
+  /// What to write, by parameter and in this order, for [entry] to run at its
+  /// time, or at its note. The time is made as long as the note is first
+  /// ([settingOfNote]), so the change is not heard.
+  Map<int, double> settingsFor(
+    BuiltInEffect entry, {
+    required bool onTime,
+    required double bpm,
+    required int tsNum,
+    required int tsDen,
+  }) => {
+    if (onTime)
+      time: settingOfNote(entry, bpm: bpm, tsNum: tsNum, tsDen: tsDen),
+    choice: onTime ? 1 : 0,
+  };
 }
 
 /// The times an effect of [type] takes by note or by time.
