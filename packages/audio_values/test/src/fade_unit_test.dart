@@ -12,6 +12,7 @@ void main() {
         expect(times, contains(unit.initial));
         for (final (step, time) in times.indexed) {
           expect(unit.stepOf(time), step);
+          expect(unit.has(time), isTrue);
         }
       }
     });
@@ -20,6 +21,11 @@ void main() {
       expect(() => FadeUnit.loops.stepOf(3), throwsFormatException);
       expect(() => FadeUnit.seconds.stepOf(700), throwsFormatException);
       expect(() => FadeUnit.seconds.stepOf(30500), throwsFormatException);
+      expect(FadeUnit.loops.has(4000), isFalse);
+      expect(FadeUnit.seconds.has(0), isFalse);
+      expect(FadeUnit.seconds.has(double.nan), isFalse);
+      expect(FadeUnit.loops.has(double.infinity), isFalse);
+      expect(FadeUnit.seconds.has(double.infinity), isFalse);
     });
 
     test('the other one is the one to switch to', () {

@@ -7,6 +7,7 @@ import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/companion/application/command_answers.dart';
 import 'package:segno/companion/application/edit_undo.dart';
+import 'package:segno/companion/application/session_turns.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/sound_rig.dart';
@@ -32,7 +33,7 @@ class NamesArea extends BridgeArea {
     required this._outputs,
     required this._instruments,
     required this._undo,
-  });
+  }) : _turns = SessionTurns(_looper);
 
   final LooperRepository _looper;
   final FxChainPersistence _fxPersistence;
@@ -41,19 +42,27 @@ class NamesArea extends BridgeArea {
   final OutputsCubit _outputs;
   final InstrumentSettings? _instruments;
   final EditUndo _undo;
+  final SessionTurns _turns;
 
   /// Sets what an input, a track or an output is called.
-  Future<CommandAnswer> rename(
-    RenameSpot command, {
+  Future<CommandAnswer> rename(RenameSpot command, {required String deviceId}) {
+    final place = BoardPlace.tryParse(command.spot);
+    // What is there now: another interface may be open once it has its turn.
+    final name = place == null ? null : _nameOf(place);
+    return _turns.run(
+      () => _rename(name, command.name.trim(), deviceId: deviceId),
+    );
+  }
+
+  Future<CommandAnswer> _rename(
+    _Name? name,
+    String after, {
     required String deviceId,
   }) async {
-    final place = BoardPlace.tryParse(command.spot);
-    final name = place == null ? null : _nameOf(place);
     final before = name?.read();
     if (name == null || before == null) {
       return const CommandAnswer.refused(CommandReason.notFound);
     }
-    final after = command.name.trim();
     if (after.isEmpty && !name.canBeEmpty) {
       return const CommandAnswer.refused(CommandReason.invalid);
     }
@@ -70,7 +79,11 @@ class NamesArea extends BridgeArea {
         EditStep(
           revision: revision,
           stands: () => name.read() == after,
-          back: () => name.write(before),
+          back: () => _turns.run(
+            () async => name.read() == after
+                ? await name.write(before)
+                : const CommandAnswer.refused(CommandReason.notFound),
+          ),
         ),
       ),
     );

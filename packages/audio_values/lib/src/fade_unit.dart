@@ -26,15 +26,19 @@ enum FadeUnit {
     seconds => 500 + 500 * RangeError.checkValueInInterval(step, 0, steps - 1),
   };
 
+  /// Whether [value] is one of its times.
+  bool has(num value) => _stepOf(value) != null;
+
   /// The step [value] is at. Throws for a time this unit does not have.
-  int stepOf(num value) {
+  int stepOf(num value) =>
+      _stepOf(value) ??
+      (throw FormatException('Not a Fade time in $name', value));
+
+  int? _stepOf(num value) {
     final step = switch (this) {
       loops => _passes.indexOf(value.toDouble()),
       seconds => value % 500 == 0 ? value ~/ 500 - 1 : -1,
     };
-    if (step < 0 || step >= steps) {
-      throw FormatException('Not a Fade time in $name', value);
-    }
-    return step;
+    return step < 0 || step >= steps ? null : step;
   }
 }

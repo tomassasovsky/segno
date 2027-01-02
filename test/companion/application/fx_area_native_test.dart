@@ -950,6 +950,25 @@ void main() {
         expect(trails(rig)['track:0'], Trails.mixed);
       });
 
+      test(
+        'stay on the whole board when one chain does not take them',
+        () async {
+          final rig = await CompanionRig.boot();
+          await rig.add('Delay');
+          await rig.record(0);
+          await rig.add('Reverb', chain: 'track:0');
+          await rig.run(const SetTrails(spot: 'track:0', on: false));
+          expect(trails(rig)['track:0'], Trails.off);
+
+          rig.engine.refusesTrackChains = true;
+          expect(
+            await rig.run(const SetTrails(spot: 'track:0', on: true)),
+            _refused(CommandReason.notReady),
+          );
+          expect(trails(rig)['track:0'], Trails.off);
+        },
+      );
+
       test('have nothing to take back when they are so already', () async {
         final rig = await CompanionRig.boot();
         await rig.add('Delay');

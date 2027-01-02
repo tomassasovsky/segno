@@ -77,6 +77,22 @@ void main() {
         expect(rig.nameOf(spot), 'Solo');
       });
 
+      test('of $spot is the last one given, however quick', () async {
+        final rig = await CompanionRig.boot(outputs: 4);
+        await rig.rename(spot, 'Lead');
+
+        final answers = await Future.wait([
+          rig.rename(spot, 'Solo'),
+          rig.rename(spot, 'Lead'),
+        ]);
+
+        expect(answers, everyElement(_done));
+        expect(rig.nameOf(spot), 'Lead');
+        // Each goes back to the one before it.
+        expect(await rig.run(UndoEdit(answers.last.undo!)), _done);
+        expect(rig.nameOf(spot), 'Solo');
+      });
+
       test('of $spot stays what it was on a full disk', () async {
         final disk = FullDisk();
         final rig = await CompanionRig.boot(store: disk, outputs: 4);
@@ -115,6 +131,25 @@ void main() {
       await rig.until(() => rig.nameOf(_kit) == before, what: 'the old name');
       expect(await rig.rename(_kit, ''), _refused(CommandReason.invalid));
     });
+
+    for (final spot in ['input:0', 'output:0']) {
+      test('of $spot is not taken back on another interface', () async {
+        final rig = await CompanionRig.boot();
+        final answer = await rig.rename(spot, 'Lead');
+        rig.engine.name = 'Other interface';
+        await rig.until(
+          () => rig.nameOf(spot) != 'Lead',
+          what: 'the other interface',
+        );
+        expect(await rig.rename(spot, 'Lead'), _done);
+
+        expect(
+          await rig.run(UndoEdit(answer.undo!)),
+          _refused(CommandReason.notFound),
+        );
+        expect(rig.nameOf(spot), 'Lead');
+      });
+    }
 
     test('is taken from an input, which is called by its jack then', () async {
       final rig = await CompanionRig.boot();

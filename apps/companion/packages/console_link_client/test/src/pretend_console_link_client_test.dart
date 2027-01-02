@@ -475,12 +475,38 @@ void main() {
         });
       });
 
+      test('to take the name of a jack calls it by its number', () {
+        for (final (language, input, output) in const [
+          ('en', 'Input 1', 'Outputs 3–4'),
+          ('es', 'Entrada 1', 'Salidas 3–4'),
+        ]) {
+          withApp((app) {
+            app
+              ..open(language: language)
+              ..run(const RenameSpot(spot: 'input:0', name: ''))
+              ..run(const RenameSpot(spot: 'output:1', name: ' '))
+              ..elapse(400);
+            expect(app.value<InputInfo>(StateKeys.input(0)).name, input);
+            expect(
+              app.value<RoutingInfo>(StateKeys.routing).outputs[1].name,
+              output,
+            );
+            expect(
+              app.run(const RenameSpot(spot: 'input:32', name: '')),
+              const CommandAnswer.refused(CommandReason.invalid),
+            );
+          });
+        }
+      });
+
       test('that is what there is already leaves nothing to undo', () {
         withApp((app) {
           app.open();
           for (final command in const <Command>[
             RenameSpot(spot: 'track:1', name: 'Bass'),
             SetTrails(spot: _voice, on: true),
+            // It has no pedals yet.
+            SetTrails(spot: 'input:32', on: false),
           ]) {
             expect(app.run(command), const CommandAnswer.ok());
           }

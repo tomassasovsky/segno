@@ -292,7 +292,9 @@ class PretendConsole {
         ? (() => outputs[index], (String to) => outputs[index] = to)
         : null;
     if (named == null) return _notFound;
-    if (name.isEmpty) return _invalid;
+    // Without a name, a jack is called by its number.
+    final isJack = outputs.isNotEmpty || _rig.inputs.containsValue(input);
+    if (name.isEmpty && !isJack) return _invalid;
     final (read, write) = named;
     final before = read();
     if (before == name) return _ok;
@@ -306,7 +308,8 @@ class PretendConsole {
 
   CommandAnswer _setTrails(String spot, {required bool on}) {
     final rig = _rig;
-    if (!_trails.containsKey(spot)) return _notFound;
+    if (!_trailSpots.contains(spot)) return _notFound;
+    if (_looksOf(spot).isEmpty) return _ok;
     void set({required bool on}) =>
         on ? rig.cut.remove(spot) : rig.cut.add(spot);
     if (on != rig.cut.contains(spot)) return _ok;
@@ -318,14 +321,17 @@ class PretendConsole {
     });
   }
 
+  /// What a Stop can cut the echoes of.
+  List<String> get _trailSpots => [
+    for (final id in _rig.inputs.keys) BoardPlace.input(id).text,
+    for (final kit in _kits) BoardPlace.input(kit.input).text,
+    for (final (channel, _) in _rig.tracks.indexed)
+      BoardPlace.track(channel).text,
+  ];
+
   /// Whether the echoes of each input and track with pedals ring out.
   Map<String, Trails> get _trails => {
-    for (final spot in [
-      for (final id in _rig.inputs.keys) BoardPlace.input(id).text,
-      for (final kit in _kits) BoardPlace.input(kit.input).text,
-      for (final (channel, _) in _rig.tracks.indexed)
-        BoardPlace.track(channel).text,
-    ])
+    for (final spot in _trailSpots)
       if (_looksOf(spot).isNotEmpty)
         spot: _rig.cut.contains(spot) ? Trails.off : Trails.on,
   };
@@ -334,9 +340,6 @@ class PretendConsole {
     if (channel != null && (channel < 0 || channel >= _rig.tracks.length)) {
       return _notFound;
     }
-    final isTime = [
-      for (var step = 0; step < _fadeUnit.steps; step++) _fadeUnit.at(step),
-    ].contains(time);
     return _change(() {
       final own = _ownFadeTimes[_fadeUnit]!;
       if (channel == null) {
@@ -346,7 +349,7 @@ class PretendConsole {
       } else {
         own[channel] = time;
       }
-    }, valid: isTime || (time == null && channel != null));
+    }, valid: time == null ? channel != null : _fadeUnit.has(time));
   }
 
   // Outputs.
@@ -440,13 +443,14 @@ class PretendConsole {
       RoutingInfo(
         outputs: [
           for (final (id, name) in _outputNames.indexed)
-            OutputInfo(
-              id: id,
-              name: name,
-              jacks:
-                  '${pretendText('Outputs', language)} '
-                  '${2 * id + 1}–${2 * id + 2}',
-            ),
+            if ('${pretendText('Outputs', language)} '
+                    '${2 * id + 1}–${2 * id + 2}'
+                case final jacks)
+              OutputInfo(
+                id: id,
+                name: name.isEmpty ? jacks : name,
+                jacks: jacks,
+              ),
         ],
         plays: plays,
       );
@@ -769,9 +773,9 @@ class PretendConsole {
           looks: _looksOf(BoardPlace.track(channel).text),
         ),
       for (final MapEntry(key: id, value: input) in _rig.inputs.entries)
-        StateKeys.input(id): _inputInfo(id, input),
+        StateKeys.input(id): _inputInfo(id, input, language),
       for (final kit in _kits)
-        StateKeys.input(kit.input): _inputInfo(kit.input, kit.values),
+        StateKeys.input(kit.input): _inputInfo(kit.input, kit.values, language),
       StateKeys.instruments: InstrumentsInfo(
         kits: [
           for (final kit in _kits)
@@ -820,16 +824,19 @@ class PretendConsole {
       for (final pedal in _rig.pedalsOf(chain)) pedal.look,
   ];
 
-  InputInfo _inputInfo(int id, PretendInputValues input) => InputInfo(
-    name: input.name,
-    source: _sourceOf(input),
-    pair: false,
-    gain: input.gain,
-    pan: input.pan,
-    muted: input.muted,
-    heard: input.heard,
-    looks: _looksOf(BoardPlace.input(id).text),
-  );
+  InputInfo _inputInfo(int id, PretendInputValues input, String language) =>
+      InputInfo(
+        name: input.name.isEmpty
+            ? '${pretendText('Input', language)} ${id + 1}'
+            : input.name,
+        source: _sourceOf(input),
+        pair: false,
+        gain: input.gain,
+        pan: input.pan,
+        muted: input.muted,
+        heard: input.heard,
+        looks: _looksOf(BoardPlace.input(id).text),
+      );
 
   /// What is plugged in, which the name says as it does on the console.
   static InputSource _sourceOf(PretendInputValues input) {

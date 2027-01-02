@@ -293,34 +293,13 @@ class FxArea extends BridgeArea {
     return await _onSpot(
       spot,
       (cables) => _edited(
-        () => _placed(
-          _chainsOf(cables),
-          command.on ? FxPlacement.post : FxPlacement.pre,
-        ),
+        () => _fxEdits.setPlacements([
+          for (final chain in _chainsOf(cables))
+            if (chain.entries.isNotEmpty) chain.address,
+        ], command.on ? FxPlacement.post : FxPlacement.pre),
         deviceId: deviceId,
       ),
     );
-  }
-
-  /// Puts the pedals of [chains] at [placement], up to the first chain that
-  /// does not take it.
-  Future<FxBoardResult> _placed(
-    Iterable<BoardChain> chains,
-    FxPlacement placement,
-  ) async {
-    var status = FxEditStatus.unchanged;
-    final changes = <FxChainChange>[];
-    for (final chain in chains) {
-      if (chain.entries.isEmpty) continue;
-      final result = await _fxEdits.setPlacement(chain.address, placement);
-      if (result.status == FxEditStatus.unchanged) continue;
-      changes.addAll(_ofOne(chain.address, result).changes);
-      if (status != FxEditStatus.unsaved) status = result.status;
-      if (!_isDone(result.status)) {
-        return (status: result.status, changes: changes);
-      }
-    }
-    return (status: status, changes: changes);
   }
 
   /// Runs [run] on the chain that a message calls [text] and the cables of its

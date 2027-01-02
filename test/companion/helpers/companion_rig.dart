@@ -72,6 +72,26 @@ class CompanionRigEngine extends PumpedNativeEngine {
       ? le.EngineResult.notReady
       : super.setMonitorInputMute(input: input, muted: muted);
 
+  /// Whether the engine takes no chain of a track itself.
+  bool refusesTrackChains = false;
+
+  @override
+  le.EngineResult setFxRecipe({
+    required le.FxOwner owner,
+    required le.FxRecipe recipe,
+    required int revision,
+    int channel = 0,
+    int lane = 0,
+  }) => refusesTrackChains && owner == le.FxOwner.track
+      ? le.EngineResult.notReady
+      : super.setFxRecipe(
+          owner: owner,
+          recipe: recipe,
+          revision: revision,
+          channel: channel,
+          lane: lane,
+        );
+
   /// The notes that were started and let go on instruments, in order.
   final notes = <String>[];
 

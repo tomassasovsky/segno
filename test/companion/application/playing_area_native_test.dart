@@ -1,10 +1,9 @@
 @Tags(['fuzz'])
 library;
 
-import 'dart:async';
-
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:segno/looper/model/owned_setting.dart';
 
 import '../helpers/companion_rig.dart';
 
@@ -97,18 +96,25 @@ void main() {
       });
     }
 
-    test('that waits while the unit changes does nothing', () async {
+    test('that waits while the unit changes is one of the new unit, or is '
+        'refused', () async {
       final rig = await CompanionRig.boot();
+      final failures = <SettingOutcome>[];
+      final failing = rig.runtime.fade.owner.failures.listen(failures.add);
+      addTearDown(failing.cancel);
 
-      await (
+      final answers = await Future.wait([
         rig.run(const SetFadeUnit(FadeUnit.seconds)),
         rig.run(const SetFadeTime(time: 8)),
-      ).wait;
+        rig.run(const SetFadeTime(channel: 2, time: 4500)),
+      ]);
 
+      expect(answers, [_done, _refused(CommandReason.invalid), _done]);
       expect(
         rig.fade,
-        const FadeInfo(unit: FadeUnit.seconds, time: 4000, own: {}),
+        const FadeInfo(unit: FadeUnit.seconds, time: 4000, own: {2: 4500}),
       );
+      expect(failures, isEmpty);
       expect(rig.log.errors, isEmpty);
     });
   });
@@ -135,13 +141,33 @@ void main() {
       final rig = await CompanionRig.boot();
       await rig.record(0);
 
-      final answers = await Future.wait([
-        for (final reversed in [true, true, false, true])
+      for (final (asked, left) in const [
+        ([true, true], _backward),
+        ([false, false, true, false], _forward),
+      ]) {
+        final answers = await Future.wait([
+          for (final reversed in asked)
+            rig.run(SetTrackReversed(channel: 0, reversed: reversed)),
+        ]);
+
+        expect(answers, everyElement(_done));
+        expect(rig.directions[0], left);
+      }
+    });
+
+    test('stays when a session loads before it has its turn', () async {
+      final rig = await CompanionRig.boot();
+      await rig.record(0);
+
+      final turns = Future.wait([
+        for (final reversed in [true, false])
           rig.run(SetTrackReversed(channel: 0, reversed: reversed)),
       ]);
+      rig.runtime.fxPersistence.reserveSessionLoad();
+      addTearDown(rig.runtime.fxPersistence.cancelSessionLoad);
 
-      expect(answers, everyElement(_done));
-      expect(rig.directions[0], _backward);
+      expect(await turns, everyElement(_refused(CommandReason.sessionBusy)));
+      expect(rig.directions[0], _forward);
     });
 
     test('is none for an empty track, and stays while one records', () async {
@@ -192,7 +218,7 @@ void main() {
       expect((rig.fade, rig.directions[0]), before);
     });
 
-    test('is not changed while the console is locked', () async {
+    test('is not changed while the console starts or shuts down', () async {
       final rig = await CompanionRig.boot();
       await rig.record(0);
       rig.locked = true;
@@ -200,7 +226,7 @@ void main() {
       for (final command in commands) {
         expect(
           await rig.run(command),
-          _refused(CommandReason.locked),
+          _refused(CommandReason.notReady),
           reason: command.kind,
         );
       }
