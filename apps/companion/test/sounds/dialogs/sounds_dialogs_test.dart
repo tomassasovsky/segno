@@ -395,20 +395,21 @@ void main() {
           ).where((why) => !why.contains('past the clip')),
           isEmpty,
         );
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        // The footswitches are drawn in one row, where a number is as high as a
+        // finger but not as wide. Everything else is both.
         await expectLater(
           tester,
           meetsGuideline(
-            // The footswitches are drawn in one row, where a number is as high
-            // as a finger but not as wide.
-            dialog == KnobsDialog
-                ? const MinimumTapTargetGuideline(
-                    size: Size(24, 44),
-                    link: 'https://www.w3.org/TR/WCAG22/#target-size-minimum',
-                  )
-                : iOSTapTargetGuideline,
+            const MinimumTapTargetGuideline(
+              size: Size(24, 44),
+              link: 'https://www.w3.org/TR/WCAG22/#target-size-minimum',
+            ),
           ),
         );
-        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        console.say(StateKeys.footswitches, const FootswitchesInfo([]));
+        await tester.pumpAndSettle();
+        await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
         handle.dispose();
       });
     }
