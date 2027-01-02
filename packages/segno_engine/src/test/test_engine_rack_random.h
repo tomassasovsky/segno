@@ -8,8 +8,8 @@
  *    three blocks after something the limiter cannot know yet, and while a fade
  *    runs beside a note that has waited LE_BUDGET_WAIT_MS;
  *  - no held note fades while all that is held and struck fits;
- *  - what is known of a pad is what that pad costs, and turning a knob of
- *    another one forgets nothing. */
+ *  - what is known of a pad is what that pad costs, and it stays known wherever
+ *    the pad moves and whatever happens to the others. */
 
 enum {
   RKR_SCENES = 150,
@@ -31,6 +31,7 @@ typedef struct rkr {
   rkb w;
   uint32_t seed, dice;
   float cost[64]; /* of each kind, ns a frame */
+  int known[64];  /* whether it was after the last block */
   float start;    /* of a voice as it starts, ns */
   rkr_pad pad[RKR_PADS];
   int32_t pads, kinds;
@@ -61,6 +62,7 @@ static le_rack* rkr_rack(const rkr* s) {
 static void rkr_new_pad(rkr* s, rkr_pad* p) {
   static const float costs[] = {150.0f, 400.0f, 1000.0f, 2500.0f};
   p->kind = s->kinds++ % 64;
+  s->known[p->kind] = 0;
   s->cost[p->kind] = costs[rkr_roll(s, 4)] * (0.8f + 0.1f * (float)rkr_roll(s, 5));
   for (int taken = 1; taken;) {
     p->key = RKR_KEYS + (int32_t)rkr_roll(s, 2 * RKR_PADS);
@@ -192,9 +194,11 @@ static void rkr_block(rkr* s) {
                                (double)took, s->room);
   }
 
-  /* what is known of a pad is what it costs */
+  /* what is known of a pad is what it costs, and stays known */
   for (int32_t i = 0; i < s->pads; ++i) {
     const float costs = s->cost[s->pad[i].kind];
+    s->forgot += s->known[s->pad[i].kind] && known[i] <= 0.0f;
+    s->known[s->pad[i].kind] = known[i] > 0.0f;
     s->wrong += known[i] > 0.0f && (known[i] > costs * 1.2f + 60.0f || known[i] < costs * 0.6f);
   }
 
@@ -233,25 +237,15 @@ static void rkr_kit(rkr* s) {
   for (int32_t i = 0; i < s->pads; ++i) rkr_new_pad(s, &s->pad[i]);
 }
 
-/* A knob of the kit without a note in the same block, and what it forgets. */
+/* A knob of the kit, of one pad or of none, without a note in the same block. */
 static void rkr_knob(rkr* s) {
-  float known[RKR_PADS];
-  le_test_chain c;
-  const int32_t turned = (int32_t)rkr_roll(s, 2) * (1 + (int32_t)rkr_roll(s, (uint32_t)s->pads));
-  for (int32_t i = 0; i < s->pads; ++i) {
-    known[i] = le_test_rack_chain(rkr_rack(s), 0, i, &c) ? c.voice : 0.0f;
-  }
-  if (turned > 0) {
-    const int32_t key = s->pad[turned - 1].key;
-    rkr_new_pad(s, &s->pad[turned - 1]);
-    s->pad[turned - 1].key = key;
+  if (rkr_roll(s, 2) == 0) {
+    rkr_pad* p = &s->pad[rkr_roll(s, (uint32_t)s->pads)];
+    const int32_t key = p->key;
+    rkr_new_pad(s, p);
+    p->key = key;
   }
   rkr_commit(s);
-  rkr_block(s);
-  for (int32_t i = 0; i < s->pads; ++i) {
-    if (i == turned - 1 || known[i] == 0.0f) continue;
-    s->forgot += !le_test_rack_chain(rkr_rack(s), 0, i, &c) || c.voice == 0.0f;
-  }
 }
 
 /* A pad added, taken away, or moved to another place. */
