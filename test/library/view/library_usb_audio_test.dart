@@ -338,6 +338,21 @@ void main() {
         );
       });
 
+      testWidgets('puts the file in Imported', (tester) async {
+        final rig = loop();
+        await copy(tester, rig);
+        drive.hold!.complete();
+        await tester.pumpAndSettle();
+
+        await pressKey(tester, 'library_audio_folder_imported');
+
+        final kept = (await rig.files.list()).single;
+        expect(
+          find.byKey(Key('library_audio_row_${kept.path}')),
+          findsOneWidget,
+        );
+      });
+
       testWidgets('says so on the take that is selected', (tester) async {
         final rig = loop();
         await copy(tester, rig);
