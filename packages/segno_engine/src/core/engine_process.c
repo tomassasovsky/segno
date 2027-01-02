@@ -2150,7 +2150,9 @@ static void le_lanes_fade_out_to(le_engine* e, le_track* t, int32_t slot,
 }
 
 /* Takes pool slot [slot] for the layer of the pass that writes next (the undo
- * layers of an overdub, below). It holds nothing yet. */
+ * layers of an overdub, below). It holds nothing yet. Cleared here and not by
+ * control: after a Clear the callback marks chunks until it takes the command,
+ * and control may have given the map to another shadow by then. */
 static void le_dub_arm(le_track* t, int32_t slot) {
   t->dub_slot = slot;
   t->dub_held = 0;
@@ -2158,8 +2160,7 @@ static void le_dub_arm(le_track* t, int32_t slot) {
   t->dub_played = 0;
   t->dub_fold = 0;
   for (int heard = 0; heard < 2; ++heard) {
-    memset((void*)le_dub_saved_of(t, slot)->map[heard], 0,
-           le_dub_map_words(t->dub_len) * sizeof(uint32_t));
+    le_dub_map_fill(le_dub_saved_of(t, slot)->map[heard], t->dub_len, 0u);
   }
   t->dub_map = le_dub_saved_of(t, slot)->map[0];
 }
@@ -3498,8 +3499,7 @@ static int le_dub_close(le_engine* e, le_track* t) {
   }
   const int32_t chunks = le_dub_chunks(t->dub_len);
   if (t->dub_fold > 0) { /* the fold filled it */
-    memset((void*)t->dub_map, 0xff,
-           le_dub_map_words(t->dub_len) * sizeof(uint32_t));
+    le_dub_map_fill(t->dub_map, t->dub_len, UINT32_MAX);
     t->dub_held = chunks;
   }
   t->dub_retire_map = t->dub_map;
@@ -11602,7 +11602,7 @@ static void le_dub_first_save(le_track* t) {
   le_dub_saved* const saved = le_dub_saved_of(t, t->dub_slot);
   le_lane* ln = &t->lanes[0];
   atomic_store_explicit(&saved->from, ln->pool[load_i32(&ln->a_live)],
-                        memory_order_relaxed);
+                        memory_order_release);
   if (atomic_load_explicit(&t->a_first_saved, memory_order_relaxed) == NULL) {
     atomic_store_explicit(&t->a_first_saved, saved, memory_order_release);
   }

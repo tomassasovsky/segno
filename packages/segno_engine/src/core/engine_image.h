@@ -121,6 +121,9 @@ int32_t le_image_read(le_staged_layer* y, float* chunk, int32_t* width);
 /* Runs on the writer's thread once it knows where to read a chunk, and before
  * it does. */
 extern void (*_Atomic le_test_image_hook)(void*);
+/* The same as it begins to look for that, and again between the loop that a
+ * shadow was filled from and the chunks it has. */
+extern void (*_Atomic le_test_image_find_hook)(void*);
 extern void* _Atomic le_test_image_ctx;
 #endif
 
