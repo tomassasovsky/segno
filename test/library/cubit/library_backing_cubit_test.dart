@@ -10,8 +10,11 @@ import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/library/model/library_audio_item.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
+import 'package:storage_repository/storage_repository.dart';
+import 'package:storage_repository/testing.dart';
 
 import '../../helpers/backing_fixture.dart';
+import '../../helpers/fake_storage_io.dart';
 
 class _MockPerformance extends Mock implements PerformanceRepository;
 
@@ -22,6 +25,7 @@ void main() {
   late _MockPerformance performance;
   late _MockSessions sessions;
   late GuardRegistry guards;
+  late FakeDrive drive;
   late LibraryBackingCubit cubit;
 
   setUp(() async {
@@ -30,15 +34,19 @@ void main() {
     performance = _MockPerformance();
     sessions = _MockSessions();
     guards = GuardRegistry();
+    drive = FakeDrive('${f.temp.path}/usb', storageIo: FakeStorageIo());
     cubit = LibraryBackingCubit(
       player: f.player,
       performance: performance,
       sessions: sessions,
+      storage: drive,
+      files: f.store,
       guards: guards,
     );
   });
   tearDown(() async {
     await cubit.close();
+    await drive.close();
     await f.dispose();
   });
 
@@ -333,5 +341,70 @@ void main() {
       LibraryBackingFailed(item.key, BackingFailureReason.busy),
     );
     expect(f.player.state.prepared, isEmpty);
+  });
+
+  group('use of a file on a drive', () {
+    LibraryDriveAudio song() {
+      final path = '${drive.mount}/Song.mp3';
+      File(path)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('frames=300;song');
+      return LibraryDriveAudio(
+        path: path,
+        generation: drive.generation,
+        drive: drive.label,
+        frames: 300,
+        sampleRate: 48000,
+      );
+    }
+
+    test('keeps it as a file from a drive, by its own name, and loads '
+        'it', () async {
+      final item = song();
+
+      await cubit.use(item);
+
+      expect(cubit.state, equals(LibraryBackingDone(item.key, loaded: true)));
+      final kept = (await f.store.list()).single;
+      expect(kept.name, equals('Song.mp3'));
+      expect(kept.importedAt, isNotNull);
+      expect(drive.leasePurposes, equals([WritePurpose.audioImport]));
+    });
+
+    test('loads one that was copied before as it is', () async {
+      await cubit.use(song());
+      final kept = (await f.store.list()).single;
+      cubit.dismiss(song().key);
+
+      final item = LibraryImported(kept);
+      await cubit.use(item);
+
+      expect(cubit.state, equals(LibraryBackingDone(item.key, loaded: true)));
+      expect(f.player.state.loaded?.digest, equals(kept.digest));
+      expect(await f.store.list(), equals([kept]));
+    });
+
+    test('says that it was not copied when the drive is pulled', () async {
+      final item = song();
+      drive.present = false;
+
+      await cubit.use(item);
+
+      expect(
+        cubit.state,
+        equals(
+          LibraryBackingFailed(
+            item.key,
+            BackingFailureReason.storage,
+            lostDrive: drive.label,
+          ),
+        ),
+      );
+      expect(await f.store.list(), isEmpty);
+
+      // Another file's foot said it.
+      cubit.dismiss('/takes/a');
+      expect(cubit.state, equals(const LibraryBackingIdle()));
+    });
   });
 }
