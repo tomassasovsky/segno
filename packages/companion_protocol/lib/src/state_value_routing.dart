@@ -190,3 +190,34 @@ final class TrackListen extends WireValue {
   @override
   List<Object?> get props => [solo, through];
 }
+
+/// The boards that several sources run through: the one of all tracks and the
+/// one of each output.
+final class SharedBoardsInfo extends StateValue {
+  /// Creates a [SharedBoardsInfo].
+  const new(this.looks);
+
+  /// Reads a [SharedBoardsInfo].
+  factory fromJson(Map<String, Object?> json) {
+    final looks = json.read<Map<String, Object?>>('looks');
+    return SharedBoardsInfo({
+      for (final place in looks.keys)
+        place: looks.readObjects(place, LookInfo.fromJson),
+    });
+  }
+
+  /// The pedals of each, by its `BoardPlace.text`. One without pedals is here
+  /// too.
+  final Map<String, List<LookInfo>> looks;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'looks': {
+      for (final MapEntry(key: place, value: looks) in looks.entries)
+        place: _jsonOf(looks),
+    },
+  };
+
+  @override
+  List<Object?> get props => [looks];
+}

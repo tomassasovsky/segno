@@ -284,6 +284,16 @@ void main() {
           knobs,
         ),
         ([], const AddPedal(chain: _voice, index: 0, look: 'Delay'), board),
+        (
+          [],
+          const AddPedal(chain: 'allTracks', index: 0, look: 'Delay'),
+          'sharedBoards',
+        ),
+        (
+          [],
+          const AddPedal(chain: 'output:1', index: 0, look: 'Delay'),
+          'sharedBoards',
+        ),
         ([], const RemovePedal(chain: _voice, slot: _reverb), board),
         (
           [const AddPedal(chain: _voice, index: 0, look: 'Delay')],
@@ -564,6 +574,22 @@ void main() {
           );
           expect(app.value<BoardInfo>(board).sound.changed, isTrue);
           expect(app.value<TrackInfo>('track/4').looks, hasLength(5));
+        });
+      });
+
+      test('works on the one cable that all tracks, or an output, run '
+          'through', () {
+        withApp((app) {
+          for (final spot in ['allTracks', 'output:1']) {
+            app
+              ..open(watch: Watch(CompanionPage.sounds, board: spot))
+              ..run(AddPedal(chain: spot, index: 0, look: 'Delay'));
+
+            final run = app.value<BoardInfo>(StateKeys.board(spot)).runs.single;
+            expect(run.input, isNull);
+            expect(run.chains, [spot]);
+            expect(run.pedals.single.look, 'Delay');
+          }
         });
       });
     });

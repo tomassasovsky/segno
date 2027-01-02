@@ -33,12 +33,15 @@ class BoardChain {
       BoardPlace.input(index).text,
     FxDestination(:final index, part: FxRecordedPart(:final lane)) =>
       BoardPlace.loop(index, lane).text,
+    FxDestination(kind: FxDestinationKind.output, :final index) =>
+      BoardPlace.output(index).text,
+    FxDestination(isAllTracks: true) => const BoardPlace.allTracks().text,
     FxDestination(:final index) => BoardPlace.track(index).text,
   };
 }
 
 /// A cable of a board: the chains it runs through, and the one input it comes
-/// from, or null when several share it.
+/// from, or null when several share it or none is its own.
 typedef BoardCable = ({int? input, List<BoardChain> chains});
 
 /// The pedals of [cables], with [sound] as their name. [lookOf] says which
