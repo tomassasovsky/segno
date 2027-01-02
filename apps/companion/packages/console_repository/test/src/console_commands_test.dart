@@ -1036,8 +1036,15 @@ void main() {
             const SetQuantize(channel: 1, quantize: LoopQuantize.off),
             const SetQuantize(channel: 1, quantize: null),
             StateKeys.playback,
-            playbackOf(),
-            playbackOf(ownQuantizes: const {1: LoopQuantize.off}),
+            playbackOf(
+              ownQuantizes: const {2: LoopQuantize(LoopQuantizeNote.quarter)},
+            ),
+            playbackOf(
+              ownQuantizes: const {
+                1: LoopQuantize.off,
+                2: LoopQuantize(LoopQuantizeNote.quarter),
+              },
+            ),
           ),
           (
             const SetKitSound(kit: 'kit-1', sound: 'b'),
@@ -1079,6 +1086,7 @@ void main() {
               SetClickPan() ||
               SetFadeTime() ||
               SetLayerFade() ||
+              SetQuantize() ||
               SetTempo() ||
               SetClickLevel()) {
         test('of ${command.kind}: a finger on it has its value at once', () {
