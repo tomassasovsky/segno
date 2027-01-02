@@ -147,6 +147,21 @@ void main() {
         verify: (_) => expect(console.edited, isEmpty),
       );
 
+      blocTest(
+        'take the timing from a track while the one before is empty, with '
+        'nothing to go back to',
+        setUp: () => console.modes(source: null),
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          cubit.setSource(1);
+        },
+        verify: (_) {
+          expect(console.sent, [const SetTimingSource(1)]);
+          expect(console.edited, isEmpty);
+        },
+      );
+
       for (final (name, channel, act, to, back)
           in <(String, int?, void Function(LoopCubit), Command, Command)>[
             (

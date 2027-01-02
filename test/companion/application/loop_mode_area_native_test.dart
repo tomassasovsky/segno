@@ -3,7 +3,8 @@ library;
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart' show EngineResult;
+import 'package:looper_repository/looper_repository.dart'
+    show EngineResult, LengthEdit, RenderTailRule, SelectedRender;
 import 'package:segno/companion/application/loop_mode_area.dart';
 
 import '../helpers/companion_rig.dart';
@@ -119,6 +120,61 @@ void main() {
       );
     });
 
+    test('clears a loop once a change of its length is in, and brings that '
+        'back', () async {
+      final rig = await CompanionRig.boot();
+      await rig.playTwo();
+      final needed = rig.modes.switches[LooperMode.multi]!;
+      final channel = needed.clears.single;
+      final before = rig.looper.state.tracks[channel].lengthFrames;
+
+      final edit = rig.looper.editLength(
+        channel: channel,
+        edit: LengthEdit.doubled,
+      );
+      final answer = await rig.run(
+        SetLoopMode(LooperMode.multi, agreed: needed),
+      );
+      expect(await edit, EngineResult.ok);
+      expect(answer.status, ResultStatus.ok);
+      expect(rig.modes.lengths, hasLength(1));
+
+      expect(await rig.run(UndoEdit(answer.undo!)), _done);
+      await rig.until(
+        () => rig.looper.state.tracks[channel].lengthFrames == before * 2,
+        what: 'the longer loop',
+      );
+    });
+
+    test('waits for a bounce that is on its way', () async {
+      final rig = await CompanionRig.boot();
+      await rig.playTwo();
+      final bounce = rig.looper.bounce(
+        const SelectedRender(sources: {0}, tails: RenderTailRule.cut),
+        destination: 2,
+        keepSources: true,
+      );
+      expect((await bounce.run!.outcome).landed, isTrue);
+      await rig.until(() => rig.modes.lengths.length == 3, what: 'its loop');
+
+      final undone = rig.looper.undoBounce(channel: 2);
+      final answer = await rig.run(
+        const SetLoopMode(
+          LooperMode.multi,
+          agreed: ModeSwitch(stops: true, clears: {0, 1, 2}),
+        ),
+      );
+      expect(await undone, EngineResult.ok);
+      expect(answer.status, ResultStatus.ok);
+      expect(rig.modes.lengths, hasLength(1));
+
+      expect(await rig.run(UndoEdit(answer.undo!)), _done);
+      await rig.until(
+        () => rig.modes.lengths.keys.toSet().containsAll({0, 1}),
+        what: 'the loop that was cleared',
+      );
+    });
+
     test('brings nothing back while loops play, or after a later clear or '
         'take', () async {
       final rig = await CompanionRig.boot();
@@ -221,6 +277,26 @@ void main() {
       );
       await rig.startTake(2);
       expect(await rig.run(const SetTimingSource(0, stops: true)), _locked);
+    });
+
+    test('has no timing source while the chosen track is empty', () async {
+      final rig = await CompanionRig.boot();
+      await rig.record(0);
+      await rig.record(1);
+      expect(
+        await rig.run(
+          const SetLoopMode(LooperMode.sync, agreed: ModeSwitch(stops: true)),
+        ),
+        _done,
+      );
+      expect(rig.modes.source, 0);
+
+      expect(rig.looper.clear(), EngineResult.ok);
+      await rig.until(() => rig.modes.sources.length == 1, what: 'the clear');
+      expect(rig.modes.source, isNull);
+
+      expect(await rig.run(const SetTimingSource(1)), _done);
+      expect(rig.modes.source, 1);
     });
 
     test('marks the rhythm tracks, and they are the same after a '

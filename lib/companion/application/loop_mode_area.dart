@@ -64,6 +64,10 @@ class LoopModeArea extends BridgeArea {
     final LooperState(:transport, :tracks, status: EngineStatus(:sampleRate)) =
         state;
     final channels = {for (final track in tracks) track.channel};
+    final recorded = {
+      for (final track in tracks)
+        if (_isRecorded(track)) track.channel,
+    };
     final source = transport.primaryDesignation;
     view[StateKeys.loopModes] = LoopModesInfo(
       switches: {
@@ -81,7 +85,8 @@ class LoopModeArea extends BridgeArea {
               ),
             ),
       },
-      source: channels.contains(source) ? source : null,
+      // It stays the one that was chosen while it is empty.
+      source: recorded.contains(source) ? source : null,
       sources: {
         for (final track in tracks)
           if (_sourceGate(track) case final gate?)
@@ -129,8 +134,17 @@ class LoopModeArea extends BridgeArea {
     required String deviceId,
   }) async {
     final SetLoopMode(:mode, :agreed) = command;
-    final refused = _refusal();
-    if (refused != null) return CommandAnswer.refused(refused);
+    if (_refusal() case final refused?) return CommandAnswer.refused(refused);
+    final revision = _looper.sessionRevision;
+    // A change of a loop that is on its way would hold back its clear.
+    await _looper.settleBounce();
+    if (await _looper.clearAllReady == false) {
+      return const CommandAnswer.refused(CommandReason.notReady);
+    }
+    if (_refusal() case final refused?) return CommandAnswer.refused(refused);
+    if (revision != _looper.sessionRevision) {
+      return const CommandAnswer.refused(CommandReason.sessionBusy);
+    }
     final before = _looper.state.transport.looperMode;
     if (mode == before) return const CommandAnswer.ok();
     if (_record.looperModeBlock(mode).gate
@@ -143,15 +157,15 @@ class LoopModeArea extends BridgeArea {
     }
     if (clears.isEmpty) return await _change(mode);
 
-    final revision = _looper.sessionRevision;
     final cleared = _cleared;
     _record.clearLooperModeBlock(mode);
     if (_record.looperModeBlock(mode).gate == LooperModeGate.spans) {
+      _restore(clears);
       return const CommandAnswer.refused(CommandReason.notReady);
     }
     final answer = await _change(mode);
     if (answer.status != ResultStatus.ok) {
-      _looper.undo(channel: clears.first);
+      _restore(clears);
       return answer;
     }
     return CommandAnswer.ok(
@@ -168,6 +182,13 @@ class LoopModeArea extends BridgeArea {
         ),
       ),
     );
+  }
+
+  /// Brings back those of [clears] that were cleared, for a switch that did not
+  /// happen.
+  void _restore(Set<int> clears) {
+    final channel = clears.where(_cleared.contains).firstOrNull;
+    if (channel != null) _looper.undo(channel: channel);
   }
 
   /// The tracks whose clear can be undone.

@@ -178,9 +178,16 @@ class LoopCubit extends Cubit<LoopState> {
   /// Lets the others take their timing from the track at [channel]. Loops that
   /// play stop for it only when the player agreed that it [stops] them.
   void setSource(int channel, {bool stops = false}) {
-    final old = _modes?.source;
-    if (old == null || old == channel) return;
-    _edit(SetTimingSource(channel, stops: stops), back: SetTimingSource(old));
+    final modes = _modes;
+    if (modes == null || modes.source == channel) return;
+    final to = SetTimingSource(channel, stops: stops);
+    if (modes.source case final old?) {
+      _edit(to, back: SetTimingSource(old));
+    } else {
+      // The one before is empty now, so there is none to go back to.
+      released();
+      unawaited(_console.send(to));
+    }
   }
 
   /// Lets the track at [channel] always play in Band, or take turns.
