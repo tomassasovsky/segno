@@ -989,6 +989,14 @@
     "@moreTrailsOff": {
         "description": "Choice of moreTrails"
     },
+    "footswitchTitle": "Footswitch in FX mode",
+    "@footswitchTitle": {
+        "description": "Beside which footswitch of the console turns a pedal or a whole board on and off while the footswitches are in FX mode"
+    },
+    "footswitchNone": "None",
+    "@footswitchNone": {
+        "description": "Choice of footswitchTitle: no footswitch"
+    },
     "@@outputs": "Outputs",
     "outputsButton": "Outputs",
     "@outputsButton": {

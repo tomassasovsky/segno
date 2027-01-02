@@ -270,6 +270,29 @@ class SoundsConsole extends ScriptedConsole {
     say(StateKeys.trails, TrailsInfo(trails));
   }
 
+  /// The footswitches, with what was put on them by their ids. With [ctrl]
+  /// there is one on CTRL 1, which is plugged in when it says so.
+  void footswitches({
+    Map<String, FootswitchTurn> turns = const {},
+    bool? ctrl,
+  }) => say(
+    StateKeys.footswitches,
+    FootswitchesInfo([
+      for (final (id, name, plugged) in [
+        for (var index = 0; index < 8; index++)
+          ('console:$index', '${index + 1}', true),
+        ('console:8', 'Clear', true),
+        if (ctrl != null) ('ctrl1:0', 'CTRL 1', ctrl),
+      ])
+        FootswitchInfo(
+          id: id,
+          name: name,
+          plugged: plugged,
+          turns: [?turns[id]],
+        ),
+    ]),
+  );
+
   void shelf([ShelfInfo info = shelfInfo]) => say(StateKeys.shelf, info);
 
   void board(

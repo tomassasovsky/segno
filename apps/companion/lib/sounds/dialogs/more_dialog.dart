@@ -4,6 +4,7 @@ import 'package:companion/outputs/outputs.dart';
 import 'package:companion/sounds/board/spot_look.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion/sounds/cubit/spot_settings_cubit.dart';
+import 'package:companion/sounds/dialogs/footswitch_row.dart';
 import 'package:companion/sounds/dialogs/show_sounds_dialog.dart';
 import 'package:companion/sounds/dialogs/spot_fade.dart';
 import 'package:companion/sounds/dialogs/spot_name.dart';
@@ -90,6 +91,7 @@ class const _MoreView({
           if (fade != null) SpotFadeTime(fade: fade),
           if (direction != null) _Direction(direction: direction),
           if (trails != null) _Trails(trails: trails),
+          FootswitchRow(chain: spot),
         ],
       ),
     );
