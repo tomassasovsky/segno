@@ -213,6 +213,24 @@ void main() {
         expect(rig.pedals(_voice).single.slot, delay.slot);
       });
 
+      test('to a track whose echoes end with Stop, where its own do '
+          'too', () async {
+        final rig = await boot();
+        final delay = await rig.add('Delay');
+        await rig.record(0);
+        await rig.run(const SetTrails(spot: 'track:0', on: false));
+
+        final answer = await rig.run(
+          CopyPedal(chain: _voice, slot: delay.slot, to: 'track:0'),
+        );
+
+        expect(answer, _isDone);
+        expect(
+          rig.shown<TrailsInfo>(StateKeys.trails).spots['track:0'],
+          Trails.off,
+        );
+      });
+
       test('not to a board that is not there, nor to a full one', () async {
         final rig = await boot();
         final wah = await rig.add('Wah');
@@ -333,7 +351,8 @@ void main() {
     group('has a pedal follow the beat', () {
       test('or run free for as long as its note was, and back', () async {
         final rig = await boot();
-        await rig.run(const SetTempo(120));
+        // The Delay comes with the time of its note at 120.
+        await rig.run(const SetTempo(90));
         final pedal = await rig.add('Delay');
         PedalSettings now() => rig.knobs(_voice)[pedal.slot]!;
         PedalControl time() => rig.pedals(_voice).single.controls.first;
@@ -353,7 +372,7 @@ void main() {
         expect(
           entry.params[way.time],
           closeTo(
-            way.settingOfNote(entry, bpm: 120, tsNum: 4, tsDen: 4),
+            way.settingOfNote(entry, bpm: 90, tsNum: 4, tsDen: 4),
             0.0005,
           ),
         );
@@ -368,6 +387,32 @@ void main() {
         expect(now().onBeat, isFalse);
         await rig.undo(free);
         expect((now(), time()), (note, noteAt));
+      });
+
+      test('by the tempo of the loop that plays', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Delay');
+        await rig.record(0);
+        await rig.until(
+          () => rig.looper.lastState.loopBpm != null,
+          what: 'the tempo of the loop',
+        );
+        final bpm = rig.looper.lastState.loopBpm!;
+        expect(bpm, isNot(closeTo(rig.transport.bpm, 1)));
+
+        await rig.run(
+          SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: false),
+        );
+
+        final entry = rig.looper.monitorEffects(0).single as BuiltInEffect;
+        final way = fxNoteTimes(entry.type).single;
+        expect(
+          entry.params[way.time],
+          closeTo(
+            way.settingOfNote(entry, bpm: bpm, tsNum: 4, tsDen: 4),
+            0.0005,
+          ),
+        );
       });
 
       test('with both its times when it has two', () async {
