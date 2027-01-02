@@ -918,12 +918,19 @@ class SessionCubit({
     // the Count-in downbeat) would fire during the save and be cleared by
     // the apply: withdraw it first, so no take can start from here on
     // (#1178 Part 4 review, D-1).
-    bool armed() =>
-        _looper.state.tracks.any((t) => t.pending || t.pendingLaunch != null);
+    // A Record press that waits for a Clear is the same.
+    bool armed() => _looper.state.tracks.any(
+      (t) =>
+          t.pending ||
+          t.pendingLaunch != null ||
+          _looper.recordRetryPending(t.channel),
+    );
     bool capturing() => _looper.state.tracks.any((t) => t.isCapturing);
     if (!armed() && !capturing()) return;
     for (final track in _looper.state.tracks) {
-      if (track.pending) _looper.cancelArm(channel: track.channel);
+      if (track.pending || _looper.recordRetryPending(track.channel)) {
+        _looper.cancelArm(channel: track.channel);
+      }
     }
     if (_looper.state.tracks.any((t) => t.pendingLaunch != null)) {
       _looper.cancelCountIn();

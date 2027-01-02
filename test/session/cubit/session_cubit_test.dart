@@ -325,6 +325,7 @@ void main() {
     looperStates = StreamController<LooperState>.broadcast();
     when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
     when(() => looper.sessionRevision).thenReturn(0);
+    when(() => looper.recordRetryPending(any())).thenReturn(false);
     when(() => looper.stopMutedLanes).thenReturn(const {});
     when(() => looper.mixGeneration).thenReturn(0);
     when(() => looper.loopsFit(any(), freed: any(named: 'freed')))
@@ -2401,6 +2402,30 @@ void main() {
             expect(cubit.state.currentSessionId, 'B');
           });
         }
+
+        test('a Record that waits for a Clear is called off before the '
+            'outgoing rig is saved', () async {
+          stubOpen();
+          var waiting = true;
+          when(() => looper.state).thenReturn(
+            LooperState(
+              tracks: [for (var c = 0; c < 8; c++) Track(channel: c)],
+            ),
+          );
+          when(() => looper.laneCount(any())).thenReturn(1);
+          when(() => looper.recordRetryPending(3)).thenAnswer((_) => waiting);
+          when(() => looper.cancelArm(channel: 3)).thenAnswer((_) {
+            waiting = false;
+            return EngineResult.ok;
+          });
+          final cubit = build();
+          addTearDown(cubit.close);
+
+          await cubit.open('B');
+
+          verify(() => looper.cancelArm(channel: 3)).called(1);
+          expect(cubit.state.currentSessionId, 'B');
+        });
 
         test('an arm waiting for its boundary, and a Count-in, are withdrawn '
             'before the outgoing rig is saved (review D-1)', () async {
