@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -154,6 +155,77 @@ void main() {
     expect(none.dispose, throwsUnimplementedError);
   });
 
+  test('lists the audio of its own generation as the repository does: by '
+      'name, without hidden files', () async {
+    for (final name in ['b.WAV', 'takes/A.mp3', 'z/b.wav', '.c.wav', 'd.txt']) {
+      File('${drive.mount}/$name')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('audio');
+    }
+
+    Future<List<String>> list(int generation) =>
+        drive.listAudioFiles(generation, extensions: {'.wav', '.mp3'});
+
+    expect(
+      await list(drive.generation),
+      equals([
+        '${drive.mount}/takes/A.mp3',
+        '${drive.mount}/b.WAV',
+        '${drive.mount}/z/b.wav',
+      ]),
+    );
+    expect(await list(drive.generation + 1), isEmpty);
+  });
+
+  group('copyAudioFile', () {
+    late File source;
+
+    setUp(() {
+      source = File('${drive.mount}/a.wav')..writeAsStringSync('audio');
+    });
+
+    Future<String> copyIn({
+      void Function(double fraction)? onProgress,
+      bool Function()? cancelled,
+    }) => drive.copyAudioFile(
+      generation: drive.generation,
+      sourcePath: source.path,
+      stagingDirectory: '${temp.path}/staging',
+      onProgress: onProgress,
+      cancelled: cancelled,
+    );
+
+    test('copies the file, once it is no longer held', () async {
+      final progress = <double>[];
+      drive
+        ..hold = Completer<void>()
+        ..heldAt = 2;
+
+      final copied = copyIn(onProgress: progress.add);
+      expect(progress, equals([0.4]));
+      drive.hold!.complete();
+
+      expect(File(await copied).readAsStringSync(), equals('audio'));
+      expect(drive.leasePurposes, equals([WritePurpose.audioImport]));
+    });
+
+    test('fails as the repository does, and copies nothing', () async {
+      await expectLater(
+        copyIn(cancelled: () => true),
+        throwsA(isA<DriveExportCancelled>()),
+      );
+      drive.present = false;
+      await expectLater(
+        copyIn(),
+        throwsA(StorageFailure.volumeLost(drive.generation)),
+      );
+      drive.leaseRefusal = const StorageFailure.io('refused');
+      await expectLater(copyIn(), throwsA(drive.leaseRefusal));
+
+      expect(Directory('${temp.path}/staging').existsSync(), isFalse);
+    });
+  });
+
   group(FakeDrives, () {
     late FakeDrive other;
     late FakeDrives both;
@@ -176,6 +248,16 @@ void main() {
       expect(await announced, [drive.volume, other.volume]);
       drive.present = false;
       expect(both.current, [other.volume]);
+    });
+
+    test('lists the audio of the drive it is asked about', () async {
+      File('${drive.mount}/a.wav').writeAsStringSync('audio');
+      File('${other.mount}/b.wav').writeAsStringSync('audio');
+
+      expect(
+        await both.listAudioFiles(other.generation, extensions: {'.wav'}),
+        equals(['${other.mount}/b.wav']),
+      );
     });
 
     test('answers for the space of the drive it is asked about', () async {

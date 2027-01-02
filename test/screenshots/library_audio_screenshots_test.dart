@@ -358,6 +358,9 @@ void main() {
           RepositoryProvider<PerformanceRepository>.value(value: performance),
           RepositoryProvider<PedalRepository>.value(value: pedal),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
+          RepositoryProvider<BackingRepository>(
+            create: (_) => testBackingRepository(),
+          ),
           RepositoryProvider<StorageRepository>.value(value: volumes ?? drive),
         ],
         child: MultiBlocProvider(
@@ -369,6 +372,8 @@ void main() {
                 player: backing ?? mockBackingPlayer(),
                 performance: context.read<PerformanceRepository>(),
                 sessions: context.read<SessionRepository>(),
+                storage: context.read<StorageRepository>(),
+                files: context.read<BackingRepository>().store,
                 guards: context.read<GuardRegistry>(),
               ),
             ),
@@ -378,6 +383,8 @@ void main() {
                 looper: _MockLooper(),
                 performance: context.read<PerformanceRepository>(),
                 sessions: context.read<SessionRepository>(),
+                storage: context.read<StorageRepository>(),
+                files: context.read<BackingRepository>().store,
                 guards: context.read<GuardRegistry>(),
               ),
             ),

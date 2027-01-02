@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart' show LooperState;
 import 'package:material_ui/material_ui.dart';
@@ -89,6 +90,7 @@ class LibraryPage extends StatelessWidget {
           performance: context.read<PerformanceRepository>(),
           sessions: context.read<SessionRepository>(),
           storage: context.read<StorageRepository>(),
+          files: context.read<BackingRepository>().store,
           guards: context.read<GuardRegistry>(),
         ),
       ),

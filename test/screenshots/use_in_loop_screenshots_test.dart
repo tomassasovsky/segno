@@ -1,6 +1,7 @@
 @Tags(['screenshots'])
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
@@ -28,7 +29,11 @@ void main() {
   setUp(() {
     WidgetsApp.debugAllowBannerOverride = false;
     temp = Directory.systemTemp.createTempSync('segno_use_in_loop_shots');
-    drive = FakeDrive(temp.path, storageIo: FakeStorageIo());
+    drive = FakeDrive(
+      '${temp.path}/usb',
+      storageIo: FakeStorageIo(),
+      label: 'SEGNO USB',
+    );
   });
 
   tearDown(() async {
@@ -57,6 +62,41 @@ void main() {
             'goldens/use_in_loop_${locale == null ? '' : 'es_'}$name.png',
           ),
         );
+      }, skip: !rendersScreenshots);
+    }
+  }
+
+  void shootUsb(
+    String name, {
+    Future<void> Function(WidgetTester tester, UseInLoopRig rig)? then,
+    bool empty = false,
+    List<(String, DateTime)> imported = const [],
+  }) {
+    for (final locale in [null, const Locale('es')]) {
+      testWidgets('usb $name ${locale ?? 'en'}', (tester) async {
+        final rig = UseInLoopRig(taken: {0, 3}, bars: 4, bpm: 84)
+          ..refuse = (timing) =>
+              timing is FileTempoTiming ? TrackImportRefusal.otherTiming : null;
+        await withClock(Clock.fixed(DateTime(2026, 12, 21, 23, 30)), () async {
+          await rig.pumpOnUsb(
+            tester,
+            drive: drive,
+            locale: locale,
+            empty: empty,
+            imported: imported,
+          );
+          await then?.call(tester, rig);
+        });
+        await expectLater(
+          find.byType(Navigator).first,
+          matchesGoldenFile(
+            'goldens/library_usb_${locale == null ? '' : 'es_'}$name.png',
+          ),
+        );
+        if (drive.hold case final hold? when !hold.isCompleted) {
+          hold.complete();
+          await tester.pumpAndSettle();
+        }
       }, skip: !rendersScreenshots);
     }
   }
@@ -205,4 +245,75 @@ void main() {
       },
     );
   }
+
+  // A file on a USB drive.
+  shootUsb(
+    'list',
+    then: (tester, rig) => rig.selectOnUsb(tester, drive, 'Groove idea.mp3'),
+  );
+  shootUsb(
+    'sheet',
+    then: (tester, rig) async {
+      await rig.selectOnUsb(tester, drive, 'Groove idea.mp3');
+      await pressKey(tester, 'library_audio_main');
+      await intoBoom(tester);
+    },
+  );
+  shootUsb(
+    'copying',
+    then: (tester, rig) async {
+      drive
+        ..hold = Completer<void>()
+        ..heldAt = 38;
+      await rig.loadFromUsb(tester, drive);
+    },
+  );
+  shootUsb(
+    'loading',
+    then: (tester, rig) async {
+      await rig.loadFromUsb(tester, drive);
+      rig.onProgress(0.6);
+      await tester.pumpAndSettle();
+    },
+  );
+  shootUsb('empty', empty: true);
+  shootUsb(
+    'pulled',
+    then: (tester, rig) async {
+      drive.hold = Completer<void>();
+      await rig.loadFromUsb(tester, drive);
+      drive
+        ..present = false
+        ..announce()
+        ..hold!.complete();
+      await tester.pumpAndSettle();
+    },
+  );
+  shootUsb(
+    'imported',
+    imported: [
+      ('Strings pad.wav', DateTime(2026, 12, 14, 18)),
+      ('Groove idea.mp3', DateTime(2026, 12, 21, 23, 12)),
+      ('Clave 96.wav', DateTime(2026, 12, 20, 20)),
+    ],
+    then: (tester, rig) async {
+      await pressKey(tester, 'library_audio_folder_imported');
+      await tester.tap(find.text('Groove idea.mp3'));
+      await tester.pumpAndSettle();
+    },
+  );
+  shootUsb(
+    'pulled_take',
+    then: (tester, rig) async {
+      drive.hold = Completer<void>();
+      await rig.loadFromUsb(tester, drive);
+      await pressKey(tester, 'library_audio_folder_performances');
+      await pressKey(tester, 'library_audio_row_${rig.take.path}');
+      drive
+        ..present = false
+        ..announce()
+        ..hold!.complete();
+      await tester.pumpAndSettle();
+    },
+  );
 }
