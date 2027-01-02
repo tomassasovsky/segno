@@ -5291,8 +5291,8 @@ class ControlCubit({
   // below. No pass-through getters: a cubit's public surface is its commands,
   // and the state object is already the read surface every widget watches.
 
-  /// Replaces the console's remap, the only one, and persists it (the
-  /// assignment screen's edit path).
+  /// Saves the console's remap, the only one, before making it live (the
+  /// assignment screen's edit path). One that cannot be saved changes nothing.
   ///
   /// Releases every held momentary FIRST: the binding the foot is holding may
   /// not survive the edit, and a target left enabled with no binding to
@@ -5305,9 +5305,10 @@ class ControlCubit({
       _serializeReach(() async {
         if (isClosed || next == state.globalBindings) return;
         _admitReach(state.copyWith(globalBindings: next));
+        await _settings.savePedalBindings(next.encode());
+        if (isClosed) return;
         _invalidateGestures();
         emit(state.copyWith(globalBindings: next));
-        await _settings.savePedalBindings(next.encode());
       });
 
   /// Removes every MIDI and pedal assignment to the effects [slotIds] and the
