@@ -9,15 +9,26 @@ import 'package:equatable/equatable.dart';
 
 part 'sounds_state.dart';
 
-/// What sets a control of the board of a spot to a value.
-typedef _CommandAt = Command Function(BoardPlace spot, double value);
+/// What sets a control of the board of a spot to a value. Null where the spot
+/// does not have that control.
+typedef _CommandAt = Command? Function(BoardPlace spot, double value);
 
-/// The pedals of a track or an input: which board shows, and what the player
-/// turns on it.
+/// The pedals of the inputs, the tracks and the outputs: which board shows, and
+/// what the player turns on it.
 class SoundsCubit extends Cubit<SoundsState> {
   new({required this._console}) : super(const SoundsState()) {
     _hear(_hearing, _console.watchValue<RigInfo>(StateKeys.rig), _hearTracks);
     _hear(_hearing, _console.inputs, _hearInputs);
+    _hear(
+      _hearing,
+      _console.watchValue<RoutingInfo>(StateKeys.routing),
+      _hearOutputs,
+    );
+    _hear(
+      _hearing,
+      _console.watchValue<SharedBoardsInfo>(StateKeys.sharedBoards),
+      (shared) => _shared = shared,
+    );
     _hear(
       _hearing,
       _console.watchValue<TransportInfo>(StateKeys.transport),
@@ -46,14 +57,24 @@ class SoundsCubit extends Cubit<SoundsState> {
   final List<StreamSubscription<void>> _hearing = [];
   final List<StreamSubscription<void>> _hearingTracks = [];
   final List<StreamSubscription<void>> _hearingInputs = [];
+  final List<StreamSubscription<void>> _hearingOutputs = [];
   final List<StreamSubscription<void>> _hearingBoard = [];
 
   /// The fingers on the page's controls, each by what it turns.
   final Map<Object, ControlHold> _holds = {};
 
+  /// What the last tap asked of each switch, by what it sets, until the
+  /// console answers. A quick second tap turns that around, not what the
+  /// console said before.
+  final Map<Object, ({int tap, bool on})> _asked = {};
+  int _lastTap = 0;
+
   /// What there is, in order. One is null until the console says it.
   Map<int, InputInfo?> _inputs = {};
   Map<int, TrackInfo?> _tracks = {};
+  List<OutputInfo> _outputs = const [];
+  Map<int, OutputMixInfo?> _outputMixes = {};
+  SharedBoardsInfo? _shared;
   late ({String boot, int revision})? _session = _console.clock.epoch;
   BoardPlace? _spot;
 
@@ -114,6 +135,21 @@ class SoundsCubit extends Cubit<SoundsState> {
     }
   }
 
+  void _hearOutputs(RoutingInfo? routing) {
+    _stop(_hearingOutputs);
+    _outputs = routing?.outputs ?? const [];
+    _outputMixes = {
+      for (final OutputInfo(:id) in _outputs) id: _outputMixes[id],
+    };
+    for (final id in _outputMixes.keys) {
+      _hear(
+        _hearingOutputs,
+        _console.watchValue<OutputMixInfo>(StateKeys.output(id)),
+        (mix) => _outputMixes[id] = mix,
+      );
+    }
+  }
+
   void _show() {
     if (isClosed) return;
     final inputs = _known(_inputs);
@@ -125,9 +161,14 @@ class SoundsCubit extends Cubit<SoundsState> {
       BoardPlace(stage: BoardStage.input, :final index) => !_inputs.containsKey(
         index,
       ),
-      BoardPlace(:final index) => !_tracks.containsKey(index),
+      BoardPlace(stage: BoardStage.track, :final index) => !_tracks.containsKey(
+        index,
+      ),
+      // The console says these after the tracks.
+      BoardPlace(:final text) =>
+        _shared != null && !_shared!.looks.containsKey(text),
     };
-    // An input that is unplugged takes its board along.
+    // What is unplugged takes its board along.
     if (isGone) _isPicked = false;
     if (!_isPicked) {
       final first = switch ((
@@ -149,6 +190,12 @@ class SoundsCubit extends Cubit<SoundsState> {
       SoundsState(
         inputs: inputs,
         tracks: tracks,
+        outputs: {
+          for (final OutputInfo(:id, :name) in _outputs)
+            if (_outputMixes[id] case final mix?)
+              id: BoardOutput(name: name, mix: mix),
+        },
+        shared: _shared,
         session: _session,
         spot: _spot,
         board: _moves.fold(_board, _moved),
@@ -243,10 +290,14 @@ class SoundsCubit extends Cubit<SoundsState> {
   /// The finger leaves the level.
   void releaseLevel() => _release(_levelOf);
 
-  static Command _levelOf(BoardPlace spot, double gain) =>
-      spot.stage == BoardStage.input
-      ? SetInputLevel(input: spot.index, gain: gain)
-      : SetTrackLevel(channel: spot.index, gain: gain);
+  static Command? _levelOf(BoardPlace spot, double gain) =>
+      switch (spot.stage) {
+        BoardStage.input => SetInputLevel(input: spot.index, gain: gain),
+        BoardStage.track ||
+        BoardStage.loop => SetTrackLevel(channel: spot.index, gain: gain),
+        BoardStage.output => SetOutputLevel(output: spot.index, gain: gain),
+        BoardStage.allTracks => null,
+      };
 
   /// The finger moves the chosen one to [pan].
   void turnPan(double pan) => _turn(_panOf, from: state.pan, to: pan);
@@ -254,10 +305,13 @@ class SoundsCubit extends Cubit<SoundsState> {
   /// The finger leaves the pan.
   void releasePan() => _release(_panOf);
 
-  static Command _panOf(BoardPlace spot, double pan) =>
-      spot.stage == BoardStage.input
-      ? SetInputPan(input: spot.index, pan: pan)
-      : SetTrackPan(channel: spot.index, pan: pan);
+  static Command? _panOf(BoardPlace spot, double pan) => switch (spot.stage) {
+    BoardStage.input => SetInputPan(input: spot.index, pan: pan),
+    BoardStage.track ||
+    BoardStage.loop => SetTrackPan(channel: spot.index, pan: pan),
+    BoardStage.output => SetOutputPan(output: spot.index, pan: pan),
+    BoardStage.allTracks => null,
+  };
 
   /// The finger turns [control] of [pedal] to [setting].
   void turnKnob(PedalInfo pedal, PedalControl control, double setting) => _turn(
@@ -282,15 +336,17 @@ class SoundsCubit extends Cubit<SoundsState> {
     final spot = _spot;
     // The console did not say how it stands yet.
     if (spot == null || from == null) return;
-    final turned = command(spot, to);
-    (_holds[turned.control] ??= _console.hold(
-      back: command(spot, from),
-    )).turn(turned);
+    if ((command(spot, to), command(spot, from)) case (
+      final turned?,
+      final back?,
+    )) {
+      (_holds[turned.control] ??= _console.hold(back: back)).turn(turned);
+    }
   }
 
   void _release(_CommandAt command) {
     if (_spot case final spot?) {
-      final hold = _holds.remove(command(spot, 0).control);
+      final hold = _holds.remove(command(spot, 0)?.control);
       if (hold != null) unawaited(hold.release());
     }
   }
@@ -375,53 +431,91 @@ class SoundsCubit extends Cubit<SoundsState> {
   void switchMute() {
     switch (_spot) {
       case BoardPlace(stage: BoardStage.input, :final index):
-        final muted = _inputs[index]?.muted;
-        if (muted == null) return;
         unawaited(
-          _console.edit(
-            SetInputMute(input: index, muted: !muted),
-            back: SetInputMute(input: index, muted: muted),
+          _switch(
+            (muted) => SetInputMute(input: index, muted: muted),
+            now: _inputs[index]?.muted,
           ),
         );
-      case BoardPlace(:final index):
+      case BoardPlace(stage: BoardStage.track, :final index):
         unawaited(_console.switchTrackMute(index));
-      case null:
+      case BoardPlace(stage: BoardStage.output, :final index):
+        unawaited(
+          _switch(
+            (muted) => SetOutputMute(output: index, muted: muted),
+            now: _outputMixes[index]?.muted,
+          ),
+        );
+      case BoardPlace(stage: BoardStage.allTracks) || null:
         return;
     }
   }
 
-  /// Lets the chosen track play alone, or with the others again.
-  void switchSolo() {
-    final solo = state.isSolo;
-    if (solo == null) return;
-    final channel = _spot!.index;
-    unawaited(
-      _console.edit(
-        SetTrackSolo(channel: channel, solo: !solo),
-        back: SetTrackSolo(channel: channel, solo: solo),
-      ),
-    );
-  }
-
-  /// Lets the chosen input record to the track [channel], or no longer.
-  void switchRecords(int channel) {
-    if (_spot case BoardPlace(stage: BoardStage.input, :final index)) {
-      final on = _tracks[channel]?.inputs.contains(index);
-      if (on == null) return;
-      // A track that records says no, and the player reads why.
+  /// Lets both sides of the chosen output play the same when [mono], or each
+  /// its own.
+  void setMono({required bool mono}) {
+    if (_spot case BoardPlace(stage: BoardStage.output, :final index)) {
       unawaited(
-        _console.edit(
-          SetInputRecords(input: index, channel: channel, on: !on),
-          back: SetInputRecords(input: index, channel: channel, on: on),
+        _switch(
+          (mono) => SetOutputMono(output: index, mono: mono),
+          now: _outputMixes[index]?.mono,
+          to: mono,
         ),
       );
     }
   }
 
+  /// Lets the chosen track play alone, or with the others again.
+  void switchSolo() {
+    if (_spot case BoardPlace(stage: BoardStage.track, :final index)) {
+      unawaited(
+        _switch(
+          (solo) => SetTrackSolo(channel: index, solo: solo),
+          now: state.isSolo,
+        ),
+      );
+    }
+  }
+
+  /// Lets the chosen input record to the track [channel], or no longer.
+  void switchRecords(int channel) {
+    if (_spot case BoardPlace(stage: BoardStage.input, :final index)) {
+      // A track that records says no, and the player reads why.
+      unawaited(
+        _switch(
+          (on) => SetInputRecords(input: index, channel: channel, on: on),
+          now: _tracks[channel]?.inputs.contains(index),
+        ),
+      );
+    }
+  }
+
+  /// Turns the switch that [command] sets around, or sets it [to] that. It is
+  /// [now] what the console said, or null before it did.
+  Future<void> _switch(
+    Command Function(bool on) command, {
+    required bool? now,
+    bool? to,
+  }) async {
+    final control = command(true).control;
+    final before = _asked[control]?.on ?? now;
+    if (before == null || before == to) return;
+    final asked = (tap: ++_lastTap, on: to ?? !before);
+    _asked[control] = asked;
+    await _console.edit(command(asked.on), back: command(before));
+    if (_asked[control] == asked) _asked.remove(control);
+  }
+
   @override
   Future<void> close() async {
     _releaseAll();
-    [_hearing, _hearingTracks, _hearingInputs, _hearingBoard].forEach(_stop);
+    [
+      _hearing,
+      _hearingTracks,
+      _hearingInputs,
+      _hearingOutputs,
+      _hearingBoard,
+    ].forEach(_stop);
     await super.close();
   }
 }

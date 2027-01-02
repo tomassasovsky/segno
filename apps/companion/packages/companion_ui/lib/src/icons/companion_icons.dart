@@ -210,6 +210,9 @@ enum CompanionIcons {
   /// The loop of a track.
   loop([_Line('M3 12h2l2-6 3 13 3-15 3 12 2-4h3')]),
 
+  /// All tracks together.
+  allTracks([_Line('M3 12h3l2.500-6 3.500 13 3.500-11 2 4H21')]),
+
   /// A drum pad.
   kick([
     _Round(24, 22, 15),

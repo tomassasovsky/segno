@@ -19,7 +19,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The pedals of each track and each input.
+/// The pedals of the inputs, the tracks and the outputs.
 class const SoundsPage({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MultiBlocProvider(
