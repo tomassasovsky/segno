@@ -15,6 +15,10 @@ import '../helpers/companion_rig.dart';
 
 const _ok = CommandAnswer.ok();
 
+final Matcher _okWithUndo = isA<CommandAnswer>()
+    .having((answer) => answer.status, 'status', ResultStatus.ok)
+    .having((answer) => answer.undo, 'undo', isNotNull);
+
 /// A disk that fills up.
 class _Disk extends FakeKeyValueStore {
   bool full = false;
@@ -296,12 +300,12 @@ void main() {
       await rig.until(() => rig.transport.canDouble, what: 'tempo of the loop');
       final TransportInfo(:bpm, :loopBars) = rig.transport;
 
-      expect(await rig.run(const ScaleLoopBars(twice: true)), _ok);
+      expect(await rig.run(const ScaleLoopBars(twice: true)), _okWithUndo);
       expect(rig.transport.loopBars, loopBars * 2);
       expect(rig.transport.bpm, closeTo(bpm * 2, .01));
       expect(rig.transport.canHalve, isTrue);
 
-      expect(await rig.run(const ScaleLoopBars(twice: false)), _ok);
+      expect(await rig.run(const ScaleLoopBars(twice: false)), _okWithUndo);
       expect(rig.transport.loopBars, loopBars);
       expect(rig.transport.bpm, closeTo(bpm, .01));
     });
@@ -317,10 +321,44 @@ void main() {
           rig.run(const ScaleLoopBars(twice: true)),
           rig.run(const ScaleLoopBars(twice: false)),
         ]),
-        [_ok, _ok],
+        [_okWithUndo, _okWithUndo],
       );
       expect(rig.transport.loopBars, loopBars);
       expect(rig.transport.bpm, closeTo(bpm, .01));
+    });
+
+    test('takes the bars back, but not those of another loop', () async {
+      final rig = await CompanionRig.boot();
+      await rig.record(0, length: const Duration(seconds: 2));
+      await rig.until(() => rig.transport.canDouble, what: 'tempo of the loop');
+      final TransportInfo(:bpm, :loopBars) = rig.transport;
+
+      final done = await rig.run(const ScaleLoopBars(twice: true));
+      expect(await rig.run(UndoEdit(done.undo!)), _ok);
+      expect(rig.transport.loopBars, loopBars);
+      expect(rig.transport.bpm, closeTo(bpm, .01));
+
+      final twice = await rig.run(const ScaleLoopBars(twice: true));
+      // Someone else reads it as half since.
+      expect(await rig.run(const ScaleLoopBars(twice: false)), _okWithUndo);
+      expect(
+        await rig.run(UndoEdit(twice.undo!)),
+        _refused(CommandReason.notFound),
+      );
+      expect(rig.transport.loopBars, loopBars);
+
+      final old = await rig.run(const ScaleLoopBars(twice: true));
+      rig.looper.clear();
+      await rig.until(() => rig.transport.loopBars == 0, what: 'cleared loop');
+      await rig.record(0, length: const Duration(seconds: 3));
+      await rig.until(() => rig.transport.loopBars > 0, what: 'another loop');
+      final another = rig.transport;
+      expect(
+        await rig.run(UndoEdit(old.undo!)),
+        _refused(CommandReason.notFound),
+      );
+      expect(rig.transport.loopBars, another.loopBars);
+      expect(rig.transport.bpm, another.bpm);
     });
 
     test('loops do not let go of their tempo', () async {
