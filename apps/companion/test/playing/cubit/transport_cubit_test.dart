@@ -282,7 +282,8 @@ void main() {
 
     group('scaleBars', () {
       blocTest(
-        'reads the loop as twice its bars, which half of them takes back',
+        'reads the loop as twice its bars, and lets the console say the way '
+        'back',
         setUp: () => console.transport(canDouble: true),
         build: build,
         act: (cubit) async {
@@ -291,9 +292,7 @@ void main() {
           expect(cubit.state.canDouble, isTrue);
           await cubit.scaleBars(twice: true);
         },
-        verify: (_) => expect(console.edited, const [
-          (ScaleLoopBars(twice: true), ScaleLoopBars(twice: false)),
-        ]),
+        verify: (_) => expect(console.sent, const [ScaleLoopBars(twice: true)]),
       );
 
       blocTest(
