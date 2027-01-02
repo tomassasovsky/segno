@@ -829,5 +829,66 @@ void main() {
         await repo.dispose();
       },
     );
+
+    test('remembers what each contact said, until the board or the plug '
+        'goes', () async {
+      final link = FakePedalLink();
+      final repo = PedalRepository(link);
+      void said(
+        PedalCtrlJack jack,
+        PedalCtrlKind kind, {
+        PedalCtrlContact contact = PedalCtrlContact.tip,
+      }) => link.emit(
+        CtrlMessage(
+          jack: jack,
+          contact: contact,
+          kind: kind,
+          value: kind == PedalCtrlKind.none ? 0 : 7,
+        ),
+      );
+      Future<List<PedalCtrlKind?>> kinds() async {
+        await pumpEventQueue();
+        return [
+          for (final jack in PedalCtrlJack.values) repo.ctrl.kindOn(jack),
+        ];
+      }
+
+      link.hello();
+      expect(await kinds(), [null, null]);
+
+      said(PedalCtrlJack.ctrl1, PedalCtrlKind.switchPedal);
+      said(
+        PedalCtrlJack.ctrl1,
+        PedalCtrlKind.switchPedal,
+        contact: PedalCtrlContact.ring,
+      );
+      said(PedalCtrlJack.ctrl2, PedalCtrlKind.expression);
+      expect(await kinds(), [
+        PedalCtrlKind.switchPedal,
+        PedalCtrlKind.expression,
+      ]);
+      expect(repo.ctrl, hasLength(3));
+
+      // The ring of an expression pedal is no switch.
+      said(PedalCtrlJack.ctrl1, PedalCtrlKind.expression);
+      expect(await kinds(), [
+        PedalCtrlKind.expression,
+        PedalCtrlKind.expression,
+      ]);
+      expect(repo.ctrl, hasLength(2));
+
+      said(PedalCtrlJack.ctrl1, PedalCtrlKind.none);
+      expect(await kinds(), [null, PedalCtrlKind.expression]);
+
+      link.emit(
+        const HelloMessage(
+          protocolVersion: PedalLinkCodec.protocolVersion + 1,
+          firmwareMajor: 2,
+          firmwareMinor: 0,
+        ),
+      );
+      expect(await kinds(), [null, null]);
+      await repo.dispose();
+    });
   });
 }

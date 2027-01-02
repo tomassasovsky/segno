@@ -260,6 +260,50 @@ void main() {
         ([], const SetBackingLevel(2), 'backing'),
         ([], const SetBackingPan(-1), 'backing'),
         ([], const SetClickPan(-1), 'clickPan'),
+        ([], const RenameSpot(spot: 'input:0', name: 'Guitar'), 'input/0'),
+        ([], const RenameSpot(spot: 'input:32', name: 'Beats'), 'input/32'),
+        ([], const RenameSpot(spot: 'track:1', name: 'Lead'), 'track/1'),
+        ([], const RenameSpot(spot: 'output:1', name: 'Booth'), 'routing'),
+        (
+          [const RenameSpot(spot: 'track:1', name: 'Lead')],
+          const UndoEdit('change-1'),
+          'track/1',
+        ),
+        ([], const SetTrails(spot: _voice, on: false), 'trails'),
+        (
+          [const SetTrails(spot: _voice, on: false)],
+          const UndoEdit('change-1'),
+          'trails',
+        ),
+        ([], const SetFadeTime(time: 8), 'fade'),
+        ([], const SetFadeTime(channel: 1, time: 1), 'fade'),
+        (
+          [const SetFadeTime(channel: 1, time: 1)],
+          const SetFadeTime(channel: 1, time: null),
+          'fade',
+        ),
+        ([], const SetFadeUnit(FadeUnit.seconds), 'fade'),
+        ([], const SetTrackReversed(channel: 1, reversed: true), 'directions'),
+        (
+          [],
+          const SetFootswitch(chain: _voice, slot: _reverb, to: 'console:8'),
+          'footswitches',
+        ),
+        (
+          [],
+          const SetFootswitch(chain: 'track:0', to: 'console:3'),
+          'footswitches',
+        ),
+        (
+          [const SetFootswitch(chain: 'output:0', to: 'console:3')],
+          const SetFootswitch(chain: 'output:0', to: null),
+          'footswitches',
+        ),
+        (
+          [const SetFootswitch(chain: 'output:0', to: 'console:3')],
+          const UndoEdit('change-1'),
+          'footswitches',
+        ),
         ([], const SetTempo(120), 'transport'),
         (
           [const OpenSession(_newIdea, interrupt: true)],
@@ -402,6 +446,19 @@ void main() {
         ),
         (const LoadSound(spot: _voice, sound: 'x'), .notFound),
         (const LoadSound(spot: 'nowhere', sound: null), .notFound),
+        (const RenameSpot(spot: 'nowhere', name: 'Lead'), .notFound),
+        (const RenameSpot(spot: 'track:8', name: 'Lead'), .notFound),
+        (const RenameSpot(spot: 'track:1', name: ' '), .invalid),
+        (const SetTrails(spot: 'output:0', on: false), .notFound),
+        (const SetFadeTime(channel: 8, time: 1), .notFound),
+        (const SetFadeTime(time: 3), .invalid),
+        (const SetFadeTime(time: null), .invalid),
+        (const SetTrackReversed(channel: 4, reversed: true), .invalid),
+        (const SetFootswitch(chain: 'nowhere', to: null), .notFound),
+        (const SetFootswitch(chain: 'loop:0:0', to: null), .notFound),
+        (const SetFootswitch(chain: _voice, slot: 'x', to: null), .notFound),
+        (const SetFootswitch(chain: _voice, to: 'x'), .notFound),
+        (const SetFootswitch(chain: 'track:0', to: null), .invalid),
         (const UndoEdit('change-9'), .notFound),
         (const OpenSession('x', interrupt: true), .notFound),
         (const OpenSession(_nightBus), .wouldInterrupt),
@@ -423,6 +480,120 @@ void main() {
           });
         });
       }
+
+      test('to name an input says what is plugged into it', () {
+        withApp((app) {
+          app.open();
+          InputSource source() =>
+              app.value<InputInfo>(StateKeys.input(0)).source;
+          expect(source(), InputSource.mic);
+
+          for (final (name, plugged) in const [
+            ('Drums', InputSource.drum),
+            ('Flute', InputSource.unknown),
+          ]) {
+            app
+              ..run(RenameSpot(spot: 'input:0', name: name))
+              ..elapse(400);
+            expect(source(), plugged);
+          }
+        });
+      });
+
+      test('to take the name of a jack calls it by its number', () {
+        for (final (language, input, output) in const [
+          ('en', 'Input 1', 'Outputs 3–4'),
+          ('es', 'Entrada 1', 'Salidas 3–4'),
+        ]) {
+          withApp((app) {
+            app
+              ..open(language: language)
+              ..run(const RenameSpot(spot: 'input:0', name: ''))
+              ..run(const RenameSpot(spot: 'output:1', name: ' '))
+              ..elapse(400);
+            expect(app.value<InputInfo>(StateKeys.input(0)).name, input);
+            expect(
+              app.value<RoutingInfo>(StateKeys.routing).outputs[1].name,
+              output,
+            );
+            expect(
+              app.run(const RenameSpot(spot: 'input:32', name: '')),
+              const CommandAnswer.refused(CommandReason.invalid),
+            );
+          });
+        }
+      });
+
+      test('that is what there is already leaves nothing to undo', () {
+        withApp((app) {
+          app.open();
+          for (final command in const <Command>[
+            RenameSpot(spot: 'track:1', name: 'Bass'),
+            SetTrails(spot: _voice, on: true),
+            // It has no pedals yet.
+            SetTrails(spot: 'input:32', on: false),
+          ]) {
+            expect(app.run(command), const CommandAnswer.ok());
+          }
+        });
+      });
+
+      for (final (command, other) in const <(Command, Command)>[
+        (
+          RenameSpot(spot: 'track:1', name: 'Lead'),
+          RenameSpot(spot: 'track:1', name: 'Low'),
+        ),
+        (SetTrails(spot: _voice, on: false), SetTrails(spot: _voice, on: true)),
+        (
+          SetFootswitch(chain: _voice, to: 'console:0'),
+          SetFootswitch(chain: _voice, to: 'console:1'),
+        ),
+      ]) {
+        test('${command.kind} is not undone over what came after', () {
+          withApp((app) {
+            app.open();
+            final undo = app.run(command).undo!;
+            app.run(other);
+
+            expect(
+              app.run(UndoEdit(undo)),
+              const CommandAnswer.refused(CommandReason.notFound),
+            );
+          });
+        });
+      }
+
+      test('a footswitch turns one thing, and a track has its own', () {
+        for (final (language, clear) in const [
+          ('en', 'Clear'),
+          ('es', 'Borrar'),
+        ]) {
+          withApp((app) {
+            app.open(language: language);
+            List<String> turning(String chain) => [
+              for (final each
+                  in app
+                      .value<FootswitchesInfo>(StateKeys.footswitches)
+                      .turning(chain))
+                each.name,
+            ];
+            void put(String chain, String? to) => app
+              ..run(SetFootswitch(chain: chain, to: to))
+              ..elapse(400);
+
+            expect(turning('track:2'), ['3']);
+            put('input:0', 'console:2');
+            expect(turning('input:0'), ['3']);
+            expect(turning('track:2'), isEmpty);
+            put('input:0', 'console:8');
+            expect(turning('input:0'), [clear]);
+            put('input:0', 'console:2');
+            put('track:2', 'console:2');
+            expect(turning('input:0'), isEmpty);
+            expect(turning('track:2'), ['3']);
+          });
+        }
+      });
 
       test('to stop mutes what is heard, and play gives it back', () {
         withApp((app) {

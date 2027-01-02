@@ -247,6 +247,29 @@ class SoundsConsole extends ScriptedConsole {
     OutputMixInfo(gain: gain, pan: pan, muted: muted, mono: mono),
   );
 
+  /// What the dialog with more sets. The tracks [empty] hold no loop.
+  void spotSettings({
+    FadeUnit unit = FadeUnit.loops,
+    double time = 1,
+    Map<int, double> own = const {},
+    Set<int> reversed = const {},
+    Set<int> empty = const {},
+    Map<String, Trails> trails = const {},
+  }) {
+    say(StateKeys.fade, FadeInfo(unit: unit, time: time, own: own));
+    say(
+      StateKeys.directions,
+      DirectionsInfo([
+        for (var channel = 0; channel < 8; channel++)
+          TrackDirection(
+            reversed: reversed.contains(channel),
+            canTurn: !empty.contains(channel),
+          ),
+      ]),
+    );
+    say(StateKeys.trails, TrailsInfo(trails));
+  }
+
   void shelf([ShelfInfo info = shelfInfo]) => say(StateKeys.shelf, info);
 
   void board(

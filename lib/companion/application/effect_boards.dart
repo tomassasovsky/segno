@@ -123,6 +123,30 @@ class EffectBoards {
       spot.text: looksOf(spot),
   });
 
+  /// Whether the echoes of each input and track ring out after Stop. One
+  /// without pedals has none.
+  wire.TrailsInfo trails() {
+    final state = _looper.lastState;
+    final rig = SoundRig.of(state);
+    return wire.TrailsInfo({
+      for (final spot in [
+        for (final source in [...rig.inputs, ...rig.instruments])
+          BoardPlace.input(source.input),
+        for (final track in state.tracks) BoardPlace.track(track.channel),
+      ])
+        if (BoardTrails.of([
+              for (final cable in cablesOf(spot) ?? const <BoardCable>[])
+                for (final chain in cable.chains) ...chain.entries,
+            ])
+            case final trails?)
+          spot.text: switch (trails) {
+            BoardTrails.on => wire.Trails.on,
+            BoardTrails.off => wire.Trails.off,
+            BoardTrails.mixed => wire.Trails.mixed,
+          },
+    });
+  }
+
   /// The small pictures of the pedals of [spot]. It is asked for every track
   /// and input at each change, so an input is not looked up first.
   List<LookInfo> looksOf(BoardPlace spot) => [

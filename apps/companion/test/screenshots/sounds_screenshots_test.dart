@@ -7,6 +7,7 @@ import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/outputs.dart';
 import 'package:companion/sounds/board/sound_board.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
+import 'package:companion/sounds/dialogs/more_dialog.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -287,5 +288,22 @@ void main() {
       await tap(tester, find.text(l10n.soundsSaved));
     },
   );
+  for (final (name, spot) in const [
+    ('input', BoardPlace.input(0)),
+    ('track', BoardPlace.track(3)),
+    ('output', BoardPlace.output(0)),
+  ]) {
+    for (final locale in ['en', 'es']) {
+      shows(
+        'more-$name-$locale',
+        sizes: locale == 'en' ? _all : _two,
+        locale: locale,
+        act: (tester, _) async {
+          cubit(tester).choose(spot);
+          await tap(tester, find.byType(MoreButton));
+        },
+      );
+    }
+  }
   shows('sounds-es', locale: 'es', act: (tester, _) => tap(tester, sound));
 }

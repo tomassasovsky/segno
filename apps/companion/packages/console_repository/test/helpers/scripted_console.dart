@@ -298,6 +298,19 @@ InputInfo inputOf({
   looks: const [],
 );
 
+/// The times of Fade.
+FadeInfo fadeOf({
+  FadeUnit unit = FadeUnit.loops,
+  double time = 1,
+  Map<int, double> own = const {},
+}) => FadeInfo(unit: unit, time: time, own: own);
+
+/// Two tracks, the second [reversed] or not.
+DirectionsInfo directionsOf({bool reversed = false}) => DirectionsInfo([
+  const TrackDirection(reversed: false, canTurn: true),
+  TrackDirection(reversed: reversed, canTurn: true),
+]);
+
 /// The second of two tracks as given, and the first as any.
 ListenInfo listenOf({
   bool solo = false,
