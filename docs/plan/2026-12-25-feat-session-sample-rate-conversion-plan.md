@@ -324,6 +324,27 @@ second after a press of Record.
   inputs, each recorded with effects, need more than a block at 96 kHz whatever
   their rate.
 
+Measured again on the merged engine (2027-01-01), the filter costs more than
+that trial showed: 59 ns a frame for each track and 40 for each buffer it reads,
+and 8 tracks with 2 inputs and effects add 22 % at 96 kHz. Copies are not free
+either: 24 to 49 ns a frame for each track. Left as it is, the effects limit
+would have to go from 8 racks to 7 at 48 kHz, and from 3 to 1 at 96 kHz, for
+loops with no room for a copy.
+
+So the filter moves off the callback for those as well (`engine_own_ahead.c`).
+A background thread converts the half second in front of each play head. That
+takes the same small memory however long the loops are. The callback converts only
+what is not there yet, for a moment after a start or a jump. What was weighed
+against it:
+
+- **The filter on the effects workers.** They are what the racks run on, so the
+  same time is spent out of the same budget.
+- **A cheaper filter.** The steps below save a fifth to a half, and the cheaper
+  ones can be heard.
+- **Converting each loop in place.** An Undo step and a performance recording
+  name the original, which has to stay.
+- **Dropping Undo steps for the copies.** It takes away what the player recorded.
+
 So the filter keeps its 32 frames to each side. If it ever has to cost less,
 there are cheaper steps, in this order:
 
@@ -402,8 +423,8 @@ buffer is allocated.
 - `SessionSampleRateMismatch`, `SessionError.sampleRateMismatch` and their texts
   go.
 - The effects' budget (`fxBudgetNs`) leaves out what the filter takes, for
-  tracks that will have no copy: on the console about 60 ns a frame for each
-  track and 25 ns for each buffer it reads.
+  tracks that will have no copy. The thread of `engine_own_ahead.c` makes that
+  small enough to stay out of it; the console has to confirm it.
 - The mixdown is summed from the tracks as they play, at the device's rate.
 
 Tests:

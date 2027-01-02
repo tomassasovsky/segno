@@ -1,5 +1,4 @@
 import 'package:companion_ui/companion_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A field with its name above it.
@@ -7,14 +6,8 @@ class const ConnectField({
   required final TextEditingController controller,
   required final String label,
   required final ValueChanged<String> onSubmitted,
-  final ValueChanged<String>? onChanged,
-  final FocusNode? focusNode,
   final String? hint,
-  final TextStyle? style,
-  final bool autofocus = false,
   final TextInputType? keyboardType,
-  final Iterable<String>? autofillHints,
-  final List<TextInputFormatter>? inputFormatters,
   super.key,
 }) extends StatelessWidget {
   @override
@@ -40,16 +33,11 @@ class const ConnectField({
               label: label,
               child: TextField(
                 controller: controller,
-                focusNode: focusNode,
-                autofocus: autofocus,
                 keyboardType: keyboardType,
                 textInputAction: TextInputAction.go,
                 autocorrect: false,
                 enableSuggestions: false,
-                autofillHints: autofillHints,
-                inputFormatters: inputFormatters,
-                style: style ?? context.type.field,
-                onChanged: onChanged,
+                style: context.type.field,
                 onSubmitted: onSubmitted,
                 decoration: InputDecoration(
                   hintText: hint,
