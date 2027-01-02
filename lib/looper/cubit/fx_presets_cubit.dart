@@ -1,18 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:bloc/bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
-/// The player's saved sounds: what "Save preset" writes and what My presets
-/// lists (accepted design, "Adding, arranging and saving effects").
-///
-/// One owner for the saved list, because three surfaces touch it — the two
-/// editors save into it, the library recalls from it, and My presets renames
-/// and deletes in it — and a second copy would let them disagree about what is
-/// saved.
-///
-/// The whole list is rewritten on every change. It is a handful of small
-/// records, and rewriting it whole is what makes a delete and a rename the
-/// same one write as a save.
 /// The preset called [name] among [presets], or `null`.
 ///
 /// Case-insensitive, because the accepted collision question is about a name
@@ -29,6 +20,23 @@ FxUserPreset? fxPresetNamed(List<FxUserPreset> presets, String name) {
   return null;
 }
 
+/// Another saved sound has the name that one was to get.
+class FxPresetNameTaken implements Exception {
+  /// Creates an [FxPresetNameTaken].
+  const new();
+}
+
+/// The player's saved sounds: what "Save preset" writes and what My presets
+/// lists (accepted design, "Adding, arranging and saving effects").
+///
+/// One owner for the saved list, because several surfaces touch it: the two
+/// editors and the companion app save into it, the library recalls from it,
+/// and My presets renames and deletes in it. A second copy would let them
+/// disagree about what is saved.
+///
+/// The whole list is rewritten on every change. It is a handful of small
+/// records, and rewriting it whole is what makes a delete and a rename the
+/// same one write as a save.
 class FxPresetsCubit({required final SettingsRepository _settings})
     extends Cubit<List<FxUserPreset>> {
   /// Creates an [FxPresetsCubit].
@@ -46,7 +54,12 @@ class FxPresetsCubit({required final SettingsRepository _settings})
     if (!isClosed && presets.isNotEmpty) emit(presets);
   }
 
-  /// Saves [entries] under [name], as a new preset.
+  /// Saves [entries] under [name].
+  ///
+  /// The preset [replacing], which has that name, keeps its identity, its name
+  /// and its place, and gets the entries. Instances of it in a chain are
+  /// untouched. Without one it is a new preset. Throws an [FxPresetNameTaken]
+  /// when another preset has the name.
   ///
   /// The entries are copied WITHOUT their rack, their slot ids or their
   /// placement: a saved sound is a definition, and those three are what make
@@ -55,57 +68,47 @@ class FxPresetsCubit({required final SettingsRepository _settings})
     required String name,
     required List<TrackEffect> entries,
     String? art,
-  }) => _write(
-    (current) => [
-      ...current,
-      FxUserPreset(
-        id: SlotIds.mint(),
-        name: name.trim(),
-        entries: _definition(entries),
-        isRack: _isRack(entries),
-        art: art,
-      ),
-    ],
-  );
-
-  /// Replaces the preset [id]'s entries, keeping its identity and its name.
-  ///
-  /// Existing instances are untouched, which is the accepted rule: replacing a
-  /// saved definition never rewrites the copies already in a chain.
-  Future<void> replace({
-    required String id,
-    required List<TrackEffect> entries,
-    String? art,
-  }) => _write(
-    (current) => [
-      for (final preset in current)
-        if (preset.id == id)
-          FxUserPreset(
-            id: preset.id,
-            name: preset.name,
-            entries: _definition(entries),
-            isRack: _isRack(entries),
-            art: art,
-          )
-        else
-          preset,
-    ],
-  );
+    String? replacing,
+  }) => _write((current) {
+    final same = fxPresetNamed(current, name);
+    if (same != null && same.id != replacing) throw const FxPresetNameTaken();
+    final preset = FxUserPreset(
+      id: same?.id ?? SlotIds.mint(),
+      name: same?.name ?? name.trim(),
+      entries: _definition(entries),
+      isRack: _isRack(entries),
+      art: art,
+    );
+    return [
+      for (final each in current)
+        if (each == same) preset else each,
+      if (same == null) preset,
+    ];
+  });
 
   /// Renames the preset [id]. The preset [replacing], which has that name,
-  /// leaves the list in the same write.
+  /// leaves the list in the same write. Throws an [FxPresetNameTaken] when
+  /// another preset has it.
   Future<void> rename(String id, String name, {String? replacing}) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return Future<void>.value();
-    return _write(
-      (current) => [
+    return _write((current) {
+      final others = [
+        for (final preset in current)
+          if (preset.id != id) preset,
+      ];
+      // Deleted in the meantime: it takes the place of none.
+      if (others.length == current.length) return current;
+      final same = fxPresetNamed(others, trimmed);
+      if (same != null && same.id != replacing) throw const FxPresetNameTaken();
+      return [
         for (final preset in current)
           if (preset.id == id)
             preset.copyWith(name: trimmed)
-          else if (preset.id != replacing)
+          else if (preset != same)
             preset,
-      ],
-    );
+      ];
+    });
   }
 
   /// Deletes the preset [id]. Effects already added from it are not affected.
@@ -115,6 +118,16 @@ class FxPresetsCubit({required final SettingsRepository _settings})
         if (preset.id != id) preset,
     ],
   );
+
+  /// Puts back [preset], which was removed, at its place [at]. Throws an
+  /// [FxPresetNameTaken] when another preset has its name by now.
+  Future<void> restore(FxUserPreset preset, {required int at}) =>
+      _write((current) {
+        if (fxPresetNamed(current, preset.name) != null) {
+          throw const FxPresetNameTaken();
+        }
+        return [...current]..insert(math.min(at, current.length), preset);
+      });
 
   /// Adds [sounds], read from a drive, to the saved list (`Add N from USB`).
   ///

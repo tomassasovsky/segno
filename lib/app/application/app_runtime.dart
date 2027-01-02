@@ -35,6 +35,7 @@ import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/application/track_transport_settings.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -222,6 +223,8 @@ class AppRuntime {
     // ones that cannot be read leave it without one.
     tracks = TracksCubit(settings: settings);
     unawaited(tracks.load());
+    fxPresets = FxPresetsCubit(settings: settings);
+    unawaited(fxPresets.load());
     // Created with the runtime, so it listens before the engine reports the
     // boot device (the names key off the open device).
     inputs = InputsCubit(settings: settings, repository: repository);
@@ -284,6 +287,7 @@ class AppRuntime {
               settings: settings,
               fxPersistence: fxPersistence,
               fxEdits: fxEdits,
+              fxPresets: fxPresets,
               fxCatalogue: companion.fxCatalogue,
               tempo: tempo,
               backing: backingSettings,
@@ -368,6 +372,10 @@ class AppRuntime {
   /// The track names. Owned here rather than by the widget tree because a
   /// session saves and brings them (SEG-252).
   late final TracksCubit tracks;
+
+  /// The player's saved sounds. Owned here because the companion app shows
+  /// and changes them too.
+  late final FxPresetsCubit fxPresets;
 
   /// What the player calls each hardware input. Owned here, beside [tracks],
   /// because a take's arm records both (#1799).
@@ -534,6 +542,7 @@ class AppRuntime {
       looperNotices.close,
       settingsRecovery.close,
       tracks.close,
+      fxPresets.close,
       inputs.close,
       outputs.close,
       storage.close,

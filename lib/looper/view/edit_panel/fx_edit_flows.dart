@@ -76,7 +76,7 @@ void notifyFxEditResult(
 ///
 /// A new name appends ([FxPresetsCubit.save]). A name already taken asks
 /// whether to replace that sound or use another name, and only Replace calls
-/// [FxPresetsCubit.replace]; backing out of the question keeps the sound
+/// it with `replacing`; backing out of the question keeps the sound
 /// that was there.
 ///
 /// [overStage] places the question over the stage rather than over a page.
@@ -113,6 +113,10 @@ Future<String?> saveFxSound(
     if (existing == null) {
       try {
         await presets.save(name: name, entries: entries, art: art);
+      } on FxPresetNameTaken {
+        // Saved from a phone in the meantime: the name is asked for again.
+        if (!context.mounted) return null;
+        continue;
       } on Object {
         if (context.mounted) showStorageFailed(context, AppNoticeId.fxPreset);
         return null;
@@ -127,7 +131,12 @@ Future<String?> saveFxSound(
     );
     if (replace ?? false) {
       try {
-        await presets.replace(id: existing.id, entries: entries, art: art);
+        await presets.save(
+          name: existing.name,
+          entries: entries,
+          art: art,
+          replacing: existing.id,
+        );
       } on Object {
         if (context.mounted) showStorageFailed(context, AppNoticeId.fxPreset);
         return null;

@@ -21,6 +21,7 @@ const _kinds = {
   'play', 'stop',
   'pedalOn', 'knob', 'pedalAdd', 'pedalRemove', 'pedalMove', 'pedalSwap',
   'pedalCopy', 'pedalReset', 'pedalOnBeat', 'soundLoad',
+  'soundSave', 'soundRename', 'soundDelete',
   'effectsOn', 'undoEdit',
   'hit', 'kitAdd', 'kitSound',
   'sessionOpen',
