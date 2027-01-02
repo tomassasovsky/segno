@@ -1,4 +1,6 @@
 import 'package:companion/loop/cubit/loop_cubit.dart';
+import 'package:companion/loop/view/loop_strip.dart';
+import 'package:companion/loop/view/recording_card.dart';
 import 'package:companion/loop/view/tempo_card.dart';
 import 'package:companion/outputs/outputs.dart';
 import 'package:companion/playing/playing.dart';
@@ -24,25 +26,64 @@ class const LoopPage({super.key}) extends StatelessWidget {
   );
 }
 
-/// The tempo and the click that loops are recorded to.
+/// How loops record: for all tracks, or for the one that is chosen in the
+/// strip at the end.
 class const LoopView({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final spacing = context.spacing;
-    final side = context.isWide ? spacing.page : spacing.pagePhone;
-    return SingleChildScrollView(
-      padding: EdgeInsets.symmetric(horizontal: side)
-          .copyWith(bottom: spacing.gap),
-      child: context.isWide
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: context.scale(12),
-              children: const [
-                Expanded(child: TempoCard()),
-                Expanded(child: SizedBox.shrink()),
-              ],
-            )
-          : const TempoCard(),
+    final (channel, hasSettings) = context.select<LoopCubit, (int?, bool)>(
+      (cubit) => (cubit.state.channel, cubit.state.recording != null),
     );
+    final isWide = context.isWide;
+    final spacing = context.spacing;
+    final side = EdgeInsets.symmetric(
+      horizontal: isWide ? spacing.page : spacing.pagePhone,
+    );
+    return Padding(
+      padding: EdgeInsets.only(bottom: context.scale(isWide ? 18 : 8)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: hasSettings
+                ? SingleChildScrollView(
+                    // The settings of another track start at the top.
+                    key: ValueKey(channel),
+                    padding: side.copyWith(bottom: spacing.gap),
+                    child: _Cards(isForAll: channel == null),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          Padding(
+            padding: isWide ? side : EdgeInsets.zero,
+            child: const LoopStrip(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The cards in two columns, or one under the other on a phone.
+class const _Cards({required final bool isForAll}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final gap = context.scale(12);
+    final left = isForAll ? const TempoCard() : const RecordingCard();
+    final right = isForAll ? const RecordingCard() : null;
+    return context.isWide
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: gap,
+            children: [
+              Expanded(child: left),
+              Expanded(child: right ?? const SizedBox.shrink()),
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: gap,
+            children: [left, ?right],
+          );
   }
 }

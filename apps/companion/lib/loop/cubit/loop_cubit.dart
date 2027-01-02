@@ -1,15 +1,22 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
+import 'package:companion/sounds/sounds.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:equatable/equatable.dart';
 
 part 'loop_state.dart';
 
-/// Sets the click that loops are recorded to, and what is counted before them.
+/// Sets how loops record, for all tracks or for one, and the click that they
+/// are recorded to.
 class LoopCubit extends Cubit<LoopState> {
   new({required this._console}) : super(const LoopState()) {
+    _hear(_console.watchValue<RigInfo>(StateKeys.rig), (rig) {
+      _isMulti = rig?.mode == LooperMode.multi;
+      _hearTracks(rig?.trackCount ?? 0);
+    });
+    _hear(_console.inputs, _hearInputs);
     _hear(
       _console.watchValue<RecordingInfo>(StateKeys.recording),
       (recording) => _recording = recording,
@@ -25,15 +32,32 @@ class LoopCubit extends Cubit<LoopState> {
     _show();
   }
 
+  /// The taps of one go at the bars are one step to undo: after this long
+  /// without another, the go is over.
+  static const Duration _stepsRest = Duration(milliseconds: 300);
+
   final ConsoleRepository _console;
   final List<StreamSubscription<void>> _hearing = [];
+  final Map<int, StreamSubscription<void>> _hearingTracks = {};
+  final Map<int, StreamSubscription<void>> _hearingInputs = {};
+  late final Switches _switches = Switches(console: _console);
+
+  int? _channel;
+  bool _isMulti = false;
+  final Map<int, TrackInfo> _tracks = {};
+  List<int> _inputIds = const [];
+  final Map<int, String> _inputs = {};
   RecordingInfo? _recording;
   ClickInfo? _click;
   double? _clickPan;
 
+  /// The last length that was set, by track. All tracks have the key null.
+  final Map<int?, int> _setBars = {};
+
   /// The finger on a control, and which control that is.
   ControlHold? _hold;
   Object? _held;
+  Timer? _rest;
 
   void _hear<T>(Stream<T> stream, void Function(T value) keep) => _hearing.add(
     stream.listen((value) {
@@ -42,18 +66,209 @@ class LoopCubit extends Cubit<LoopState> {
     }),
   );
 
+  void _hearTracks(int count) {
+    for (final channel in [..._hearingTracks.keys.where((at) => at >= count)]) {
+      unawaited(_hearingTracks.remove(channel)?.cancel());
+      _tracks.remove(channel);
+    }
+    for (var channel = 0; channel < count; channel++) {
+      _hearingTracks[channel] ??= _console
+          .watchValue<TrackInfo>(StateKeys.track(channel))
+          .listen((track) {
+            if (track != null) _tracks[channel] = track;
+            _show();
+          });
+    }
+  }
+
+  void _hearInputs(List<int> ids) {
+    _inputIds = ids;
+    for (final id in _hearingInputs.keys.toSet().difference(ids.toSet())) {
+      unawaited(_hearingInputs.remove(id)?.cancel());
+      _inputs.remove(id);
+    }
+    for (final id in ids) {
+      _hearingInputs[id] ??= _console
+          .watchValue<InputInfo>(StateKeys.input(id))
+          .listen((input) {
+            if (input != null) _inputs[id] = input.name;
+            _show();
+          });
+    }
+  }
+
   void _show() {
     if (isClosed) return;
-    emit(LoopState(recording: _recording, click: _click, clickPan: _clickPan));
+    final channel = _hearingTracks.containsKey(_channel) ? _channel : null;
+    final bars = LoopState(
+      channel: channel,
+      recording: _recording,
+      isMulti: _isMulti,
+    ).bars;
+    if (bars != null && bars > 0) _setBars[channel] = bars;
+    emit(
+      LoopState(
+        channel: channel,
+        tracks: {
+          for (final channel in _hearingTracks.keys) channel: ?_tracks[channel],
+        },
+        inputs: {for (final id in _inputIds) id: ?_inputs[id]},
+        recording: _recording,
+        click: _click,
+        clickPan: _clickPan,
+        setBars: _setBars[channel] ?? _setBars[null] ?? LoopState.firstBars,
+        isMulti: _isMulti,
+      ),
+    );
+  }
+
+  /// Shows the settings of the track at [channel], or those of all tracks.
+  void choose(int? channel) {
+    released();
+    _channel = channel;
+    _show();
+  }
+
+  /// Sets when a new take starts.
+  void setTiming(RecordTiming timing) {
+    final old = state.timing;
+    if (old == null || old == timing) return;
+    _edit(
+      _timing(state.channel, timing),
+      back: _timing(state.channel, _ownOr(_recording?.ownTimings, old)),
+    );
+  }
+
+  static Command _timing(int? channel, RecordTiming? timing) => channel == null
+      ? SetRecordTiming(timing!)
+      : SetTrackTiming(channel: channel, timing: timing);
+
+  /// What puts back the value of the chosen track, which is none when it has
+  /// none of its own in [own]. For all tracks it is the one [now].
+  T? _ownOr<T>(Map<int, T>? own, T now) =>
+      state.channel == null ? now : own?[state.channel];
+
+  /// Lets recordings start on the first sound, or on the press.
+  void setOnSound({required bool onSound}) {
+    final old = _recording;
+    if (old == null || old.onSound == onSound) return;
+    _setTakeStart(old, countIn: onSound ? 0 : old.countIn, onSound: onSound);
   }
 
   /// Counts [bars] before a recording, which then starts after them.
   void setCountIn(int bars) {
     final old = _recording;
     if (old == null || old.countIn == bars) return;
+    _setTakeStart(old, countIn: bars, onSound: false);
+  }
+
+  void _setTakeStart(
+    RecordingInfo old, {
+    required int countIn,
+    required bool onSound,
+  }) => _edit(
+    SetTakeStart(countIn: countIn, onSound: onSound),
+    back: SetTakeStart(countIn: old.countIn, onSound: old.onSound),
+  );
+
+  /// Lets the press that ends a first loop go on to overdub, or play the loop.
+  void setOverdubs({required bool overdubs}) {
+    final old = _recording?.overdubs;
+    if (old == null || old == overdubs) return;
     _edit(
-      SetTakeStart(countIn: bars, onSound: false),
-      back: SetTakeStart(countIn: old.countIn, onSound: old.onSound),
+      SetSecondPress(overdubs: overdubs),
+      back: SetSecondPress(overdubs: old),
+    );
+  }
+
+  /// Gives a first loop a length, the last one that it had, or none.
+  void setHasLength({required bool hasLength}) {
+    final old = state.bars;
+    if (old == null || old > 0 == hasLength || state.isLengthShared) return;
+    final channel = state.channel;
+    _edit(
+      SetLoopLength(channel: channel, bars: hasLength ? state.setBars : 0),
+      back: SetLoopLength(
+        channel: channel,
+        bars: _ownOr(_recording?.ownBars, old),
+      ),
+    );
+  }
+
+  /// Makes a first loop [by] bars longer.
+  void stepBars(int by) {
+    final old = state.bars;
+    if (old == null || old == 0 || state.isLengthShared) return;
+    final bars = old + by;
+    if (bars < 1 || bars > LoopState.mostBars) return;
+    if (_hold?.ended ?? false) released();
+    final channel = state.channel;
+    _turn(
+      SetLoopLength(channel: channel, bars: bars),
+      back: SetLoopLength(
+        channel: channel,
+        bars: _ownOr(_recording?.ownBars, old),
+      ),
+    );
+    _rest = Timer(_stepsRest, released);
+  }
+
+  /// The finger turns how much older layers fade to [percent].
+  void turnFade(int percent) {
+    final old = state.fade;
+    if (old == null) return;
+    final channel = state.channel;
+    _turn(
+      SetLayerFade(channel: channel, percent: percent),
+      back: SetLayerFade(
+        channel: channel,
+        percent: _ownOr(_recording?.ownFades, old),
+      ),
+    );
+  }
+
+  /// Lets the chosen track do as all tracks do.
+  void useDefault(LoopSetting setting) {
+    final LoopState(:channel, :recording) = state;
+    if (channel == null || !state.hasOwn(setting, channel)) return;
+    released();
+    switch (setting) {
+      case LoopSetting.timing:
+        _edit(
+          SetTrackTiming(channel: channel, timing: null),
+          back: SetTrackTiming(
+            channel: channel,
+            timing: recording?.ownTimings[channel],
+          ),
+        );
+      case LoopSetting.length:
+        _edit(
+          SetLoopLength(channel: channel, bars: null),
+          back: SetLoopLength(
+            channel: channel,
+            bars: recording?.ownBars[channel],
+          ),
+        );
+      case LoopSetting.layers:
+        _edit(
+          SetLayerFade(channel: channel, percent: null),
+          back: SetLayerFade(
+            channel: channel,
+            percent: recording?.ownFades[channel],
+          ),
+        );
+    }
+  }
+
+  /// Lets the chosen track record [input], or no longer.
+  void switchRecords(int input) {
+    final channel = state.channel;
+    if (channel == null) return;
+    unawaited(
+      _switches.turn(
+        (on) => SetInputRecords(input: input, channel: channel, on: on),
+        now: state.track?.inputs.contains(input),
+      ),
     );
   }
 
@@ -83,12 +298,14 @@ class LoopCubit extends Cubit<LoopState> {
 
   void _turn(Command to, {required Command back}) {
     if (_held != to.control) released();
+    _rest?.cancel();
     _held = to.control;
     (_hold ??= _console.hold(back: back)).turn(to);
   }
 
   /// The finger leaves what it turned.
   void released() {
+    _rest?.cancel();
     unawaited(_hold?.release());
     _hold = null;
     _held = null;
@@ -97,7 +314,14 @@ class LoopCubit extends Cubit<LoopState> {
   @override
   Future<void> close() async {
     released();
-    await Future.wait([for (final heard in _hearing) heard.cancel()]);
+    await Future.wait([
+      for (final heard in [
+        ..._hearing,
+        ..._hearingTracks.values,
+        ..._hearingInputs.values,
+      ])
+        heard.cancel(),
+    ]);
     await super.close();
   }
 }

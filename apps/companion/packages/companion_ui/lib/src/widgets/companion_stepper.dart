@@ -14,6 +14,7 @@ class CompanionStepper extends StatelessWidget {
     this.caption,
     this.onValue,
     this.valueLabel,
+    this.isOff = false,
     super.key,
   });
 
@@ -41,23 +42,40 @@ class CompanionStepper extends StatelessWidget {
   /// What a screen reader says for the value, when a tap on it does something.
   final String? valueLabel;
 
+  /// Whether the value counts for nothing now, which dims all of it. Its
+  /// buttons then do nothing.
+  final bool isOff;
+
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      _StepButton(sign: '−', label: lessLabel, onTap: onLess),
-      Flexible(
-        child: onValue == null
-            ? _Value(value: value, caption: caption)
-            : CompanionTap(
-                onTap: onValue,
-                label: valueLabel,
-                radius: context.scale(14),
-                child: _Value(value: value, caption: caption),
-              ),
-      ),
-      _StepButton(sign: '+', label: moreLabel, onTap: onMore),
-    ],
+  Widget build(BuildContext context) => Opacity(
+    opacity: isOff ? .4 : 1,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _StepButton(
+          sign: '−',
+          label: lessLabel,
+          onTap: isOff ? null : onLess,
+          disabledOpacity: isOff ? 1 : .38,
+        ),
+        Flexible(
+          child: onValue == null
+              ? _Value(value: value, caption: caption)
+              : CompanionTap(
+                  onTap: onValue,
+                  label: valueLabel,
+                  radius: context.scale(14),
+                  child: _Value(value: value, caption: caption),
+                ),
+        ),
+        _StepButton(
+          sign: '+',
+          label: moreLabel,
+          onTap: isOff ? null : onMore,
+          disabledOpacity: isOff ? 1 : .38,
+        ),
+      ],
+    ),
   );
 }
 
@@ -105,6 +123,7 @@ class const _StepButton({
   required final String sign,
   required final String label,
   required final VoidCallback? onTap,
+  required final double disabledOpacity,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -114,6 +133,7 @@ class const _StepButton({
       onTap: onTap,
       label: label,
       radius: context.spacing.pill,
+      disabledOpacity: disabledOpacity,
       minSize: Size(scale(size.width), scale(size.height)),
       child: Center(
         widthFactor: 1,

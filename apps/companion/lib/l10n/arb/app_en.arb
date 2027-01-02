@@ -1385,6 +1385,27 @@
         "description": "Choice of the record timing"
     },
     "@@loop": "Loop",
+    "loopStrip": "All tracks or one",
+    "@loopStrip": {
+        "description": "What a screen reader calls the row of tiles that choose whose settings show"
+    },
+    "loopDefaults": "Defaults",
+    "@loopDefaults": {
+        "description": "Under a track on its tile: it has no settings of its own"
+    },
+    "loopOwn": "{count} of its own",
+    "@loopOwn": {
+        "description": "Under a track on its tile: how many settings it has of its own",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "loopUseDefault": "Use default",
+    "@loopUseDefault": {
+        "description": "Button beside a setting of one track: takes its own value away"
+    },
     "loopTempoAndClick": "Tempo and click",
     "@loopTempoAndClick": {
         "description": "Title of a card"
@@ -1465,6 +1486,125 @@
     "loopCountInHelp": "Off while recording starts on the first sound.",
     "@loopCountInHelp": {
         "description": "Under the count-in"
+    },
+    "loopRecording": "Recording",
+    "@loopRecording": {
+        "description": "Title of a card"
+    },
+    "loopTakes": "New takes start",
+    "@loopTakes": {
+        "description": "A setting"
+    },
+    "loopTakesNow": "At once",
+    "@loopTakesNow": {
+        "description": "When a new take starts"
+    },
+    "loopTakesBar": "Next bar",
+    "@loopTakesBar": {
+        "description": "When a new take starts"
+    },
+    "loopTakesLoop": "Loop end",
+    "@loopTakesLoop": {
+        "description": "When a new take starts"
+    },
+    "loopTakesNote": "{note} note",
+    "@loopTakesNote": {
+        "description": "When a new take starts, such as 1/4 note",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "loopStarts": "Recording starts on",
+    "@loopStarts": {
+        "description": "A setting"
+    },
+    "loopStartsPedal": "Pedal press",
+    "@loopStartsPedal": {
+        "description": "What a recording starts on"
+    },
+    "loopStartsSound": "First sound",
+    "@loopStartsSound": {
+        "description": "What a recording starts on"
+    },
+    "loopSecondPress": "Second Rec/Play press",
+    "@loopSecondPress": {
+        "description": "A setting"
+    },
+    "loopSecondPlays": "Plays",
+    "@loopSecondPlays": {
+        "description": "What the second press does"
+    },
+    "loopSecondOverdubs": "Overdubs",
+    "@loopSecondOverdubs": {
+        "description": "What the second press does"
+    },
+    "loopLength": "First loop length",
+    "@loopLength": {
+        "description": "A setting"
+    },
+    "loopLengthAuto": "Auto",
+    "@loopLengthAuto": {
+        "description": "The first loop is as long as it is played"
+    },
+    "loopLengthSet": "Set",
+    "@loopLengthSet": {
+        "description": "The first loop has a set number of bars"
+    },
+    "loopFewerBars": "Fewer bars",
+    "@loopFewerBars": {
+        "description": "Said by a screen reader for the minus"
+    },
+    "loopMoreBars": "More bars",
+    "@loopMoreBars": {
+        "description": "Said by a screen reader for the plus"
+    },
+    "loopLengthPress": "Press Rec/Play again to end it.",
+    "@loopLengthPress": {
+        "description": "How the first loop ends"
+    },
+    "loopLengthItself": "{count, plural, =1{It ends by itself after 1 bar.} other{It ends by itself after {count} bars.}}",
+    "@loopLengthItself": {
+        "description": "How the first loop ends",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "loopLengthNoTempo": "With no tempo yet, press Rec/Play to end it.",
+    "@loopLengthNoTempo": {
+        "description": "How the first loop ends"
+    },
+    "loopLengthNoClick": "With the click off, press Rec/Play to end it.",
+    "@loopLengthNoClick": {
+        "description": "How the first loop ends"
+    },
+    "loopLengthShared": "Multi shares one length.",
+    "@loopLengthShared": {
+        "description": "Why a track has no length of its own in the loop mode Multi"
+    },
+    "loopLayers": "Older layers when overdubbing",
+    "@loopLayers": {
+        "description": "A setting"
+    },
+    "loopLayersFade": "Fade them by",
+    "@loopLayersFade": {
+        "description": "The slider of it"
+    },
+    "loopLayersKeep": "Keep them all",
+    "@loopLayersKeep": {
+        "description": "The slider at nothing"
+    },
+    "loopLayersPercent": "{percent}%",
+    "@loopLayersPercent": {
+        "description": "How much older layers fade",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
     },
     "@@words": "Words",
     "wordsStart": "Start",
