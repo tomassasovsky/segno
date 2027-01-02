@@ -15,14 +15,20 @@ class PretendControl {
     this._high = 100,
     this._unit = '%',
   ]) : choices = null,
+       free = null,
        face = true;
 
   /// Creates a [PretendControl] with a few positions.
-  const new choice(this.index, this.label, this.rest, List<String> this.choices)
-    : _low = 0,
-      _high = 0,
-      _unit = '',
-      face = true;
+  const new choice(
+    this.index,
+    this.label,
+    this.rest,
+    List<String> this.choices, {
+    this.free,
+  }) : _low = 0,
+       _high = 0,
+       _unit = '',
+       face = true;
 
   /// Creates a [PretendControl] that is not drawn on the pedal.
   const new hidden(
@@ -33,6 +39,7 @@ class PretendControl {
     this._high = 100,
     this._unit = '%',
   ]) : choices = null,
+       free = null,
        face = false;
 
   /// `PedalControl.index`.
@@ -46,6 +53,10 @@ class PretendControl {
 
   /// The names of its positions, in English, or null when it turns freely.
   final List<String>? choices;
+
+  /// What takes its place when the pedal does not follow the beat, for a note
+  /// that can also be a time.
+  final PretendControl? free;
 
   /// Whether it is drawn on the pedal.
   final bool face;
@@ -101,12 +112,17 @@ class PretendPedal extends Equatable {
     required this.kind,
     required this.on,
     required this.settings,
+    this._followsBeat = true,
   });
 
   /// A new pedal as it comes.
   new fresh(this.slot, this.kind, {this.on = true})
-    : settings = {
-        for (final control in _controlsOf(kind)) control.index: control.rest,
+    : _followsBeat = true,
+      settings = {
+        for (final control in _controlsOf(kind)) ...{
+          control.index: control.rest,
+          if (control.free case final free?) free.index: free.rest,
+        },
       };
 
   /// `PedalInfo.slot`.
@@ -121,8 +137,21 @@ class PretendPedal extends Equatable {
   /// Where its controls stand, by [PretendControl.index].
   final Map<int, double> settings;
 
-  /// The controls of its kind.
-  List<PretendControl> get controls => _controlsOf(kind);
+  final bool _followsBeat;
+
+  /// The controls of its kind, as it runs now.
+  List<PretendControl> get controls => [
+    for (final control in _controlsOf(kind))
+      if (_followsBeat) control else control.free ?? control,
+  ];
+
+  /// `PedalSettings.onBeat`.
+  bool? get onBeat => _controlsOf(kind).any((control) => control.free != null)
+      ? _followsBeat
+      : null;
+
+  /// The same pedal, set as it comes.
+  PretendPedal reset() => .fresh(slot, kind, on: on);
 
   static List<PretendControl> _controlsOf(String kind) =>
       kPretendPedals[kind]?.controls ?? const [];
@@ -132,12 +161,18 @@ class PretendPedal extends Equatable {
 
   String get _look => kPretendPedals[kind]?.look ?? 'Plugin';
 
-  /// The same pedal, switched or turned.
-  PretendPedal copyWith({bool? on, Map<int, double>? settings}) => PretendPedal(
-    slot: slot,
+  /// The same pedal, switched or turned, or a copy of it at [slot].
+  PretendPedal copyWith({
+    String? slot,
+    bool? on,
+    Map<int, double>? settings,
+    bool? onBeat,
+  }) => PretendPedal(
+    slot: slot ?? this.slot,
     kind: kind,
     on: on ?? this.on,
     settings: settings ?? this.settings,
+    followsBeat: onBeat ?? _followsBeat,
   );
 
   /// What the app is told of it in [language], on [chain].
@@ -175,10 +210,11 @@ class PretendPedal extends Equatable {
             pretendText(control.textAt(setting), language),
           ),
     },
+    onBeat: onBeat,
   );
 
   @override
-  List<Object?> get props => [slot, kind, on, settings];
+  List<Object?> get props => [slot, kind, on, settings, _followsBeat];
 }
 
 const List<String> _notes = [
@@ -248,7 +284,13 @@ const Map<String, PretendPedalKind> kPretendPedals = {
     PretendControl(1, 'Volume', 0.441),
   ]),
   'delay': PretendPedalKind('Delay', [
-    PretendControl.choice(0, 'Time', 7 / 13, _notes),
+    PretendControl.choice(
+      0,
+      'Time',
+      7 / 13,
+      _notes,
+      free: PretendControl(10, 'Time', 0.7, 1, 2000, 'ms'),
+    ),
     PretendControl(1, 'Feedback', 0.35),
     PretendControl(2, 'Mix', 0.232),
     PretendControl(4, 'Frequency', 0.25, 100, 10000, 'Hz'),

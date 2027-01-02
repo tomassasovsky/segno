@@ -55,6 +55,46 @@ void main() {
       expect(held.bindings.bindings.single.behavior, BindingBehavior.toggle);
     });
 
+    test('those of a pedal turn another in the same way, and no other '
+        'does', () {
+      const echo = FxSlotTarget(address: address, slotId: 'echo');
+      final console = pressAndHold(reverb, drive).repointed(drive, echo);
+      final binding = console.bindings.bindings.single;
+      expect(binding.decodeTarget(), reverb);
+      expect(binding.decodeHoldTarget(), echo);
+      expect(
+        whileHeld(drive)
+            .repointed(drive, echo)
+            .bindings
+            .bindings
+            .single
+            .behavior,
+        BindingBehavior.momentary,
+      );
+
+      final button = ExternalSwitchSetup(
+        controls: ExternalControls(
+          activations: const [
+            ExternalActivation(
+              target: drive,
+              condition: ExternalCondition.held,
+            ),
+            ExternalActivation(target: reverb),
+          ],
+        ),
+      );
+      final plugged = FxFootswitches(
+        PedalBindingSet.empty,
+        ExternalPedalSetup().withJack(
+          PedalCtrlJack.ctrl1,
+          ExternalJackSetup.empty.withSwitch(0, button),
+        ),
+      );
+      final next = plugged.repointed(drive, echo);
+      expect(next.turnedBy(jack), [echo, reverb]);
+      expect(next.repointed(echo, drive), plugged);
+    });
+
     test('one that held the pedal presses it instead', () {
       final now = pressAndHold(reverb, drive).moved(drive, first);
       final binding = now.bindings.bindings.single;

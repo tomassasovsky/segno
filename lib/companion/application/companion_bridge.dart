@@ -23,8 +23,10 @@ import 'package:segno/companion/application/names_area.dart';
 import 'package:segno/companion/application/output_mix_area.dart';
 import 'package:segno/companion/application/playing_area.dart';
 import 'package:segno/companion/application/routing_area.dart';
+import 'package:segno/companion/application/session_turns.dart';
 import 'package:segno/companion/application/sessions_area.dart';
 import 'package:segno/companion/application/takes_area.dart';
+import 'package:segno/control/application/footswitch_edits.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
@@ -77,11 +79,15 @@ class CompanionBridge implements CompanionConsole {
        _performance = performance,
        _consoleShutsDown = shutsDown,
        _log = log {
+    final footswitches = FootswitchEdits(control);
+    final footswitchTurns = SessionTurns(looper);
     _fx = FxArea(
       looper: looper,
       settings: settings,
       fxPersistence: fxPersistence,
       fxEdits: fxEdits,
+      footswitches: footswitches,
+      footswitchTurns: footswitchTurns,
       fxCatalogue: fxCatalogue,
       undo: _undo,
       shutsDown: _shutsDown,
@@ -160,6 +166,8 @@ class CompanionBridge implements CompanionConsole {
       fxPersistence: fxPersistence,
       control: control,
       pedal: pedal,
+      edits: footswitches,
+      turns: footswitchTurns,
       undo: _undo,
       has: _fx.has,
     );
@@ -353,6 +361,10 @@ class CompanionBridge implements CompanionConsole {
         AddPedal() => _fx.addPedal(command, deviceId: deviceId),
         RemovePedal() => _fx.removePedal(command, deviceId: deviceId),
         MovePedal() => _fx.movePedal(command, deviceId: deviceId),
+        SwapPedal() => _fx.swapPedal(command, deviceId: deviceId),
+        CopyPedal() => _fx.copyPedal(command, deviceId: deviceId),
+        ResetPedal() => _fx.resetPedal(command, deviceId: deviceId),
+        SetPedalOnBeat() => _fx.setPedalOnBeat(command, deviceId: deviceId),
         LoadSound() => _fx.loadSound(command, deviceId: deviceId),
         SetEffectsOn() => _fx.setEffectsOn(command, deviceId: deviceId),
         UndoEdit() => _undoEdit(command, deviceId),
