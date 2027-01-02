@@ -4210,6 +4210,21 @@ int32_t le_engine_clear_restore_pending(le_engine* engine, int32_t channel) {
   return engine->tracks[channel].clear_restore_pending ? 1 : 0;
 }
 
+int32_t le_engine_empty_pending(le_engine* engine, int32_t channel) {
+  if (engine == NULL) return 0;
+  if (!atomic_load_explicit(&engine->a_configured, memory_order_acquire)) {
+    return 0;
+  }
+  if (channel < 0 || channel >= engine->track_count) return 0;
+  le_engine_drain_events(engine);
+  le_track* t = &engine->tracks[channel];
+  /* An Undo held for the Clear's landing brings the take back. */
+  return !le_clear_undo_held(t) &&
+         t->state_cmds_posted >
+             atomic_load_explicit(&t->a_state_acks, memory_order_acquire) &&
+         t->pending_target == LE_TRACK_EMPTY;
+}
+
 int32_t le_engine_redo_reclears(le_engine* engine, int32_t channel) {
   if (engine == NULL) return 0;
   if (!atomic_load_explicit(&engine->a_configured, memory_order_acquire)) {
