@@ -252,5 +252,6 @@ const le_inst_fx le_ifx_utility = {
     .init = utl_init,
     .set_values = utl_set_values,
     .reset = utl_reset,
+    .rests = fx_rests_at_once,
     .process = utl_process,
 };

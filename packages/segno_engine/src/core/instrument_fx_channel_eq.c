@@ -172,5 +172,6 @@ const le_inst_fx le_ifx_channel_eq = {
     .init = ceq_init,
     .set_values = ceq_set_values,
     .reset = ceq_reset,
+    .rests = fx_rests_at_once,
     .process = ceq_process,
 };

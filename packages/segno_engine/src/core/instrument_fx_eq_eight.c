@@ -471,6 +471,7 @@ const le_inst_fx le_ifx_eq_eight = {
     .init = eq8_init,
     .set_values = eq8_set_values,
     .reset = eq8_reset,
+    .rests = fx_rests_at_once,
     .process = eq8_process,
     .latency = eq8_latency,
 };

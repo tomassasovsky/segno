@@ -22,7 +22,9 @@
 /* A chain sleeps, costing nothing until its next note, once what it plays
  * has stayed under this... */
 #define RACK_QUIET 1e-6f
-/* ...for this long, seconds, or for as long as its effects keep sound. */
+/* ...for this long, seconds, or for as long as its effects keep sound. Its
+ * effects themselves stop then too, unless they need longer: its instrument
+ * goes on, whose waves may run between notes. */
 #define RACK_QUIET_PLAIN 0.1f
 /* A return's input holds this many frames, in a ring: the chunk it plays, and
  * after that what a return that runs later plays into it, heard RACK_CHUNK
@@ -65,6 +67,8 @@ typedef struct rack_chain {
   int32_t awake;
   int32_t quiet;     /* frames it has been quiet for */
   int32_t quiet_max; /* frames of quiet it sleeps after */
+  int32_t rest_from; /* and those its effects may stop after */
+  int32_t rested;    /* frames they have stopped for */
 } rack_chain;
 
 static const rack_row kNoRow = {.first = -1, .playing = -1};
@@ -162,7 +166,7 @@ int32_t le_rack_add_chain(le_rack* r, const le_inst_chain* chain, const float* v
   le_rack_set* s = r->building;
   if (s->count >= LE_INST_CHAINS_MAX || !chain_ok(s, chain)) return LE_ERR_INVALID;
   rack_chain c = {.is = *chain, .next = -1, .row = kNoRow};
-  c.quiet_max = (int32_t)(RACK_QUIET_PLAIN * (float)r->sample_rate);
+  c.quiet_max = c.rest_from = (int32_t)(RACK_QUIET_PLAIN * (float)r->sample_rate);
   c.rest[LE_SYNTH_MOD] = rest_of(s, chain, LE_SYNTH_MOD, chain->modulation);
   c.rest[LE_SYNTH_PRESSURE] = rest_of(s, chain, LE_SYNTH_PRESSURE, chain->pressure);
   c.rest[LE_SYNTH_SLIDE] = rest_of(s, chain, LE_SYNTH_SLIDE, chain->slide);
@@ -207,9 +211,8 @@ int32_t le_rack_set_effects(le_rack* r, int32_t chain, const int32_t* effects, i
   le_fx_strip_free(c->strip);
   c->strip = strip;
   c->latency = le_fx_strip_latency(strip);
-  const int32_t plain = (int32_t)(RACK_QUIET_PLAIN * (float)r->sample_rate);
   const int32_t keeps = le_fx_strip_keeps(strip);
-  c->quiet_max = keeps > plain ? keeps : plain;
+  c->quiet_max = keeps > c->rest_from ? keeps : c->rest_from;
   return LE_OK;
 }
 
@@ -758,11 +761,25 @@ static void add(float* to, const float* from, int32_t n, float gain) {
   for (int32_t i = 0; i < n; ++i) to[i] += from[i] * gain;
 }
 
-/* Runs chain `c`'s effects over what it plays, and lets it sleep once that
- * has been quiet for long enough, unless an effect of its counts on. */
+static int silent(const float* l, const float* r, int32_t n) {
+  int32_t i = 0;
+  while (i < n && l[i] == 0.0f && r[i] == 0.0f) ++i;
+  return i == n;
+}
+
+/* Runs chain `c`'s effects over what it plays, but over silence only as long
+ * as they need, and lets it sleep once it has been quiet for long enough,
+ * unless an effect of its counts on. */
 static void finish(rack_chain* c, float* l, float* r, int32_t n, const le_inst_beat* beat,
                    int busy) {
-  if (c->strip != NULL) le_fx_strip_run(c->strip, l, r, n, beat);
+  if (c->strip != NULL && !busy && c->quiet >= c->rest_from && silent(l, r, n) &&
+      (c->rested > 0 || le_fx_strip_rests(c->strip))) {
+    c->rested += n;
+  } else if (c->strip != NULL) {
+    if (c->rested > 0) le_fx_strip_rest(c->strip, c->rested);
+    c->rested = 0;
+    le_fx_strip_run(c->strip, l, r, n, beat);
+  }
   float peak = 0.0f;
   for (int32_t i = 0; i < n; ++i) peak = fmaxf(peak, fmaxf(fabsf(l[i]), fabsf(r[i])));
   if (busy || peak > RACK_QUIET) c->quiet = 0;

@@ -383,6 +383,7 @@ const le_inst_fx le_ifx_saturator = {
     .init = sat_init,
     .set_values = sat_set_values,
     .reset = sat_reset,
+    .rests = fx_rests_at_once,
     .process = sat_process,
     .latency = sat_latency,
 };
