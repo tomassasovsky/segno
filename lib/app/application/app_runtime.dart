@@ -290,6 +290,7 @@ class AppRuntime {
               fade: fade,
               timing: timing,
               control: control,
+              pedal: pedal,
               tracks: tracks,
               inputs: inputs,
               outputs: outputs,

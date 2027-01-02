@@ -38,6 +38,7 @@ sealed class Command extends WireValue {
         'fadeTime' => SetFadeTime.fromJson(json),
         'fadeUnit' => SetFadeUnit.fromJson(json),
         'trackReversed' => SetTrackReversed.fromJson(json),
+        'footswitch' => SetFootswitch.fromJson(json),
         'tempo' => SetTempo.fromJson(json),
         'signature' => SetSignature.fromJson(json),
         'clickMode' => SetClickMode.fromJson(json),
@@ -789,6 +790,45 @@ final class SetTrackReversed extends Command {
 
   @override
   List<Object?> get props => [channel, reversed];
+}
+
+/// Has one footswitch turn a pedal, or a whole board, on and off in FX mode.
+final class SetFootswitch extends Command {
+  /// Creates a [SetFootswitch].
+  const new({required this.chain, required this.to, this.slot});
+
+  /// Reads a [SetFootswitch].
+  factory fromJson(Map<String, Object?> json) => SetFootswitch(
+    chain: json.read('chain'),
+    slot: json.readOrNull('slot'),
+    to: json.readOrNull('to'),
+  );
+
+  /// The chain that the pedal is in, a `BoardPlace.text`, or the whole board.
+  final String chain;
+
+  /// The pedal, by its `PedalInfo.slot`, or null for the whole board.
+  final String? slot;
+
+  /// The footswitch, by its `FootswitchInfo.id`, or null for none.
+  final String? to;
+
+  @override
+  String get kind => 'footswitch';
+
+  @override
+  Object get control => (kind, chain, slot);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'chain': chain,
+    'slot': ?slot,
+    'to': ?to,
+  };
+
+  @override
+  List<Object?> get props => [chain, slot, to];
 }
 
 /// Sets the tempo, or clears it.

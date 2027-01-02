@@ -191,6 +191,9 @@ class CompanionRig {
   /// The audio engine.
   final engine = CompanionRigEngine();
 
+  /// The board with the footswitches, and what is plugged into it.
+  final link = FakePedalLink();
+
   /// What the console and the bridge logged as broken.
   final log = RecordingLog();
 
@@ -260,7 +263,7 @@ class CompanionRig {
       snapshots: snapshots.stream,
       midiCaptures: OpenMidiCaptures(),
     );
-    final pedal = PedalRepository(FakePedalLink());
+    final pedal = PedalRepository(link);
     final controllers = ControllerRepository(sources: const []);
     final midi = MidiDeviceRepository(
       captures: null,
@@ -320,6 +323,7 @@ class CompanionRig {
       fade: runtime.fade,
       timing: runtime.timing,
       control: runtime.control,
+      pedal: pedal,
       tracks: runtime.tracks,
       inputs: runtime.inputs,
       outputs: runtime.outputs,

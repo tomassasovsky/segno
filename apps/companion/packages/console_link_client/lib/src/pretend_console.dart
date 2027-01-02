@@ -71,6 +71,10 @@ class PretendConsole {
   final Map<FadeUnit, Map<int, double>> _ownFadeTimes = {
     for (final unit in FadeUnit.values) unit: {},
   };
+
+  /// What was put on footswitches, by their ids. One of a track without
+  /// anything turns the track.
+  Map<String, FootswitchTurn> _onSwitches = {};
   List<int> _backingOutputs = [0];
   List<int> _clickOutputs = [1];
 
@@ -186,6 +190,7 @@ class PretendConsole {
         (track) => track.reversed = reversed,
         valid: _rig.tracks.elementAtOrNull(channel)?.recorded ?? false,
       ),
+      SetFootswitch() => _setFootswitch(command),
       SetTempo(:final bpm) => _change(() {
         // The loops go on from where they are, at another speed.
         _moveTo(positionAt(now), now);
@@ -350,6 +355,59 @@ class PretendConsole {
         own[channel] = time;
       }
     }, valid: time == null ? channel != null : _fadeUnit.has(time));
+  }
+
+  // Footswitches.
+
+  static const _trackSwitches = 8;
+
+  FootswitchesInfo _footswitches(String language) => FootswitchesInfo([
+    for (var index = 0; index <= _trackSwitches; index++)
+      FootswitchInfo(
+        id: 'console:$index',
+        name: index < _trackSwitches
+            ? '${index + 1}'
+            : language == 'es'
+            ? 'Borrar'
+            : 'Clear',
+        plugged: true,
+        turns: [
+          ?_onSwitches['console:$index'] ??
+              (index < _trackSwitches
+                  ? FootswitchTurn(chain: BoardPlace.track(index).text)
+                  : null),
+        ],
+      ),
+  ]);
+
+  CommandAnswer _setFootswitch(SetFootswitch command) {
+    final SetFootswitch(:chain, :slot, :to) = command;
+    final place = BoardPlace.tryParse(chain);
+    final isThere = slot != null
+        ? _find(chain, slot).$2 >= 0
+        : place?.stage != .loop &&
+              place?.stage != .allTracks &&
+              _hasChain(chain);
+    final ids = {for (final each in _footswitches('en').switches) each.id};
+    if (!isThere || (to != null && !ids.contains(to))) return _notFound;
+    if (to == null && slot == null && place!.stage == .track) return _invalid;
+    final turn = FootswitchTurn(chain: chain, slot: slot);
+    final before = _onSwitches;
+    final isOwn =
+        slot == null &&
+        to == 'console:${place!.index}' &&
+        place.stage == .track;
+    _onSwitches = {
+      for (final MapEntry(key: id, value: each) in before.entries)
+        if (each != turn && id != to) id: each,
+      if (to != null && !isOwn) to: turn,
+    };
+    final left = _onSwitches;
+    return _keep(() {
+      if (!identical(_onSwitches, left)) return false;
+      _onSwitches = before;
+      return true;
+    });
   }
 
   // Outputs.
@@ -756,6 +814,7 @@ class PretendConsole {
           TrackDirection(reversed: track.reversed, canTurn: track.recorded),
       ]),
       StateKeys.trails: TrailsInfo(_trails),
+      StateKeys.footswitches: _footswitches(language),
       for (final (channel, track) in _rig.tracks.indexed)
         StateKeys.track(channel): TrackInfo(
           name: track.name,

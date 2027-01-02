@@ -47,6 +47,9 @@ abstract final class StateKeys {
   /// The key of a `TrailsInfo`.
   static const String trails = 'trails';
 
+  /// The key of a `FootswitchesInfo`.
+  static const String footswitches = 'footswitches';
+
   /// What the key of every [board] starts with.
   static const String boardPrefix = 'board/';
 

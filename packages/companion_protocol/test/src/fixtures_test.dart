@@ -16,6 +16,7 @@ const _kinds = {
   'outputLevel', 'outputPan', 'outputMute', 'outputMono',
   'backingLevel', 'backingPan', 'clickPan',
   'spotName', 'trails', 'fadeTime', 'fadeUnit', 'trackReversed',
+  'footswitch',
   'tempo', 'signature', 'clickMode', 'clickLevel', 'recordTiming',
   'play', 'stop',
   'pedalOn', 'knob', 'pedalAdd', 'pedalRemove', 'pedalMove', 'soundLoad',

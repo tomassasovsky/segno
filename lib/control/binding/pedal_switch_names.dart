@@ -1,5 +1,6 @@
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/external_pedal.dart';
+import 'package:segno/control/binding/fx_footswitches.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/l10n/l10n.dart';
 
@@ -54,3 +55,26 @@ String externalSwitchName(
       ? l10n.actionScoped(name, l10n.externalButton(index + 1))
       : name;
 }
+
+/// What [on] is called: Track 1, Clear, CTRL 1 or, [short]ly, 1.
+String footswitchName(
+  AppLocalizations l10n,
+  FxFootswitch on, {
+  required FxFootswitches among,
+  bool short = false,
+}) => switch (on) {
+  ConsoleFootswitch(:final key) => switch (pedalTrackChannel(
+    key.button,
+    key.bank ?? 0,
+  )) {
+    final channel? when short => '${channel + 1}',
+    final channel? => l10n.controlTrackSwitchName(channel + 1),
+    null => l10n.footPedalClear,
+  },
+  JackFootswitch(:final jack, :final index) => externalSwitchName(
+    l10n,
+    jack,
+    among.external.forJack(jack).type,
+    index,
+  ),
+};

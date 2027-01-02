@@ -230,6 +230,19 @@ class StageConsole implements CompanionConsole {
               {...track.toJson(), if (each == channel) 'reversed': reversed},
           ],
         });
+      case SetFootswitch(:final chain, :final slot, :final to):
+        final FootswitchesInfo(:switches) =
+            state[StateKeys.footswitches]! as FootswitchesInfo;
+        final turn = FootswitchTurn(chain: chain, slot: slot).toJson();
+        return _undoably(StateKeys.footswitches, {
+          'switches': [
+            for (final each in switches)
+              {
+                ...each.toJson(),
+                'turns': [if (each.id == to) turn],
+              },
+          ],
+        });
       case SetTempo(:final bpm):
         put(StateKeys.transport, {'bpm': bpm});
       case SetSignature(:final numerator, :final denominator):
