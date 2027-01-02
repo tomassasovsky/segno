@@ -147,11 +147,18 @@ void main() {
         final source = StreamController<List<int>>(onCancel: isLetGo.complete)
           ..add([1]);
         final sending = socket.addStream(source.stream);
-        await device.first;
+        final hearing = StreamIterator(device);
+        expect(await hearing.moveNext(), isTrue);
+        final clock = Stopwatch()..start();
         socket.destroy();
 
         await sending;
         await isLetGo.future;
+        // An encrypted connection closes when its last bytes are encrypted,
+        // which is not at once, and the device hears of it then.
+        expect(await hearing.moveNext(), isFalse);
+        // It did not need the limit for a device that takes nothing.
+        expect(clock.elapsed, lessThan(const Duration(seconds: 10)));
         expect(() => socket.remoteAddress, throwsA(isA<SocketException>()));
         // Whoever still sends must not wait for ever.
         await socket.addStream(chunks(1));
@@ -212,8 +219,18 @@ void main() {
         final hearing = device.listen((_) {})..pause();
         socket.addStream(chunks(1000)).ignore();
         await Future<void>.delayed(const Duration(milliseconds: 500));
-        final clock = Stopwatch()..start();
-        socket.destroy();
+        Duration? limit;
+        runZoned(
+          socket.destroy,
+          zoneSpecification: ZoneSpecification(
+            // The limit passes sooner than it says.
+            createTimer: (_, parent, zone, duration, callback) {
+              if (duration > Duration.zero) limit = duration;
+              return parent.createTimer(zone, duration ~/ 100, callback);
+            },
+          ),
+        );
+        expect(limit, const Duration(seconds: 10));
 
         bool isOpen() {
           try {
@@ -227,7 +244,6 @@ void main() {
         while (isOpen()) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
         }
-        expect(clock.elapsed, lessThan(const Duration(seconds: 12)));
         await hearing.cancel();
       });
 

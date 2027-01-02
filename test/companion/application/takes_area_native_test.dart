@@ -72,7 +72,13 @@ void main() {
       final info = await listed([first.name]);
       final item = info.items.single;
       expect(item.id, first.takeId);
-      expect(item.seconds, closeTo(.2, .15));
+      // A slow machine records for longer than it was asked to, never for much
+      // less.
+      expect(item.seconds, greaterThan(.05));
+      expect(
+        item.seconds,
+        closeTo(first.durationFrames / first.sampleRate, .001),
+      );
       expect(item.bytes, first.bytes);
       expect(item.stems, StemsStatus.ready);
       // Without its zone the time means another moment on another device.
@@ -272,22 +278,22 @@ void main() {
       }
 
       /// Reads [response] to its end, or to where it was cut, and gives how
-      /// many bytes came. It calls [onFirst] when the first are there.
+      /// many bytes came. When the first are there it takes no more until
+      /// [onFirst] is done, so that the rest is still to be sent then.
       Future<int> read(
         HttpClientResponse response, {
         Future<void> Function()? onFirst,
       }) async {
         var bytes = 0;
-        Future<void>? first;
         try {
           await for (final chunk in response) {
+            final isFirst = bytes == 0;
             bytes += chunk.length;
-            first ??= onFirst?.call();
+            if (isFirst) await onFirst?.call();
           }
         } on HttpException {
           // It was cut.
         }
-        await first;
         return bytes;
       }
 
