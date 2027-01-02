@@ -4,6 +4,7 @@ import 'package:companion/app/app.dart';
 import 'package:companion/app/app_tab.dart';
 import 'package:companion/beat/beat.dart';
 import 'package:companion/l10n/l10n.dart';
+import 'package:companion/loop/loop.dart';
 import 'package:companion/mix/mix.dart';
 import 'package:companion/songs/songs.dart';
 import 'package:companion/sounds/sounds.dart';
@@ -24,6 +25,7 @@ void main() {
     const pages = {
       'Sounds': SoundsPage,
       'Beat': BeatPage,
+      'Loop': LoopPage,
       'Words': WordsPage,
       'Songs': SongsPage,
       'Takes': TakesPage,

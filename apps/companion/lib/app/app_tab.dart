@@ -6,6 +6,9 @@ enum AppTab {
   sounds(CompanionPage.sounds, needsConsole: true),
   beat(CompanionPage.beat, needsConsole: true),
 
+  /// The console sends nothing more for it.
+  loop(CompanionPage.none, needsConsole: true),
+
   /// Played with too. It goes on without a console: the words are here.
   words(CompanionPage.words),
   songs(CompanionPage.songs),

@@ -41,6 +41,15 @@ RouteBase get $tabsRoute => StatefulShellRouteData.$route(
     StatefulShellBranchData.$branch(
       routes: [
         GoRouteData.$route(
+          path: '/loop',
+          hasOverriddenOnExit: false,
+          factory: $LoopRoute._fromState,
+        ),
+      ],
+    ),
+    StatefulShellBranchData.$branch(
+      routes: [
+        GoRouteData.$route(
           path: '/words',
           hasOverriddenOnExit: false,
           factory: $WordsRoute._fromState,
@@ -125,6 +134,26 @@ mixin $BeatRoute on GoRouteData {
 
   @override
   String get location => GoRouteData.$location('/beat');
+
+  @override
+  void go(BuildContext context) => context.go(location);
+
+  @override
+  Future<T?> push<T>(BuildContext context) => context.push<T>(location);
+
+  @override
+  void pushReplacement(BuildContext context) =>
+      context.pushReplacement(location);
+
+  @override
+  void replace(BuildContext context) => context.replace(location);
+}
+
+mixin $LoopRoute on GoRouteData {
+  static LoopRoute _fromState(GoRouterState state) => const LoopRoute();
+
+  @override
+  String get location => GoRouteData.$location('/loop');
 
   @override
   void go(BuildContext context) => context.go(location);
