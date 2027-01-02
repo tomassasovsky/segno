@@ -66,16 +66,65 @@ void main() {
   LoopCubit cubit(WidgetTester tester) =>
       tester.element(find.byType(LoopView)).read<LoopCubit>();
 
+  Future<void> toEnd(WidgetTester tester) => tester.drag(
+    find
+        .descendant(
+          of: find.byType(LoopView),
+          matching: find.byType(SingleChildScrollView),
+        )
+        .first,
+    const Offset(0, -3000),
+  );
+
   // What the drawing has set.
   Future<void> asDrawn(WidgetTester tester, TestConsole _) async {
     cubit(tester)
       ..setClickMode(ClickMode.recFirst)
+      ..setTiming(RecordTiming.loopStart)
       ..setCountIn(1);
     await tester.pumpASecond();
   }
 
   shows('all', sizes: _all, act: asDrawn);
   shows('all-es', locale: 'es', act: asDrawn);
+  shows(
+    'all-end',
+    act: (tester, console) async {
+      await asDrawn(tester, console);
+      await toEnd(tester);
+    },
+  );
+  shows(
+    'all-end-es',
+    locale: 'es',
+    act: (tester, console) async {
+      await asDrawn(tester, console);
+      await toEnd(tester);
+    },
+  );
+  shows(
+    'track',
+    sizes: _all,
+    act: (tester, console) async {
+      await asDrawn(tester, console);
+      cubit(tester)
+        ..choose(3)
+        ..setTiming(RecordTiming.quarter);
+      await tester.pumpASecond();
+      cubit(tester).setHasLength(hasLength: true);
+    },
+  );
+  shows(
+    'other-states',
+    act: (tester, _) async {
+      cubit(tester)
+        ..setOnSound(onSound: true)
+        ..setHasLength(hasLength: true)
+        ..turnFade(25)
+        ..released();
+      await tester.pumpASecond();
+    },
+  );
   shows(
     'signature',
     act: (tester, console) async {
