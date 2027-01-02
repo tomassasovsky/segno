@@ -19,6 +19,14 @@ class const OutputsState({
     return null;
   }
 
+  /// The output with [id], or null when the console does not have it.
+  OutputInfo? output(int id) {
+    for (final each in outputs) {
+      if (each.id == id) return each;
+    }
+    return null;
+  }
+
   @override
   List<Object?> get props => [outputs, sources];
 }
