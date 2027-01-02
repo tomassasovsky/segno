@@ -122,3 +122,93 @@ final class TrailsInfo extends StateValue {
   @override
   List<Object?> get props => [spots];
 }
+
+/// What the footswitches turn on and off in FX mode.
+final class FootswitchesInfo extends StateValue {
+  /// Creates a [FootswitchesInfo].
+  const new(this.switches);
+
+  /// Reads a [FootswitchesInfo].
+  factory fromJson(Map<String, Object?> json) =>
+      FootswitchesInfo(json.readObjects('switches', FootswitchInfo.fromJson));
+
+  /// Every footswitch, in the order that they are offered in.
+  final List<FootswitchInfo> switches;
+
+  /// Those that turn the pedal at [slot] in [chain], or the whole board
+  /// without one.
+  Iterable<FootswitchInfo> turning(String chain, {String? slot}) {
+    final turn = FootswitchTurn(chain: chain, slot: slot);
+    return switches.where((each) => each.turns.contains(turn));
+  }
+
+  @override
+  Map<String, Object?> toJson() => {'switches': _jsonOf(switches)};
+
+  @override
+  List<Object?> get props => [switches];
+}
+
+/// One footswitch.
+final class FootswitchInfo extends WireValue {
+  /// Creates a [FootswitchInfo].
+  const new({
+    required this.id,
+    required this.name,
+    required this.plugged,
+    required this.turns,
+  });
+
+  /// Reads a [FootswitchInfo].
+  factory fromJson(Map<String, Object?> json) => FootswitchInfo(
+    id: json.read('id'),
+    name: json.read('name'),
+    plugged: json.read('plugged'),
+    turns: json.readObjects('turns', FootswitchTurn.fromJson),
+  );
+
+  /// What a command calls it.
+  final String id;
+
+  /// What the player calls it: the number of its track, or its jack.
+  final String name;
+
+  /// Whether it can be pressed. One of the console always can.
+  final bool plugged;
+
+  /// What it turns.
+  final List<FootswitchTurn> turns;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'plugged': plugged,
+    'turns': _jsonOf(turns),
+  };
+
+  @override
+  List<Object?> get props => [id, name, plugged, turns];
+}
+
+/// A pedal or a whole board that a footswitch turns.
+final class FootswitchTurn extends WireValue {
+  /// Creates a [FootswitchTurn].
+  const new({required this.chain, this.slot});
+
+  /// Reads a [FootswitchTurn].
+  factory fromJson(Map<String, Object?> json) =>
+      FootswitchTurn(chain: json.read('chain'), slot: json.readOrNull('slot'));
+
+  /// The chain that the pedal is in, a `BoardPlace.text`, or the whole board.
+  final String chain;
+
+  /// The pedal, by its `PedalInfo.slot`, or null for the whole board.
+  final String? slot;
+
+  @override
+  Map<String, Object?> toJson() => {'chain': chain, 'slot': ?slot};
+
+  @override
+  List<Object?> get props => [chain, slot];
+}

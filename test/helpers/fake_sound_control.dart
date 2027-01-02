@@ -18,7 +18,10 @@ class FakeSoundControl extends Cubit<ControlState> implements ControlCubit {
   void put(ControlState next) => emit(next);
 
   @override
-  Future<void> setGlobalBindings(PedalBindingSet next) async {
+  Future<void> changeGlobalBindings(
+    PedalBindingSet Function(PedalBindingSet current) change,
+  ) async {
+    final next = change(state.globalBindings);
     if (next == state.globalBindings) return;
     _admit();
     emit(state.copyWith(globalBindings: next));

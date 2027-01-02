@@ -155,6 +155,34 @@
         "track:0": "mixed"
       }
     },
+    "footswitches": {
+      "switches": [
+        {
+          "id": "console:0",
+          "name": "1",
+          "plugged": true,
+          "turns": [
+            {
+              "chain": "track:0"
+            }
+          ]
+        },
+        {
+          "id": "ctrl1:0",
+          "name": "CTRL 1",
+          "plugged": false,
+          "turns": [
+            {
+              "chain": "loop:0:1",
+              "slot": "s3"
+            },
+            {
+              "chain": "input:0"
+            }
+          ]
+        }
+      ]
+    },
     "board/track:0": {
       "sound": {
         "id": "vocal-close-reverb",

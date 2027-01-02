@@ -16,6 +16,7 @@ class PedalCubit({required PedalRepository pedal}) extends Cubit<PedalState> {
           firmwareVersion: pedal.firmwareVersion,
           protocolVersion: pedal.protocolVersion,
           frame: pedal.lastFrame,
+          ctrl: pedal.ctrl,
           powerSupply: pedal.powerSupply,
         ),
       ) {
@@ -48,23 +49,14 @@ class PedalCubit({required PedalRepository pedal}) extends Cubit<PedalState> {
         status: status,
         firmwareVersion: () => _pedal.firmwareVersion,
         protocolVersion: () => _pedal.protocolVersion,
-        ctrl: status == PedalLinkStatus.connected ? null : const {},
+        ctrl: _pedal.ctrl,
       ),
     );
   }
 
   void _onEvent(PedalEvent event) {
     if (_inactive || event is! CtrlChanged) return;
-    final ctrl = {...state.ctrl};
-    if (event.kind == PedalCtrlKind.none) {
-      ctrl.removeWhere((input, _) => input.jack == event.jack);
-    } else {
-      if (event.kind == PedalCtrlKind.expression) {
-        ctrl.remove(PedalCtrlInput(event.jack, PedalCtrlContact.ring));
-      }
-      ctrl[event.input] = PedalCtrlReading(kind: event.kind, value: event.raw);
-    }
-    emit(state.copyWith(ctrl: Map.unmodifiable(ctrl)));
+    emit(state.copyWith(ctrl: _pedal.ctrl));
   }
 
   @override

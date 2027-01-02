@@ -6,6 +6,7 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_repository/companion_repository.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
@@ -14,6 +15,7 @@ import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/companion/application/beat_area.dart';
 import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/companion/application/edit_undo.dart';
+import 'package:segno/companion/application/footswitches_area.dart';
 import 'package:segno/companion/application/fx_area.dart';
 import 'package:segno/companion/application/listen_area.dart';
 import 'package:segno/companion/application/mix_area.dart';
@@ -58,6 +60,7 @@ class CompanionBridge implements CompanionConsole {
     required FadeSettings fade,
     required RecordTimingSettings timing,
     required ControlCubit control,
+    required PedalRepository pedal,
     required TracksCubit tracks,
     required InputsCubit inputs,
     required OutputsCubit outputs,
@@ -152,6 +155,14 @@ class CompanionBridge implements CompanionConsole {
       fade: fade,
       takeLocked: takeLocked,
     );
+    _footswitches = FootswitchesArea(
+      looper: looper,
+      fxPersistence: fxPersistence,
+      control: control,
+      pedal: pedal,
+      undo: _undo,
+      has: _fx.has,
+    );
     _sessions = SessionsArea(
       looper: looper,
       performance: performance,
@@ -187,6 +198,7 @@ class CompanionBridge implements CompanionConsole {
   late final OutputMixArea _outputMix;
   late final NamesArea _names;
   late final PlayingArea _playing;
+  late final FootswitchesArea _footswitches;
   late final SessionsArea _sessions;
   late final TakesArea _takes;
   late final List<BridgeArea> _areas = [
@@ -198,6 +210,7 @@ class CompanionBridge implements CompanionConsole {
     _outputMix,
     _names,
     _playing,
+    _footswitches,
     _sessions,
     _takes,
   ];
@@ -324,6 +337,7 @@ class CompanionBridge implements CompanionConsole {
         SetFadeTime() => _playing.setFadeTime(command),
         SetFadeUnit() => _playing.setFadeUnit(command),
         SetTrackReversed() => _playing.setReversed(command),
+        SetFootswitch() => _footswitches.set(command, deviceId: deviceId),
         SetTempo() => _mix.setTempo(command),
         Play() => _mix.play(),
         Stop() => _mix.stop(),

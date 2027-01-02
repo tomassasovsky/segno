@@ -42,6 +42,7 @@ const List<Command> commandExamples = [
   SetFadeTime(channel: 2, time: 0.5),
   SetFadeUnit(FadeUnit.seconds),
   SetTrackReversed(channel: 1, reversed: true),
+  SetFootswitch(chain: 'loop:0:1', slot: 's3', to: 'console:4'),
   SetTempo(92.5),
   SetSignature(numerator: 6, denominator: 8),
   SetClickMode(ClickMode.recFirst),
@@ -199,6 +200,23 @@ final Map<String, StateValue> stateExamples = {
     'input:0': Trails.off,
     'track:0': Trails.mixed,
   }),
+  StateKeys.footswitches: const FootswitchesInfo([
+    FootswitchInfo(
+      id: 'console:0',
+      name: '1',
+      plugged: true,
+      turns: [FootswitchTurn(chain: 'track:0')],
+    ),
+    FootswitchInfo(
+      id: 'ctrl1:0',
+      name: 'CTRL 1',
+      plugged: false,
+      turns: [
+        FootswitchTurn(chain: 'loop:0:1', slot: 's3'),
+        FootswitchTurn(chain: 'input:0'),
+      ],
+    ),
+  ]),
   StateKeys.board('track:0'): const BoardInfo(
     sound: BoardSound(
       id: 'vocal-close-reverb',

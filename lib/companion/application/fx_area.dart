@@ -78,6 +78,20 @@ class FxArea extends BridgeArea {
   /// The small pictures of the pedals of [place].
   List<LookInfo> looksOf(BoardPlace place) => _boards.looksOf(place);
 
+  /// Whether the rig has the [chain], and a pedal at [slot] in it when that is
+  /// given.
+  bool has(BoardPlace chain, {String? slot}) {
+    final found = _chainsOf(_boards.cablesOf(_spotOf(chain)) ?? const [])
+        .where((each) => each.text == chain.text)
+        .firstOrNull;
+    return found != null &&
+        (slot == null || found.entries.any((each) => each.slotId == slot));
+  }
+
+  /// The board that [chain] is on.
+  static BoardPlace _spotOf(BoardPlace chain) =>
+      chain.stage == BoardStage.loop ? BoardPlace.track(chain.index) : chain;
+
   /// Switches a pedal, and no other.
   Future<CommandAnswer> setPedalOn(
     SetPedalOn command, {
@@ -312,10 +326,7 @@ class FxArea extends BridgeArea {
     String? slot,
   }) {
     final place = BoardPlace.tryParse(text);
-    final spot = place?.stage == BoardStage.loop
-        ? BoardPlace.track(place!.index)
-        : place;
-    return _onSpot(spot, (cables) async {
+    return _onSpot(place == null ? null : _spotOf(place), (cables) async {
       final chain = _chainsOf(cables)
           .where((chain) => chain.text == text)
           .firstOrNull;

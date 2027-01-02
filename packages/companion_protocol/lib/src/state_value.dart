@@ -36,6 +36,7 @@ sealed class StateValue extends WireValue {
     StateKeys.fade => FadeInfo.fromJson(json),
     StateKeys.directions => DirectionsInfo.fromJson(json),
     StateKeys.trails => TrailsInfo.fromJson(json),
+    StateKeys.footswitches => FootswitchesInfo.fromJson(json),
     _ when StateKeys.channelOf(key) != null => TrackInfo.fromJson(json),
     _ when StateKeys.inputOf(key) != null => InputInfo.fromJson(json),
     _ when StateKeys.outputOf(key) != null => OutputMixInfo.fromJson(json),

@@ -132,6 +132,7 @@ class ConsoleMirror {
     SetPlaysIn() ||
     RenameSpot() ||
     SetTrails() ||
+    SetFootswitch() ||
     Play() ||
     Stop() ||
     HitPad() ||
