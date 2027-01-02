@@ -1514,8 +1514,9 @@ static int le_pass_runs(le_track* t) {
 
 /* Whether nothing writes [ch]'s loop, or begins to without another press: no
  * pass, none that started and ended in presses the callback has still to take,
- * no take about to start, and no tail of the effects to be added. */
-static int le_stage_calm(le_engine* e, int32_t ch) {
+ * no take about to start, and no tail of the effects to be added. A Record that
+ * waits is not looked at. */
+static int le_stage_calm_but_armed(le_engine* e, int32_t ch) {
   le_track* t = &e->tracks[ch];
   /* First: what the callback did by then shows in the rest. */
   if (t->record_command > atomic_load_explicit(&e->a_commands_published,
@@ -1524,11 +1525,14 @@ static int le_stage_calm(le_engine* e, int32_t ch) {
   }
   const int32_t st = le_effective_state(t);
   return st != LE_TRACK_RECORDING && st != LE_TRACK_OVERDUBBING &&
-         !e->armed[ch] && !load_i32(&t->a_pending) &&
-         !load_i32(&t->a_pending_launch) &&
+         !load_i32(&t->a_pending) && !load_i32(&t->a_pending_launch) &&
          !atomic_load_explicit(&t->a_layer_in_flight, memory_order_acquire) &&
          !atomic_load_explicit(&t->a_image_writing, memory_order_acquire) &&
          atomic_load_explicit(&e->heard_tail[ch], memory_order_acquire) == NULL;
+}
+
+static int le_stage_calm(le_engine* e, int32_t ch) {
+  return !e->armed[ch] && le_stage_calm_but_armed(e, ch);
 }
 
 /* Retired-layer persistence (part 5, D-LAYER): has an image written to the
@@ -1637,7 +1641,10 @@ static void le_keep_played(le_engine* engine, int32_t channel, int calm) {
   if (engine->perf.kept[channel] != NULL) {
     le_image_drop(engine, engine->perf.kept[channel]);
   }
-  if (!calm || engine->perf.drain == NULL) return;
+  if (!calm || engine->perf.drain == NULL ||
+      le_perf_drain_closed(engine->perf.drain)) {
+    return;
+  }
   le_track* t = &engine->tracks[channel];
   const uint32_t rev =
       atomic_load_explicit(&t->a_audio_rev, memory_order_acquire);
@@ -1651,6 +1658,21 @@ static void le_keep_played(le_engine* engine, int32_t channel, int calm) {
                                        memory_order_acquire);
   engine->perf.kept[channel] = y;
   engine->perf.kept_rev[channel] = rev;
+}
+
+/* Lets go of the images that were started for nothing: the layer of the pass has
+ * its file, or nothing goes over the loop, which is itself the image then. */
+static void le_drop_kept(le_engine* engine) {
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_staged_layer* y = engine->perf.kept[c];
+    if (y != NULL &&
+        (y->lost || le_stage_calm(engine, c) ||
+         y->generation !=
+             atomic_load_explicit(&engine->perf.a_results[c],
+                                  memory_order_acquire))) {
+      le_image_drop(engine, y);
+    }
+  }
 }
 
 /* Stages the image that le_keep_played started. Returns 0 when there is none of
@@ -1682,7 +1704,7 @@ static int le_stage_kept(le_engine* engine, int32_t channel, int32_t live) {
  * from before that pass (le_keep_played). Any other track still being written has
  * no finished image to copy; the renderer fails the stem if it needs one. */
 static void le_stage_played_image(le_engine* engine, int32_t channel) {
-  if (engine->perf.drain == NULL || le_perf_drain_ended(engine->perf.drain)) {
+  if (engine->perf.drain == NULL || le_perf_drain_closed(engine->perf.drain)) {
     return;
   }
   le_track* t = &engine->tracks[channel];
@@ -1948,6 +1970,8 @@ void le_arms_collect(le_engine* e) {
   }
 }
 
+static void le_drop_kept(le_engine* engine);
+
 void le_engine_drain_events(le_engine* engine) {
   le_fx_recipe_collect(engine, 0);
   if (engine == NULL) return;
@@ -1965,6 +1989,7 @@ void le_engine_drain_events(le_engine* engine) {
   if (engine->perf.saving && le_perf_drain_finished(engine->perf.drain)) {
     le_perf_finish(engine);
   }
+  le_drop_kept(engine);
   le_image_collect(engine, le_perf_drain_ended(engine->perf.drain));
   le_collect_retired(engine, 0);
   /* Before anything asks for memory. */
@@ -3009,7 +3034,10 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
   const int32_t st = le_effective_state(t);
   if (st != LE_TRACK_RECORDING && st != LE_TRACK_OVERDUBBING) {
     e->capture_seq[channel] = ++e->capture_seq_next; /* le_keep_standbys */
-    const int calm = st != LE_TRACK_EMPTY && le_stage_calm(e, channel);
+    /* An ARM is marked before it is posted: that mark is this press. */
+    const int calm = st != LE_TRACK_EMPTY &&
+                     (action == LE_CMD_ARM ? le_stage_calm_but_armed(e, channel)
+                                           : le_stage_calm(e, channel));
     le_keep_played(e, channel, calm);
     if (st != LE_TRACK_EMPTY) le_image_before_pass(e, channel, calm);
   }

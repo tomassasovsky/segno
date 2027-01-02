@@ -322,6 +322,26 @@ static void test_stem_keeps_what_a_record_goes_over(void) {
   }
 }
 
+/* A Record that waits for the loop top and is called off goes over nothing: the
+ * image started for it does not stay. */
+static void test_no_image_stays_for_a_record_called_off(void) {
+  printf("test_no_image_stays_for_a_record_called_off\n");
+  const char* dir;
+  le_engine* e = sst_armed("sst-called-off", &dir);
+  sst_dub(e, 7, SST_LEN / 2);
+  sst_run(e, 0, 0.0f, 2 * SST_LEN + 100, 1);
+  timing_gate(e, 1);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  sst_run(e, 0, 0.0f, 64, 1);
+  CHECK(e->perf.kept[0] != NULL && atomic_load(&e->perf.kept[0]->covered));
+  CHECK(le_engine_cancel_arm(e, 0) == LE_OK);
+  sst_run(e, 0, 0.0f, 64, 1);
+  CHECK(e->perf.kept[0] == NULL);
+  sst_run(e, 0, 0.0f, 1000, 1);
+  sst_expect("a Record called off", sst_finish(e, dir, 0), SST_EXACT);
+  le_engine_destroy(e);
+}
+
 /* A take recorded and cleared inside the capture sounds in its stem, with
  * and without another take after it. The first heard frame after a take's
  * end is SEG-259's and is not compared. */
@@ -877,6 +897,7 @@ static void run_stem_staging_tests(void) {
   test_stem_of_an_overdub_on_an_image();
   test_stem_keeps_a_replaced_pass();
   test_stem_keeps_what_a_record_goes_over();
+  test_no_image_stays_for_a_record_called_off();
   test_stem_keeps_a_cleared_take();
   test_stem_of_an_unfinished_pass();
   test_stem_keeps_an_unpolled_retire();

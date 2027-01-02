@@ -156,8 +156,12 @@ static void le_image_chunk(const le_staged_layer* y, const le_image_source* s,
 /* ---- control thread ---- */
 
 /* Lets go of [p], which no thread reads from here on, unless it is reading now
- * (le_image_take). */
+ * (le_image_take). The caller has put another source in its place, or given the
+ * image up, and may write these buffers next with plain stores. The fence keeps
+ * those behind that: its pair is the acquire fence in le_image_read, so who read
+ * any of them sees the new source, or `lost`, and drops what it read. */
 static void le_image_let_go(le_engine* e, int32_t ch, le_image_bufs* p) {
+  atomic_thread_fence(memory_order_release);
   if (p->in_slot) e->tracks[ch].held[p->slot]--;
   p->in_slot = 0;
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
@@ -701,13 +705,7 @@ void le_image_collect(le_engine* e, int all) {
   le_staged_layer** at = &e->perf.images;
   while (*at != NULL) {
     le_staged_layer* y = *at;
-    /* The layer of the pass it was kept for has its file. */
-    const int over = y == e->perf.kept[y->channel] &&
-                     y->generation !=
-                         atomic_load_explicit(&e->perf.a_results[y->channel],
-                                              memory_order_acquire);
-    if (!all && !over &&
-        !atomic_load_explicit(&y->done, memory_order_acquire)) {
+    if (!all && !atomic_load_explicit(&y->done, memory_order_acquire)) {
       if (atomic_load_explicit(&y->covered, memory_order_relaxed)) {
         covered |= 1u << y->channel;
       }
