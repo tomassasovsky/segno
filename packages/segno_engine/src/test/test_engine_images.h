@@ -1174,6 +1174,62 @@ static void test_image_reads_no_shadow_of_another_loop(void) {
   le_engine_destroy(e);
 }
 
+static le_engine* g_again_rig;
+
+/* Passes over the same loop, until one has the shadow that is being read as its
+ * first. */
+static void img_pass_again(void* ctx) {
+  (void)ctx;
+  le_engine* const e = g_again_rig;
+  if (e == NULL) return;
+  g_again_rig = NULL;
+  le_track* t = &e->tracks[0];
+  const le_dub_saved* const first = atomic_load(&t->a_first_saved);
+  CHECK(first != NULL);
+  const float* const from = atomic_load(&first->from);
+  int same = 0;
+  for (int i = 0; i < 10 && !same; ++i) {
+    img_press(e, 0, IMG_LEN); /* ends the pass */
+    img_press(e, 0, IMG_LEN + 3000);
+    same = atomic_load(&t->a_first_saved) == first;
+  }
+  CHECK(same && atomic_load(&first->from) == from);
+}
+
+/* The writer has found a chunk in a shadow, and that is given to a later pass
+ * over the same loop before it reads: the samples of that pass are not taken. */
+static void test_image_reads_no_later_pass_over_its_loop(void) {
+  printf("test_image_reads_no_later_pass_over_its_loop\n");
+  static float want[2][IMG_LEN];
+  le_engine* e = img_rig(IMG_PLAIN);
+  le_track* t = &e->tracks[0];
+  const int32_t live = load_i32(&t->lanes[0].a_live);
+  for (int l = 0; l < 2; ++l) {
+    memcpy(want[l], t->lanes[l].pool[live], sizeof(want[l]));
+  }
+  le_staged_layer* y = le_image_new(e, 0, live, IMG_LEN);
+  CHECK(y != NULL);
+  img_press(e, 0, 3000);
+  CHECK(atomic_load(&y->covered));
+  g_again_rig = e;
+  le_test_image_hook = img_pass_again;
+  static float chunk[LE_IMAGE_CHUNK_SAMPLES];
+  int at = 0, same = 1;
+  while (at < IMG_LEN) {
+    int32_t width;
+    const int32_t n = le_image_read(y, chunk, &width);
+    CHECK(n > 0 && width == 2);
+    if (n <= 0) break;
+    for (int i = 0; i < 2 * n; ++i) same &= chunk[i] == want[i % 2][at + i / 2];
+    at += n;
+  }
+  le_test_image_hook = NULL;
+  CHECK(g_again_rig == NULL);
+  CHECK(same);
+  le_image_drop(e, y);
+  le_engine_destroy(e);
+}
+
 /* While the first shadow of an overdub can be read, no later one gets its map,
  * however many laps the overdub goes on for. */
 static void test_first_shadow_is_not_given_out(void) {
@@ -1196,55 +1252,6 @@ static void test_first_shadow_is_not_given_out(void) {
     }
   }
   le_engine_destroy(e);
-}
-
-static le_engine* g_over_copy;
-
-/* The callback takes the Record as the copy begins. */
-static int64_t img_record_as_copied(void) {
-  le_engine* const e = g_over_copy;
-  if (e != NULL && e->mem_copying) {
-    float in[2 * 256], out[2 * 256];
-    for (int i = 0; i < 2 * 256; ++i) in[i] = .25f;
-    g_over_copy = NULL;
-    for (int i = 0; i < 4; ++i) le_engine_process(e, out, in, 256);
-  }
-  return INT64_MAX;
-}
-
-/* Undo empties the track with a Record still to be taken: what the track played
- * goes to a file. Where the overdub begins before that is copied, there is none,
- * and not one with some of the overdub in it. */
-static void test_played_image_has_no_overdub_in_it(void) {
-  printf("test_played_image_has_no_overdub_in_it\n");
-  for (int over = 0; over < 2; ++over) {
-    le_engine* e = le_engine_create();
-    CHECK(le_engine_configure(e, 48000, 2, 2, 4 * IMG_LEN) == LE_OK);
-    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
-    drain(e);
-    CHECK(perf_arm_dir(e, render_test_dir("images-played")) == LE_OK);
-    img_run(e, 256);
-    img_press(e, 0, IMG_LEN);
-    img_press(e, 0, 512);
-    CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
-    image_gate gate = {.pass = 0};
-    le_perf_drain_set_image_hook_for_test(image_hold, &gate);
-    CHECK(le_engine_record(e, 0) == LE_OK);
-    if (over) g_over_copy = e;
-    le_test_mem_available_hook = img_record_as_copied;
-    CHECK(le_engine_undo(e, 0) == LE_OK);
-    le_test_mem_available_hook = test_mem_unknown;
-    CHECK(g_over_copy == NULL); /* it came to that */
-    int played = 0;
-    for (le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
-      played += y->kind == 2;
-    }
-    CHECK(played == !over);
-    img_run(e, 512);
-    img_disarm(e, &gate);
-    CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
-    le_engine_destroy(e);
-  }
 }
 
 /* A Peel while the callback has still to take a Record press: the overdub goes

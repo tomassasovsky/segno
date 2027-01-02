@@ -2603,6 +2603,12 @@ typedef struct le_perf_capture {
   le_staged_layer* layer_staging_storage[LE_LAYER_STAGING_RING_CAPACITY];
   /* Every image that is not written yet (engine_image.h). Control thread. */
   le_staged_layer* images;
+  /* One of them for each track: what it played as an overdub was posted, and
+   * that image's revision. Its undo layer is the file of that loop, so this one
+   * is written only if the track is replaced before the layer comes back
+   * (le_keep_played). */
+  le_staged_layer* kept[LE_MAX_TRACKS];
+  uint32_t kept_rev[LE_MAX_TRACKS];
 
   /* The capture-to-disk drain thread (perf_drain.h), spawned by le_perf_arm
    * right after the ring set above is published and joined by le_perf_finish
