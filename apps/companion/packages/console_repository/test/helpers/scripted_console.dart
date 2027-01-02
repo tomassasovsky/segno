@@ -351,6 +351,27 @@ ClickInfo clickOf({
   RecordTiming timing = RecordTiming.immediately,
 }) => ClickInfo(mode: mode, gain: gain, timing: timing);
 
+RecordingInfo recordingOf({
+  Map<int, RecordTiming> ownTimings = const {},
+  int countIn = 0,
+  bool onSound = false,
+  bool overdubs = false,
+  int bars = 0,
+  Map<int, int> ownBars = const {},
+  int fade = 0,
+  Map<int, int> ownFades = const {},
+}) => RecordingInfo(
+  ownTimings: ownTimings,
+  countIn: countIn,
+  onSound: onSound,
+  overdubs: overdubs,
+  bars: bars,
+  ownBars: ownBars,
+  end: FirstLoopEnd.byPress,
+  fade: fade,
+  ownFades: ownFades,
+);
+
 InstrumentsInfo kitsOf(String sound) => InstrumentsInfo(
   kits: [
     KitInfo(id: 'kit-1', input: 32, name: 'Kit', sound: sound, pads: const []),

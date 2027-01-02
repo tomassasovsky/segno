@@ -874,6 +874,55 @@ void main() {
             clickOf(timing: RecordTiming.bar),
           ),
           (
+            const SetTrackTiming(channel: 1, timing: RecordTiming.bar),
+            const SetTrackTiming(channel: 1, timing: null),
+            StateKeys.recording,
+            recordingOf(),
+            recordingOf(ownTimings: const {1: RecordTiming.bar}),
+          ),
+          (
+            const SetTakeStart(countIn: 2, onSound: false),
+            const SetTakeStart(countIn: 0, onSound: true),
+            StateKeys.recording,
+            recordingOf(onSound: true),
+            recordingOf(countIn: 2),
+          ),
+          (
+            const SetSecondPress(overdubs: true),
+            const SetSecondPress(overdubs: false),
+            StateKeys.recording,
+            recordingOf(),
+            recordingOf(overdubs: true),
+          ),
+          (
+            const SetLoopLength(bars: 8),
+            const SetLoopLength(bars: 0),
+            StateKeys.recording,
+            recordingOf(),
+            recordingOf(bars: 8),
+          ),
+          (
+            const SetLoopLength(channel: 1, bars: 0),
+            const SetLoopLength(channel: 1, bars: null),
+            StateKeys.recording,
+            recordingOf(),
+            recordingOf(ownBars: const {1: 0}),
+          ),
+          (
+            const SetLayerFade(percent: 30),
+            const SetLayerFade(percent: 0),
+            StateKeys.recording,
+            recordingOf(),
+            recordingOf(fade: 30),
+          ),
+          (
+            const SetLayerFade(channel: 1, percent: 30),
+            const SetLayerFade(channel: 1, percent: null),
+            StateKeys.recording,
+            recordingOf(ownFades: const {2: 5}),
+            recordingOf(ownFades: const {1: 30, 2: 5}),
+          ),
+          (
             const SetKitSound(kit: 'kit-1', sound: 'b'),
             const SetKitSound(kit: 'kit-1', sound: 'a'),
             StateKeys.instruments,
@@ -912,6 +961,7 @@ void main() {
               SetBackingPan() ||
               SetClickPan() ||
               SetFadeTime() ||
+              SetLayerFade() ||
               SetTempo() ||
               SetClickLevel()) {
         test('of ${command.kind}: a finger on it has its value at once', () {

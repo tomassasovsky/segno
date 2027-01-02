@@ -293,6 +293,8 @@ class AppRuntime {
               backing: backingSettings,
               fade: fade,
               timing: timing,
+              record: record,
+              playback: playback,
               control: control,
               pedal: pedal,
               tracks: tracks,

@@ -50,6 +50,9 @@ abstract final class StateKeys {
   /// The key of a `FootswitchesInfo`.
   static const String footswitches = 'footswitches';
 
+  /// The key of a `RecordingInfo`.
+  static const String recording = 'recording';
+
   /// What the key of every [board] starts with.
   static const String boardPrefix = 'board/';
 

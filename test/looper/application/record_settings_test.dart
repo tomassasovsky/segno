@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/looper/application/record_settings.dart';
+import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/record_options.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -308,6 +309,19 @@ void main() {
         })(owner);
       },
     );
+
+    test('setRecDub changes nothing while a take records', () async {
+      when(() => repository.recordLengthCaptureLocked).thenReturn(true);
+      final owner = build();
+      addTearDown(owner.close);
+
+      final outcome = await owner.setRecDub(value: true);
+
+      expect(outcome.status, SettingStatus.rejected);
+      expect(owner.state.recDub, isFalse);
+      verifyNever(() => repository.setRecDub(enabled: any(named: 'enabled')));
+      expect(await settings.loadRecDub(), isFalse);
+    });
 
     test('follows recalled and reset recording defaults', () async {
       final owner = build();

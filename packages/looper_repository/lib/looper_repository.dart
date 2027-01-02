@@ -6,6 +6,7 @@ export 'package:audio_values/audio_values.dart'
     show
         ClickMode,
         EngineResult,
+        FirstLoopEnd,
         GridDivision,
         HistoryEntry,
         HistoryKind,

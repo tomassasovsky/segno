@@ -8,6 +8,7 @@ export 'src/click_mode.dart';
 export 'src/effect_snapshot.dart';
 export 'src/engine_result.dart';
 export 'src/fade_unit.dart';
+export 'src/first_loop_end.dart';
 export 'src/loop_quantize.dart';
 export 'src/looper_mode.dart';
 export 'src/mix_value_scale.dart';

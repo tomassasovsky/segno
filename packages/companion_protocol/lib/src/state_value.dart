@@ -5,6 +5,7 @@ import 'package:equatable/equatable.dart';
 
 part 'state_value_effects.dart';
 part 'state_value_library.dart';
+part 'state_value_loop.dart';
 part 'state_value_mix.dart';
 part 'state_value_routing.dart';
 part 'state_value_spots.dart';
@@ -36,6 +37,7 @@ sealed class StateValue extends WireValue {
     StateKeys.fade => FadeInfo.fromJson(json),
     StateKeys.directions => DirectionsInfo.fromJson(json),
     StateKeys.trails => TrailsInfo.fromJson(json),
+    StateKeys.recording => RecordingInfo.fromJson(json),
     StateKeys.footswitches => FootswitchesInfo.fromJson(json),
     _ when StateKeys.channelOf(key) != null => TrackInfo.fromJson(json),
     _ when StateKeys.inputOf(key) != null => InputInfo.fromJson(json),

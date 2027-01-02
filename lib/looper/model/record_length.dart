@@ -43,6 +43,11 @@ final class RecordLengthVector extends Equatable {
     final channel => trackOverrides[channel],
   };
 
+  /// Whether the track of [address] has the default's length, as every track
+  /// has in Multi.
+  bool sharesDefault(RecordLengthAddress address) =>
+      address.channel != null && mode == LooperMode.multi;
+
   /// This vector with [address] set to [bars]; null removes a track's
   /// override.
   RecordLengthVector withBars(RecordLengthAddress address, int? bars) {

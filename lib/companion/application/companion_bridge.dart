@@ -18,6 +18,7 @@ import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/footswitches_area.dart';
 import 'package:segno/companion/application/fx_area.dart';
 import 'package:segno/companion/application/listen_area.dart';
+import 'package:segno/companion/application/loop_area.dart';
 import 'package:segno/companion/application/mix_area.dart';
 import 'package:segno/companion/application/names_area.dart';
 import 'package:segno/companion/application/output_mix_area.dart';
@@ -34,6 +35,8 @@ import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/backing_settings.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/fx_edits.dart';
+import 'package:segno/looper/application/playback_settings.dart';
+import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
@@ -63,6 +66,8 @@ class CompanionBridge implements CompanionConsole {
     required BackingSettings backing,
     required FadeSettings fade,
     required RecordTimingSettings timing,
+    required RecordSettings record,
+    required PlaybackSettings playback,
     required ControlCubit control,
     required PedalRepository pedal,
     required TracksCubit tracks,
@@ -163,6 +168,15 @@ class CompanionBridge implements CompanionConsole {
       fade: fade,
       takeLocked: takeLocked,
     );
+    _loop = LoopArea(
+      looper: looper,
+      fxPersistence: fxPersistence,
+      tempo: tempo,
+      timing: timing,
+      record: record,
+      playback: playback,
+      takeLocked: takeLocked,
+    );
     _footswitches = FootswitchesArea(
       looper: looper,
       fxPersistence: fxPersistence,
@@ -208,6 +222,7 @@ class CompanionBridge implements CompanionConsole {
   late final OutputMixArea _outputMix;
   late final NamesArea _names;
   late final PlayingArea _playing;
+  late final LoopArea _loop;
   late final FootswitchesArea _footswitches;
   late final SessionsArea _sessions;
   late final TakesArea _takes;
@@ -220,6 +235,7 @@ class CompanionBridge implements CompanionConsole {
     _outputMix,
     _names,
     _playing,
+    _loop,
     _footswitches,
     _sessions,
     _takes,
@@ -355,6 +371,11 @@ class CompanionBridge implements CompanionConsole {
         SetClickMode() => _beat.setClickMode(command),
         SetClickLevel() => _beat.setClickLevel(command),
         SetRecordTiming() => _beat.setRecordTiming(command),
+        SetTrackTiming() => _loop.setTrackTiming(command),
+        SetTakeStart() => _loop.setTakeStart(command),
+        SetSecondPress() => _loop.setSecondPress(command),
+        SetLoopLength() => _loop.setLoopLength(command),
+        SetLayerFade() => _loop.setLayerFade(command),
         HitPad() => _beat.hitPad(command),
         AddKit() => _beat.addKit(command),
         SetKitSound() => _beat.setKitSound(command, deviceId: deviceId),

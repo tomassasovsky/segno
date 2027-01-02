@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/src/pretend_pedals.dart';
+import 'package:console_link_client/src/pretend_recording.dart';
 import 'package:console_link_client/src/pretend_rig.dart';
 import 'package:console_link_client/src/pretend_sounds.dart';
 
@@ -65,6 +66,7 @@ class PretendConsole {
   ];
   final List<String> _outputNames = ['Main', 'Monitor'];
   BackingInfo _backing = const BackingInfo(gain: 0.7, pan: 0);
+  final PretendRecording _recording = PretendRecording();
   double _clickPan = 0;
   FadeUnit _fadeUnit = .loops;
 
@@ -210,6 +212,25 @@ class PretendConsole {
       SetClickMode(:final mode) => _setClick(mode: mode),
       SetClickLevel(:final gain) => _setClick(gain: gain),
       SetRecordTiming(:final timing) => _setClick(timing: timing),
+      SetTrackTiming(:final channel) ||
+      SetLoopLength(:final channel?) ||
+      SetLayerFade(
+        :final channel?,
+      ) when channel < 0 || channel >= _rig.tracks.length => _notFound,
+      SetTrackTiming(:final channel, :final timing) => _change(
+        () => _recording.setTiming(channel, timing),
+      ),
+      SetTakeStart(:final countIn, :final onSound) =>
+        _recording.setStart(countIn: countIn, onSound: onSound)
+            ? _ok
+            : _invalid,
+      SetSecondPress(:final overdubs) => _change(
+        () => _recording.overdubs = overdubs,
+      ),
+      SetLoopLength(channel: _?) => const .refused(.locked),
+      SetLoopLength(:final bars) => _recording.setBars(bars) ? _ok : _invalid,
+      SetLayerFade(:final channel, :final percent) =>
+        _recording.setFade(channel, percent) ? _ok : _invalid,
       Play() => _play(now),
       Stop() => _stop(now),
       HitPad() => _hit(command, now),
@@ -936,6 +957,7 @@ class PretendConsole {
           TrackDirection(reversed: track.reversed, canTurn: track.recorded),
       ]),
       StateKeys.trails: TrailsInfo(_trails),
+      StateKeys.recording: _recording.infoWith(_click.mode),
       StateKeys.footswitches: _footswitches(language),
       for (final (channel, track) in _rig.tracks.indexed)
         StateKeys.track(channel): TrackInfo(

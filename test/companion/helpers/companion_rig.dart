@@ -323,6 +323,8 @@ class CompanionRig {
       backing: runtime.backingSettings,
       fade: runtime.fade,
       timing: runtime.timing,
+      record: runtime.record,
+      playback: runtime.playback,
       control: runtime.control,
       pedal: pedal,
       tracks: runtime.tracks,

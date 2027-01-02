@@ -38,6 +38,22 @@ Object? settingOf(Command command, StateValue value) =>
       (SetClickMode(), ClickInfo(:final mode)) => mode,
       (SetClickLevel(), ClickInfo(:final gain)) => gain,
       (SetRecordTiming(), ClickInfo(:final timing)) => timing,
+      (SetTrackTiming(:final channel), RecordingInfo(:final ownTimings)) => (
+        ownTimings[channel],
+      ),
+      (SetTakeStart(), RecordingInfo(:final countIn, :final onSound)) => (
+        countIn,
+        onSound,
+      ),
+      (SetSecondPress(), RecordingInfo(:final overdubs)) => overdubs,
+      (SetLoopLength(channel: null), RecordingInfo(:final bars)) => bars,
+      (SetLoopLength(:final channel?), RecordingInfo(:final ownBars)) => (
+        ownBars[channel],
+      ),
+      (SetLayerFade(channel: null), RecordingInfo(:final fade)) => fade,
+      (SetLayerFade(:final channel?), RecordingInfo(:final ownFades)) => (
+        ownFades[channel],
+      ),
       (SetKitSound(:final kit), InstrumentsInfo(:final kits)) => [
         for (final KitInfo(:id, :sound) in kits)
           if (id == kit) sound,
@@ -102,6 +118,7 @@ StateValue withSetting(Command command, StateValue value) => switch ((
   ),
   (SetClickLevel(:final gain), ClickInfo(:final mode, :final timing)) =>
     ClickInfo(mode: mode, gain: gain, timing: timing),
+  (final SetLayerFade fade, final RecordingInfo info) => _layered(info, fade),
   (final SetKnob knob, KnobsInfo(:final pedals)) => KnobsInfo({
     for (final MapEntry(key: slot, value: pedal) in pedals.entries)
       slot: slot == knob.slot ? _turned(pedal, knob) : pedal,
@@ -151,6 +168,25 @@ FadeInfo _faded(FadeInfo info, SetFadeTime fade) {
       for (final MapEntry(key: each, value: own) in info.own.entries)
         if (each != channel) each: own,
       ?channel: ?time,
+    },
+  );
+}
+
+RecordingInfo _layered(RecordingInfo info, SetLayerFade fade) {
+  final SetLayerFade(:channel, :percent) = fade;
+  return RecordingInfo(
+    ownTimings: info.ownTimings,
+    countIn: info.countIn,
+    onSound: info.onSound,
+    overdubs: info.overdubs,
+    bars: info.bars,
+    ownBars: info.ownBars,
+    end: info.end,
+    fade: channel == null ? percent ?? info.fade : info.fade,
+    ownFades: {
+      for (final MapEntry(key: each, value: own) in info.ownFades.entries)
+        if (each != channel) each: own,
+      ?channel: ?percent,
     },
   );
 }

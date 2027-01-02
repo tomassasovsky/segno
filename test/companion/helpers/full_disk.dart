@@ -16,6 +16,12 @@ class FullDisk extends FakeKeyValueStore {
   }
 
   @override
+  Future<void> setBool(String key, {required bool value}) async {
+    _write();
+    await super.setBool(key, value: value);
+  }
+
+  @override
   Future<void> setInt(String key, int value) async {
     _write();
     await ready;
