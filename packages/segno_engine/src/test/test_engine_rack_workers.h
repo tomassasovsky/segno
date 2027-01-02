@@ -194,35 +194,35 @@ typedef struct rkw_jobs {
   size_t deepest; /* the most of the other's stack that was used */
 } rkw_jobs;
 
-/* Plays the jobs that are left on a stack that is painted first. */
+/* Plays the jobs that are left. */
 static void* rkw_thread(void* arg) {
-  rkw_jobs* w = (rkw_jobs*)arg;
-  enum { MARGIN = 8192, PAINTED = LE_FX_WORKER_STACK_BYTES - 65536 };
-  volatile unsigned char here = 0;
-  volatile unsigned char* top = &here - MARGIN;
-  for (int32_t i = 0; i < PAINTED; ++i) top[-i] = 0xA5;
+  const rkw_jobs* w = (const rkw_jobs*)arg;
   for (uint32_t k = w->here; k < w->jobs; ++k) w->job(w->arg, k);
-  int32_t used = PAINTED;
-  while (used > 0 && top[-(used - 1)] == 0xA5) --used;
-  if ((size_t)used + MARGIN > w->deepest) w->deepest = (size_t)used + MARGIN;
   return NULL;
 }
 
 /* Plays `here` jobs on this thread, the others on a thread with a worker's
- * stack. */
+ * stack. The stack is the test's own memory, painted from
+ * end to end before the thread has it: whatever lost its paint was used, by the
+ * system's record of the thread at its top too. */
 static void rkw_elsewhere(void* ctx, void (*job)(void*, uint32_t), void* arg, uint32_t jobs) {
+  static _Alignas(65536) unsigned char stack[LE_FX_WORKER_STACK_BYTES];
   rkw_jobs* w = (rkw_jobs*)ctx;
   w->job = job;
   w->arg = arg;
   w->jobs = jobs;
+  memset(stack, 0xA5, sizeof(stack));
   pthread_attr_t attr;
   pthread_t t;
   pthread_attr_init(&attr);
-  pthread_attr_setstacksize(&attr, LE_FX_WORKER_STACK_BYTES);
+  CHECK(pthread_attr_setstack(&attr, stack, sizeof(stack)) == 0);
   CHECK(pthread_create(&t, &attr, rkw_thread, w) == 0);
   for (uint32_t k = 0; k < w->here; ++k) job(arg, k);
   pthread_join(t, NULL);
   pthread_attr_destroy(&attr);
+  size_t unused = 0;
+  while (unused < sizeof(stack) && stack[unused] == 0xA5) ++unused;
+  if (sizeof(stack) - unused > w->deepest) w->deepest = sizeof(stack) - unused;
 }
 
 /* Every device and effect takes less than half of a worker's stack. */
