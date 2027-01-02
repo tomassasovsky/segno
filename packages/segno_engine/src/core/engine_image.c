@@ -405,10 +405,41 @@ void le_image_before_write(le_engine* e, int32_t ch, int32_t slot) {
   }
 }
 
+/* Shadow [f] was posted before anyone knew that [y] would be read with it
+ * (perf.cut), and may lack buffers that [y] has. A heard image that it does not
+ * hold is gone, and [y] goes on without it, as a layer that has none: counted,
+ * for the clean take alone is less than what was heard. Returns 0 when [y] is
+ * lost. */
+static int le_image_match_cut(le_engine* e, le_staged_layer* y,
+                              const le_dub_saved* f) {
+  const int32_t slot = atomic_load_explicit(&f->slot, memory_order_relaxed);
+  le_image_bufs* const p = le_image_last(le_image_now(y));
+  for (int32_t l = 0; l < y->lane_count; ++l) {
+    if (p->buf[l][0] == NULL) continue;
+    if (atomic_load_explicit(&f->buf[l][0], memory_order_relaxed) == NULL ||
+        e->tracks[y->channel].lanes[l].pool_cap[slot] < y->frame_count) {
+      atomic_store_explicit(&y->lost, 1, memory_order_seq_cst);
+      atomic_store_explicit(&y->covered, 0, memory_order_release);
+      return 0;
+    }
+    if (!((y->heard_mask >> l) & 1u) ||
+        (atomic_load_explicit(&f->buf[l][1], memory_order_relaxed) != NULL &&
+         e->heard[y->channel][l].cap[slot] >= y->frame_count)) {
+      continue;
+    }
+    y->heard_mask &= ~(1u << l);
+    for (int b = 1; b < LE_IMAGE_BUFFERS; ++b) p->buf[l][b] = NULL;
+    atomic_fetch_add_explicit(&e->a_perf_layer_overruns, 1u,
+                              memory_order_relaxed);
+  }
+  return 1;
+}
+
 /* Has [y] read what shadow [f] holds from that slot, whatever becomes of the
  * rest: [all] of it, or the chunks [f] has, which no pass adds to any more. */
 static void le_image_keep_saved(le_engine* e, le_staged_layer* y,
                                 const le_dub_saved* f, int all) {
+  if (e->perf.cut[y->channel] == y && !le_image_match_cut(e, y, f)) return;
   const int32_t chunks = le_dub_chunks(y->frame_count);
   const size_t words = le_dub_map_words(y->frame_count);
   const int heard = y->heard_mask != 0u;
@@ -489,13 +520,37 @@ static int le_image_cut_own(le_engine* e, le_staged_layer* y,
   return 1;
 }
 
-int le_image_take_cut(le_engine* e, le_staged_layer* y, int runs) {
-  const le_dub_saved* f = le_image_shadow_of(y);
-  if (le_image_saved_by(y, f)) {
-    if (!le_image_cut_own(e, y, f)) return 0;
-    if (!runs) le_image_keep_saved(e, y, f, 0);
+int le_image_take_cut(le_engine* e, le_staged_layer* y, uint32_t cut) {
+  const le_track* const t = &e->tracks[y->channel];
+  const int runs = (cut & LE_CUT_RUNS) != 0u;
+  const int32_t len = atomic_load_explicit(&t->a_cut_len, memory_order_relaxed);
+  if (atomic_load_explicit(&y->lost, memory_order_relaxed) ||
+      atomic_load_explicit(&t->a_cut_slot, memory_order_relaxed) != y->slot ||
+      (len != y->frame_count && len != 0)) {
+    return 0;
   }
-  if (!runs) atomic_store_explicit(&y->covered, 0, memory_order_release);
+  const le_image_source* const s = le_image_now(y);
+  if (y->own != NULL && y->own_map == NULL) { /* the recorded take alone */
+    atomic_store_explicit(&y->covered, 0, memory_order_release);
+    return 1;
+  }
+  const int from_live = s->parts == 1 && s->part[0].slot == y->slot;
+  const le_dub_saved* f = le_image_shadow_of(y);
+  if (from_live && le_image_saved_by(y, f)) {
+    if (!le_image_cut_own(e, y, f)) return 0;
+    if (!runs) {
+      le_image_keep_saved(e, y, f, 0);
+    } else if (!le_image_match_cut(e, y, f)) {
+      return 0;
+    }
+  } else if (from_live && (cut & LE_CUT_SAVED)) {
+    return 0; /* the shadow is of another loop: some of this one is gone */
+  } else if (from_live && runs && f != NULL && !le_image_match_cut(e, y, f)) {
+    return 0; /* it has nothing yet, and will */
+  }
+  if (!runs || f == NULL) {
+    atomic_store_explicit(&y->covered, 0, memory_order_release);
+  }
   return !atomic_load_explicit(&y->lost, memory_order_relaxed);
 }
 

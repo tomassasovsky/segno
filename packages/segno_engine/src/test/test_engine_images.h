@@ -238,11 +238,11 @@ static void test_cut_image_is_the_layer_it_would_be(void) {
   printf("test_cut_image_is_the_layer_it_would_be\n");
   static const char* hows[] = {"", ", again", ", after a wait"};
   static unsigned char want[1 << 20], got[1 << 20];
-  for (int k = 0; k < IMG_TAKES * 2 * 3 * 2; ++k) {
+  for (int k = 0; k < IMG_TAKES * 3 * 3 * 2; ++k) {
     const int take = k % IMG_TAKES;
-    const int stop = k / IMG_TAKES % 2;
-    const int how = k / (IMG_TAKES * 2) % 3;
-    const int slow = k / (IMG_TAKES * 6);
+    const int stop = k / IMG_TAKES % 3; /* 2: it times out first */
+    const int how = k / (IMG_TAKES * 3) % 3;
+    const int slow = k / (IMG_TAKES * 9);
     size_t bytes[2];
     int result = -1;
     for (int cut = 1; cut >= 0; --cut) {
@@ -272,10 +272,14 @@ static void test_cut_image_is_the_layer_it_would_be(void) {
         img_press(e, 0, IMG_LEN + IMG_LEN / 3);
       }
       if (cut) {
-        if (stop) {
+        if (stop == 2) {
+          store_i32(&e->a_running, 1);
+          CHECK(le_perf_disarm(e) == LE_ERR_DEVICE);
+          store_i32(&e->a_running, 0);
+        } else if (stop) {
           CHECK(le_perf_disarm(e) == LE_OK);
-          img_run(e, 2 * IMG_LEN);
         }
+        if (stop) img_run(e, 2 * IMG_LEN);
         CHECK(le_engine_clear(e, 0) == LE_OK);
         img_press(e, 0, IMG_LEN);
         img_press(e, 0, 512);
@@ -296,8 +300,59 @@ static void test_cut_image_is_the_layer_it_would_be(void) {
     CHECK(bytes[0] > 0 && bytes[0] == bytes[1] &&
           memcmp(want, got, bytes[0]) == 0);
     printf("  take %d%s%s%s: result %d, %zu bytes\n", take,
-           stop ? ", Stop" : ", Clear", hows[how],
+           stop == 2 ? ", late Stop" : stop ? ", Stop" : ", Clear", hows[how],
            slow ? ", slow" : "", result, bytes[0]);
+  }
+}
+
+/* The layer that a lap saves into got no memory for its heard images: what the
+ * loop had of them where the lap wrote is gone. The file has the clean takes as
+ * they were and no heard image, rather than one with the lap mixed in, and the
+ * loss is counted. A Clear before the lap has written anything loses nothing. */
+static void test_cut_image_without_memory_for_heard(void) {
+  printf("test_cut_image_without_memory_for_heard\n");
+  static unsigned char want[1 << 20], got[1 << 20];
+  for (int k = 0; k < 4; ++k) {
+    const int stop = k % 2;
+    const int early = k / 2;
+    const int lost = stop || !early;
+    size_t bytes[2];
+    int result = -1;
+    for (int cut = 1; cut >= 0; --cut) {
+      char dir[700];
+      snprintf(dir, sizeof(dir), "%s", render_test_dir("images-cut"));
+      le_engine* e = img_rig(IMG_HEARD);
+      CHECK(perf_arm_dir(e, dir) == LE_OK);
+      img_run(e, 256);
+      le_test_heard_no_memory = cut;
+      img_press(e, 0, IMG_LEN + (early ? 0 : IMG_LEN / 3));
+      if (cut) {
+        if (stop) {
+          CHECK(le_perf_disarm(e) == LE_OK);
+          img_run(e, 2 * IMG_LEN);
+        } else {
+          CHECK(le_engine_clear(e, 0) == LE_OK);
+          img_run(e, 512);
+        }
+        CHECK(atomic_load(&e->a_perf_layer_overruns) ==
+              (lost ? 2u : 0u)); /* a lane each */
+      } else {
+        img_run(e, IMG_LEN);
+        img_press(e, 0, IMG_LEN);
+      }
+      if (e->perf.saving) le_perf_finish(e);
+      img_disarm(e, NULL);
+      le_test_heard_no_memory = 0;
+      bytes[cut] = img_listed(dir, &result, cut ? got : want, sizeof(want));
+      le_engine_destroy(e);
+      le_test_heard_force = 0;
+    }
+    /* The clean takes of both lanes come first. */
+    printf("  %s%s: %zu bytes of %zu\n", stop ? "Stop" : "Clear",
+           early ? ", early" : "", bytes[1], bytes[0]);
+    const size_t clean = 2 * IMG_LEN * sizeof(float);
+    CHECK(bytes[0] == 3 * clean && bytes[1] == (lost ? clean : bytes[0]));
+    CHECK(memcmp(want, got, bytes[1]) == 0);
   }
 }
 

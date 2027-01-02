@@ -70,9 +70,10 @@ void le_image_before_pass(le_engine* e, int32_t ch, int calm);
  * (le_track.a_cut_saved), which stays pinned for it. */
 void le_image_expect_cut(le_engine* e, le_staged_layer* y);
 
-/* The callback has applied that, and [y] was not handed to the writer yet. [runs]:
- * the overdub may go on. Returns 0 when its audio is lost. */
-int le_image_take_cut(le_engine* e, le_staged_layer* y, int runs);
+/* The callback has applied that, as [cut] says (le_track.a_cut), and [y] is
+ * perf.cut of its track still. Returns 0 when its audio is lost, or nothing shows
+ * that it is what the track played then. */
+int le_image_take_cut(le_engine* e, le_staged_layer* y, uint32_t cut);
 
 /* [slot] of [ch] is about to be posted as a shadow. */
 void le_image_shadow(le_engine* e, int32_t ch, int32_t slot);

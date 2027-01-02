@@ -43334,6 +43334,7 @@ int main(void) {
   SHARD(test_image_reads_no_shadow_of_another_loop);
   SHARD(test_image_reads_no_later_pass_over_its_loop);
   SHARD(test_cut_image_is_the_layer_it_would_be);
+  SHARD(test_cut_image_without_memory_for_heard);
   SHARD(test_first_shadow_is_not_given_out);
   SHARD(test_sound_waits_for_an_image);
   SHARD(run_own_copy_tests);
