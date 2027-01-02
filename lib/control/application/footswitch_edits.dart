@@ -64,7 +64,9 @@ class FootswitchEdits {
     FxFootswitches Function(FxFootswitches now) change, {
     required bool jacksFirst,
   }) async {
-    Future<void> console() => _control.setGlobalBindings(change(now).bindings);
+    Future<void> console() => _control.changeGlobalBindings(
+      (current) => change(FxFootswitches(current, now.external)).bindings,
+    );
     Future<void> jacks() async {
       final now = this.now;
       if (change(now).external == now.external) return;

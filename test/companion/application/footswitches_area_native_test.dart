@@ -3,8 +3,13 @@ library;
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart'
+    show FxAddress, FxStage;
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/control/application/footswitch_edits.dart';
 import 'package:segno/control/binding/external_pedal.dart';
+import 'package:segno/control/binding/fx_binding_target.dart';
+import 'package:segno/control/binding/fx_footswitches.dart';
 
 import '../helpers/companion_rig.dart';
 import '../helpers/full_disk.dart';
@@ -318,6 +323,60 @@ void main() {
       press(255);
       await quiet();
       expect(told, 0, reason: 'it was offered already');
+    });
+
+    test('a move to a CTRL jack that is not saved leaves the switch it '
+        'had', () async {
+      final disk = FullDisk();
+      final rig = await CompanionRig.boot(store: disk);
+      await rig.plugIn();
+      await rig.put('input:0', 'console:2');
+      disk.full = true;
+
+      expect(
+        await rig.put('input:0', 'ctrl1:0'),
+        const CommandAnswer.failed(CommandReason.notSaved),
+      );
+      expect(rig.turning('input:0'), ['3']);
+    });
+
+    test('a pedal there is no room to turn on is refused, and no switch '
+        'turns it', () async {
+      final rig = await CompanionRig.boot();
+      final slot = await rig.addPedal();
+      // Off, so that it costs nothing yet.
+      await rig.run(SetPedalOn(chain: 'input:0', slot: slot, on: false));
+      var answer = _ok;
+      for (var i = 0; i < 200 && answer.status == ResultStatus.ok; i++) {
+        answer = await rig.run(
+          AddPedal(chain: 'track:${i % 8}', index: 0, look: 'Reverb'),
+        );
+      }
+      expect(answer, _refused(CommandReason.noRoom));
+
+      for (final to in ['console:8', 'ctrl1:0']) {
+        if (to == 'ctrl1:0') await rig.plugIn();
+        expect(
+          await rig.put('input:0', to, slot: slot),
+          _refused(CommandReason.noRoom),
+          reason: to,
+        );
+        expect(rig.turning('input:0', slot: slot), isEmpty, reason: to);
+      }
+    });
+
+    test('two changes made together both stay', () async {
+      final rig = await CompanionRig.boot();
+      final edits = FootswitchEdits(rig.runtime.control);
+      const input = FxChainTarget(FxAddress(stage: FxStage.input));
+
+      await Future.wait([
+        rig.put('output:0', 'console:2'),
+        edits.move(input, ConsoleFootswitch.all[4]),
+      ]);
+
+      expect(rig.turning('output:0'), ['3']);
+      expect(rig.turning('input:0'), ['5']);
     });
 
     test('two quick taps leave the last one', () async {

@@ -5302,14 +5302,22 @@ class ControlCubit({
   /// Throws [FxReachOverBudget], saving nothing, when the effects [next]
   /// could switch on would not fit the effects budget (#1723).
   Future<void> setGlobalBindings(PedalBindingSet next) =>
-      _serializeReach(() async {
-        if (isClosed || next == state.globalBindings) return;
-        _admitReach(state.copyWith(globalBindings: next));
-        await _settings.savePedalBindings(next.encode());
-        if (isClosed) return;
-        _invalidateGestures();
-        emit(state.copyWith(globalBindings: next));
-      });
+      changeGlobalBindings((_) => next);
+
+  /// Saves what [change] makes of the remap as it stands when the write's turn
+  /// comes, like [setGlobalBindings], so that a change saved meanwhile is kept.
+  Future<void> changeGlobalBindings(
+    PedalBindingSet Function(PedalBindingSet current) change,
+  ) => _serializeReach(() async {
+    if (isClosed) return;
+    final next = change(state.globalBindings);
+    if (next == state.globalBindings) return;
+    _admitReach(state.copyWith(globalBindings: next));
+    await _settings.savePedalBindings(next.encode());
+    if (isClosed) return;
+    _invalidateGestures();
+    emit(state.copyWith(globalBindings: next));
+  });
 
   /// Removes every MIDI and pedal assignment to the effects [slotIds] and the
   /// racks [rackIds] of the chain at [address] (the ones `fxAssignmentsTo`
@@ -5342,7 +5350,7 @@ class ControlCubit({
     }
 
     await attempt(
-      () => setGlobalBindings(state.globalBindings.withoutTargets(names)),
+      () => changeGlobalBindings((current) => current.withoutTargets(names)),
     );
     await attempt(
       () => _enqueuePedalSetup(
