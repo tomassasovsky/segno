@@ -595,66 +595,81 @@ static void test_stem_keeps_what_a_refused_clear_finds(void) {
   le_engine_destroy(e);
 }
 
-/* The performance's Stop times out, for the callback stands still, and applies
- * later. The overdub goes on, and what follows it, before the Stop is pressed
- * again: the stem has what was heard until the first was applied, and nothing
- * of what came after. */
+/* The performance's Stop times out, for the callback stands still. */
+static void sst_stop_in_vain(le_engine* e, const char* dir) {
+  sst_snapshot(e, dir, "disarm.wav", sst_disarm_json, sizeof(sst_disarm_json));
+  CHECK(le_perf_note_loop(e, 0, le_engine_track_audio_rev(e, 0)) == LE_OK);
+  store_i32(&e->a_running, 1);
+  CHECK(le_perf_disarm(e) == LE_ERR_DEVICE);
+  store_i32(&e->a_running, 0);
+  CHECK(e->perf.saving == 0);
+}
+
+/* It has not happened: the take goes on, over a loop that was settled or an
+ * overdub in any lap, whatever the player does next, and the next Stop ends it,
+ * with a snapshot of its own over the first one's files. */
 static void test_stem_of_a_stop_that_timed_out(void) {
   printf("test_stem_of_a_stop_that_timed_out\n");
   static const char* thens[] = {"it goes on", "it goes on, unpolled",
                                 "it ends, then Undo", "Clear and Record",
-                                "it ends, then First half", "at once"};
-  for (int k = 0; k < 6 * 3 * 3; ++k) {
-    const int then = k % 6;
-    const int lap = k / 6 % 3;
-    const int at = (int[]){0, 900, SST_LEN - 30}[k / 18];
+                                "it ends, then First half", "at once",
+                                "device restart", "Clear, device restart"};
+  enum { THENS = 8 };
+  for (int k = 0; k < THENS * 4 * 3; ++k) {
+    const int then = k % THENS;
+    const int lap = k / THENS % 4 - 1; /* -1: no overdub runs */
+    const int at = (int[]){0, 900, SST_LEN - 30}[k / (THENS * 4)];
     char name[32];
     snprintf(name, sizeof(name), "sst-cut-late-%d", k);
     const char* dir;
     le_engine* e = sst_armed(name, &dir);
-    CHECK(le_engine_record(e, 0) == LE_OK);
-    for (int l = 0; l < lap; ++l) sst_run(e, 7 + 2 * l, 0.1f, SST_LEN, 1);
-    if (at > 0) sst_run(e, 5, 0.1f, at, 1);
-    sst_snapshot(e, dir, "disarm.wav", sst_disarm_json,
-                 sizeof(sst_disarm_json));
-    store_i32(&e->a_running, 1);
-    CHECK(le_perf_disarm(e) == LE_ERR_DEVICE);
-    store_i32(&e->a_running, 0);
-    CHECK(e->perf.saving == 0);
-    const int heard = sst_at;
+    if (lap < 0) {
+      sst_dub(e, 7, SST_LEN / 2);
+      sst_run(e, 0, 0.0f, 2 * SST_LEN + at, 1);
+    } else {
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      for (int l = 0; l < lap; ++l) sst_run(e, 7 + 2 * l, 0.1f, SST_LEN, 1);
+      if (at > 0) sst_run(e, 5, 0.1f, at, 1);
+    }
+    sst_stop_in_vain(e, dir);
     uint64_t id = 0;
     switch (then) {
-      case 0:
-      case 1: sst_run(e, 11, 0.2f, 3 * SST_LEN + 700, then == 0); break;
+      case 0: sst_run(e, 11, 0.2f, 3 * SST_LEN + 700, 1); break;
+      case 1: sst_run(e, 11, 0.2f, 700, 0); break;
       case 2:
       case 4:
         sst_run(e, 11, 0.2f, SST_LEN, 1);
-        CHECK(le_engine_record(e, 0) == LE_OK);
+        if (lap >= 0) CHECK(le_engine_record(e, 0) == LE_OK);
         sst_run(e, 0, 0.0f, 2 * SST_LEN, 1);
         CHECK((then == 2 ? le_engine_undo(e, 0)
                          : le_engine_edit_length(e, 0, LE_LENGTH_FIRST_HALF,
                                                  &id)) == LE_OK);
         sst_run(e, 0, 0.0f, 500, 1);
-        sst_record_soon(e);
-        sst_run(e, 4, 0.2f, SST_LEN, 1);
         break;
       case 3:
-        sst_run(e, 11, 0.2f, 700, 1);
         CHECK(le_engine_clear(e, 0) == LE_OK);
         sst_record_soon(e);
         sst_run(e, 2, 0.3f, SST_LEN, 1);
         CHECK(le_engine_record(e, 0) == LE_OK);
         sst_run(e, 2, 0.3f, 2 * SST_LEN, 1);
         break;
+      case 7: CHECK(le_engine_clear(e, 0) == LE_OK); break;
       default: break;
     }
-    sst_at = heard;
-    CHECK(le_perf_disarm(e) == LE_OK);
-    le_perf_finish(e);
+    if (then >= 6) { /* the take ends with the device */
+      CHECK(le_engine_configure(e, 48000, 1, 1, 48000) == LE_OK);
+      snprintf(sst_disarm_json, sizeof(sst_disarm_json), "\"tracks\":[]");
+    } else {
+      sst_snapshot(e, dir, "disarm.wav", sst_disarm_json,
+                   sizeof(sst_disarm_json));
+      CHECK(le_perf_note_loop(e, 0, le_engine_track_audio_rev(e, 0)) == LE_OK);
+      CHECK(le_perf_disarm(e) == LE_OK);
+      le_perf_finish(e);
+    }
     CHECK(e->perf.images == NULL && e->perf.cut[0] == NULL);
     char what[80];
-    snprintf(what, sizeof(what), "a late Stop, %s, lap %d frame %d",
-             thens[then], lap + 1, at);
+    snprintf(what, sizeof(what), "%s, lap %d frame %d", thens[then], lap + 1,
+             at);
     sst_expect(what, sst_render(e, dir, 0), SST_EXACT);
     CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
     le_engine_destroy(e);

@@ -2159,6 +2159,10 @@ static void le_dub_arm(le_track* t, int32_t slot) {
   t->dub_ended = 0;
   t->dub_played = 0;
   t->dub_fold = 0;
+  /* It may have served a pass over this loop before: then it would look as if
+   * this one had saved something. */
+  atomic_store_explicit(&le_dub_saved_of(t, slot)->from, NULL,
+                        memory_order_release);
   for (int heard = 0; heard < 2; ++heard) {
     le_dub_map_fill(le_dub_saved_of(t, slot)->map[heard], t->dub_len, 0u);
   }
@@ -3465,6 +3469,14 @@ static void le_dub_cut(le_engine* e, le_track* t, uint32_t runs) {
   atomic_store_explicit(&t->a_cut_saved, saved, memory_order_release);
   atomic_store_explicit(&t->a_cut, cut, memory_order_release);
 }
+
+#ifndef LE_MIX_HEARD_TU
+void le_perf_cut_ended(le_engine* engine) {
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_dub_cut(engine, &engine->tracks[c], 0u);
+  }
+}
+#endif
 
 /* Takes the idle shadows into the callback's hands again, unless control has
  * them. */
@@ -8850,7 +8862,13 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         }
       }
       break;
-    case LE_CMD_PERF_DISARM:
+    case LE_CMD_PERF_DISARM: {
+      int32_t stop = cmd->arg_i;
+      if (!atomic_compare_exchange_strong_explicit(
+              &e->perf.a_stop, &stop, 0, memory_order_acq_rel,
+              memory_order_relaxed)) {
+        break; /* taken back: the take goes on */
+      }
       for (int32_t c = 0; c < e->track_count; ++c) {
         le_dub_cut(e, &e->tracks[c], LE_CUT_RUNS);
       }
@@ -8859,6 +8877,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       e->perf.armed = 0;
       atomic_store_explicit(&e->a_perf_armed, 0, memory_order_release);
       break;
+    }
     case LE_CMD_COMMIT_SESSION: {
       const int32_t base = cmd->session.base_frames;
       const int32_t beats = cmd->session.loop_beats;

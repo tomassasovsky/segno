@@ -12369,15 +12369,9 @@ static void test_perf_arm_disarm_lifecycle(void) {
   le_engine_destroy(e);
 }
 
-/* Regression: a disarm that bails out on a stalled quiescent wait leaves the
- * OLD drain thread + rings alive even when a_perf_armed already reads 0 (the
- * audio thread can apply LE_CMD_PERF_DISARM promptly while the CONTROL
- * thread's own 2-boundary confirmation still times out — e.g. a huge buffer
- * size makes each boundary slow to reach even though the callback isn't
- * literally frozen; this harness has no real concurrent audio thread to
- * reproduce that exact race, so a_perf_armed is poked directly to reach the
- * same state le_perf_disarm's bailout leaves: armed cleared, drain thread
- * and rings untouched). A retry le_perf_arm must refuse — not silently
+/* Regression: the OLD drain thread and rings can be alive although a_perf_armed
+ * already reads 0, as when the callback dies while it ends the take. The flag
+ * is poked here to reach that state. le_perf_arm must refuse then, not silently
  * reallocate engine->perf.master_ring/monitor_ring in place while that old
  * thread is still popping from them. */
 static void test_perf_arm_refuses_when_drain_thread_still_live(void) {
@@ -12387,7 +12381,7 @@ static void test_perf_arm_refuses_when_drain_thread_still_live(void) {
   CHECK(perf_arm_dir(e, perf_test_dir()) == LE_OK);
   drain(e);
 
-  store_i32(&e->a_perf_armed, 0); /* the state a stalled-bailout disarm leaves */
+  store_i32(&e->a_perf_armed, 0); /* ended, and not taken down */
   CHECK(e->perf.drain != NULL); /* the old session's thread/rings are still live */
 
   /* A retry must refuse, not orphan the still-live old session. */

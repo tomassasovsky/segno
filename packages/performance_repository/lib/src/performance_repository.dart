@@ -1061,9 +1061,9 @@ class PerformanceRepository {
   ///
   /// Idempotent — calling this while already disarmed is a no-op success.
   /// If `EnginePerformanceCapture.perfDisarm` itself fails (a stalled
-  /// device), capture is left armed and finalize does not run — the rings
-  /// and drain thread are retracted-but-running per its own contract, so
-  /// finalizing now would race the still-writing drain thread.
+  /// device), nothing has stopped: the take goes on, and finalize does not
+  /// run. Another call is a new stop, which exports the loops again over the
+  /// failed one's files.
   ///
   /// The engine's stop returns once the take's audio is complete. The loops it
   /// has still to write are waited for here, and the player goes on playing.

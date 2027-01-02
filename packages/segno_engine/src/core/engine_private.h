@@ -2635,9 +2635,11 @@ typedef struct le_perf_capture {
   /* One more than the results after which the bundle has what the track plays,
    * 0 for none. */
   uint32_t played_results[LE_MAX_TRACKS];
-  /* The capture's Stop is posted: what is replaced from here on was played after
-   * it, and a Stop that timed out (LE_ERR_DEVICE) leaves the drain open. */
-  int stop_posted;
+  /* The Stop that waits for the callback, by number, 0 for none. Who sets it to
+   * 0 decides (le_perf_disarm): the callback, which ends the take then, or
+   * control, which waited too long and takes it back. */
+  _Atomic int32_t a_stop;
+  int32_t stops; /* numbers given */
 
   /* The capture-to-disk drain thread (perf_drain.h), spawned by le_perf_arm
    * right after the ring set above is published and joined by le_perf_finish

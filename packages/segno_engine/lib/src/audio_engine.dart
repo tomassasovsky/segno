@@ -1903,10 +1903,9 @@ abstract interface class EnginePerformanceCapture {
   /// complete. The loop images that are not written yet follow: the take may
   /// be read, and another one armed, once [EngineSnapshot.isPerfSaving] is
   /// false. Idempotent — calling this while already disarmed is a no-op
-  /// success. Returns [EngineResult.device] if the callback could not be
-  /// confirmed quiescent (a stalled device); the rings and drain thread are
-  /// left retracted-but-running and are reclaimed by a later retry or when
-  /// the engine is disposed.
+  /// success. Returns [EngineResult.device] if the callback did not come to it
+  /// in time (a stalled device). Then nothing has stopped: the take goes on,
+  /// and the next call is a stop of its own, with its loops exported anew.
   EngineResult perfDisarm();
 
   /// Total and free bytes of the volume holding [path], or `null` if the
