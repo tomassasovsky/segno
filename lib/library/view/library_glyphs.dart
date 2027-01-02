@@ -12,6 +12,9 @@ enum LibraryGlyph {
 
   /// The chosen start's tick: `M5 12l5 5 9-10`.
   tick,
+
+  /// A choice that cannot be used: `M12 4 2.5 20h19zM12 10v4M12 17v.5`.
+  warning,
 }
 
 /// Draws a [LibraryGlyph] scaled to its box, with the board's stroke.
@@ -56,6 +59,19 @@ class LibraryGlyphPainter extends CustomPainter {
             ..moveTo(5, 12)
             ..lineTo(10, 17)
             ..lineTo(19, 7),
+          paint,
+        );
+      case LibraryGlyph.warning:
+        canvas.drawPath(
+          Path()
+            ..moveTo(12, 4)
+            ..lineTo(2.5, 20)
+            ..lineTo(21.5, 20)
+            ..close()
+            ..moveTo(12, 10)
+            ..lineTo(12, 14)
+            ..moveTo(12, 17)
+            ..lineTo(12, 17.5),
           paint,
         );
     }
