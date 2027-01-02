@@ -106,6 +106,7 @@ void main() {
         wait: const Duration(milliseconds: 350),
         verify: (_) {
           final hold = console.holds.single;
+          expect(hold.isTaps, isTrue);
           expect(hold.back, const SetTempo(96));
           expect(hold.turned, const [SetTempo(97), SetTempo(98)]);
           expect(hold.released, isTrue);
@@ -405,16 +406,9 @@ void main() {
       );
 
       blocTest(
-        'first ends the go at the tempo, which is the last change',
+        'takes the last change back',
         build: build,
-        act: (cubit) async {
-          await pumpEventQueue();
-          cubit
-            ..faster()
-            ..undo();
-          expect(console.holds.single.released, isTrue);
-          await pumpEventQueue();
-        },
+        act: (cubit) => cubit.undo(),
         verify: (_) => expect(console.undos, 1),
       );
     });

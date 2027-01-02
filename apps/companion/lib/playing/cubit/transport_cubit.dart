@@ -110,7 +110,7 @@ class TransportCubit extends Cubit<TransportState> {
       bpm.clamp(TransportState.minTempo, TransportState.maxTempo),
     );
     if (_hold?.ended ?? false) unawaited(_endHold());
-    (_hold ??= _console.hold(back: SetTempo(old))).turn(to);
+    (_hold ??= _console.hold(back: SetTempo(old), isTaps: true)).turn(to);
   }
 
   /// Sets the tempo that the player typed.
@@ -164,13 +164,7 @@ class TransportCubit extends Cubit<TransportState> {
   }
 
   /// Takes the last change back.
-  void undo() => unawaited(_undo());
-
-  Future<void> _undo() async {
-    // The tempo that was just set is the last change, once it is over.
-    await _endHold();
-    await _console.undo();
-  }
+  void undo() => unawaited(_console.undo());
 
   @override
   Future<void> close() async {

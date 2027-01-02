@@ -97,17 +97,22 @@ class ConsoleCommands {
   }
 
   /// A finger touches the control that [back] sets.
-  ControlHold hold({required Command back}) {
-    final hold = _Hold(this, back, ended: !_linked);
+  ControlHold hold({required Command back, bool isTaps = false}) {
+    final hold = _Hold(this, back, isTaps: isTaps, isOver: !_linked);
     _holds.add(hold);
     return hold;
   }
 
-  /// Takes the last step back.
+  /// Takes the last step back. What was just tapped is the last one, also while
+  /// more taps could follow.
   Future<void> undo() {
     final at = _clock.consoleNow;
+    final tapped = Future.wait([
+      for (final hold in [..._holds])
+        if (hold._isTaps) hold.release(),
+    ]);
     // Two quick ones: the second has to see what the first one did.
-    return _undone = _undone.then((_) => _undoOne(at));
+    return _undone = _undone.then((_) => tapped).then((_) => _undoOne(at));
   }
 
   Future<void> _undoOne(int at) async {
@@ -192,19 +197,28 @@ class _Step {
 }
 
 class _Hold implements ControlHold {
-  new(this._commands, this._back, {required this.ended});
+  new(
+    this._commands,
+    this._back, {
+    required this._isTaps,
+    required this._isOver,
+  });
 
   /// 25 a second.
   static const Duration _pause = Duration(milliseconds: 40);
 
   final ConsoleCommands _commands;
   final Command _back;
+  final bool _isTaps;
   final Completer<CommandAnswer?> _released = Completer();
 
-  @override
-  bool ended;
-
+  /// Whether the console takes nothing more of it, nor a step to undo.
+  bool _isOver;
   bool _lifted = false;
+
+  @override
+  bool get ended => _isOver || _lifted;
+
   bool _refused = false;
   Timer? _resting;
   ({Command command, int at})? _next;
@@ -219,7 +233,7 @@ class _Hold implements ControlHold {
   void turn(Command command) {
     if (_lifted) return;
     if (!_commands._listens()) return _refuse(CommandReason.failed);
-    if (ended || command == _turned) return;
+    if (_isOver || command == _turned) return;
     _turned = command;
     _commands._mirror.hold(this, command);
     _next = (command: command, at: _commands._clock.consoleNow);
@@ -258,7 +272,7 @@ class _Hold implements ControlHold {
   }
 
   void _end() {
-    ended = true;
+    _isOver = true;
     _next = null;
     _resting?.cancel();
     _resting = null;
@@ -273,7 +287,7 @@ class _Hold implements ControlHold {
     _resting?.cancel();
     _commands._mirror.letGo(this);
     _commands._holds.remove(this);
-    if (_step case final step? when !ended) _commands._remember(step);
+    if (_step case final step? when !_isOver) _commands._remember(step);
     _released.complete(_answer);
   }
 }

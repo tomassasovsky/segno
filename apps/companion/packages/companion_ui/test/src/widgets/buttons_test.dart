@@ -17,6 +17,23 @@ void main() {
 
     setUp(() => taps = []);
 
+    testWidgets('of a stepper that is off do nothing', (tester) async {
+      await tester.pumpLook(
+        CompanionStepper(
+          value: '4 bars',
+          lessLabel: 'Fewer bars',
+          moreLabel: 'More bars',
+          isOff: true,
+          onLess: tapped('less'),
+          onMore: tapped('more'),
+        ),
+      );
+      await tester.tap(find.bySemanticsLabel('Fewer bars'));
+      await tester.tap(find.bySemanticsLabel('More bars'));
+
+      expect(taps, isEmpty);
+    });
+
     for (final size in const [Size(1194, 834), Size(390, 844)]) {
       testWidgets('are large enough for a finger at ${size.width}', (
         tester,

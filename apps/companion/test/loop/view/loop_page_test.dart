@@ -11,6 +11,8 @@ import '../../helpers/helpers.dart';
 import '../../playing/playing_songs.dart';
 import '../loop_console.dart';
 
+const Size _phone = Size(440, 956);
+
 void main() {
   group(LoopPage, () {
     // The harness's own face is twice as wide, and nothing would fit.
@@ -48,6 +50,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     }
 
+    Finder tile(String number) =>
+        find.descendant(of: find.byType(LoopView), matching: find.text(number));
+
     Finder inField(String title, String text) => find.descendant(
       of: find.bySemanticsLabel(title),
       matching: find.text(text),
@@ -63,9 +68,19 @@ void main() {
         Size(440, 2400),
         Size(360, 2400),
       ]) {
-        testWidgets('cuts no text at $size in $locale', (tester) async {
+        testWidgets('cuts no text at $size in $locale, for all tracks and for '
+            'one', (tester) async {
+          console.recording(
+            ownTimings: {0: RecordTiming.quarter},
+            ownBars: {0: 8},
+            ownFades: {0: 50},
+          );
           await pumpPage(tester, size: size, locale: locale);
           final settings = find.byType(SingleChildScrollView);
+          expect(tester.takeException(), isNull);
+          expect(clippedTexts(tester, within: settings), isEmpty);
+
+          await tap(tester, tile('1'));
           expect(tester.takeException(), isNull);
           expect(clippedTexts(tester, within: settings), isEmpty);
         });
@@ -75,23 +90,141 @@ void main() {
     for (final size in const [Size(360, 640), Size(844, 390)]) {
       testWidgets('fits at $size', (tester) async {
         await pumpPage(tester, size: size);
+        await tap(tester, tile('1'));
 
         expect(tester.takeException(), isNull);
       });
     }
 
-    testWidgets('sets when the click is heard, and what is counted in', (
-      tester,
-    ) async {
+    testWidgets('sets each setting of all tracks', (tester) async {
       await pumpPage(tester);
 
       for (final (field, choice, command) in const <(String, String, Command)>[
+        ('New takes start', 'Next bar', SetRecordTiming(RecordTiming.bar)),
+        ('New takes start', '1/8 note', SetRecordTiming(RecordTiming.eighth)),
+        (
+          'Recording starts on',
+          'First sound',
+          SetTakeStart(countIn: 0, onSound: true),
+        ),
+        ('Second Rec/Play press', 'Overdubs', SetSecondPress(overdubs: true)),
+        ('First loop length', 'Set', SetLoopLength(bars: 4)),
         ('Hear the click', 'Always', SetClickMode(ClickMode.playRec)),
         ('Count-in', '2 bars', SetTakeStart(countIn: 2, onSound: false)),
       ]) {
         await tap(tester, inField(field, choice));
         expect(last(), command);
       }
+    });
+
+    testWidgets('opens at the top for one track, whose own settings a tap '
+        'takes away', (tester) async {
+      console.recording(ownTimings: {2: RecordTiming.quarter});
+      await pumpPage(tester, size: _phone);
+      await tester.drag(
+        find.byType(SingleChildScrollView).first,
+        const Offset(0, -600),
+      );
+      await tester.pump();
+
+      await tap(tester, tile('3'));
+      expect(find.text('Recording'), findsOneWidget);
+      expect(find.text('Tempo and click'), findsNothing);
+      expect(find.text('Use default'), findsOneWidget);
+
+      await tap(tester, find.text('Use default'));
+      expect(last(), const SetTrackTiming(channel: 2, timing: null));
+      console.recording();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Use default'), findsNothing);
+    });
+
+    testWidgets('counts on a tablet what each track has of its own', (
+      tester,
+    ) async {
+      console.recording(
+        ownTimings: {2: RecordTiming.quarter},
+        ownFades: {2: 50},
+      );
+      await pumpPage(tester);
+
+      expect(find.text('2 of its own'), findsOneWidget);
+      expect(find.text('Defaults'), findsNWidgets(7));
+    });
+
+    testWidgets('lets the track record an input', (tester) async {
+      await pumpPage(tester);
+      await tap(tester, tile('3'));
+      await tap(tester, inField('Records from', 'Guitar'));
+
+      expect(last(), const SetInputRecords(input: 1, channel: 2, on: true));
+    });
+
+    for (final (end, help) in const [
+      (FirstLoopEnd.byItself, 'It ends by itself after 8 bars.'),
+      (FirstLoopEnd.needsTempo, 'With no tempo yet, press Rec/Play to end it.'),
+      (
+        FirstLoopEnd.needsClick,
+        'With the click off, press Rec/Play to end it.',
+      ),
+      (FirstLoopEnd.byPress, 'Press Rec/Play again to end it.'),
+    ]) {
+      testWidgets('says how a loop of a set length ends: $end', (tester) async {
+        console.recording(bars: 8, end: end);
+        await pumpPage(tester);
+
+        expect(find.text(help), findsOneWidget);
+      });
+    }
+
+    testWidgets('steps the bars only while the length is set', (tester) async {
+      await pumpPage(tester);
+      await tap(tester, find.bySemanticsLabel('More bars'));
+      expect(console.holds, isEmpty);
+
+      console.recording(bars: 8);
+      await tester.pump();
+      await tester.pump();
+      await tap(tester, find.bySemanticsLabel('More bars'));
+      expect(console.holds.single.turned, const [SetLoopLength(bars: 9)]);
+    });
+
+    testWidgets('changes no length of one track in Multi, and says why', (
+      tester,
+    ) async {
+      console
+        ..rig()
+        ..recording(bars: 8);
+      await pumpPage(tester);
+      await tap(tester, tile('3'));
+
+      expect(find.text('Multi shares one length.'), findsOneWidget);
+      await tap(tester, inField('First loop length', 'Auto'));
+      await tap(tester, find.bySemanticsLabel('More bars'));
+      expect(console.edited, isEmpty);
+      expect(console.holds, isEmpty);
+    });
+
+    testWidgets('turns how much older layers fade in steps of 5 %', (
+      tester,
+    ) async {
+      await pumpPage(tester);
+      expect(find.text('Keep them all'), findsOneWidget);
+
+      final slider = find.bySemanticsLabel('Fade them by');
+      await tester.dragFrom(
+        tester.getCenter(slider),
+        Offset(tester.getSize(slider).width * .1, 0),
+      );
+      await tester.pump();
+
+      final hold = console.holds.single;
+      expect(hold.released, isTrue);
+      expect(
+        hold.turned.cast<SetLayerFade>().map((to) => to.percent! % 5),
+        everyElement(0),
+      );
     });
 
     testWidgets('has the level, the pan and the outputs of the click while it '

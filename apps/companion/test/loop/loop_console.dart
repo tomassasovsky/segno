@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:companion_protocol/companion_protocol.dart';
 
 import '../outputs/routing.dart';
@@ -23,10 +25,18 @@ class LoopConsole extends ScriptedConsole {
   /// It has said nothing yet.
   new silent() : _inputs = const [];
 
-  final List<int> _inputs;
+  List<int> _inputs;
+  final StreamController<List<int>> _ids = StreamController.broadcast();
 
   @override
-  Stream<List<int>> get inputs => Stream.value(_inputs);
+  Stream<List<int>> get inputs => Stream.multi((listener) {
+    listener
+      ..add(_inputs)
+      ..onCancel = _ids.stream.listen(listener.add).cancel;
+  });
+
+  /// Plugs in exactly the inputs [ids].
+  void plugIn(List<int> ids) => _ids.add(_inputs = ids);
 
   void recording({
     Map<int, RecordTiming> ownTimings = const {},

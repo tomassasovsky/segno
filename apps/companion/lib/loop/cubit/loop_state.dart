@@ -1,11 +1,70 @@
 part of 'loop_cubit.dart';
 
-/// How loops record, and the click. Each is null until the console says it.
+/// What a track can have of its own.
+enum LoopSetting { timing, length, layers }
+
+/// How loops record, for all tracks or for the chosen one.
 class const LoopState({
+  /// The track whose settings show, or null for those of all tracks.
+  final int? channel,
+  final Map<int, TrackInfo> tracks = const {},
+
+  /// What the inputs are called, by their ids.
+  final Map<int, String> inputs = const {},
+
+  /// Null until the console says it.
   final RecordingInfo? recording,
   final ClickInfo? click,
   final double? clickPan,
+
+  /// The bars that a first loop gets when its length is set again.
+  final int setBars = LoopState.firstBars,
+
+  /// Whether all tracks share one length, whatever they have of their own.
+  final bool isMulti = false,
 }) extends Equatable {
+  static const int firstBars = 4;
+  static const int mostBars = 64;
+
+  TrackInfo? get track => tracks[channel];
+
+  /// When a new take starts.
+  RecordTiming? get timing => recording?.ownTimings[channel] ?? click?.timing;
+
+  /// Whether the chosen track cannot have a length of its own now.
+  bool get isLengthShared => channel != null && isMulti;
+
+  /// The bars of a first loop, or 0 for as long as it is played.
+  int? get bars => isLengthShared
+      ? recording?.bars
+      : recording?.ownBars[channel] ?? recording?.bars;
+
+  /// How much older layers fade, in percent.
+  int? get fade => recording?.ownFades[channel] ?? recording?.fade;
+
+  /// Whether the track at [channel] has [setting] of its own.
+  bool hasOwn(LoopSetting setting, int? channel) =>
+      switch (setting) {
+        LoopSetting.timing => recording?.ownTimings.containsKey(channel),
+        LoopSetting.length =>
+          isMulti ? false : recording?.ownBars.containsKey(channel),
+        LoopSetting.layers => recording?.ownFades.containsKey(channel),
+      } ??
+      false;
+
+  /// How many settings the track at [channel] has of its own.
+  int ownCount(int channel) =>
+      LoopSetting.values.where((setting) => hasOwn(setting, channel)).length;
+
   @override
-  List<Object?> get props => [recording, click, clickPan];
+  List<Object?> get props => [
+    channel,
+    tracks,
+    inputs,
+    recording,
+    click,
+    clickPan,
+    setBars,
+    isMulti,
+  ];
 }
