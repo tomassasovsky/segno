@@ -12,6 +12,9 @@ void main() {
       () => taps.add(what);
 
   group('The buttons', () {
+    // How wide the words are counts here.
+    setUpAll(loadInter);
+
     setUp(() => taps = []);
 
     for (final size in const [Size(1194, 834), Size(390, 844)]) {
