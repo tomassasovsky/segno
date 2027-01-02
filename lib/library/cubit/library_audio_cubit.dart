@@ -114,6 +114,7 @@ class LibraryAudioCubit({
     final recordings = await _readRecordings();
     final mixdowns = await _readMixdowns();
     final saved = await _readSaved();
+    final imported = await _readImported();
     final sought = _requested;
     final unlisted =
         sought == null ||
@@ -130,10 +131,12 @@ class LibraryAudioCubit({
         recordings ?? (running ? state.recordings : const []);
     final shownMixdowns = mixdowns ?? (running ? state.mixdowns : const []);
     final shownSaved = saved ?? (running ? state.saved : const []);
+    final shownImported = imported ?? (running ? state.imported : const []);
     final keys = {
       for (final i in shownRecordings) i.key,
       for (final i in shownMixdowns) i.key,
       for (final i in shownSaved) i.key,
+      for (final i in shownImported) i.key,
       for (final i in state.driveAudio) i.key,
     };
     final keep = keys.contains(state.selectedKey);
@@ -146,6 +149,7 @@ class LibraryAudioCubit({
             (LibraryAudioFolder.performances, recordings),
             (LibraryAudioFolder.sessions, mixdowns),
             (LibraryAudioFolder.saved, saved),
+            (LibraryAudioFolder.imported, imported),
           ])
             if (list == null &&
                 (!running || state.failedFolders.contains(folder)))
@@ -154,6 +158,7 @@ class LibraryAudioCubit({
         recordings: shownRecordings,
         mixdowns: shownMixdowns,
         saved: shownSaved,
+        imported: shownImported,
         clearSelection: !keep,
         unlisted: _requested == null ? null : unlisted,
       ),
@@ -199,6 +204,33 @@ class LibraryAudioCubit({
     } on Object {
       return null;
     }
+  }
+
+  /// The files copied from a drive, newest first, or null when they do not
+  /// read.
+  Future<List<LibraryImported>?> _readImported() async {
+    try {
+      final brought = [
+        for (final asset in await _files.list())
+          if (asset.importedAt case final at? when asset.available) (at, asset),
+      ]..sort((a, b) => b.$1.compareTo(a.$1));
+      return [for (final (_, asset) in brought) LibraryImported(asset)];
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Reads the files copied from a drive again, once another was.
+  Future<void> refreshImported() async {
+    final imported = await _readImported();
+    if (isClosed || imported == null) return;
+    emit(
+      state.copyWith(
+        imported: imported,
+        failedFolders: {...state.failedFolders}
+          ..remove(LibraryAudioFolder.imported),
+      ),
+    );
   }
 
   /// Shows [folder]'s list.
@@ -445,6 +477,11 @@ class LibraryAudioCubit({
         ),
         LibrarySavedAudio(:final file) =>
           await _performance.readSavedAudioPeaks(file.path, buckets: peakCount),
+        LibraryImported(:final asset) => await _files.peaksOf(
+          asset.path,
+          buckets: peakCount,
+          cancelled: () => isClosed || request != _selectRequest,
+        ),
         LibraryDriveAudio() => await _readingDrive(
           item,
           (stopped) => _files.peaksOf(
@@ -464,7 +501,7 @@ class LibraryAudioCubit({
   /// The purpose of the operation that would refuse [item]'s Delete now (an
   /// export of it, from this Library or one opened before), or null.
   String? _deleteBlocker(LibraryAudioItem item) {
-    if (item is LibraryMixdown || item is LibraryDriveAudio) return null;
+    if (item is LibraryMixdown || item.fromDrive) return null;
     final blockers = _guards.blockers(
       GuardKind.sessionWrite,
       GuardScope.internal(item: item.key),
@@ -512,6 +549,10 @@ class LibraryAudioCubit({
         ),
         LibrarySavedAudio(:final file) => await _performance.auditionSavedAudio(
           file.path,
+          stillWanted: wanted,
+        ),
+        LibraryImported(:final asset) => await _performance.auditionSavedAudio(
+          asset.path,
           stillWanted: wanted,
         ),
         LibraryDriveAudio() =>
@@ -958,8 +999,8 @@ class LibraryAudioCubit({
           folder: AudioExportFolders.savedAudio,
           files: [DriveExportFile(file.path, '{name}.wav')],
         );
-      case LibraryDriveAudio():
-        throw UnsupportedError('a file on a drive is not copied to one');
+      case LibraryImported() || LibraryDriveAudio():
+        throw UnsupportedError('a file from a drive is not copied to one');
     }
   }
 
@@ -1084,7 +1125,7 @@ class LibraryAudioCubit({
           await _performance.deleteCapture(capture);
         case LibrarySavedAudio(:final file):
           await _performance.deleteSavedAudio(file.path);
-        case LibraryMixdown() || LibraryDriveAudio():
+        case LibraryMixdown() || LibraryImported() || LibraryDriveAudio():
           return;
       }
     } on Object catch (e) {

@@ -25,6 +25,10 @@ sealed class LibraryAudioItem extends Equatable {
 
   /// The kind of file it is, as its name's ending says: `WAV` or `MP3`.
   String get format => 'WAV';
+
+  /// Whether it is, or was, a file on a USB drive: one to use, and not to copy
+  /// to USB, rename or delete here.
+  bool get fromDrive => false;
 }
 
 /// A finished recording.
@@ -110,6 +114,48 @@ final class LibrarySavedAudio extends LibraryAudioItem {
   @override
   List<Object?> get props => [file];
 }
+
+/// A file copied from a USB drive into the console.
+final class LibraryImported extends LibraryAudioItem {
+  /// Creates the item for [asset].
+  const new(this.asset);
+
+  /// The copy.
+  final BackingAsset asset;
+
+  @override
+  String get key => asset.path;
+
+  @override
+  String get name => asset.name;
+
+  @override
+  int get frames => asset.sourceFrames;
+
+  @override
+  int get sampleRate => asset.sourceRate;
+
+  @override
+  Duration get duration => _duration(frames, sampleRate);
+
+  @override
+  String get format => _ending(name);
+
+  @override
+  bool get fromDrive => true;
+
+  @override
+  List<Object?> get props => [asset];
+}
+
+String _ending(String name) =>
+    name.substring(name.lastIndexOf('.') + 1).toUpperCase();
+
+Duration _duration(int frames, int sampleRate) => sampleRate == 0
+    ? Duration.zero
+    : Duration(
+        microseconds: frames * Duration.microsecondsPerSecond ~/ sampleRate,
+      );
 
 /// Why a file on a drive cannot be used.
 enum LibraryFileProblem {
@@ -211,14 +257,13 @@ final class LibraryDriveAudio extends LibraryAudioItem {
   String get name => path.substring(path.lastIndexOf('/') + 1);
 
   @override
-  String get format => name.substring(name.lastIndexOf('.') + 1).toUpperCase();
+  String get format => _ending(name);
 
   @override
-  Duration get duration => sampleRate == 0
-      ? Duration.zero
-      : Duration(
-          microseconds: frames * Duration.microsecondsPerSecond ~/ sampleRate,
-        );
+  bool get fromDrive => true;
+
+  @override
+  Duration get duration => _duration(frames, sampleRate);
 
   @override
   List<Object?> get props => [

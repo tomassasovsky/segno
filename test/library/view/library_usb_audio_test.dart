@@ -96,6 +96,32 @@ void main() {
       expect(find.text(l10n.useInLoopLoaded('BOOM')), findsOneWidget);
     });
 
+    testWidgets('a file that was used is in Imported, also once the drive is '
+        'out', (tester) async {
+      final rig = loop();
+      await rig.pumpOnUsb(tester, drive: drive);
+      await rig.loadFromUsb(tester, drive);
+      rig.import.complete(const TrackImportLanded());
+      await tester.pumpAndSettle();
+      drive
+        ..present = false
+        ..announce();
+      await tester.pumpAndSettle();
+
+      await pressKey(tester, 'library_audio_folder_imported');
+      final kept = (await rig.files.list()).single;
+      await pressKey(tester, 'library_audio_row_${kept.path}');
+
+      expect(find.text(l10n.libraryImportedKept), findsOneWidget);
+      expect(
+        find.byKey(const Key('library_audio_use_as_backing')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('library_audio_delete')), findsNothing);
+      await pressKey(tester, 'library_audio_main');
+      expect(find.byKey(const Key('use_in_loop_sheet')), findsOneWidget);
+    });
+
     testWidgets('a drive pulled during the copy says so, and that the track '
         'is still empty', (tester) async {
       final rig = loop();
