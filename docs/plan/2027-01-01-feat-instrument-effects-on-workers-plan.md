@@ -145,7 +145,7 @@ Spectral Time do their work in every second or fourth period.
 **The special cases**
 
 - **Racks inside a pad** belong to the pad's job, with their own returns.
-- **A rack with one chain that holds the others** (Depth Pressure) is opened: the jobs are the
+- **A rack with one chain that holds the others** (Depth Pressure) is one job until part 3 opens it: the jobs are the
   chains of the first rack, from the top, with two or more. What is above runs after the join.
 - **Returns and the slot's effects** need the sum, so they stay on the callback.
 - **Only chains that are awake** are jobs, the dearest of the last period first, so the cores end
@@ -188,9 +188,23 @@ assumes the worst order instead. For Crisp Kit that would add about 15 µs that 
 
 - The rack says which chains a key plays, so each of those jobs grows. Four pads on four chains
   then count as spread over the cores.
-- For a sound not yet measured, all of it counts on the largest job: its full time, as today.
+- A voice of a chain not yet measured counts as the average of the chains that were, on its own
+  job. With none measured it counts as the guess of today.
 
-Which note fades, which waits and the 10 ms limit stay as they are.
+Which note waits and the 10 ms limit stay as they are.
+
+**Who owns a cost.** A chain does. Its identity is a hash of everything it plays: the instrument,
+the effects and the note effects with their values, the samples and tables (where they play, their
+length, channels and rate), and for a rack inside it the chains it holds. Its place in the kit is
+not part of it. When the callback takes a new set, a chain with the identity of one in the set
+before gets that one's costs, and any other is unknown until three blocks have measured it. So a
+knob, a pad that is added, removed or moved, and another kit need no rules of their own.
+
+**When a set is taken.** Once, as the block begins, before the notes, the count and the plan. All
+of them then see the same voices.
+
+**What a note takes to start** is what the block took beyond the voices at their own chains'
+costs, and is learned only in a block where all of those are known.
 
 **When a worker comes late,** or does other work, the round keeps the callback longer than the
 layout says. The rack learns by how many µs (the third largest of the last 16 periods, like every
@@ -199,8 +213,10 @@ is played that could measure it. A round is never planned dearer than the plain 
 be, the callback plays the chains one after another. A worker that only starts late can hide behind a
 longer job, so the first periods with more pads may be over the room until it shows.
 
-**Which note gives way** is the oldest of those without which the callback is done sooner. A pad on
-another core beside a longer one stays.
+**Which note gives way** is the oldest on the cores that end last: one let go first, then one that
+is held. A pad on another core beside a longer one stays. Where two cores end together, one note
+alone wins nothing, so the next one follows, until the block fits or one note is left. Each step
+ends one voice and none starts, so there are at most as many steps as voices.
 
 ## 4. Other sizes
 
@@ -219,7 +235,7 @@ another core beside a longer one stays.
 | What is written | By whom, when | Why it is safe |
 |---|---|---|
 | Notes, pedals, expression | the callback, before the round | the round starts with a release, a claim acquires |
-| A new set (any knob in a rack) | the app's thread hands it over; the callback takes it before the round | workers see one set for the whole round |
+| A new set (any knob in a rack) | the app's thread hands it over; the callback takes it as the block begins | workers see one set for the whole round |
 | A set that is no longer used | handed back by the callback after the join | no worker can hold it |
 | New samples and tables | atomics in each device; the one job that runs the device takes them | one reader at a time, and the round orders them |
 | The counter for note numbers | only when a note starts | the callback starts all notes; chains that start their own do not move |
@@ -253,6 +269,12 @@ time into more pads.
 bit, for a kit, nested racks, returns, chokes, an arpeggiator, a knob turned while notes play, and
 32 to 512 frames. Each is broken once on purpose to see it fail. Part 2 uses the limiter's test
 clock, which counts work and not time.
+
+**Random kits in part 2.** Hundreds of scenes with pads of different costs, strikes, holds, knobs
+turned without a note, kits changed while others load, pads added and moved, and late workers. What
+must hold in every block: the plan fits the room unless one note is left; the real block does too,
+but for three measured blocks and 15 ms after something new, and while a fade runs beside a note
+that has waited its 10 ms; no note fades while everything fits; no chain has the cost of another.
 
 **If the console says otherwise**
 
