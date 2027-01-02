@@ -191,6 +191,20 @@ class StageConsole implements CompanionConsole {
             ],
           },
         });
+      case SetOutputLevel(:final output, :final gain):
+        put(StateKeys.output(output), {'gain': gain});
+      case SetOutputPan(:final output, :final pan):
+        put(StateKeys.output(output), {'pan': pan});
+      case SetOutputMute(:final output, :final muted):
+        put(StateKeys.output(output), {'muted': muted});
+      case SetOutputMono(:final output, :final mono):
+        put(StateKeys.output(output), {'mono': mono});
+      case SetBackingLevel(:final gain):
+        put(StateKeys.backing, {'gain': gain});
+      case SetBackingPan(:final pan):
+        put(StateKeys.backing, {'pan': pan});
+      case SetClickPan(:final pan):
+        put(StateKeys.clickPan, {'pan': pan});
       case SetTempo(:final bpm):
         put(StateKeys.transport, {'bpm': bpm});
       case SetSignature(:final numerator, :final denominator):
