@@ -881,15 +881,15 @@ static inline le_lane_spares* le_lane_spares_of(le_engine* e, const le_lane* ln)
 float* le_lane_take_zeroed_cap(le_engine* e, le_lane* ln);
 
 /* Frees [buf], a pool buffer the callback may still name (it can be inside a
- * block that loaded it), once the next command this thread posts has
- * published: the block that applies it starts after every block that could
- * have loaded [buf] has ended. A take start replacing an EMPTY track's live
+ * block that loaded it), once a block that began after the next drain has ended
+ * (le_block_over): by then every block that could have loaded [buf] has too. No
+ * command has to follow. A take start replacing an EMPTY track's live
  * slot uses this, so the munmap neither runs on the press nor can unmap a
  * buffer an unfenced callback emptying is still reading (#1146's residual).
  * Control thread. */
 void le_retire_buffer(le_engine* e, float* buf);
 
-/* Frees the retired buffers whose ticket has published, or all of them with
+/* Frees the retired buffers that no block can name any more, or all of them with
  * [all] (the device closed). Drain cadence. */
 void le_collect_retired(le_engine* e, int all);
 

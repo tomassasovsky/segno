@@ -155,11 +155,15 @@ void le_lane_release_zero_spare(le_engine* e, le_lane_spares* sp) {
 }
 
 void le_collect_retired(le_engine* e, int all) {
-  const uint64_t published =
-      atomic_load_explicit(&e->a_commands_published, memory_order_acquire);
+  uint64_t fresh = 0;
   int32_t kept = 0;
   for (int32_t i = 0; i < e->retired_count; ++i) {
-    if (all || e->retired_ticket[i] <= published) {
+    uint64_t* const ticket = &e->retired_ticket[i];
+    if (*ticket == 0) {
+      if (fresh == 0) fresh = le_block_ticket(e);
+      *ticket = fresh;
+    }
+    if (all || le_block_over(e, *ticket)) {
       le_rt_free(e->retired_buf[i]);
     } else {
       e->retired_buf[kept] = e->retired_buf[i];
@@ -177,8 +181,7 @@ void le_retire_buffer(le_engine* e, float* buf) {
   if (le_hold_take(e, buf) || le_image_take(e, buf)) return;
   if (e->retired_count == LE_RETIRED_MAX) le_collect_retired(e, 0);
   if (e->retired_count == LE_RETIRED_MAX) {
-    /* Nothing published since the table filled (no callback is running):
-     * then nothing can be reading these either. */
+    /* No callback is running: then nothing can be reading these either. */
     le_collect_retired(e, !atomic_load_explicit(&e->a_running,
                                                 memory_order_acquire));
   }
@@ -187,7 +190,9 @@ void le_retire_buffer(le_engine* e, float* buf) {
     return;
   }
   e->retired_buf[e->retired_count] = buf;
-  e->retired_ticket[e->retired_count] = e->commands_posted + 1;
+  /* Drawn by the next le_collect_retired: some callers put the new buffer in
+   * place only after this. */
+  e->retired_ticket[e->retired_count] = 0;
   ++e->retired_count;
 }
 
