@@ -13,7 +13,7 @@ part 'loop_state.dart';
 class LoopCubit extends Cubit<LoopState> {
   new({required this._console}) : super(const LoopState()) {
     _hear(_console.watchValue<RigInfo>(StateKeys.rig), (rig) {
-      _isMulti = rig?.mode == LooperMode.multi;
+      _mode = rig?.mode;
       _hearTracks(rig?.trackCount ?? 0);
     });
     _hear(_console.inputs, _hearInputs);
@@ -33,6 +33,12 @@ class LoopCubit extends Cubit<LoopState> {
       _console.watchValue<ClickPanInfo>(StateKeys.clickPan),
       (info) => _clickPan = info?.pan,
     );
+    _hear(
+      _console.watchValue<LoopModesInfo>(StateKeys.loopModes),
+      (modes) => _modes = modes,
+    );
+    // Each change of the player is another step to undo.
+    _hear(_console.undoDepth, (_) => _changed = null);
     _show();
   }
 
@@ -47,7 +53,9 @@ class LoopCubit extends Cubit<LoopState> {
   late final Switches _switches = Switches(console: _console);
 
   int? _channel;
-  bool _isMulti = false;
+  LooperMode? _mode;
+  LoopModesInfo? _modes;
+  ModeChanged? _changed;
   final Map<int, TrackInfo> _tracks = {};
   List<int> _inputIds = const [];
   final Map<int, String> _inputs = {};
@@ -112,7 +120,7 @@ class LoopCubit extends Cubit<LoopState> {
     final bars = LoopState(
       channel: channel,
       recording: _recording,
-      isMulti: _isMulti,
+      mode: _mode,
     ).bars;
     if (bars != null && bars > 0) _setBars[channel] = bars;
     emit(
@@ -127,7 +135,9 @@ class LoopCubit extends Cubit<LoopState> {
         click: _click,
         clickPan: _clickPan,
         setBars: _setBars[channel] ?? _setBars[null] ?? LoopState.firstBars,
-        isMulti: _isMulti,
+        mode: _mode,
+        modes: _modes,
+        changed: _changed,
       ),
     );
   }
@@ -138,6 +148,51 @@ class LoopCubit extends Cubit<LoopState> {
     _channel = channel;
     _show();
   }
+
+  /// Switches to [mode]. The player [agreed] to what that does to the loops,
+  /// and the console refuses to do more.
+  Future<void> setMode(
+    LooperMode mode, {
+    ModeSwitch agreed = const ModeSwitch(),
+  }) async {
+    final old = _mode;
+    if (old == null || old == mode) return;
+    final cleared = [
+      for (final channel in agreed.clears) ?_tracks[channel]?.name,
+    ];
+    released();
+    final answer = await _console.edit(
+      SetLoopMode(mode, agreed: agreed),
+      back: SetLoopMode(old),
+    );
+    if (answer.status != ResultStatus.ok) return;
+    _changed = ModeChanged(
+      mode,
+      stopped: agreed.stops,
+      cleared: cleared,
+      canUndo: answer.undo != null,
+    );
+    _show();
+  }
+
+  /// Lets the others take their timing from the track at [channel]. Loops that
+  /// play stop for it only when the player agreed that it [stops] them.
+  void setSource(int channel, {bool stops = false}) {
+    final old = _modes?.source;
+    if (old == null || old == channel) return;
+    _edit(SetTimingSource(channel, stops: stops), back: SetTimingSource(old));
+  }
+
+  /// Lets the track at [channel] always play in Band, or take turns.
+  void switchRhythm(int channel) => unawaited(
+    _switches.turn(
+      (on) => SetRhythmTrack(channel: channel, rhythm: on),
+      now: _modes?.rhythm.contains(channel),
+    ),
+  );
+
+  /// Takes the last change back.
+  void undo() => unawaited(_console.undo());
 
   /// Sets when a new take starts.
   void setTiming(RecordTiming timing) {

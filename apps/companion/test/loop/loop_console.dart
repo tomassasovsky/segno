@@ -13,6 +13,7 @@ class LoopConsole extends ScriptedConsole {
     transport(signatureLocked: false);
     recording();
     playback();
+    modes();
     click();
     clickPan();
     route();
@@ -94,6 +95,61 @@ class LoopConsole extends ScriptedConsole {
       missingBeat: missingBeat,
     ),
   );
+
+  /// What a switch to another mode than [mode] does. Each track has a loop of
+  /// four bars, but for those in [bars].
+  void modes({
+    LooperMode mode = LooperMode.sync,
+    Map<LooperMode, ModeSwitch> needs = const {},
+    Map<int, int?> bars = const {},
+    Set<int> empty = const {},
+    int? source = 0,
+    bool playing = false,
+    Set<int> rhythm = const {0},
+  }) => say(
+    StateKeys.loopModes,
+    LoopModesInfo(
+      switches: {
+        for (final other in LooperMode.values)
+          if (other != mode) other: needs[other] ?? const ModeSwitch(),
+      },
+      lengths: {
+        for (var channel = 0; channel < 8; channel++)
+          if (!empty.contains(channel))
+            channel: switch (bars.containsKey(channel) ? bars[channel] : 4) {
+              final bars? => LoopLength(seconds: bars * 2.5, bars: bars),
+              null => const LoopLength(seconds: 7.26),
+            },
+      },
+      source: source,
+      sources: {
+        if (mode == LooperMode.sync || mode == LooperMode.band)
+          for (var channel = 0; channel < 8; channel++)
+            if (!empty.contains(channel)) channel: playing,
+      },
+      rhythm: rhythm,
+    ),
+  );
+
+  /// Calls the tracks by the [names].
+  void name(List<String> names) {
+    for (final (channel, name) in names.indexed) {
+      say(
+        StateKeys.track(channel),
+        TrackInfo(
+          name: name,
+          state: TrackState.playing,
+          gain: 1,
+          pan: 0,
+          muted: false,
+          parked: false,
+          inputs: const [],
+          locked: false,
+          looks: const [],
+        ),
+      );
+    }
+  }
 
   void fade() => say(
     StateKeys.fade,

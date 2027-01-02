@@ -1746,6 +1746,197 @@
     "@loopQuantizeNoSync": {
         "description": "Why loopQuantize cannot be set"
     },
+    "loopMode": "Loop mode",
+    "@loopMode": {
+        "description": "What a screen reader says for the row of loop modes"
+    },
+    "loopModeMulti": "Multi",
+    "@loopModeMulti": {
+        "description": "Name of a loop mode"
+    },
+    "loopModeSync": "Sync",
+    "@loopModeSync": {
+        "description": "Name of a loop mode"
+    },
+    "loopModeBand": "Band",
+    "@loopModeBand": {
+        "description": "Name of a loop mode"
+    },
+    "loopModeMultiLine": "Every track the same length",
+    "@loopModeMultiLine": {
+        "description": "What loopModeMulti does"
+    },
+    "loopModeSyncLine": "Different lengths, in time",
+    "@loopModeSyncLine": {
+        "description": "What loopModeSync does"
+    },
+    "loopModeSongLine": "One section at a time",
+    "@loopModeSongLine": {
+        "description": "What loopModeSong does"
+    },
+    "loopModeBandLine": "Rhythm under changing sections",
+    "@loopModeBandLine": {
+        "description": "What loopModeBand does"
+    },
+    "loopModeFreeLine": "Each track loops on its own",
+    "@loopModeFreeLine": {
+        "description": "What loopModeFree does"
+    },
+    "loopModeTracks": "{head} and {last}",
+    "@loopModeTracks": {
+        "description": "Names of tracks in a sentence. {head} can be several, with commas between them.",
+        "placeholders": {
+            "head": {
+                "type": "String"
+            },
+            "last": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeKeep": "Keep {mode}",
+    "@loopModeKeep": {
+        "description": "Button: stays in the loop mode that is on",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeTitle": "Switch to {mode}?",
+    "@loopModeTitle": {
+        "description": "The question before a switch of the loop mode that stops loops",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeText": "Playing loops will stop. Recordings stay intact.",
+    "@loopModeText": {
+        "description": "Under loopModeTitle"
+    },
+    "loopModeStop": "Stop loops and switch",
+    "@loopModeStop": {
+        "description": "Button: answers loopModeTitle"
+    },
+    "loopModeStops": "Playing loops will stop.",
+    "@loopModeStops": {
+        "description": "After loopModeLengthsText, while loops play"
+    },
+    "loopModeLengthsTitle": "{mode} cannot start with these lengths",
+    "@loopModeLengthsTitle": {
+        "description": "The question before a switch of the loop mode that clears tracks",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeLengthsText": "{count, plural, =1{{tracks} does not fit the other tracks. Clearing it lets {mode} start, and you can record it again.} other{{tracks} do not fit the other tracks. Clearing them lets {mode} start, and you can record them again.}}",
+    "@loopModeLengthsText": {
+        "description": "Under loopModeLengthsTitle",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "mode": {
+                "type": "String"
+            },
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeClear": "Clear {track} and switch",
+    "@loopModeClear": {
+        "description": "Button: answers loopModeLengthsTitle for one track",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeClearMany": "Clear {count} tracks and switch",
+    "@loopModeClearMany": {
+        "description": "Button: answers loopModeLengthsTitle for several tracks",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "loopModeSeconds": "{seconds} s",
+    "@loopModeSeconds": {
+        "description": "How long a loop is that is no whole number of bars",
+        "placeholders": {
+            "seconds": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeSwitched": "Switched to {mode}.",
+    "@loopModeSwitched": {
+        "description": "Said after a switch of the loop mode",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeSwitchedStopped": "Switched to {mode}. Loops stopped.",
+    "@loopModeSwitchedStopped": {
+        "description": "Said after a switch of the loop mode that stopped loops",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopModeSwitchedCleared": "Switched to {mode}. {tracks} cleared.",
+    "@loopModeSwitchedCleared": {
+        "description": "Said after a switch of the loop mode that cleared tracks. {count} is how many.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "mode": {
+                "type": "String"
+            },
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "loopSource": "Timing source",
+    "@loopSource": {
+        "description": "Which track the others take their timing from"
+    },
+    "loopSourceTitle": "Use {track} for timing?",
+    "@loopSourceTitle": {
+        "description": "The question before loopSource changes while loops play",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "loopSourceText": "Stop playing tracks and switch the timing source. Recordings keep their length.",
+    "@loopSourceText": {
+        "description": "Under loopSourceTitle"
+    },
+    "loopSourceStop": "Stop and switch",
+    "@loopSourceStop": {
+        "description": "Button: answers loopSourceTitle"
+    },
+    "loopRhythm": "Rhythm tracks",
+    "@loopRhythm": {
+        "description": "The tracks that always play in loopModeBand"
+    },
+    "loopRhythmHelp": "They always play together. The other tracks take turns.",
+    "@loopRhythmHelp": {
+        "description": "Under loopRhythm"
+    },
     "loopModeSong": "Song",
     "@loopModeSong": {
         "description": "Name of a loop mode"
