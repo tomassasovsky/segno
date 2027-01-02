@@ -2967,6 +2967,11 @@ LE_EXPORT int32_t le_engine_undo_restores_clear(le_engine* engine,
  * can give back. */
 LE_EXPORT int32_t le_engine_clear_restore_pending(le_engine* engine,
                                                   int32_t channel);
+/* Whether a command that empties `channel` (a Clear, an Undo of its only take,
+ * a cancelled take, a Redo of a Clear) is posted and the audio thread has not
+ * applied it yet (1). The snapshot still shows the take then. 0 otherwise, for
+ * an invalid channel or a stopped engine. */
+LE_EXPORT int32_t le_engine_empty_pending(le_engine* engine, int32_t channel);
 /* Whether the NEXT le_engine_redo on `channel` re-applies a clear that an
  * undo took back (1) rather than re-stacking an overdub layer or
  * resurrecting an undone-to-empty track (0). The redo twin of
