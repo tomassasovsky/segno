@@ -83,6 +83,9 @@ class CompanionColors extends ThemeExtension<CompanionColors> {
   /// What belongs to no track.
   final Color noTrack = const Color(0xFF8C8C96);
 
+  /// The level of an output.
+  final Color output = const Color(0xFF4CDA4A);
+
   /// The colours of the tracks, in their order.
   final List<Color> tracks = const [
     Color(0xFFFF6B4A),

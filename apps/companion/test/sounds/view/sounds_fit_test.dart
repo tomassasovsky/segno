@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/helpers.dart';
+import '../../outputs/routing.dart';
 import '../pump_sounds.dart';
 import '../sounds_console.dart';
 
@@ -31,6 +32,7 @@ void main() {
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         final console = SoundsConsole()
           ..twoCables()
+          ..route()
           ..input(0, name: 'Vocal mic', heard: InputHeard.auto);
         await tester.pumpSounds(
           console,

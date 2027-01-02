@@ -5946,7 +5946,6 @@ class LooperRepository {
         file: TrackImportFile(
           path: path,
           sampleRate: info.sourceRate,
-          channels: info.sourceChannels,
           frames: info.sourceFrames,
         ),
       );
@@ -5955,10 +5954,11 @@ class LooperRepository {
     }
   }
 
-  /// Whether the rig as it is now takes [file] with [timing], and how long the
-  /// take would be. Without a [track], for any empty one. Changes nothing.
+  /// Whether the rig as it is now takes a [file] of that length with [timing],
+  /// and how long the take would be. Without a [track], for any empty one.
+  /// Changes nothing.
   TrackImportCheck checkImport(
-    TrackImportFile file,
+    TrackImportLength file,
     TrackImportTiming timing, {
     int? track,
   }) => _checkImport(_engine.snapshot(), file, timing, track: track);
@@ -6039,6 +6039,12 @@ class LooperRepository {
     final asked = _lastEngineConfig?.maxLoopFrames ?? 0;
     return math.min(asked > 0 ? asked : rate * 60, rate * kMaxLoopSeconds);
   }
+
+  /// The longest a loop can be, in seconds; null before a device ran.
+  double? get maxLoopSeconds => switch (_loopLimitFrames) {
+    final frames? => frames / _engine.snapshot().sampleRate,
+    null => null,
+  };
 
   /// Renders [render] into a stereo float WAV published at [path]. The
   /// returned job reports progress and its outcome; it never leaves a

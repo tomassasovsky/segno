@@ -188,17 +188,11 @@ class BeatArea extends BridgeArea {
       _set(tempo.clickModeOwner, () => tempo.clickModeOwner.set(command.mode));
 
   /// Sets how loud the click is.
-  Future<CommandAnswer> setClickLevel(SetClickLevel command) async {
-    final gain = command.gain;
-    // The other way round, a value that is no number would pass.
-    if (!(gain >= 0 && gain <= _loudestClick)) {
-      return const CommandAnswer.refused(CommandReason.invalid);
-    }
-    return await _set(
-      tempo.clickVolumeOwner,
-      () => tempo.clickVolumeOwner.set(gain),
-    );
-  }
+  Future<CommandAnswer> setClickLevel(SetClickLevel command) => _set(
+    tempo.clickVolumeOwner,
+    () => tempo.clickVolumeOwner.set(command.gain),
+    refusal: refusalOutside(command.gain, to: _loudestClick),
+  );
 
   /// Sets when a recording starts.
   Future<CommandAnswer> setRecordTiming(SetRecordTiming command) =>
@@ -239,7 +233,7 @@ class BeatArea extends BridgeArea {
       return const CommandAnswer.refused(CommandReason.notFound);
     }
     final refused =
-        _refusal(settings.owner) ??
+        refusalOfSettingNow(settings.owner, fxPersistence: fxPersistence) ??
         (takeLocked() ? CommandReason.notReady : null);
     if (refused != null) return CommandAnswer.refused(refused);
     final (:refusal, :outcome, :hearLive) = await settings.add(
@@ -341,16 +335,12 @@ class BeatArea extends BridgeArea {
 
   Future<CommandAnswer> _set(
     SettingsOwner<Object, Object?> owner,
-    Future<SettingOutcome> Function() write,
-  ) async {
-    final refused = _refusal(owner);
-    return refused == null
-        ? answerOfSetting(await write())
-        : CommandAnswer.refused(refused);
-  }
-
-  CommandReason? _refusal(SettingsOwner<Object, Object?> owner) =>
-      fxPersistence.sessionTransitionActive
-      ? CommandReason.sessionBusy
-      : refusalOfSetting(owner);
+    Future<SettingOutcome> Function() write, {
+    CommandReason? refusal,
+  }) => editSetting(
+    owner,
+    fxPersistence: fxPersistence,
+    refusal: refusal,
+    write: write,
+  );
 }

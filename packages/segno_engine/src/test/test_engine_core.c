@@ -14924,6 +14924,8 @@ static void test_perf_checkpoint_on_its_interval(void) {
   le_engine_destroy(e);
 }
 
+#include "test_engine_checkpoint_layers.h"
+
 /* THE STEADY-STATE DRAIN CYCLE IS ALLOCATION-FREE (#722).
  *
  * An invariant, not a bug fix: the drain used to malloc + free a 512 KB
@@ -43762,6 +43764,9 @@ int main(void) {
   SHARD(test_perf_checkpoint_failure_keeps_the_other_slot);
   SHARD(test_perf_checkpoint_on_every_stop);
   SHARD(test_perf_checkpoint_on_its_interval);
+  SHARD(test_checkpoint_describes_each_layer);
+  SHARD(test_checkpoint_names_no_layer_before_it_is_safe);
+  SHARD(test_checkpoint_holds_the_most_layers);
   SHARD(test_perf_drain_steady_state_cycle_is_allocation_free);
   SHARD(test_perf_drain_disk_full_stops_cleanly);
   SHARD(test_perf_drain_files_are_crash_consistent_mid_capture);

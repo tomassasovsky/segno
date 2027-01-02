@@ -352,21 +352,9 @@
             }
         }
     },
-    "connectConsoles": "Your consoles",
-    "@connectConsoles": {
-        "description": "Over the list of consoles that this device is paired with and those on the network"
-    },
-    "connectPaired": "Paired",
-    "@connectPaired": {
-        "description": "Under the name of a console this device is paired with"
-    },
     "connectConnected": "Connected",
     "@connectConnected": {
         "description": "Under the name of the console that is on"
-    },
-    "connectNew": "On this network",
-    "@connectNew": {
-        "description": "Under the name of a console that this device is not paired with yet"
     },
     "connectForget": "Forget {name}",
     "@connectForget": {
@@ -411,28 +399,71 @@
     },
     "connectDo": "Connect",
     "@connectDo": {
-        "description": "Button: connects to the typed address, or with the typed code"
+        "description": "Button: connects to the typed address"
     },
     "connectCodeTitle": "Type the code",
     "@connectCodeTitle": {
         "description": "Title while the console's code is asked for"
     },
-    "connectCodeText": "On {name}, open Setup, Network, Phones and tablets. It shows six digits.",
+    "connectCodeText": "Segno shows six digits under Phones and tablets.",
     "@connectCodeText": {
-        "description": "Where the code of the console called {name} is",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
+        "description": "Over the boxes for the digits: where the console shows them"
+    },
+    "connectScan": "Scan the code",
+    "@connectScan": {
+        "description": "Button and title: reads the code of a console with the camera"
+    },
+    "connectScanWhere": "On Segno: Setup, Network, Phones and tablets",
+    "@connectScanWhere": {
+        "description": "Under the button to scan: where the console shows its code"
+    },
+    "connectPick": "Or pick it here",
+    "@connectPick": {
+        "description": "Title over the consoles on the network"
+    },
+    "connectNotNow": "Not now",
+    "@connectNotNow": {
+        "description": "Button: closes the page without a console"
+    },
+    "connectAim": "Point it at the code on Segno",
+    "@connectAim": {
+        "description": "Over the picture of the camera"
+    },
+    "connectScanHelp": "On Segno, open Setup, Network, Phones and tablets.",
+    "@connectScanHelp": {
+        "description": "Under the picture of the camera: where the console shows its code"
+    },
+    "connectTypeInstead": "Type the code instead",
+    "@connectTypeInstead": {
+        "description": "Button: the six digits in place of the camera"
+    },
+    "connectDigitDelete": "Delete",
+    "@connectDigitDelete": {
+        "description": "Key that takes the last digit back. Read by a screen reader"
+    },
+    "connectOldCode": "That code is over. Scan the one Segno shows now.",
+    "@connectOldCode": {
+        "description": "The code that was scanned has changed or was used"
+    },
+    "connectAnotherConsole": "Another Segno answers there. Scan the code on yours again.",
+    "@connectAnotherConsole": {
+        "description": "The addresses in the scanned code lead to another console"
+    },
+    "connectCameraForbidden": "Segno may not use the camera. Allow it in this device’s settings, or type the code.",
+    "@connectCameraForbidden": {
+        "description": "In place of the picture of the camera: the player did not allow it"
+    },
+    "connectNoCamera": "This device has no camera to scan with. Type the code instead.",
+    "@connectNoCamera": {
+        "description": "In place of the picture of the camera: there is none"
+    },
+    "connectCameraOff": "The camera doesn’t work right now. Another app may be using it. You can type the code instead.",
+    "@connectCameraOff": {
+        "description": "In place of the picture of the camera: it is in use or failed"
     },
     "connectCode": "Code",
     "@connectCode": {
-        "description": "Label of the field for the console's code"
-    },
-    "connectBack": "Back to the list",
-    "@connectBack": {
-        "description": "Button: from the code to the list of consoles"
+        "description": "What a screen reader calls the boxes for the console's digits"
     },
     "connectBadAddress": "That isn’t an address. Try segno.local, or the numbers Segno shows.",
     "@connectBadAddress": {
@@ -678,6 +709,35 @@
     "@mixNoLoops": {
         "description": "Over the tracks while all of them are empty"
     },
+    "mixTracks": "Tracks",
+    "@mixTracks": {
+        "description": "The side of the mixer with the tracks"
+    },
+    "mixChannels": "Inputs and outputs",
+    "@mixChannels": {
+        "description": "The side of the mixer with the inputs, the backing track, the click and the outputs"
+    },
+    "mixJacks": "Out {numbers}",
+    "mixPlays": "{jacks}. What plays in {output}",
+    "@mixPlays": {
+        "description": "What a screen reader says of the button over the level of an output",
+        "placeholders": {
+            "jacks": {
+                "type": "String"
+            },
+            "output": {
+                "type": "String"
+            }
+        }
+    },
+    "@mixJacks": {
+        "description": "The jacks of an output, short",
+        "placeholders": {
+            "numbers": {
+                "type": "String"
+            }
+        }
+    },
     "@@sounds": "Sounds",
     "soundsOwn": "Your own sound",
     "@soundsOwn": {
@@ -818,6 +878,78 @@
     "soundsSaved": "Mine",
     "@soundsSaved": {
         "description": "Beside the families of ready sounds: those that the player saved on Segno"
+    },
+    "@@outputs": "Outputs",
+    "outputsButton": "Outputs",
+    "@outputsButton": {
+        "description": "Button: opens the table of what plays in which output"
+    },
+    "outputsTitle": "Where everything plays",
+    "@outputsTitle": {
+        "description": "Title of that table"
+    },
+    "outputsPlaysIn": "{source} in {output}",
+    "@outputsPlaysIn": {
+        "description": "Read by a screen reader for a square of that table, as “Vocal mic in Main”",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            },
+            "output": {
+                "type": "String"
+            }
+        }
+    },
+    "outputsBacking": "Backing",
+    "@outputsBacking": {
+        "description": "The backing track, as something that plays in an output"
+    },
+    "outputsClick": "Click",
+    "@outputsClick": {
+        "description": "The click, as something that plays in an output"
+    },
+    "outputsWhere": "Where {name} plays",
+    "@outputsWhere": {
+        "description": "Title of the dialog with the outputs of one input or track",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "outputsWhereNow": "Where {name} plays: {outputs}",
+    "@outputsWhereNow": {
+        "description": "Read by a screen reader for the button under the speaker, as “Where Vocal mic plays: Main + Monitor”",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "outputs": {
+                "type": "String"
+            }
+        }
+    },
+    "outputsNowhere": "Nowhere",
+    "@outputsNowhere": {
+        "description": "Under the speaker of an input or a track that plays in no output"
+    },
+    "outputsNobody": "Nobody hears {name} now.",
+    "@outputsNobody": {
+        "description": "In the dialog of an input or a track that plays in no output",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "outputsPlays": "What plays in {output}",
+    "@outputsPlays": {
+        "description": "The title of the dialog with everything that can play in an output",
+        "placeholders": {
+            "output": {
+                "type": "String"
+            }
+        }
     },
     "@@beat": "Beat",
     "beatKit": "Kit",

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:companion/app/router/routes.dart';
+import 'package:companion/outputs/outputs.dart';
 import 'package:companion/playing/playing.dart';
 import 'package:companion/sounds/board/sound_board.dart';
 import 'package:companion/sounds/cubit/levels_cubit.dart';
@@ -30,6 +31,10 @@ class const SoundsPage({super.key}) extends StatelessWidget {
       BlocProvider(
         create: (context) =>
             LevelsCubit(console: context.read<ConsoleRepository>()),
+      ),
+      BlocProvider(
+        create: (context) =>
+            OutputsCubit(console: context.read<ConsoleRepository>()),
       ),
     ],
     child: const _AskedBoard(child: PlayingScaffold(child: SoundsView())),
@@ -62,8 +67,9 @@ class _AskedBoardState extends State<_AskedBoard> {
 }
 
 class const SoundsView({super.key}) extends StatelessWidget {
-  /// The least that a speaker with its numbers needs, and the pedals beside it.
-  static const double _leastBoard = 330;
+  /// The least that a speaker with its numbers and its outputs needs, and the
+  /// pedals beside it.
+  static const double _leastBoard = 378;
 
   @override
   Widget build(BuildContext context) {

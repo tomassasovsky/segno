@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:companion/common/input_picture.dart';
 import 'package:companion/common/small_pedals.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/sounds/board/spot_look.dart';
