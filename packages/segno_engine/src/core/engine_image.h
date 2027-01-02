@@ -55,7 +55,7 @@ le_staged_layer* le_image_new(le_engine* e, int32_t ch, int32_t slot,
 void le_image_drop(le_engine* e, le_staged_layer* y);
 
 /* Something that keeps nothing of it is about to write [slot] of [ch], or its
- * live slot, with -1: copies what is still read of it. An image that cannot be
+ * live slot, with -1: copies every image that still reads some of it there. An image that cannot be
  * copied is lost, and counted as a layer overrun. */
 void le_image_before_write(le_engine* e, int32_t ch, int32_t slot);
 
@@ -85,7 +85,8 @@ int le_image_pinned(const le_track* t, int32_t slot);
 void le_image_settle(le_engine* e, int32_t ch);
 
 /* Offers a buffer that is about to be freed or retired to the entries that read
- * it. Returns 1 when one has it now: the caller lets go of it. */
+ * it, in the loop or where a layer saved some of it. Returns 1 when one has it
+ * now: the caller lets go of it. */
 int le_image_take(le_engine* e, float* buf);
 
 /* Whether the writer is in the middle of a chunk of a source that its entry has
@@ -99,8 +100,11 @@ int32_t le_image_keeps(const le_engine* e, int32_t ch, int32_t slot);
  * image keeps the buffers, and the slot has none. */
 void le_image_part(le_engine* e, int32_t ch, int32_t slot);
 
-/* Whether memory that no loop and no step has any more comes back soon. */
-int le_image_gives_back(const le_engine* e);
+/* The bytes that no loop and no step has any more and that the entries free once
+ * they are written. LE_IMAGE_UNTOLD while the writer is in the middle of a chunk
+ * that keeps every retired buffer (le_image_reading). */
+#define LE_IMAGE_UNTOLD (INT64_MAX / 4)
+int64_t le_image_gives_back(const le_engine* e);
 
 /* Lets go of the images that are written. [all]: of every one, once no thread
  * reads them any more. */

@@ -94,6 +94,14 @@ static le_engine* img_rig(int take) {
   return img_rig_in(take, LE_LOOPER_MODE_FREE);
 }
 
+static void img_written(le_engine* e) {
+  for (int i = 0; i < 10000 && e->perf.images != NULL; ++i) {
+    test_sleep_ms(1);
+    le_engine_drain_events(e);
+  }
+  CHECK(e->perf.images == NULL);
+}
+
 static void img_disarm(le_engine* e, image_gate* gate) {
   pthread_t release;
   const int held = gate != NULL && !atomic_load(&gate->release);
@@ -718,8 +726,8 @@ static void test_layer_an_image_reads_is_shrunk(void) {
 }
 
 static int img_retired(const le_engine* e, const float* buf) {
-  for (int32_t i = 0; i < e->retired_count; ++i) {
-    if (e->retired_buf[i] == buf) return 1;
+  for (float* b = e->retired; b != NULL; b = le_rt_note_of(b)->next) {
+    if (b == buf) return 1;
   }
   return 0;
 }
@@ -762,11 +770,94 @@ static void test_retired_buffer_keeps_its_sound(void) {
   CHECK(le_engine_set_master_gain(e, 1.0f) == LE_OK); /* a block later */
   img_run(e, 512);
   CHECK(img_retired(e, buf)); /* the writer is not past it */
+  /* Nor is any lost that comes now, however many there are. */
+  const int32_t before = e->retired_count;
+  float* const freed = (float*)le_rt_alloc(N * sizeof(float));
+  le_free_audio_buffer(e, freed);
+  for (int i = 1; i < 2 * LE_RETIRED_MANY; ++i) {
+    le_retire_buffer(e, (float*)le_rt_alloc(sizeof(float)));
+  }
+  CHECK(e->retired_count == before + 2 * LE_RETIRED_MANY);
+  CHECK(img_retired(e, buf) && img_retired(e, freed));
   img_disarm(e, &gate);
   le_test_image_hook = NULL;
+  CHECK(le_engine_set_master_gain(e, 1.0f) == LE_OK);
   img_run(e, 512);
-  CHECK(!img_retired(e, buf));
+  CHECK(e->retired_count == 0);
   le_engine_destroy(e);
+}
+
+/* A Clear cuts an overdub off while the loop is being written, so what the
+ * overdub saved of it is read from a slot that nothing else uses. Then that slot
+ * gets a loop of a session, or its buffers go: the file holds the loop. */
+static void test_image_survives_what_takes_its_slot(void) {
+  printf("test_image_survives_what_takes_its_slot\n");
+  enum { IMPORT, IMPORT_OWN, FEWER_LANES, WAYS };
+  static float want[2 * IMG_LEN], got[2 * IMG_LEN + 1], other[IMG_LEN];
+  for (int i = 0; i < IMG_LEN; ++i) other[i] = 9.0f;
+  for (int at = 0; at < 2 * WAYS; ++at) {
+    const int way = at / 2, settled = at % 2;
+    le_engine* e = img_rig(IMG_PLAIN);
+    le_track* t = &e->tracks[0];
+    const char* dir = render_test_dir("images-slot");
+    CHECK(perf_arm_dir(e, dir) == LE_OK);
+    img_run(e, 256);
+    img_press(e, 0, 3000);
+    img_press(e, 0, IMG_LEN);
+    img_written(e);
+    image_gate gate = {.pass = le_dub_chunks(IMG_LEN) + 3};
+    le_test_image_ctx = &gate;
+    le_test_image_hook = image_hold;
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    CHECK(image_wait_held(&gate));
+    const le_staged_layer* y = e->perf.images;
+    while (y != NULL && y->kind != 1) y = y->next;
+    CHECK(y != NULL && !atomic_load(&y->done));
+    const uint32_t id = y->restore_id;
+    img_run(e, 256);
+    for (int l = 0; l < 2; ++l) {
+      const float* loop = t->lanes[l].pool[load_i32(&t->lanes[l].a_live)];
+      for (int i = 0; i < IMG_LEN; ++i) want[2 * i + l] = loop[i];
+    }
+    img_press(e, 0, 6000);
+    const le_dub_saved* f = atomic_load(&t->a_first_saved);
+    CHECK(f != NULL);
+    const int32_t slot = atomic_load(&f->slot);
+    CHECK(slot != load_i32(&t->lanes[0].a_live));
+    CHECK(le_engine_clear(e, 0) == LE_OK);
+    img_run(e, 512);
+    CHECK(load_i32(&t->a_state) == LE_TRACK_EMPTY);
+    CHECK(le_image_pinned(t, slot) && atomic_load(&y->covered));
+    if (settled) {
+      le_image_settle(e, 0);
+      CHECK(y->source->parts == 2 && y->source->part[0].slot == slot);
+    }
+    if (way == IMPORT) {
+      for (int l = 0; l < 2; ++l) {
+        CHECK(le_engine_import_layer(e, 0, l, 0, other, IMG_LEN) == LE_OK);
+        CHECK(le_engine_import_layer(e, 0, l, slot, other, IMG_LEN) == LE_OK);
+      }
+    } else if (way == IMPORT_OWN) {
+      const le_own_source src = own_source(other, IMG_LEN / 2, 24000, IMG_LEN);
+      CHECK(le_engine_import_own(e, 0, slot, &src) == LE_OK);
+    } else {
+      CHECK(le_engine_set_lane_count(e, 0, 1) == LE_OK);
+      img_run(e, 512);
+      CHECK(t->lanes[1].pool[slot] == NULL);
+    }
+    CHECK(!atomic_load(&gate.release));
+    img_disarm(e, &gate);
+    le_test_image_hook = NULL;
+    CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+    char path[800];
+    snprintf(path, sizeof(path), "%s/restore-0-%u.pcm", dir, id);
+    CHECK(read_binary_file_for_test(path, (unsigned char*)got, sizeof(got)) ==
+          sizeof(want));
+    const int same = memcmp(want, got, sizeof(want)) == 0;
+    if (!same) printf("  way %d, settled %d\n", way, settled);
+    CHECK(same);
+    le_engine_destroy(e);
+  }
 }
 
 /* The tail of the effects is added to a loop that is being written, with no
@@ -1044,10 +1135,13 @@ static void test_image_survives_the_engine(void) {
       CHECK(image_wait_held(&gate));
       CHECK(pthread_create(&release, NULL, img_release, &gate) == 0);
     }
+    /* Another device starts with no memory of the images' copies either. */
+    if (how == 1 || how == 3) le_image_before_write(e, 0, -1);
     if (how == 0) img_disarm(e, NULL);
     if (how > 2) CHECK(le_perf_disarm(e) == LE_OK);
     if (how == 1 || how == 3) CHECK(le_engine_configure(e, 44100, 2, 2, IMG_LEN) == LE_OK);
     if (how % 2 == 1 || how == 0) CHECK(e->perf.images == NULL);
+    if (how == 1 || how == 3) CHECK(e->retired_count == 0);
     le_engine_destroy(e);
     if (how > 0) CHECK(pthread_join(release, NULL) == 0);
     le_perf_drain_set_image_hook_for_test(NULL, NULL);
@@ -1066,4 +1160,43 @@ static void test_image_survives_the_engine(void) {
     CHECK(n == bytes && n == (size_t)IMG_LEN * 6 * sizeof(float));
     CHECK(how == 0 || memcmp(want, got, n) == 0);
   }
+}
+
+/* A step is gone, but for the file that is written of it: a sound that has room
+ * with the memory of that file is not refused meanwhile. */
+static void test_sound_waits_for_an_image(void) {
+  printf("test_sound_waits_for_an_image\n");
+  const int64_t step = (int64_t)ASK_LEN * 4;
+  le_engine* e = ask_rig(0);
+  CHECK(perf_arm_dir(e, render_test_dir("images-sound")) == LE_OK);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  mem_rig_run(e, .01f, ASK_DUB, NULL);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  mem_rig_run(e, 0.0f, ASK_LEN, NULL);
+  img_written(e);
+  image_gate gate = {.pass = 0};
+  le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+  CHECK(le_engine_undo(e, 1) == LE_OK);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(image_wait_held(&gate));
+  const int32_t gone = e->tracks[1].redo_stack[0].slot;
+  uint64_t id = 0;
+  CHECK(le_engine_edit_length(e, 1, 0, &id) == LE_OK); /* no Redo any more */
+  mem_rig_run(e, 0.0f, ASK_LEN, NULL);
+  CHECK(e->tracks[1].undo_count == 1 && e->tracks[1].redo_count == 0);
+  CHECK(le_image_keeps(e, 1, gone) == ASK_LEN);
+  ask_full(e);
+  g_mem_budget += 1000;
+  /* The next overdub may take the one step, and needs the image's memory too. */
+  CHECK(le_mem_ask(e, -1, 1000, 2 * step, 0, LE_MEM_LAP) == LE_ERR_NOT_READY);
+  CHECK(le_mem_ask_sound(e, 1000, 2 * step));
+  CHECK(!le_mem_ask_sound(e, 1000, 20 * step));
+  atomic_store(&gate.release, 1);
+  img_written(e);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(le_mem_ask(e, -1, 1000, 2 * step, 0, LE_MEM_LAP) == LE_OK);
+  CHECK(e->steps_dropped == 0);
+  img_disarm(e, NULL);
+  mem_rig_close(e);
 }

@@ -31,7 +31,7 @@
  * that scribbles over the header is caught by le_rt_free, which then leaks the
  * mapping and says so rather than unmapping a length it cannot trust. The
  * header is the cache line right below the payload, so the payload is 64-byte
- * aligned.
+ * aligned. Its second half is the owner's (le_rt_note_of).
  *
  * The payload does not start on the same page of every mapping: a big buffer
  * starts one of LE_RT_COLOURS pages further in, in turn. The kernel places
@@ -54,6 +54,9 @@ typedef struct le_rt_header {
   uint64_t lead;  /* bytes from the start of the block to the payload */
   uint64_t check; /* bytes ^ lead ^ LE_RT_MIX */
 } le_rt_header;
+
+_Static_assert(sizeof(le_rt_header) + sizeof(le_rt_note) <= LE_RT_HEADER,
+               "the note fits behind the sizes");
 
 static _Atomic unsigned g_colour = 0;
 
@@ -184,6 +187,10 @@ static size_t le_rt_header_bytes(const void* p, size_t* lead) {
 
 size_t le_rt_size(const void* p) {
   return p == NULL ? 0 : le_rt_header_bytes(p, NULL);
+}
+
+le_rt_note* le_rt_note_of(void* p) {
+  return (le_rt_note*)((unsigned char*)p - LE_RT_HEADER + sizeof(le_rt_header));
 }
 
 int le_rt_prefault_can_run_concurrently(void) {
