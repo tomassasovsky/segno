@@ -7,6 +7,7 @@ part 'state_value_effects.dart';
 part 'state_value_library.dart';
 part 'state_value_mix.dart';
 part 'state_value_routing.dart';
+part 'state_value_spots.dart';
 
 /// What one key of the console's state holds. A key changes as a whole, so
 /// nobody merges inside a value.
@@ -32,6 +33,10 @@ sealed class StateValue extends WireValue {
     StateKeys.sharedBoards => SharedBoardsInfo.fromJson(json),
     StateKeys.backing => BackingInfo.fromJson(json),
     StateKeys.clickPan => ClickPanInfo.fromJson(json),
+    StateKeys.fade => FadeInfo.fromJson(json),
+    StateKeys.directions => DirectionsInfo.fromJson(json),
+    StateKeys.trails => TrailsInfo.fromJson(json),
+    StateKeys.footswitches => FootswitchesInfo.fromJson(json),
     _ when StateKeys.channelOf(key) != null => TrackInfo.fromJson(json),
     _ when StateKeys.inputOf(key) != null => InputInfo.fromJson(json),
     _ when StateKeys.outputOf(key) != null => OutputMixInfo.fromJson(json),

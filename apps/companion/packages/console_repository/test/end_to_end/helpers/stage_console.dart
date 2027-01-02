@@ -211,6 +211,38 @@ class StageConsole implements CompanionConsole {
         put(StateKeys.backing, {'pan': pan});
       case SetClickPan(:final pan):
         put(StateKeys.clickPan, {'pan': pan});
+      case RenameSpot(:final name):
+        return _undoably(_input, {'name': name});
+      case SetTrails(:final spot, :final on):
+        return _undoably(StateKeys.trails, {
+          'spots': {spot: (on ? Trails.on : Trails.off).name},
+        });
+      case SetFadeTime(:final time):
+        put(StateKeys.fade, {'time': time});
+      case SetFadeUnit(:final unit):
+        put(StateKeys.fade, {'unit': unit.name});
+      case SetTrackReversed(:final channel, :final reversed):
+        final DirectionsInfo(:tracks) =
+            state[StateKeys.directions]! as DirectionsInfo;
+        put(StateKeys.directions, {
+          'tracks': [
+            for (final (each, track) in tracks.indexed)
+              {...track.toJson(), if (each == channel) 'reversed': reversed},
+          ],
+        });
+      case SetFootswitch(:final chain, :final slot, :final to):
+        final FootswitchesInfo(:switches) =
+            state[StateKeys.footswitches]! as FootswitchesInfo;
+        final turn = FootswitchTurn(chain: chain, slot: slot).toJson();
+        return _undoably(StateKeys.footswitches, {
+          'switches': [
+            for (final each in switches)
+              {
+                ...each.toJson(),
+                'turns': [if (each.id == to) turn],
+              },
+          ],
+        });
       case SetTempo(:final bpm):
         put(StateKeys.transport, {'bpm': bpm});
       case SetSignature(:final numerator, :final denominator):

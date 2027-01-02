@@ -10,6 +10,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
@@ -19,6 +20,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
@@ -26,6 +28,7 @@ import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../companion/helpers/full_disk.dart';
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/fake_click_mode_control.dart';
 import '../helpers/fake_click_volume_control.dart';
@@ -60,6 +63,7 @@ void main() {
   late ControlCubit control;
   late PedalRepository pedal;
   late MidiSetupCubit midi;
+  late NoticesCubit notices;
   late SettingsRepository settings;
   late List<TrackEffect> masterChain;
 
@@ -135,6 +139,7 @@ void main() {
     PedalLink? pedalLink,
     SettingsRepository? pedalSettings,
     Locale? locale,
+    KeyValueStore? store,
   }) async {
     tester.view
       ..physicalSize = size
@@ -144,7 +149,7 @@ void main() {
 
     when(() => midiDevices.connection).thenReturn(connection);
 
-    settings = SettingsRepository(store: FakeKeyValueStore());
+    settings = SettingsRepository(store: store ?? FakeKeyValueStore());
     final performance = PerformanceRepository(
       bootId: () => '',
       storageIo: NativeStorageIo.new,
@@ -183,6 +188,8 @@ void main() {
       tunerSettings: TunerSettings(settings: settings),
     );
     midi = MidiSetupCubit(repository: midiDevices);
+    notices = NoticesCubit();
+    addTearDown(() => unawaited(notices.close()));
     // unawaited: awaiting a cubit close inside a testWidgets body deadlocks on
     // the binding's stream cancellation (flutter/flutter#139870).
     addTearDown(() => unawaited(control.close()));
@@ -212,6 +219,7 @@ void main() {
               // The tray asks the link whether a CTRL pedal could deliver: a
               // rig with no MIDI is still bindable from the console.
               BlocProvider(create: (_) => PedalCubit(pedal: pedal)),
+              BlocProvider.value(value: notices),
             ],
             child: const FxPedalAssignmentsPage(),
           ),
@@ -304,6 +312,20 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('a target that cannot be saved is not assigned, and a notice '
+        'says so', (tester) async {
+      final disk = FullDisk();
+      await pump(tester, store: disk);
+      await open(tester, PedalButton.clear);
+      disk.full = true;
+
+      await tester.tap(find.byKey(Key('pedal_target_$chain')));
+      await tester.pumpAndSettle();
+
+      expect(control.state.globalBindings.isEmpty, isTrue);
+      expect(notices.state.message?.notice.id, AppNoticeId.fx);
     });
 
     testWidgets('choosing a target assigns it; choosing it again or Nothing '

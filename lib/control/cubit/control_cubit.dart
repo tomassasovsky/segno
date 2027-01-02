@@ -5291,8 +5291,8 @@ class ControlCubit({
   // below. No pass-through getters: a cubit's public surface is its commands,
   // and the state object is already the read surface every widget watches.
 
-  /// Replaces the console's remap, the only one, and persists it (the
-  /// assignment screen's edit path).
+  /// Saves the console's remap, the only one, before making it live (the
+  /// assignment screen's edit path). One that cannot be saved changes nothing.
   ///
   /// Releases every held momentary FIRST: the binding the foot is holding may
   /// not survive the edit, and a target left enabled with no binding to
@@ -5302,13 +5302,22 @@ class ControlCubit({
   /// Throws [FxReachOverBudget], saving nothing, when the effects [next]
   /// could switch on would not fit the effects budget (#1723).
   Future<void> setGlobalBindings(PedalBindingSet next) =>
-      _serializeReach(() async {
-        if (isClosed || next == state.globalBindings) return;
-        _admitReach(state.copyWith(globalBindings: next));
-        _invalidateGestures();
-        emit(state.copyWith(globalBindings: next));
-        await _settings.savePedalBindings(next.encode());
-      });
+      changeGlobalBindings((_) => next);
+
+  /// Saves what [change] makes of the remap as it stands when the write's turn
+  /// comes, like [setGlobalBindings], so that a change saved meanwhile is kept.
+  Future<void> changeGlobalBindings(
+    PedalBindingSet Function(PedalBindingSet current) change,
+  ) => _serializeReach(() async {
+    if (isClosed) return;
+    final next = change(state.globalBindings);
+    if (next == state.globalBindings) return;
+    _admitReach(state.copyWith(globalBindings: next));
+    await _settings.savePedalBindings(next.encode());
+    if (isClosed) return;
+    _invalidateGestures();
+    emit(state.copyWith(globalBindings: next));
+  });
 
   /// Removes every MIDI and pedal assignment to the effects [slotIds] and the
   /// racks [rackIds] of the chain at [address] (the ones `fxAssignmentsTo`
@@ -5341,7 +5350,7 @@ class ControlCubit({
     }
 
     await attempt(
-      () => setGlobalBindings(state.globalBindings.withoutTargets(names)),
+      () => changeGlobalBindings((current) => current.withoutTargets(names)),
     );
     await attempt(
       () => _enqueuePedalSetup(

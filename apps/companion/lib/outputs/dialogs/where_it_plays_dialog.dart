@@ -1,4 +1,5 @@
 import 'package:companion/common/cubit_dialog.dart';
+import 'package:companion/common/titled_row.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/cubit/outputs_cubit.dart';
 import 'package:companion/outputs/view/source_look.dart';
@@ -103,50 +104,17 @@ class const _Choice<T extends Object>({
   required final ValueChanged<T> onSelected,
 }) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) {
-    final name = Text(
-      title,
-      style: context.type.label.copyWith(
-        color: context.colors.label,
-        fontWeight: FontWeight.w600,
-      ),
-    );
-    final choices = Semantics(
-      container: true,
-      explicitChildNodes: true,
-      label: title,
-      child: CompanionSegmented<T>(
-        segments: segments,
-        selected: selected,
-        onSelected: onSelected,
-        expanded: true,
-        even: false,
-        onCard: true,
-      ),
-    );
-    return context.isWide
-        ? Row(
-            spacing: context.scale(16),
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  minWidth: context.scale(154),
-                  maxWidth: context.scale(260),
-                ),
-                child: ExcludeSemantics(child: name),
-              ),
-              Expanded(child: choices),
-            ],
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: context.scale(6),
-            children: [
-              ExcludeSemantics(child: name),
-              choices,
-            ],
-          );
-  }
+  Widget build(BuildContext context) => TitledRow(
+    title: title,
+    child: CompanionSegmented<T>(
+      segments: segments,
+      selected: selected,
+      onSelected: onSelected,
+      expanded: true,
+      even: false,
+      onCard: true,
+    ),
+  );
 }
 
 /// The one of [texts] that is [shown], or none, in the room of the largest: the

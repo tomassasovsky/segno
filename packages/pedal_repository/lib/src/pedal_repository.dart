@@ -106,6 +106,12 @@ class PedalRepository {
   Stream<PedalAmbientLight?> get ambientLightChanges =>
       _ambientLightChanges.stream;
 
+  Map<PedalCtrlInput, PedalCtrlReading> _ctrl = const {};
+
+  /// What each contact of the CTRL jacks last reported while the board is
+  /// connected. It changes with each [CtrlChanged] and each [statusChanges].
+  Map<PedalCtrlInput, PedalCtrlReading> get ctrl => _ctrl;
+
   PedalStateFrame? _lastFrame;
   final StreamController<PedalStateFrame> _frames =
       StreamController<PedalStateFrame>.broadcast();
@@ -368,6 +374,18 @@ class PedalRepository {
   ) {
     // Calibration belongs to the confirmed External setup. The wire layer
     // reports only actual samples, never a cached or auto-learned movement.
+    _ctrl = Map.unmodifiable({
+      for (final MapEntry(key: input, value: reading) in _ctrl.entries)
+        // Nothing on the jack covers both contacts, and the ring of an
+        // expression pedal is no switch.
+        if (input.jack != jack ||
+            kind == PedalCtrlKind.switchPedal ||
+            (kind == PedalCtrlKind.expression &&
+                input.contact != PedalCtrlContact.ring))
+          input: reading,
+      if (kind != PedalCtrlKind.none)
+        PedalCtrlInput(jack, contact): PedalCtrlReading(kind: kind, value: raw),
+    });
     _emit(CtrlChanged(jack: jack, contact: contact, kind: kind, value: raw));
   }
 
@@ -378,6 +396,7 @@ class PedalRepository {
   void _setHello(HelloMessage? hello, String Function() why) {
     if (hello == _hello) return;
     _hello = hello;
+    if (status != PedalLinkStatus.connected) _ctrl = const {};
     _log?.call('pedal link: ${status.name} (${why()})');
     if (!_statusChanges.isClosed) _statusChanges.add(status);
     // The sensor report belongs to that board and firmware: a new hello
