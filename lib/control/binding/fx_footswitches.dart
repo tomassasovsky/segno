@@ -193,6 +193,25 @@ class FxFootswitches extends Equatable {
     return FxFootswitches(next, jacks);
   }
 
+  /// Has every footswitch that turns [from] turn [to] instead, in the same way.
+  FxFootswitches repointed(FxBindingTarget from, FxBindingTarget to) {
+    var jacks = external;
+    for (final on in of(from).whereType<JackFootswitch>()) {
+      final jack = jacks.forJack(on.jack);
+      final button = jack.switchAt(on.index)!;
+      jacks = jacks.withJack(
+        on.jack,
+        jack.withSwitch(
+          on.index,
+          button.copyWith(
+            controls: button.controls.repointActivation(from, to),
+          ),
+        ),
+      );
+    }
+    return FxFootswitches(bindings.repointed(from, to), jacks);
+  }
+
   static ExternalPedalSetup _with(
     ExternalPedalSetup setup,
     JackFootswitch on,

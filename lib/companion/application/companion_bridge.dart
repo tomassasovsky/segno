@@ -25,6 +25,7 @@ import 'package:segno/companion/application/playing_area.dart';
 import 'package:segno/companion/application/routing_area.dart';
 import 'package:segno/companion/application/sessions_area.dart';
 import 'package:segno/companion/application/takes_area.dart';
+import 'package:segno/control/application/footswitch_edits.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
@@ -82,6 +83,7 @@ class CompanionBridge implements CompanionConsole {
       settings: settings,
       fxPersistence: fxPersistence,
       fxEdits: fxEdits,
+      footswitches: FootswitchEdits(control),
       fxCatalogue: fxCatalogue,
       undo: _undo,
       shutsDown: _shutsDown,
@@ -353,6 +355,10 @@ class CompanionBridge implements CompanionConsole {
         AddPedal() => _fx.addPedal(command, deviceId: deviceId),
         RemovePedal() => _fx.removePedal(command, deviceId: deviceId),
         MovePedal() => _fx.movePedal(command, deviceId: deviceId),
+        SwapPedal() => _fx.swapPedal(command, deviceId: deviceId),
+        CopyPedal() => _fx.copyPedal(command, deviceId: deviceId),
+        ResetPedal() => _fx.resetPedal(command, deviceId: deviceId),
+        SetPedalOnBeat() => _fx.setPedalOnBeat(command, deviceId: deviceId),
         LoadSound() => _fx.loadSound(command, deviceId: deviceId),
         SetEffectsOn() => _fx.setEffectsOn(command, deviceId: deviceId),
         UndoEdit() => _undoEdit(command, deviceId),

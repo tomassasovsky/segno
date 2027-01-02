@@ -9,6 +9,8 @@ import 'package:segno/companion/application/command_answers.dart';
 import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/effect_boards.dart';
 import 'package:segno/companion/application/effect_sounds.dart';
+import 'package:segno/control/application/footswitch_edits.dart';
+import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/l10n/gen/app_localizations_en.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/fx_edits.dart';
@@ -17,6 +19,7 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/model/shelf_pedal.dart';
 import 'package:segno/looper/model/sound_board.dart' show BoardTrails;
+import 'package:segno/looper/model/tempo_step.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 /// The effect pedals, for the companion app: boards, knobs, the shelf and the
@@ -28,6 +31,7 @@ class FxArea extends BridgeArea {
     required SettingsRepository settings,
     required this._fxPersistence,
     required this._fxEdits,
+    required this._footswitches,
     required FxCatalogueRepository fxCatalogue,
     required this._undo,
     required this._shutsDown,
@@ -41,6 +45,7 @@ class FxArea extends BridgeArea {
   final LooperRepository _looper;
   final FxChainPersistence _fxPersistence;
   final FxEdits _fxEdits;
+  final FootswitchEdits _footswitches;
   final EffectSounds _sounds;
   final EditUndo _undo;
   final bool Function() _shutsDown;
@@ -216,6 +221,135 @@ class FxArea extends BridgeArea {
         placement: _placementOn(cables),
       );
     }, deviceId: deviceId);
+  });
+
+  /// Puts another pedal in the place of one, on the same footswitches.
+  Future<CommandAnswer> swapPedal(
+    SwapPedal command, {
+    required String deviceId,
+  }) => _onChain(command.chain, slot: command.slot, (chain, _) async {
+    final pedal = shelfPedal(command.look);
+    if (pedal == null) {
+      return const CommandAnswer.refused(CommandReason.notFound);
+    }
+    final address = chain.address;
+    final old = FxSlotTarget(address: address, slotId: command.slot);
+    FxSlotTarget? swapped;
+    final answer = await _edited(
+      () async {
+        final result = await _fxEdits.swapEntry(
+          address,
+          command.slot,
+          pedal.choice,
+        );
+        if (result.groupId case final slot? when result.committed) {
+          swapped = FxSlotTarget(address: address, slotId: slot);
+        }
+        return _ofOne(address, result);
+      },
+      afterBack: () => _footswitches.repoint(swapped!, old),
+      deviceId: deviceId,
+    );
+    final undo = answer.undo;
+    if (undo == null) return answer;
+    final followed = await _footswitches.repoint(old, swapped!);
+    if (followed == FootswitchResult.done) return answer;
+    // Nobody was told of the swap yet.
+    final step = _undo.find(deviceId, undo);
+    _undo.drop(deviceId, undo);
+    if (step != null && step.revision == _looper.sessionRevision) {
+      await step.back();
+    }
+    return answerOfFootswitch(followed);
+  });
+
+  /// Puts a copy of a pedal at the end of a chain, of any board.
+  Future<CommandAnswer> copyPedal(
+    CopyPedal command, {
+    required String deviceId,
+  }) => _onChain(command.chain, slot: command.slot, (chain, _) {
+    final entry = chain.entries.firstWhere(
+      (each) => each.slotId == command.slot,
+    );
+    return _onChain(command.to, (target, cables) async {
+      if (target.entries.length == kTrackEffectMax) {
+        return const CommandAnswer.refused(CommandReason.noRoom);
+      }
+      return await _edited(
+        () async => _ofOne(
+          target.address,
+          await _fxEdits.copyEntry(
+            target.destination,
+            entry,
+            placement: _placementOn(cables),
+          ),
+        ),
+        deviceId: deviceId,
+      );
+    });
+  });
+
+  /// Puts every control of a pedal back to how it comes.
+  Future<CommandAnswer> resetPedal(
+    ResetPedal command, {
+    required String deviceId,
+  }) => _onSettings(
+    command.chain,
+    command.slot,
+    fxEntryResets,
+    deviceId: deviceId,
+  );
+
+  /// Has the times of a pedal follow the beat, or run free and as long as
+  /// they are now.
+  Future<CommandAnswer> setPedalOnBeat(
+    SetPedalOnBeat command, {
+    required String deviceId,
+  }) => _onSettings(command.chain, command.slot, (entry) {
+    final times = fxNoteTimes(entry.type);
+    if (times.isEmpty) return null;
+    final state = _looper.lastState;
+    return {
+      for (final time in times)
+        if (time.onTime(entry) == command.onBeat)
+          ...time.settingsFor(
+            entry,
+            onTime: !command.onBeat,
+            bpm: state.loopBpm ?? liveTempoOf(state),
+            tsNum: state.transport.tsNum,
+            tsDen: state.transport.tsDen,
+          ),
+    };
+  }, deviceId: deviceId);
+
+  /// Writes what [settings] gives for the pedal at [slot] of [chain], or says
+  /// that it has no such setting when that is null.
+  Future<CommandAnswer> _onSettings(
+    String chain,
+    String slot,
+    Map<int, double>? Function(BuiltInEffect entry) settings, {
+    required String deviceId,
+  }) => _onChain(chain, slot: slot, (chain, _) async {
+    final entry = chain.entries.firstWhere((each) => each.slotId == slot);
+    final to = entry is BuiltInEffect ? settings(entry) : null;
+    if (entry is! BuiltInEffect || to == null) {
+      return const CommandAnswer.refused(CommandReason.invalid);
+    }
+    FxEditStatus write(Map<int, double> settings) =>
+        _fxEdits.setParameters(chain.address, slot, (_) => settings).status;
+    final status = write(to);
+    return status == FxEditStatus.applied
+        ? answerOfFx(
+            status,
+            undo: _keep(
+              deviceId,
+              {chain.address: _boards.chainAt(chain.address)},
+              () async => write({
+                for (final index in to.keys) index: entry.params[index],
+              }),
+            ),
+          )
+        : answerOfFx(status);
   });
 
   /// Replaces what a board has with a sound, or takes every pedal off it.
@@ -399,14 +533,22 @@ class FxArea extends BridgeArea {
 
   /// Makes [edit] of whole chains and answers it. When the audio opened again
   /// while it was saved, it goes back, but not into another session.
+  ///
+  /// [afterBack] is what the footswitches do once it is taken back.
   Future<CommandAnswer> _edited(
     Future<FxBoardResult> Function() edit, {
     required String deviceId,
+    Future<FootswitchResult> Function()? afterBack,
   }) async {
     final session = _looper.sessionRevision;
     final (:status, :changes) = await edit();
-    Future<FxEditStatus> back() async =>
-        (await _fxEdits.restoreChains(changes)).status;
+    Future<FxEditStatus> back() async {
+      final status = (await _fxEdits.restoreChains(changes)).status;
+      if (!_isDone(status) || afterBack == null) return status;
+      return await afterBack() == FootswitchResult.done
+          ? status
+          : FxEditStatus.unsaved;
+    }
 
     if (!_isDone(status)) {
       if (changes.isNotEmpty && session == _looper.sessionRevision) {

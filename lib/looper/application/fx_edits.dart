@@ -1445,9 +1445,18 @@ class FxEdits {
   }
 
   /// Puts every setting of [slotId] back to how the pedal comes
-  /// ([fxEntryResets]). It is weighed once, as a whole, so it lands whole or
-  /// not at all.
-  FxEditResult resetEffect(FxAddress address, String slotId) {
+  /// ([fxEntryResets]), as [setParameters] does.
+  FxEditResult resetEffect(FxAddress address, String slotId) =>
+      setParameters(address, slotId, fxEntryResets);
+
+  /// Writes what [settings] gives for the pedal at [slotId], by parameter and
+  /// in its order. It is weighed once, as a whole, so it lands whole or not at
+  /// all.
+  FxEditResult setParameters(
+    FxAddress address,
+    String slotId,
+    Map<int, double> Function(BuiltInEffect entry) settings,
+  ) {
     final chain = _editable(address);
     final index = chain?.indexWhere((entry) => entry.slotId == slotId) ?? -1;
     if (index < 0) {
@@ -1457,16 +1466,16 @@ class FxEdits {
     if (effect is! BuiltInEffect) {
       return const FxEditResult(FxEditStatus.refused);
     }
-    final resets = fxEntryResets(effect);
-    if (resets.isEmpty) return const FxEditResult(FxEditStatus.unchanged);
+    final written = settings(effect);
+    if (written.isEmpty) return const FxEditResult(FxEditStatus.unchanged);
     if (_overBudget(address, chain, [
       ...chain.sublist(0, index),
-      fxEntryWithSettings(effect, resets),
+      fxEntryWithSettings(effect, written),
       ...chain.sublist(index + 1),
     ])) {
       return const FxEditResult(FxEditStatus.overBudget);
     }
-    for (final MapEntry(key: param, :value) in resets.entries) {
+    for (final MapEntry(key: param, :value) in written.entries) {
       final result = _writeParameter(address, index, param, value);
       if (result.status != FxEditStatus.applied) return result;
     }

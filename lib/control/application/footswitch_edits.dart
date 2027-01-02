@@ -60,6 +60,23 @@ class FootswitchEdits {
     );
   }
 
+  /// Has every footswitch that turns [from] turn [to] instead, or none.
+  Future<FootswitchResult> repoint(
+    FxBindingTarget from,
+    FxBindingTarget to,
+  ) async {
+    if (now.of(from).isEmpty) return FootswitchResult.done;
+    final result = await _write(
+      (now) => now.repointed(from, to),
+      jacksFirst: false,
+    );
+    // The console's own may be saved and those on the jacks not.
+    if (result != FootswitchResult.done) {
+      await _write((now) => now.repointed(to, from), jacksFirst: false);
+    }
+    return result;
+  }
+
   Future<FootswitchResult> _write(
     FxFootswitches Function(FxFootswitches now) change, {
     required bool jacksFirst,

@@ -1130,6 +1130,21 @@ class FxNoteTime {
         .settingFor(length.clamp(params[time].atMin, longest))
         .clamp(0.0, 1.0);
   }
+
+  /// What to write, by parameter and in this order, for [entry] to run at its
+  /// time, or at its note. The time is made as long as the note is first
+  /// ([settingOfNote]), so the change is not heard.
+  Map<int, double> settingsFor(
+    BuiltInEffect entry, {
+    required bool onTime,
+    required double bpm,
+    required int tsNum,
+    required int tsDen,
+  }) => {
+    if (onTime)
+      time: settingOfNote(entry, bpm: bpm, tsNum: tsNum, tsDen: tsDen),
+    choice: onTime ? 1 : 0,
+  };
 }
 
 /// The times an effect of [type] takes by note or by time.
