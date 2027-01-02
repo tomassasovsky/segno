@@ -111,6 +111,9 @@ class FakePerformanceEngine
   /// half of the glitch story a ring overrun does not explain.
   int perfZeroFilledFrames = 0;
 
+  /// Whether the engine still writes loops of the take it stopped.
+  bool perfSaving = false;
+
   /// Whether the drain thread reports it self-stopped on a failed write.
   bool perfStopped = false;
 
@@ -221,6 +224,7 @@ class FakePerformanceEngine
     recordOffsetFrames: recordOffsetFrames,
     tempoBpm: tempoBpm,
     isPerfArmed: perfArmed,
+    isPerfSaving: perfSaving,
     perfFrames: perfFrames,
     perfOverruns: perfOverruns,
     perfZeroFilledFrames: perfZeroFilledFrames,

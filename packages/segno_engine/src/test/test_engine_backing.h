@@ -427,7 +427,7 @@ static void test_backing_in_master_capture(void) {
     CHECK(captured[2 * i] == bk_l(start + i));
     CHECK(captured[2 * i + 1] == bk_r(start + i));
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -457,7 +457,7 @@ static void test_backing_excluded_from_stems(void) {
   bk_run(e, out + 512 * 2, 256, 2, 128);
   CHECK(le_engine_backing_transport(e, LE_BACKING_OP_PLAY) == LE_OK);
   bk_run(e, out + 768 * 2, 256, 2, 128);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   int backing_heard = 0;
   for (int i = 0; i < 1024; ++i) {
     live[i] = out[2 * i];
@@ -631,7 +631,7 @@ static void test_backing_marks_capture(void) {
     drain(e);
     static float out[512 * 2];
     bk_run(e, out, 512, 2, 128);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     CHECK(history_manifest_count(dir, "\"backing_in_master\": true") ==
           routed);
   }

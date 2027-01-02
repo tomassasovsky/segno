@@ -726,7 +726,7 @@ static void test_clock_lock_render_matches_live(void) {
   static float live[LAPS * LEN], replay[LAPS * LEN];
   cl_run(e, &c, &m, LAPS * LEN, 512, live);
   CHECK(e->clock_slips - before >= (uint32_t)(LAPS - 1));
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   char path[700];
   snprintf(path, sizeof(path), "%s/track.wav", dir);
   test_write_wav_mono(path, pcm, LEN, 48000);
@@ -1248,7 +1248,7 @@ static void test_clock_retime_render_matches_live(void) {
     cl_retempo(&m, 290.0);
     cl_run(e, &c, &m, FRAMES / 2, 512, live + FRAMES / 2);
     CHECK(fabsf(load_f32(&e->a_tempo_bpm_bits) - 290.0f) < 0.05f);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     char path[700];
     snprintf(path, sizeof(path), "%s/track.wav", dir);
     test_write_wav_mono(path, pcm, LEN, 48000);
@@ -2122,7 +2122,7 @@ static void test_clock_transport_first_take_render(void) {
     CHECK(le_engine_record(e, 0) == LE_OK);
     ct_run(e, &c, &m, ALL - 50000, live + 50000);
     CHECK(ct_state(e, 0) == LE_TRACK_PLAYING);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     char path[700];
     snprintf(path, sizeof(path), "%s/events.log", dir);
     static unsigned char log[65536];
@@ -2191,7 +2191,7 @@ static void test_clock_transport_short_take_log(void) {
           (longer ? LE_TRACK_RECORDING : LE_TRACK_PLAYING));
     ct_run(e, &c, &m, ALL - len - 128, live + len + 128);
     CHECK(ct_state(e, 0) == LE_TRACK_PLAYING);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     char path[700];
     snprintf(path, sizeof(path), "%s/events.log", dir);
     static unsigned char log[65536];
@@ -2514,7 +2514,7 @@ static void test_clock_transport_render_matches_live(void) {
     ct_run(e, &c, &m, 2 * PART - 22000, out + 22000);
     CHECK(ct_state(e, 1) == LE_TRACK_PLAYING);
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[700];
   snprintf(path, sizeof(path), "%s/events.log", dir);
@@ -2594,7 +2594,7 @@ static void test_clock_transport_start_into_a_pass(void) {
     CHECK(load_i32(&e->tracks[0].a_layer_in_flight) == early);
     ct_run(e, &c, &m, 10000, NULL);
     CHECK(!load_i32(&e->tracks[0].a_layer_in_flight));
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     char path[700];
     snprintf(path, sizeof(path), "%s/events.log", dir);
     static unsigned char log[65536];
@@ -2993,7 +2993,7 @@ static void test_clock_loss_render_matches_live(void) {
     m.period = 0.0;
     ct_run(e, &c, &m, ALL - 30000, live + 30000);
     CHECK(mi_snapshot(e).clock_state == LE_CLOCK_STATE_LOST);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     char path[700];
     snprintf(path, sizeof(path), "%s/events.log", dir);
     static unsigned char log[65536];

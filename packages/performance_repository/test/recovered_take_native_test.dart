@@ -205,11 +205,33 @@ void main() {
           .deleteSync();
       expectEverySound(await recover(exports, dir), atLeast: live.length);
     });
+
+    test('has the sound of a loop recorded in it when the power goes after '
+        'Stop, while the take is saved', () async {
+      final dir = await arm();
+      record();
+      engine.saving = true;
+      final stop = repository.disarmAndFinalize();
+      await written();
+      final exports = cut();
+      engine.saving = false;
+      expect(await stop, EngineResult.ok);
+      expectEverySound(await recover(exports, dir), atLeast: live.length);
+    });
   });
 }
 
 /// The real engine, with a checkpoint every 100 ms instead of 5 s.
 class _QuickCheckpoints extends PumpedNativeEngine {
+  /// Keeps a stopped take as one that is still being saved.
+  bool saving = false;
+
+  @override
+  le.EngineSnapshot snapshot() {
+    final snapshot = super.snapshot();
+    return saving ? snapshot.copyWith(isPerfSaving: true) : snapshot;
+  }
+
   @override
   le.EngineResult perfArm(le.PerfTarget target) => super.perfArm(
     le.PerfTarget(

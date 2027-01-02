@@ -231,7 +231,7 @@ static void test_tuner_mute_not_logged(void) {
   CHECK(le_engine_set_tuner_mute(e, 0u) == LE_OK);
   CHECK(le_engine_set_tuner_input(e, -1) == LE_OK);
   drain(e);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());

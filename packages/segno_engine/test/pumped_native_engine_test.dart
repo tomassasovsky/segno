@@ -44,6 +44,13 @@ EngineResult importLayer(
 /// device), record a loop by pumping blocks, and read the snapshot back —
 /// the foundation the app-level sequence fuzzer builds on.
 void main() {
+  /// Completes once every file of the take [engine] stopped is written.
+  Future<void> saved(PumpedNativeEngine engine) async {
+    while (engine.snapshot().isPerfSaving) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+  }
+
   test(
     'atomic FX recipe crosses FFI with power channels and application identity',
     () {
@@ -895,7 +902,7 @@ void main() {
 
   test(
     'performance-recording capture arms via the real FFI and advances frames',
-    () {
+    () async {
       final engine = PumpedNativeEngine();
       addTearDown(engine.dispose);
       engine.start(
@@ -951,11 +958,8 @@ void main() {
       expect(s.perfFrames, 256);
       expect(s.perfOverruns, 0); // well within the ~2 s capture window
 
-      // perfDisarm blocks on joining the drain thread (part 2), which runs
-      // its own final drain-and-flush pass before the call returns — so the
-      // files are already complete by the time this line executes, with no
-      // wait needed.
       expect(engine.perfDisarm(), EngineResult.ok);
+      await saved(engine);
       engine.pump(frames: 0); // drain the disarm command (no device: no wait)
       s = engine.snapshot();
       expect(s.isPerfArmed, isFalse);
@@ -994,7 +998,7 @@ void main() {
   );
 
   test('a reserve larger than the volume stops the take at once, as '
-      'reserve_reached (#1198)', () {
+      'reserve_reached (#1198)', () async {
     final engine = PumpedNativeEngine();
     addTearDown(engine.dispose);
     engine.start(
@@ -1024,6 +1028,7 @@ void main() {
       ..pump(frames: 0)
       ..pump(frames: 256);
     expect(engine.perfDisarm(), EngineResult.ok);
+    await saved(engine);
 
     expect(engine.snapshot().perfStopReason, PerfStopReason.reserveReached);
     expect(

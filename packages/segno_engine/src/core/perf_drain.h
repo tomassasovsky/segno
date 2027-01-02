@@ -3,7 +3,7 @@
  * of the DAW-export stack).
  *
  * A dedicated background thread — spawned by le_perf_arm, joined by
- * le_perf_disarm — that drains part 1's capture rings (audio_ring.h) into
+ * le_perf_finish — that drains part 1's capture rings (audio_ring.h) into
  * ordered 32-bit float WAV parts per stream plus a `performance.json`
  * sidecar, flushing every ~250 ms (#1198; the format is described above
  * le_perf_target in segno_engine_api.h). A part's header carries zero sizes
@@ -67,8 +67,20 @@ uint64_t le_perf_longest_take_frames(int32_t max_seconds, uint64_t rate,
  * written: nothing reads the engine's memory any more. 0 on NULL. */
 int le_perf_drain_ended(le_perf_drain* drain);
 
-/* Signals the drain thread to run one final drain-and-flush pass — which
- * also seals every open part — and stop, then joins it and frees `drain`. `reason` is recorded in the final sidecar
+/* Ends the take: has the thread run its last drain-and-flush pass, which also
+ * seals every open part, and returns once the audio is complete. Nothing reads
+ * the capture rings after that, and no image is taken any more. The images it
+ * has still to write, and the last sidecar and checkpoint, follow. */
+void le_perf_drain_close(le_perf_drain* drain);
+
+/* Whether the audio is complete, by le_perf_drain_close or a stop of its own. */
+int le_perf_drain_closed(le_perf_drain* drain);
+
+/* Whether every file is, so that le_perf_drain_stop does not wait. */
+int le_perf_drain_finished(le_perf_drain* drain);
+
+/* Ends the take as le_perf_drain_close does, if nothing has yet, waits for every
+ * file, joins the thread and frees `drain`. `reason` is recorded in the final sidecar
  * flush's `stopped_early` field UNLESS the thread already self-stopped for
  * its own reason (a failed write, the reserve, a dropped frame) — that reason always wins, since
  * the thread reached it first. Safe to call on a thread that already

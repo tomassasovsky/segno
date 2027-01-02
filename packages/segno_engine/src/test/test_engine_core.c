@@ -74,6 +74,7 @@
 #include "loop_clock.h"
 #include "halfband.h"   /* 2:1 half-band decimator (#697 S8) */
 #include "rt_alloc.h"          /* LE_RT_ALLOC_USES_HEAP (fork-shield checks) */
+#include "perf_disarm.h"
 #include "segno_engine_api.h"
 #include "../stretch/le_stretch.h" /* C shim over Signalsmith Stretch (#1179) */
 #include "tempo_grid.h" /* le_tempo_grid, le_grid_* (pure grid math) */
@@ -12292,7 +12293,7 @@ static void test_perf_arm_cleans_up_when_drain_thread_fails_to_start(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.perf_armed == 1);
 
-  le_perf_disarm(e);
+  perf_disarm(e);
   remove(blocked_path);
   le_engine_destroy(e);
 }
@@ -12300,7 +12301,7 @@ static void test_perf_arm_cleans_up_when_drain_thread_fails_to_start(void) {
 static void test_perf_null_safety(void) {
   printf("test_perf_null_safety\n");
   CHECK(perf_arm_dir(NULL, perf_test_dir()) == LE_ERR_INVALID);
-  CHECK(le_perf_disarm(NULL) == LE_ERR_INVALID);
+  CHECK(perf_disarm(NULL) == LE_ERR_INVALID);
 }
 
 /* A null or empty capture_dir is rejected before anything else — including
@@ -12343,7 +12344,7 @@ static void test_perf_arm_disarm_lifecycle(void) {
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   CHECK(s.perf_armed == 0);
-  CHECK(le_perf_disarm(e) == LE_OK); /* idempotent: never armed */
+  CHECK(perf_disarm(e) == LE_OK); /* idempotent: never armed */
 
   CHECK(perf_arm_dir(e, perf_test_dir()) == LE_OK);
   drain(e); /* apply LE_CMD_PERF_ARM */
@@ -12353,11 +12354,11 @@ static void test_perf_arm_disarm_lifecycle(void) {
 
   CHECK(perf_arm_dir(e, perf_test_dir()) == LE_OK); /* idempotent: already armed */
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   drain(e); /* apply LE_CMD_PERF_DISARM */
   le_engine_get_snapshot(e, &s);
   CHECK(s.perf_armed == 0);
-  CHECK(le_perf_disarm(e) == LE_OK); /* idempotent: already disarmed */
+  CHECK(perf_disarm(e) == LE_OK); /* idempotent: already disarmed */
 
   CHECK(perf_arm_dir(e, perf_test_dir()) == LE_OK); /* re-arm after a clean disarm */
   drain(e);
@@ -12395,7 +12396,7 @@ static void test_perf_arm_refuses_when_drain_thread_still_live(void) {
   /* Recovery: once the session is actually torn down (a real disarm, which
    * clears perf.drain), a fresh arm works cleanly again. */
   store_i32(&e->a_perf_armed, 1); /* restore so le_perf_disarm doesn't no-op */
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(perf_arm_dir(e, perf_test_dir()) == LE_OK);
   drain(e);
 
@@ -12506,7 +12507,7 @@ static void test_perf_master_tap_follow_output_excludes_hardware_gain(void) {
   /* source 1 * selected level .5 = capture .5; hardware adds gain .5. */
   for (int i = 0; i < 2 * LOOP_N; ++i) CHECK(captured[i] == 0.5f);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   drain(e); /* the audio thread applies the disarm */
   le_engine_get_snapshot(e, &s);
   CHECK(s.perf_follow_output == 0); /* the next arm's policy */
@@ -12549,7 +12550,7 @@ static void test_perf_capture_first_bus_with_enabled_channel(void) {
     CHECK(captured[2 * i + 0] == 1.0f);
     CHECK(captured[2 * i + 1] == 1.0f);
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   /* Mute versus disable, mid-take. The bus mute is a GAIN after the tap, so
    * the take is untouched by it; the output-enabled gate is the ROUTING
@@ -12583,7 +12584,7 @@ static void test_perf_capture_first_bus_with_enabled_channel(void) {
     CHECK(captured[2 * i + 0] == 0.0f); /* nothing was routed there */
     CHECK(captured[2 * i + 1] == 1.0f);
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   /* Only the right channel of bus 0 enabled: a mono capture of channel 1,
    * before the bus balance that silences it on the jack. */
@@ -12600,7 +12601,7 @@ static void test_perf_capture_first_bus_with_enabled_channel(void) {
     CHECK(out4[4 * i + 1] == 0.0f);
     CHECK(captured[i] == 1.0f);
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   le_engine_destroy(e);
 }
@@ -12739,7 +12740,7 @@ static void test_perf_arm_skips_inputs_the_device_does_not_have(void) {
   float out[LOOP_N];
   le_engine_process(e, out, in, LOOP_N);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
@@ -12841,7 +12842,7 @@ static void test_perf_drain_writes_master_pcm_byte_identical(void) {
   process_const(e, 0.0f, LOOP_N, out2); /* now playing the recorded 1.0 loop */
   for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(out2[i] - 1.0f) < 1e-6f);
 
-  CHECK(le_perf_disarm(e) == LE_OK); /* blocks until the final flush completes */
+  CHECK(perf_disarm(e) == LE_OK); /* blocks until the final flush completes */
 
   char path[600];
   snprintf(path, sizeof(path), "%s/master-001.wav", perf_test_dir());
@@ -12902,7 +12903,7 @@ static void test_perf_drain_silence_fills_tap_gap(void) {
   /* Disarm (blocks until the final flush, which does the same catch-up
    * logic as any other cycle) rather than sleeping past one — a hard
    * synchronization guarantee instead of a timing guess. */
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/master-001.wav", perf_test_dir());
@@ -12961,7 +12962,7 @@ static void test_perf_ring_overflow_ends_the_take(void) {
   /* in the master's ring and in input 0's raw one (#1805) */
   CHECK(s.perf_overruns == 2 * (32 - 7));
   CHECK(s.perf_first_drop_frame == 7);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/master-001.wav", perf_test_dir());
@@ -13014,7 +13015,7 @@ static void test_perf_drop_ends_the_event_log(void) {
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   CHECK(s.perf_first_drop_frame == 7);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_get_snapshot(e, &s);
   CHECK(s.perf_stop_reason == LE_PERF_STOP_SLOW_STORAGE);
 
@@ -13079,7 +13080,7 @@ static void test_perf_zero_fill_counter_visible_while_armed(void) {
   CHECK(s.perf_armed == 1); /* still armed: this is a live reading */
   CHECK(s.perf_zero_filled_frames == 50);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -13152,7 +13153,7 @@ static void test_perf_zero_fill_counts_only_silence_actually_written(void) {
 
   perf_pad_fail_ctx ctx = {0};
   le_perf_drain_set_mid_cycle_hook_for_test(perf_mid_cycle_fail_the_pad, &ctx);
-  CHECK(le_perf_disarm(e) == LE_OK); /* runs the final cycle synchronously */
+  CHECK(perf_disarm(e) == LE_OK); /* runs the final cycle synchronously */
   le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
   le_perf_drain_force_write_failure_for_test(0); /* before other tests run */
 
@@ -13343,7 +13344,7 @@ static void test_perf_ring_short_write_does_not_desync_file(void) {
   /* Four cycles of LE_PD_FLUSH_MS is a second; a poll, not a sleep, so the
    * timeout is only the ceiling. */
   CHECK(poll_drain_self_stopped_for_test(e->perf.drain, 5000));
-  CHECK(le_perf_disarm(e) == LE_OK); /* joins after the thread's final pass */
+  CHECK(perf_disarm(e) == LE_OK); /* joins after the thread's final pass */
   le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
   le_perf_drain_set_write_budget_for_test(-1); /* before other tests run */
 
@@ -13422,7 +13423,7 @@ static void test_perf_zero_fill_short_write_does_not_desync_file(void) {
    * its final cycle; the disarm below joins it, which is what guarantees that
    * final cycle is complete before the file is read. */
   CHECK(poll_drain_self_stopped_for_test(e->perf.drain, 2000));
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   /* Both seams are process-global: reset before the next test runs. */
   le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
   le_perf_drain_set_write_budget_for_test(-1);
@@ -13481,7 +13482,7 @@ static void test_perf_drain_samples_elapsed_before_draining(void) {
   le_perf_drain_set_mid_cycle_hook_for_test(perf_mid_cycle_produce, &ctx);
   /* Disarm runs a final cycle synchronously, so the hook is guaranteed to
    * have fired by the time this returns. */
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL); /* before other tests */
 
   CHECK(ctx.fired == 1);
@@ -13527,7 +13528,7 @@ static void test_perf_sidecar_bytes_are_exact(void) {
   float out[LOOP_N];
   process_const(e, 0.5f, LOOP_N, out); /* exactly LOOP_N captured frames */
 
-  CHECK(le_perf_disarm(e) == LE_OK); /* runs the final cycle synchronously */
+  CHECK(perf_disarm(e) == LE_OK); /* runs the final cycle synchronously */
 
   char json[4096];
   char sidecar_path[600];
@@ -13642,7 +13643,7 @@ static void test_perf_part_header_matches_fixture(void) {
   le_engine_configure(e, 48000, 1, 2, 1000); /* stereo master */
   CHECK(perf_arm_target_for_test(e, perf_test_dir(), 0, NULL, 0) == LE_OK);
   drain(e);
-  CHECK(le_perf_disarm(e) == LE_OK); /* no audio: the sealed sizes stay 0 */
+  CHECK(perf_disarm(e) == LE_OK); /* no audio: the sealed sizes stay 0 */
 
   char path[700];
   snprintf(path, sizeof(path), "%s/master-001.wav", perf_test_dir());
@@ -13668,7 +13669,7 @@ static void test_perf_parts_keep_samples_and_count_overs(void) {
   float in[4] = {1.0f, -1.0f, 1.5f, -2.0f};
   float out[4];
   le_engine_process(e, out, in, 4);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[700];
   snprintf(path, sizeof(path), "%s/master-001.wav", perf_test_dir());
@@ -13710,7 +13711,7 @@ static void test_perf_parts_roll_over_and_seal(void) {
     for (int i = 0; i < 50; ++i) in[i] = (float)(base + i) * 0.0001f;
     le_engine_process(e, all_out + base * 2, in, 50);
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   const long sizes[3] = {8084, 8084, 4084};
   const int frames[3] = {1000, 1000, 500};
@@ -13771,7 +13772,7 @@ static void test_perf_zero_fill_crosses_part_boundaries(void) {
   float big_out[32];
   process_const(e, 0.0f, 7, big_out); /* 7 land */
   perf_tap_gap_for_test(e, 25);        /* 25 are never tapped */
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
@@ -13851,7 +13852,7 @@ static void test_perf_seal_after_failed_write_cuts_torn_tail(void) {
   float out[64 * 2];
   process_const(e, 0.5f, 64, out);
   CHECK(poll_drain_self_stopped_for_test(e->perf.drain, 3000));
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_drain_set_write_budget_for_test(-1);
 
   char path[700];
@@ -13877,7 +13878,7 @@ static void test_perf_part_list_limit(void) {
   drain(e);
   float out[50];
   for (int base = 0; base < 1100; base += 50) process_const(e, 0.25f, 50, out);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[700];
   unsigned char header[84];
@@ -13930,7 +13931,7 @@ static void test_perf_live_overs_include_the_open_part(void) {
   }
   CHECK(seen); /* while armed: nothing has sealed yet */
   CHECK(e->perf.drain != NULL);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -13946,7 +13947,7 @@ static void test_perf_input_stream_parts(void) {
   float in[8] = {0};
   float out[8];
   le_engine_process(e, out, in, 4);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[700];
   snprintf(path, sizeof(path), "%s/input-1-001.wav", perf_test_dir());
@@ -13983,7 +13984,7 @@ static void test_perf_ring_seconds_are_capped(void) {
     CHECK(e->perf.master_ring.capacity == want);
     CHECK(e->perf.monitor_ring[0].capacity == want);
     CHECK(e->perf_raw_ring[0].capacity == want / 2);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     char json[16384];
     char path[700];
     snprintf(path, sizeof(path), "%s/performance.json", perf_test_dir());
@@ -14020,7 +14021,7 @@ static void test_perf_live_sidecar_elsewhere(void) {
   drain(e);
   float out[LOOP_N];
   process_const(e, 0.25f, LOOP_N, out);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[800];
   snprintf(path, sizeof(path), "%s/performance.json", mirror);
@@ -14051,7 +14052,7 @@ static void test_perf_arm_rejects_bad_target(void) {
   CHECK(e->perf.drain == NULL);
   CHECK(perf_arm_target_for_test(e, perf_test_dir(), 84 + 8, NULL, 0) ==
         LE_OK);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -14126,7 +14127,7 @@ static le_engine* perf_reserve_take(int with_input, uint64_t part_bytes,
     for (int i = 0; i < 50; ++i) in[i] = perf_indexed_sample(base + i);
     le_engine_process(e, out_all + base, in, 50);
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   return e;
 }
 
@@ -14281,7 +14282,7 @@ static void test_perf_no_budget_never_stops_on_space(void) {
   drain(e);
   le_perf_drain_force_write_failure_for_test(1);
   process_const(e, 0.5f, 64, out);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_drain_force_write_failure_for_test(0);
   CHECK(perf_sidecar_contains("\"stopped_early\": \"disk_full\""));
   le_engine_get_snapshot(e, &s);
@@ -14343,7 +14344,7 @@ static void test_perf_slow_storage_stops_at_first_drop(void) {
   }
   CHECK(s.perf_stopped == 1);
   CHECK(s.perf_stop_reason == LE_PERF_STOP_SLOW_STORAGE);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
 
   CHECK(perf_part_holds("master-001.wav", out, (int)first_drop, 1));
@@ -14536,7 +14537,7 @@ static void test_perf_unseen_drop_still_stops_exactly(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.perf_stop_reason == LE_PERF_STOP_SLOW_STORAGE);
   le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(perf_test_file_size("master-001.wav") == 84 + 105 * 4);
   CHECK(perf_sidecar_contains("\"stopped_early\": \"slow_storage\""));
   le_engine_destroy(e);
@@ -14564,7 +14565,7 @@ static void test_perf_no_drop_recorded_after_a_stop(void) {
   CHECK(s.perf_armed == 1);
   CHECK(s.perf_first_drop_frame == UINT64_MAX);
   CHECK(s.perf_overruns == 0);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_drain_set_volume_free_for_test(-1);
   le_engine_destroy(e);
 }
@@ -14600,7 +14601,7 @@ static void test_perf_reserve_counts_layer_files(void) {
     for (int i = 0; i < 50; ++i) in[i] = perf_indexed_sample(base + i);
     le_engine_process(e, out + base, in, 50);
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_drain_set_volume_free_for_test(-1);
   CHECK(perf_part_holds("master-001.wav", out, 600, 1));
   CHECK(perf_sidecar_contains("\"stopped_early\": \"reserve_reached\""));
@@ -14631,7 +14632,7 @@ static void test_perf_layer_past_the_budget_stops_the_take(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.perf_stop_reason == LE_PERF_STOP_RESERVE_REACHED);
   process_const(e, 0.5f, 50, out);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_drain_set_volume_free_for_test(-1);
   CHECK(perf_test_file_size("master-001.wav") == 84 + 50 * 4);
   CHECK(perf_test_file_size("layer-1-0-0.pcm") == -1);
@@ -14665,7 +14666,7 @@ static void test_perf_reserve_rereads_the_volume(void) {
   le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
   for (int i = 0; i < 20; ++i) process_const(e, 0.5f, 50, out);
   CHECK(perf_wait_self_stopped(e));
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_drain_set_volume_free_for_test(-1);
   le_perf_drain_set_free_sample_cycles_for_test(0);
   CHECK(perf_test_file_size("master-001.wav") == 84 + 500 * 4);
@@ -14726,7 +14727,7 @@ static void test_perf_checkpoint_slots_alternate(void) {
   }
   CHECK(!perf_read_slot(dir, 'b').valid);
   CHECK(perf_newest_slot(dir).sequence == 1);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -14792,7 +14793,7 @@ static void test_perf_checkpoint_mirror(void) {
     const size_t ny = read_file_for_test(b, y, sizeof(y));
     CHECK(nx > 0 && nx == ny && memcmp(x, y, nx) == 0);
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 #if defined(LE_TEST_HAS_ALLOC_INTERPOSER)
   CHECK(atomic_load(&g_test_renames_over_files) == 0);
   g_test_rename_watch[0] = '\0';
@@ -14807,7 +14808,7 @@ static void test_perf_checkpoint_mirror(void) {
   CHECK(perf_arm_checkpointed(e, take, NULL, NULL, 0) == LE_OK);
   drain(e);
   perf_pump_stereo(e, 100);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(file_size_for_test(absent) == -1);
   le_engine_destroy(e);
 }
@@ -14838,7 +14839,7 @@ static void test_perf_checkpoint_never_ahead_of_the_flush(void) {
   atomic_store(&ctx.released, 1);
   CHECK(perf_wait_flushed(dir, 300));
   le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(perf_newest_slot(dir).frames == 300);
   le_engine_destroy(e);
 }
@@ -14871,7 +14872,7 @@ static void test_perf_checkpoint_failure_keeps_the_other_slot(void) {
   CHECK(b.valid && b.sequence == 2 && b.frames == 200);
   CHECK(perf_read_slot(dir, 'a').sequence == 1);
   le_perf_checkpoint_fail_slot_writes_for_test(0);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -14887,7 +14888,7 @@ static void test_perf_checkpoint_on_every_stop(void) {
   CHECK(perf_arm_checkpointed(e, dir, NULL, NULL, 0) == LE_OK);
   drain(e);
   perf_pump_stereo(e, 1000);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   perf_slot last = perf_newest_slot(dir);
   CHECK(last.valid && last.frames == 1000 && last.sealed_frames == 1000);
   CHECK(last.master_last_sealed);
@@ -14912,7 +14913,7 @@ static void test_perf_checkpoint_on_every_stop(void) {
   CHECK(ok); /* written by the take's own end, no disarm yet */
   CHECK(last.frames == last.sealed_frames && last.frames >= 500);
   le_perf_drain_force_write_failure_for_test(0);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 
   e = le_engine_create();
@@ -14944,7 +14945,7 @@ static void test_perf_checkpoint_on_its_interval(void) {
     if (!seen) test_sleep_ms(10);
   }
   CHECK(seen);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -15179,7 +15180,7 @@ static void test_perf_drain_steady_state_cycle_is_allocation_free(void) {
   }
   CHECK(observed_cycles >= LE_TEST_ALLOC_WATCH_CYCLES || take_ended);
 
-  const int disarmed = (le_perf_disarm(e) == LE_OK); /* joins the drain thread */
+  const int disarmed = (perf_disarm(e) == LE_OK); /* joins the drain thread */
   CHECK(disarmed);
   le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
 
@@ -15282,7 +15283,7 @@ static void test_perf_drain_disk_full_stops_cleanly(void) {
   CHECK(read_file_for_test(sidecar_path, json, sizeof(json)) > 0);
   CHECK(strstr(json, "\"stopped_early\": \"disk_full\"") != NULL);
 
-  le_perf_disarm(e); /* the thread already exited; this just reaps/joins it */
+  perf_disarm(e); /* the thread already exited; this just reaps/joins it */
   le_engine_destroy(e);
 }
 
@@ -15352,7 +15353,7 @@ static void test_perf_drain_files_are_crash_consistent_mid_capture(void) {
     CHECK(n == LOOP_N);
   }
 
-  le_perf_disarm(e);
+  perf_disarm(e);
   le_engine_destroy(e);
 }
 
@@ -15433,7 +15434,7 @@ static void test_perf_events_log_table_round_trip_and_frame_accuracy(void) {
   CHECK(atomic_load_explicit(&e->a_perf_log_ctrl_overruns,
                             memory_order_relaxed) == 0u);
 
-  CHECK(le_perf_disarm(e) == LE_OK); /* blocks: final flush + join */
+  CHECK(perf_disarm(e) == LE_OK); /* blocks: final flush + join */
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
@@ -15619,7 +15620,7 @@ static void test_perf_events_log_transport_facts(void) {
   CHECK(le_engine_clear(e, 0) == LE_OK); /* LE_CMD_CLEAR coverage */
   drain(e);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
@@ -15694,7 +15695,7 @@ static void test_perf_armed_fact_carries_loop_phase(void) {
 
   CHECK(perf_arm_dir(e, perf_test_dir()) == LE_OK);
   drain(e); /* applies LE_CMD_PERF_ARM at capture frame 0, logs PERF_ARMED */
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
@@ -15764,7 +15765,7 @@ static void test_take_id_monotonic_per_channel(void) {
   CHECK(s.tracks[0].settled_take_id == 2); /* the re-recorded take */
   CHECK(s.tracks[1].settled_take_id == 1);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
@@ -15825,7 +15826,7 @@ static void test_perf_transport_held_logged(void) {
   process_const(e, 0.0f, LOOP_N, out);
   process_const(e, 0.0f, LOOP_N, out);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
@@ -15882,7 +15883,7 @@ static void test_perf_events_log_command_storm_no_loss(void) {
   CHECK(atomic_load_explicit(&e->a_perf_log_overruns, memory_order_relaxed) ==
         0u);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
@@ -15934,7 +15935,7 @@ static void test_perf_events_log_fx_param_sweep_monotonic_frames(void) {
   }
   drain(e);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
@@ -16026,7 +16027,7 @@ static void test_perf_events_log_readable_after_abrupt_stop(void) {
   le_perf_log_entry entry;
   CHECK(find_log_entry(buf, count, 0, LE_CMD_SET_MASTER_GAIN, &entry) >= 0);
 
-  le_perf_disarm(e);
+  perf_disarm(e);
   le_engine_destroy(e);
 }
 
@@ -16066,7 +16067,7 @@ static void test_perf_layer_persists_through_pool_eviction(void) {
         0u);
 
   note_settled_tracks_for_test(e);
-  CHECK(le_perf_disarm(e) == LE_OK); /* blocks: final flush + join */
+  CHECK(perf_disarm(e) == LE_OK); /* blocks: final flush + join */
 
   char sidecar_path[600];
   snprintf(sidecar_path, sizeof(sidecar_path), "%s/performance.json",
@@ -16157,7 +16158,7 @@ static void test_perf_layer_persists_through_clear_during_dub(void) {
   drain(e);
 
   note_settled_tracks_for_test(e);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
   snprintf(sidecar_path, sizeof(sidecar_path), "%s/performance.json",
@@ -16236,7 +16237,7 @@ static void test_perf_layer_persists_through_redo_invalidation(void) {
   CHECK(le_engine_record(e, 0) == LE_OK);
   drain(e);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
   snprintf(sidecar_path, sizeof(sidecar_path), "%s/performance.json",
@@ -16320,7 +16321,7 @@ static void test_perf_layer_hand_off_ordering_on_write_failure(void) {
    * reached the point where it records a manifest entry. */
   CHECK(count_layer_entries_for_test(json) == 0);
 
-  le_perf_disarm(e);
+  perf_disarm(e);
   le_engine_destroy(e);
 }
 
@@ -16420,7 +16421,7 @@ static void test_perf_layer_persists_burst_of_two_in_one_drain(void) {
         0u);
 
   note_settled_tracks_for_test(e);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
   snprintf(sidecar_path, sizeof(sidecar_path), "%s/performance.json",
@@ -19070,7 +19071,7 @@ static void test_count_in_click_captured_when_routed(void) {
   ck_run(e, 1000, 1, NULL, NULL);
   CHECK(atomic_load_explicit(&e->a_perf_overruns, memory_order_relaxed) ==
         0u);
-  CHECK(le_perf_disarm(e) == LE_OK); /* blocks: final flush + join */
+  CHECK(perf_disarm(e) == LE_OK); /* blocks: final flush + join */
 
   static float pcm[262144];
   FILE* f = perf_fopen_payload(path);
@@ -27756,7 +27757,7 @@ static void test_perf_render_fresh_midloop_second_track_phase(void) {
   snprintf(wav_path, sizeof(wav_path), "%s/track1-lane0.wav", dir);
   test_write_wav_mono(wav_path, lane1, loop_len, sr);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   /* Take identity (#819): the disarm lanes carry the settled take id the live
    * snapshot published (real pipeline behavior — performance_repository copies
@@ -27882,7 +27883,7 @@ static void take_snap_phase_case(int held, int32_t mode, float bpm,
   char wav_path[700];
   snprintf(wav_path, sizeof(wav_path), "%s/track0-lane0.wav", dir);
   test_write_wav_mono(wav_path, lane0, loop, sr);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   char manifest[1200];
   snprintf(manifest, sizeof(manifest),
            "{\"sample_rate\": %d, \"capture_frames\": %llu, "
@@ -28032,7 +28033,7 @@ static void run_multiloop_phase_case(const multiloop_phase_case* c) {
   snprintf(wav_path, sizeof(wav_path), "%s/track1-lane0.wav", dir);
   test_write_wav_mono(wav_path, lane1, c->image_len, sr);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char manifest[1600];
   snprintf(manifest, sizeof(manifest),
@@ -28127,7 +28128,7 @@ static void check_offline_master_is_live(le_engine* e, const char* dir,
   }
   snprintf(manifest + at, sizeof(manifest) - (size_t)at,
            "]}, \"layers\": []}");
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   test_write_manifest(dir, manifest);
   CHECK(le_perf_render_begin(e, dir) == LE_OK);
   test_wait_for_render(e, 5000);
@@ -28352,7 +28353,7 @@ static void test_perf_render_aborted_take_does_not_claim_disarm_image(void) {
   snprintf(wav_path, sizeof(wav_path), "%s/track2-lane0.wav", dir);
   test_write_wav_mono(wav_path, lane2, loop_len, sr);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   /* The on-disk vocabulary, before anything is rendered from it. */
   char log_path[700];
@@ -28508,7 +28509,7 @@ static void test_finalize_take_ends_live_take_at_call_frame(void) {
   CHECK(fabsf(pcm[1] - 0.3f) < 1e-6f);
   CHECK(fabsf(pcm[3]) < 1e-6f);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   char log_path[700];
   snprintf(log_path, sizeof(log_path), "%s/events.log", dir);
   static unsigned char log_buf[16384];
@@ -28566,7 +28567,7 @@ static void test_cancel_arm_aborts_count_in(void) {
   CHECK(s.tracks[1].state == LE_TRACK_EMPTY);
   CHECK(s.master_length_frames == 0);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   char log_path[700];
   snprintf(log_path, sizeof(log_path), "%s/events.log", dir);
   static unsigned char log_buf[16384];
@@ -28698,7 +28699,7 @@ static void run_perf_render_golden_master_parity(int follow,
   snprintf(wav_path, sizeof(wav_path), "%s/track0-lane0.wav", dir);
   test_write_wav_mono(wav_path, exported, loop_len, sr);
 
-  CHECK(le_perf_disarm(e) == LE_OK); /* blocks until the final flush + close */
+  CHECK(perf_disarm(e) == LE_OK); /* blocks until the final flush + close */
 
   char manifest[1200];
   snprintf(manifest, sizeof(manifest),
@@ -28867,7 +28868,7 @@ static void test_perf_render_golden_octaver_nonzero_track(void) {
   test_write_wav_mono(wav_path, exported, loop_len, sr);
   free(exported);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char manifest[1400];
   snprintf(manifest, sizeof(manifest),
@@ -29049,7 +29050,7 @@ static void test_perf_render_quantized_round_down_truncation_log_frame(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.perf_overruns == 0);
   CHECK(s.perf_stop_reason == LE_PERF_STOP_NONE);
-  CHECK(le_perf_disarm(e) == LE_OK); /* flushes events.log fully before this returns */
+  CHECK(perf_disarm(e) == LE_OK); /* flushes events.log fully before this returns */
 
   /* Read events.log directly: 12-byte header ("PLEV" + version + sample_rate),
    * then 28-byte entries (frame:8, code:4, arg_i:4, arg_f:4, 8 bytes unused --
@@ -30519,7 +30520,7 @@ static void test_song_queue_several_sounding(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.perf_overruns == 0);
   CHECK(s.perf_stop_reason == LE_PERF_STOP_NONE);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
   unsigned char buf[16384];
@@ -30690,7 +30691,7 @@ static void test_song_queue_logs_committed_handoff_only(void) {
   CHECK(le_engine_play(e, 1) == LE_OK);
   drain(e);
   tg_advance(e, 81);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
   unsigned char buf[16384];
@@ -30979,7 +30980,7 @@ static void test_song_record_handoff_logs_at_the_edge(void) {
   CHECK(le_engine_record(e, 3) == LE_OK);
   drain(e);
   tg_advance(e, 81);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
   unsigned char buf[16384];
@@ -32240,7 +32241,7 @@ static void test_one_shot_wrap_logs_synthetic_stop(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].state == LE_TRACK_STOPPED);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
@@ -32302,7 +32303,7 @@ static void test_one_shot_wrap_mid_overdub_logs_stop_no_record_end(void) {
   settle_layers(e);
   drain(e);
 
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
@@ -36967,7 +36968,7 @@ static void test_fx_enable_plog_events(void) {
   CHECK(le_engine_set_monitor_input_fx_chain_enabled(e, 3, 1) == LE_OK);
   CHECK(atomic_load_explicit(&e->a_perf_log_ctrl_overruns,
                             memory_order_relaxed) == 0u);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
@@ -39030,7 +39031,7 @@ static void test_perf_follow_survives_configure_and_capture_bus(void) {
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.perf_capture_bus == 1);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.perf_capture_bus == 0);
@@ -39099,7 +39100,7 @@ static void test_cut_sound_stops_tracks_and_clears_tails(void) {
   process_n(e, 0.0f, 64, cap);
   CHECK(le_engine_cut_sound(e) == LE_OK);
   process_n(e, 0.0f, 64, cap);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   {
     char path[600];
     snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
@@ -39312,7 +39313,7 @@ static void test_output_fx_logs_exact_edits_track_fx_logs_as_its_lane(void) {
   /* Apply the ring-backed commands on the audio thread — the lane twins
    * push their plog entries exactly there (apply_command). */
   process_const(e, 0.0f, LOOP_N, out);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());
@@ -42141,7 +42142,7 @@ static void test_perf_selected_output_chain_pan_parity(void) {
     CHECK(armed_chain.params[0][1] == 0.5f); /* arm image survives edits */
     le_snapshot snap; le_engine_get_snapshot(e, &snap);
     CHECK(snap.perf_capture_bus == 1 && snap.perf_follow_output == follow);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     char manifest[2400];
     snprintf(manifest, sizeof(manifest),
       "{\"sample_rate\":%d,\"capture_frames\":32,\"armSnapshot\":{"
@@ -42455,23 +42456,23 @@ static void test_perf_disarm_cancels_unpublished_arm(void) {
   CHECK(perf_arm_dir(e, render_test_dir("pending-perf-arm")) == LE_OK);
   le_snapshot snap; le_engine_get_snapshot(e, &snap);
   CHECK(!snap.perf_armed);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(e->perf.drain == NULL && e->perf.master_ring.buffer == NULL);
   drain(e); le_engine_get_snapshot(e, &snap); CHECK(!snap.perf_armed);
   CHECK(perf_arm_dir(e, render_test_dir("pending-full-cancel")) == LE_OK);
   for (int i = 0; i < LE_RING_CAPACITY - 2; ++i)
     CHECK(le_engine_set_track_volume(e, 0, 1) == LE_OK);
-  CHECK(le_perf_disarm(e) == LE_ERR_INVALID);
+  CHECK(perf_disarm(e) == LE_ERR_INVALID);
   CHECK(e->perf.drain != NULL && e->perf.master_ring.buffer != NULL);
   drain(e);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(e->perf.drain == NULL && e->perf.master_ring.buffer == NULL);
   float out[32]; process_const(e, .5f, 32, out);
   le_engine_get_snapshot(e, &snap);
   CHECK(!snap.perf_armed && snap.perf_frames == 0);
   CHECK(perf_arm_dir(e, render_test_dir("rearmed-after-cancel")) == LE_OK);
   drain(e); le_engine_get_snapshot(e, &snap); CHECK(snap.perf_armed);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -43306,6 +43307,7 @@ int main(void) {
   SHARD(test_image_under_a_record_on_its_way);
   SHARD(test_image_write_failure_ends_the_take);
   SHARD(test_image_failed_sync_ends_the_take);
+  SHARD(test_stop_does_not_wait_for_the_images);
   SHARD(test_image_survives_the_engine);
   SHARD(run_own_copy_tests);
   SHARD(test_own_copies_play_and_edit);

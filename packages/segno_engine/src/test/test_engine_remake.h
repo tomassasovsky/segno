@@ -210,7 +210,7 @@ static rmk_take rmk_play(const char* name, rmk_pedals pedals, int events) {
     snprintf(path, sizeof(path), "%s/track0-lane%d.wav", t.dir, l);
     test_write_wav_mono(path, lane, RST_LEN, 48000);
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   t.live = calloc((size_t)t.frames * 2, sizeof(float));
   snprintf(path, sizeof(path), "%s/master-001.wav", t.dir);
   FILE* mf = perf_fopen_payload(path);

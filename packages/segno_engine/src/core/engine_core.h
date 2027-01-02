@@ -829,6 +829,11 @@ void le_perf_stage_queued(le_engine* engine, int replenish);
  * is taken only after the material is gone. Workers joined, device closed. */
 void le_perf_stage_ending(le_engine* engine);
 
+/* Waits for the files of the take that was disarmed, and frees what it was
+ * captured with. Nothing to do without one. The poll calls it once they are
+ * written (le_engine_drain_events). */
+void le_perf_finish(le_engine* engine);
+
 /* Retained reopen (#1140), audio-side half — defined in engine_process.c.
  * Reverts a partial overdub pass to its pre-pass image, drops a take still
  * capturing (first recording, seam crossfade or trailing fold) and every

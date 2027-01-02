@@ -4821,7 +4821,8 @@ external int le_midi_set_serial_port(ffi.Pointer<ffi.Char> path);
 /// `checkpoint_ms`, no output enabled to capture, or ring allocation failure),
 /// or LE_ERR_DEVICE (the drain thread could not be started — e.g. a directory
 /// could not be created — or a previous disarm's quiescent wait bailed out and
-/// left a stale drain session still live).
+/// left a stale drain session still live), or LE_ERR_NOT_READY (the take before
+/// it is still being saved).
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Pointer<le_perf_target>)
 >()
@@ -4833,9 +4834,11 @@ external int le_perf_arm(
 /// Disarms performance-recording capture: tells the audio thread to stop
 /// writing, waits for a published-quiescent handshake to confirm it has (so
 /// there is never a use-after-free or an audio-thread free) — mirroring the
-/// plugin-slot teardown handshake — then stops and joins the drain thread
-/// (which runs one final drain-and-flush pass) before freeing the rings.
-/// Idempotent (a second call while already disarmed is a no-op success).
+/// plugin-slot teardown handshake — then has the drain thread run one final
+/// drain-and-flush pass. It returns once the take's audio is complete. The loop
+/// images that are not written yet follow, with the last sidecar and checkpoint:
+/// le_snapshot.perf_saving says when the take is whole. A device change and
+/// le_engine_destroy wait for it. Idempotent (a second call while already disarmed is a no-op success).
 /// Returns LE_OK, or LE_ERR_DEVICE if the callback could not be confirmed
 /// quiescent (a stalled device; the rings and drain thread are left
 /// retracted-but-running and are reclaimed by a later retry or at
@@ -15935,6 +15938,11 @@ final class le_snapshot extends ffi.Struct {
 
   @ffi.Int32()
   external int loop_quantize_bypass;
+
+  /// Trailing (SEG-327): 1 from le_perf_disarm until every file of the take is
+  /// written. Nothing reads the take before that, and no other is armed.
+  @ffi.Int32()
+  external int perf_saving;
 }
 
 /// How le_engine_stop_track_when stops a track (SEG-201).

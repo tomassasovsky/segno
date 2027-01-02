@@ -1204,7 +1204,7 @@ static void test_fx_tempo_log_reproduces_the_beat(void) {
               (double)(uint32_t)(clock - t->anchor_clock) * (double)t->qpf;
     at_frame[b] = frames - 1;
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   static unsigned char buf[65536];
   const size_t n = read_binary_file_for_test(path, buf, sizeof(buf));
   const size_t count = log_entry_count(n);

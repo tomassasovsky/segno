@@ -224,7 +224,7 @@ static float* rst_render(rst_run* t, const char* dir,
   CHECK(le_engine_export_track_lane(e, 0, 0, lane, RST_LEN) == RST_LEN);
   snprintf(path, sizeof(path), "%s/track0-lane0.wav", dir);
   test_write_wav_mono(path, lane, RST_LEN, 48000);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   const size_t samples = (size_t)*frames * (size_t)t->sides;
   float* live = calloc(samples, sizeof(float));
   CHECK(live != NULL);
@@ -503,7 +503,7 @@ static void test_lane_recipes_fit_the_log(void) {
   CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_TRACK, 0, 0, 1, &r) == LE_OK);
   lst_pump(e, NULL, -1, LST_BLOCK);
   CHECK(atomic_load(&e->a_perf_log_overruns) == 0);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 

@@ -622,7 +622,7 @@ static void test_bounce_names_its_image(void) {
   le_engine_drain_events(e);
   CHECK(le_engine_read_request_result(e, receipt, &result) == LE_OK);
   CHECK(result == LE_OK);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_log_entry facts[16];
   const int n = history_source_facts(dir, 0, facts, 16);
   int named = 0;

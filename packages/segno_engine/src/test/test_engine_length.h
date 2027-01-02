@@ -922,7 +922,7 @@ static void test_length_perf_fact(void) {
   CHECK(le_engine_redo(e, 1) == LE_OK);
   len_settle(e);
   len_run(e, NULL, NULL, 8, 64);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   char path[700];
   snprintf(path, sizeof(path), "%s/events.log", dir);
   static unsigned char buf[1 << 20];

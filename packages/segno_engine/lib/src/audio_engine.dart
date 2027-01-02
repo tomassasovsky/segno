@@ -1879,9 +1879,10 @@ abstract interface class EnginePerformanceCapture {
 
   /// Disarms performance-recording capture: signals the audio thread to stop
   /// writing, waits for a quiescent handshake to confirm it has (never a
-  /// use-after-free / audio-thread free), then stops and joins the drain
-  /// thread — which runs one final drain-and-flush pass — before freeing the
-  /// rings. Idempotent — calling this while already disarmed is a no-op
+  /// use-after-free / audio-thread free), and returns once the take's audio is
+  /// complete. The loop images that are not written yet follow: the take may
+  /// be read, and another one armed, once [EngineSnapshot.isPerfSaving] is
+  /// false. Idempotent — calling this while already disarmed is a no-op
   /// success. Returns [EngineResult.device] if the callback could not be
   /// confirmed quiescent (a stalled device); the rings and drain thread are
   /// left retracted-but-running and are reclaimed by a later retry or when

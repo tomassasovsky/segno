@@ -378,7 +378,7 @@ static void test_degrade_renders_as_it_plays_after_a_sweep(void) {
   pump_capture(e, 0.0f, UP - DOWN, live + DOWN);
   deg_set_frequency(e, 1.0f);
   pump_capture(e, 0.0f, N - UP, live + UP);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   fade_finalize_manifest(
       dir,
       "{\"followOutput\":false,\"captureMask\":1,\"fxStagesVersion\":1,"

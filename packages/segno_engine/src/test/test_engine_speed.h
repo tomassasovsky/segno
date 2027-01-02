@@ -167,7 +167,7 @@ static void test_speed_repeated_factor_receipt_only(void) {
   fade_result(e, id, LE_OK);
   fade_result(e, again, LE_OK);
   for (int k = 0; k < 1200; ++k) CHECK(a[k] == b[k]);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_log_entry first;
   CHECK(speed_count_facts(dir, LE_PLOG_SPEED, 0, &first) == 1);
   CHECK(first.cmd.speed_log.numer == 2 && first.cmd.speed_log.denom == 1);
@@ -358,7 +358,7 @@ static void test_speed_no_spurious_transport_facts(void) {
   id = speed_set(e, 8, 1);
   rev_process(e, out, len, 512);
   fade_result(e, id, LE_OK);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(speed_count_facts(dir, LE_PLOG_SOURCE_APPLIED, 0, NULL) == 1);
   CHECK(speed_count_facts(dir, LE_PLOG_SOURCE_TRANSPORT, 0, NULL) == 0);
   CHECK(speed_count_facts(dir, LE_PLOG_SPEED, 0, NULL) == 2);
@@ -391,7 +391,7 @@ static void test_speed_render_parity(void) {
   id = speed_set(e, 1, 1);
   rev_process(e, live + 3438, 700, 512);
   fade_result(e, id, LE_OK);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(live[38] != 38.0f && fabsf(live[2138] - 87.5f) < 1e-3f);
   rev_render_track_wav(e, dir, len);
   const int frames = test_read_wet_stem(dir, 0, replay, 4400);
@@ -554,7 +554,7 @@ static void test_speed_clear_undo_stem_exact(void) {
   rev_process(e, live + 437, 64, 512);
   CHECK(le_engine_undo(e, 0) == LE_OK);
   rev_process(e, live + 501, 2001, 512);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   int fractional = 0;
   for (int i = 501; i < 2502; ++i) fractional += live[i] != (float)(int)live[i];
   CHECK(fractional > 500); /* the restore landed between samples */
@@ -641,7 +641,7 @@ static void test_speed_integral_step_inside_window(void) {
   id = speed_set(e, 1, 1);
   rev_process(e, live + 138, 3000, 64);
   fade_result(e, id, LE_OK);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   float worst = 0;
   for (int k = 138; k < 3138; ++k) {
     const float d = fabsf(live[k] - live[k - 1]);
@@ -704,7 +704,7 @@ static void test_speed_step_inside_window(void) {
   CHECK(load_i32(&e->a_speed_ratio) == le_speed_pack(8, 1));
   CHECK(le_speed_numer_of(le_speed_pack(1, 2)) == 1 &&
         le_speed_denom_of(le_speed_pack(1, 2)) == 2);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   rev_render_track_wav(e, dir, len);
   const int frames = test_read_wet_stem(dir, 0, replay, 1200);
   CHECK(frames == 1000);
@@ -760,7 +760,7 @@ static void test_speed_arm_while_sped_up_and_fade(void) {
   CHECK(perf_arm_dir(e, dir) == LE_OK);
   drain(e);
   rev_process(e, live, 1024, 512);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(fabsf(live[0] - 337.5f) < 1e-3f);
   rev_render_track_wav(e, dir, len);
   CHECK(test_read_wet_stem(dir, 0, replay, 1100) == 1024);
@@ -856,7 +856,7 @@ static void test_speed_track_print_and_resets(void) {
   rev_process(e, out, 64, 64);
   CHECK(le_engine_import_track(e, 2, pcm, len) == LE_OK);
   rev_process(e, out, 64, 64);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_log_entry first;
   CHECK(speed_count_facts(dir, LE_PLOG_REVERSE, 0, &first) == 1);
   CHECK(first.cmd.reverse_log.read_index == -1);

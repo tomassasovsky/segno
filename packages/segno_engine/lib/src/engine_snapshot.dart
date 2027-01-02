@@ -1926,6 +1926,7 @@ class EngineSnapshot {
     this.latencyRequest = 0,
     this.outputEnabledMask = 0xFFFFFFFF,
     this.isPerfArmed = false,
+    this.isPerfSaving = false,
     this.perfFrames = 0,
     this.perfOverruns = 0,
     this.perfZeroFilledFrames = 0,
@@ -2035,6 +2036,7 @@ class EngineSnapshot {
       latencyRequest = 0,
       outputEnabledMask = 0xFFFFFFFF,
       isPerfArmed = false,
+      isPerfSaving = false,
       perfFrames = 0,
       perfOverruns = 0,
       perfZeroFilledFrames = 0,
@@ -2156,6 +2158,7 @@ class EngineSnapshot {
       latencyRequest: native.latency_request,
       outputEnabledMask: native.output_enabled_mask,
       isPerfArmed: native.perf_armed != 0,
+      isPerfSaving: native.perf_saving != 0,
       perfFrames: native.perf_frames,
       perfOverruns: native.perf_overruns,
       perfZeroFilledFrames: native.perf_zero_filled_frames,
@@ -2278,6 +2281,7 @@ class EngineSnapshot {
     int? latencyRequest,
     int? outputEnabledMask,
     bool? isPerfArmed,
+    bool? isPerfSaving,
     int? perfFrames,
     int? perfOverruns,
     int? perfZeroFilledFrames,
@@ -2384,6 +2388,7 @@ class EngineSnapshot {
     latencyRequest: latencyRequest ?? this.latencyRequest,
     outputEnabledMask: outputEnabledMask ?? this.outputEnabledMask,
     isPerfArmed: isPerfArmed ?? this.isPerfArmed,
+    isPerfSaving: isPerfSaving ?? this.isPerfSaving,
     perfFrames: perfFrames ?? this.perfFrames,
     perfOverruns: perfOverruns ?? this.perfOverruns,
     perfZeroFilledFrames: perfZeroFilledFrames ?? this.perfZeroFilledFrames,
@@ -2595,6 +2600,10 @@ class EngineSnapshot {
   /// `AudioEngine.perfDisarm`) — the RT taps are actively copying the master
   /// output (and each captured monitor input) into the capture rings.
   final bool isPerfArmed;
+
+  /// Whether the take that `AudioEngine.perfDisarm` stopped is still being
+  /// written: its audio is complete, and loop images are still to come.
+  final bool isPerfSaving;
 
   /// Frames processed since the most recent `AudioEngine.perfArm`, regardless
   /// of any capture ring dropping frames. `0` when never armed.
@@ -2994,6 +3003,7 @@ class EngineSnapshot {
           latencyRequest == other.latencyRequest &&
           outputEnabledMask == other.outputEnabledMask &&
           isPerfArmed == other.isPerfArmed &&
+          isPerfSaving == other.isPerfSaving &&
           perfFrames == other.perfFrames &&
           perfOverruns == other.perfOverruns &&
           perfZeroFilledFrames == other.perfZeroFilledFrames &&
@@ -3102,6 +3112,7 @@ class EngineSnapshot {
     latencyRequest,
     outputEnabledMask,
     isPerfArmed,
+    isPerfSaving,
     perfFrames,
     perfOverruns,
     perfZeroFilledFrames,

@@ -295,7 +295,7 @@ static void test_gate_fade_render_matches_live_mute_and_solo(void) {
   rev_process(e, live + 1237, 600, 512);
   CHECK(le_engine_set_track_solo(e, 1, 0) == LE_OK);
   rev_process(e, live + 1837, 600, 512);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   /* The live fades themselves: 37 -> 0 over F frames, then back. */
   CHECK(fabsf(live[37] - 37.0f * (1.0f - 1.0f / 480.0f)) < 1e-3f);
   CHECK(live[37 + 480] == 0.0f);
@@ -332,7 +332,7 @@ static void test_gate_fade_render_matches_live_stop_and_play(void) {
   rev_process(e, live + 1028, 700, 512);
   CHECK(le_engine_play(e, 0) == LE_OK);
   rev_process(e, live + 1728, 700, 512);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(live[1028] != 0.0f && live[1028 + 480] == 0.0f);
   /* The Play reads the held loop top: index 1, the second frame, at 2/F. */
   CHECK(live[1728] == 0.0f && fabsf(live[1729] - 2.0f / 480.0f) < 1e-6f);
@@ -393,7 +393,7 @@ static void test_gate_fade_render_matches_live_snapshot_stop_and_play(void) {
   rev_process(e, live + 1300, 900, 512);
   CHECK(le_engine_play(e, 0) == LE_OK);
   rev_process(e, live + 2200, 700, 512);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(live[1300] != 0.0f && live[1300 + 480] == 0.0f);
   CHECK(live[2199] == 0.0f && live[2201] != 0.0f);
   rev_render_track_wav(e, dir, len);
@@ -419,7 +419,7 @@ static void test_gate_fade_render_matches_live_stopped_at_arm(void) {
   rev_process(e, live, 700, 512);
   CHECK(le_engine_play(e, 0) == LE_OK);
   rev_process(e, live + 700, 900, 512);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(live[699] == 0.0f && live[701] != 0.0f);
   rev_render_track_wav(e, dir, len);
   const int frames = test_read_wet_stem(dir, 0, replay, 4000);
@@ -455,7 +455,7 @@ static void test_gate_fade_render_matches_live_snapshot_overdub(void) {
   }
   CHECK(le_engine_play(e, 0) == LE_OK);
   rev_process(e, live + 2500, 500, 512);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(live[999] == 0.0f && live[1001] != 0.0f);
   CHECK(live[1600 + 480] == 0.0f && live[2499] == 0.0f);
   {
@@ -490,7 +490,7 @@ static void test_gate_fade_render_take_stopped_while_recording(void) {
   feed_const(e, 0.25f, GF_LEN, NULL, NULL);
   CHECK(le_engine_stop_track(e, 0) == LE_OK);
   feed_const(e, 0.0f, GF_LEN, NULL, NULL);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_track_snapshot s;
   le_engine_get_track(e, 0, &s);
   CHECK(s.state == LE_TRACK_STOPPED && s.settled_take_id > 0);

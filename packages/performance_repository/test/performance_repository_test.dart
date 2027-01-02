@@ -1616,6 +1616,36 @@ void main() {
       expect(statuses.last, PerformanceCaptureStatus.done);
     });
 
+    test('finalizes a take only once the engine has written its loops, and '
+        'refuses another one until then (SEG-327)', () async {
+      await armAndSeedNative(engine, repo);
+      final dir = repo.armedDirectory!;
+      engine.perfSaving = true;
+      final statuses = <PerformanceCaptureStatus>[];
+      final sub = repo.captureStatus.skip(1).listen(statuses.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+
+      final stop = repo.disarm();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(engine.perfArmed, isFalse);
+      expect(statuses, [PerformanceCaptureStatus.finalizing]);
+      expect(repo.readManifest(dir)!.finalized, isFalse);
+      expect(engine.renderBeginCalls, 0);
+      expect(await repo.arm(), EngineResult.notReady);
+      expect(File('$dir/disarm-snapshot.json').existsSync(), isTrue);
+
+      engine.perfSaving = false;
+      expect(await stop, EngineResult.ok);
+      await pumpEventQueue();
+
+      expect(statuses.last, PerformanceCaptureStatus.done);
+      expect(repo.readManifest(dir)!.finalized, isTrue);
+      expect(engine.renderBeginCalls, 1);
+      expect(File('$dir/disarm-snapshot.json').existsSync(), isFalse);
+    });
+
     test('a stop whose take says nowhere what it holds is not done: it ends '
         'on idle with every file kept, and the next take can start '
         '(SEG-289)', () async {
@@ -2549,6 +2579,33 @@ void main() {
         expect(manifest.finalized, isTrue);
       },
     );
+
+    for (final (frames, kept) in [(2, true), (3, false)]) {
+      test('recoverCapture ${kept ? 'has' : 'leaves out'} the disarm snapshot '
+          'of a take that ${kept ? 'still is' : 'no longer is'} as long as it '
+          'was at Stop (SEG-327)', () async {
+        final dir = '${tempDir.path}/exports/perf-crashed';
+        Directory(dir).createSync(recursive: true);
+        writeNativeSidecar(dir);
+        writeOpenPart(
+          '$dir/master-001.wav',
+          Float32List.fromList([0.25, 0.5, 0.25, 0.5]),
+        );
+        File('$dir/disarm-snapshot.json').writeAsStringSync(
+          jsonEncode({
+            'frames': frames,
+            'snapshot': const PerformanceDisarmSnapshot(tempoBpm: 97).toJson(),
+          }),
+        );
+
+        await repo.recoverCapture(dir);
+
+        final manifest = repo.readManifest(dir)!;
+        expect(manifest.finalized, isTrue);
+        expect(manifest.disarmSnapshot?.tempoBpm, kept ? 97 : isNull);
+        expect(File('$dir/disarm-snapshot.json').existsSync(), isFalse);
+      });
+    }
 
     test(
       "a crash-salvaged manifest keeps the arm snapshot's tempo as the only "

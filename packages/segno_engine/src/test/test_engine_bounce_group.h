@@ -711,7 +711,7 @@ static void test_bounce_clear_keeps_provenance(void) {
   const int back = at;
   at = history_process(e, live, at, 64, 16);
   CHECK(bg_result(e, receipt) == LE_OK);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_log_entry facts[16];
   const int n = history_source_facts(dir, 0, facts, 16);
   int named = 0;
@@ -1190,7 +1190,7 @@ static void test_bounce_clear_tails_in_stems(void) {
     CHECK(bg_result(e, receipt) == LE_OK);
     rr_pump(e, live, LAP, 60);
     CHECK(rr_energy(live, 1300, 1500) > 0.01f);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     snprintf(path, sizeof(path), "%s/track.wav", dir);
     test_write_wav_mono(path, pcm, LAP, RR_SR);
     fade_finalize_manifest(dir, arm);

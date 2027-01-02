@@ -474,6 +474,11 @@ class PerformanceRepository {
   /// native fields while armed). Deleted once finalize folds it in.
   static const String _armSnapshotFileName = 'arm-snapshot.json';
 
+  /// The disarm-time snapshot's own file, from the stop of a take until its
+  /// finalize, which waits for the loops the engine has still to write. A cut
+  /// in between keeps the tempo and the loops of the take's end.
+  static const String _disarmSnapshotFileName = 'disarm-snapshot.json';
+
   /// Total and free bytes of the volume holding [path], or `null` when the
   /// platform cannot answer.
   ///
@@ -789,7 +794,7 @@ class PerformanceRepository {
         armed = _engine.snapshot();
       }
       if (!armed.isPerfArmed || armed.perfCaptureMask == 0) {
-        return _cancelFailedArm(EngineResult.device);
+        return await _cancelFailedArm(EngineResult.device);
       }
 
       // The captured destination and its facts, read AFTER the arm: the
@@ -802,7 +807,7 @@ class PerformanceRepository {
       // whichever the manifest names.
       final captureBus = armed.perfCaptureBus;
       if (captureBus < 0) {
-        return _cancelFailedArm(EngineResult.device);
+        return await _cancelFailedArm(EngineResult.device);
       }
       final outputChain = _engine.outputFxSnapshot(bus: captureBus);
       if (outputChain.effects.any(
@@ -810,7 +815,7 @@ class PerformanceRepository {
             effect.type != 0 &&
             TrackEffectType.fromCode(effect.type) == TrackEffectType.none,
       )) {
-        return _cancelFailedArm(EngineResult.invalid);
+        return await _cancelFailedArm(EngineResult.invalid);
       }
       final finalArm = armSnapshot.withCapture(
         followOutput: armed.perfFollowOutput,
@@ -867,7 +872,7 @@ class PerformanceRepository {
       // Once armed was published, a failed atomic file write keeps the
       // in-memory final snapshot and capture for disarm/finalize instead.
       if (_armedDir == dir && _status != PerformanceCaptureStatus.armed) {
-        _cancelFailedArm(EngineResult.device);
+        await _cancelFailedArm(EngineResult.device);
       } else if (_armedDir == dir) {
         // This was an arm failure, not a second user tap. An immediate
         // disarm must be allowed through the gesture guard to stop it.
@@ -877,7 +882,7 @@ class PerformanceRepository {
     }
   }
 
-  EngineResult _cancelFailedArm(EngineResult reason) {
+  Future<EngineResult> _cancelFailedArm(EngineResult reason) async {
     EngineResult stopped;
     try {
       stopped = _engine.perfDisarm().toRepo;
@@ -897,6 +902,7 @@ class PerformanceRepository {
       if (_status != PerformanceCaptureStatus.idle) {
         _setStatus(PerformanceCaptureStatus.idle);
       }
+      await _untilSaved(); // or the next arm is refused
     } else {
       _armedAt = null;
       _setStatus(PerformanceCaptureStatus.armed);
@@ -943,6 +949,9 @@ class PerformanceRepository {
   /// device), capture is left armed and finalize does not run — the rings
   /// and drain thread are retracted-but-running per its own contract, so
   /// finalizing now would race the still-writing drain thread.
+  ///
+  /// The engine's stop returns once the take's audio is complete. The loops it
+  /// has still to write are waited for here, and the player goes on playing.
   ///
   /// The result is the engine's stop. When the take could not be finalized,
   /// [captureStatus] goes to idle, not done, and every file is kept for the
@@ -1076,6 +1085,10 @@ class PerformanceRepository {
     _stopped = (dir: dir, arm: _armSnapshot, disarm: disarmSnapshot);
     final bool finalized;
     try {
+      if (disarmSnapshot != null) {
+        await _keepDisarmSnapshot(dir, disarmSnapshot);
+      }
+      await _untilSaved();
       finalized = await _finalize(
         dir,
         armSnapshot: _armSnapshot,
@@ -1105,6 +1118,56 @@ class PerformanceRepository {
       finalized ? PerformanceCaptureStatus.done : PerformanceCaptureStatus.idle,
     );
     return EngineResult.ok;
+  }
+
+  static const Duration _savedPollInterval = Duration(milliseconds: 20);
+
+  /// Completes once the engine has written every file of the take it stopped.
+  Future<void> _untilSaved() async {
+    while (_engine.snapshot().isPerfSaving) {
+      await Future<void>.delayed(_savedPollInterval);
+    }
+  }
+
+  /// Writes [snapshot] into the take in [dir], with the length it belongs to.
+  /// Without it only a cut before the finalize loses something.
+  Future<void> _keepDisarmSnapshot(
+    String dir,
+    PerformanceDisarmSnapshot snapshot,
+  ) async {
+    final path = '$dir/$_disarmSnapshotFileName';
+    try {
+      await _replaceFile(
+        path,
+        '.pending',
+        (pending) => pending.writeAsString(
+          jsonEncode({
+            'frames': readManifest(dir)?.native['capture_frames'],
+            'snapshot': snapshot.toJson(),
+          }),
+          flush: true,
+        ),
+      );
+      _syncRenamed(dir, path);
+    } on FileSystemException catch (error) {
+      _warn(dir, 'keeps no disarm snapshot while it is saved: $error');
+    }
+  }
+
+  /// The snapshot [_keepDisarmSnapshot] left in [dir], or null without one. A
+  /// take that is not [frames] long any more ends before that moment.
+  PerformanceDisarmSnapshot? _keptDisarmSnapshot(String dir, int frames) {
+    try {
+      final json = jsonDecode(
+        File('$dir/$_disarmSnapshotFileName').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      if (json['frames'] != frames) return null;
+      return PerformanceDisarmSnapshot.fromJson(
+        json['snapshot'] as Map<String, dynamic>,
+      );
+    } on Object {
+      return null;
+    }
   }
 
   /// The take the engine stopped last and what it was finalized with, for
@@ -2747,7 +2810,7 @@ class PerformanceRepository {
         dir,
         _reconciledFields(native, reconciled),
         armSnapshot,
-        disarmSnapshot,
+        disarmSnapshot ?? _keptDisarmSnapshot(dir, reconciled.frames),
       );
       // Finished on its drive for certain: Internal need not remember it. A
       // recovery still has its stems to render ([recoverDriveTakes]).
@@ -2814,7 +2877,9 @@ class PerformanceRepository {
       durable = await _publishManifest(dir, manifest);
     }
     if (!durable) _writeFailed.add(dir);
-    if (armFile.existsSync()) armFile.deleteSync();
+    for (final file in [armFile, File('$dir/$_disarmSnapshotFileName')]) {
+      if (file.existsSync()) file.deleteSync();
+    }
 
     // Kick off the offline render (dry stems, wet stems, master
     // reconstruction — parts 7-8, one render session covers all three):

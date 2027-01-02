@@ -225,7 +225,7 @@ static void test_heard_perf_capture_stages_images(void) {
   settle_layers(e);
   CHECK(le_engine_set_lane_source(e, 0, 0, LE_LANE_SOURCE_CLEAN) == LE_OK);
   heard_silence(e, 256, 64, NULL);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[760];
   snprintf(path, sizeof(path), "%s/performance.json", dir);

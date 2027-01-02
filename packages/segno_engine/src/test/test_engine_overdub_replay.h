@@ -367,7 +367,7 @@ static void run_overdub_replay_case(const odr_case* c) {
       free(other);
     }
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   /* Each pass retires the loop as it was before it: the take, then each
    * pass's result but the last, which the disarm snapshot holds. */

@@ -654,7 +654,7 @@ static void test_source_perf_tap(void) {
   CHECK(raw_same);
   CHECK(le_engine_perf_monitor_pop_for_test(e, 34, captured, n) == 0);
   CHECK(le_engine_perf_raw_pop_for_test(e, 34, raw, n) == 0);
-  le_perf_disarm(e);
+  perf_disarm(e);
   le_engine_destroy(e);
   free(out);
 }

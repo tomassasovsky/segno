@@ -426,7 +426,7 @@ static void test_anchor_perf_render_arm_image(void) {
   test_write_wav_mono(wav_path, lane0, LOOP_N, sr);
   snprintf(wav_path, sizeof(wav_path), "%s/track1-lane0.wav", dir);
   test_write_wav_mono(wav_path, lane1, 2 * LOOP_N, sr);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char manifest[1600];
   snprintf(manifest, sizeof(manifest),

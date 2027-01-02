@@ -89,7 +89,7 @@ static void file_limit_check_recorded_parts(void) {
   drain(e);
   float in[64] = {0}, out[128];
   le_engine_process(e, out, in, 64);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
   static const struct {
     const char* rel;

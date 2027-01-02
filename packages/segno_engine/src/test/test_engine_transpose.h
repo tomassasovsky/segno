@@ -135,7 +135,7 @@ static void test_transpose_dry_until_ready_then_swap(void) {
   CHECK(took >= 0);
   const int total = 1064 + took + 2 * TP_LEN + 1000;
   rev_process(e, live + 1064 + took, total - 1064 - took, 64);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_log_entry first;
   CHECK(speed_count_facts(dir, LE_PLOG_TRANSPOSE, 0, &first) == 1);
   CHECK(first.cmd.transpose_log.stored == 2 &&
@@ -472,7 +472,7 @@ static void test_transpose_arm_while_transposed(void) {
   drain(e);
   const int total = 2 * TP_LEN;
   rev_process(e, live, total, 64);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   static float pcm[TP_LEN];
   CHECK(le_engine_export_track(e, 0, pcm, TP_LEN) == TP_LEN);
   char path[700];
