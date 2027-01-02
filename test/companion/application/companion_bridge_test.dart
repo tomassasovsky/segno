@@ -73,6 +73,7 @@ void main() {
         StateKeys.trails,
         StateKeys.recording,
         StateKeys.playback,
+        StateKeys.loopModes,
         StateKeys.footswitches,
         StateKeys.instruments,
         StateKeys.sessions,

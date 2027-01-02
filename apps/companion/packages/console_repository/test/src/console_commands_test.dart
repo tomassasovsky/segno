@@ -1051,6 +1051,27 @@ void main() {
             ),
           ),
           (
+            const SetLoopMode(LooperMode.sync),
+            const SetLoopMode(LooperMode.multi),
+            StateKeys.rig,
+            rigIn(LooperMode.multi),
+            rigIn(LooperMode.sync),
+          ),
+          (
+            const SetTimingSource(1),
+            const SetTimingSource(0),
+            StateKeys.loopModes,
+            modesOf(source: 0),
+            modesOf(source: 1),
+          ),
+          (
+            const SetRhythmTrack(channel: 1, rhythm: true),
+            const SetRhythmTrack(channel: 1, rhythm: false),
+            StateKeys.loopModes,
+            modesOf(),
+            modesOf(rhythm: const {1}),
+          ),
+          (
             const SetKitSound(kit: 'kit-1', sound: 'b'),
             const SetKitSound(kit: 'kit-1', sound: 'a'),
             StateKeys.instruments,

@@ -398,6 +398,24 @@ PlaybackInfo playbackOf({
   ownQuantizes: ownQuantizes,
 );
 
+LoopModesInfo modesOf({int? source, Set<int> rhythm = const {}}) =>
+    LoopModesInfo(
+      switches: const {},
+      lengths: const {},
+      source: source,
+      sources: const {},
+      rhythm: rhythm,
+    );
+
+RigInfo rigIn(LooperMode mode) => RigInfo(
+  running: true,
+  starting: false,
+  mode: mode,
+  takeArmed: false,
+  busy: false,
+  trackCount: 1,
+);
+
 InstrumentsInfo kitsOf(String sound) => InstrumentsInfo(
   kits: [
     KitInfo(id: 'kit-1', input: 32, name: 'Kit', sound: sound, pads: const []),

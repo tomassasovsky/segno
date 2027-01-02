@@ -56,6 +56,9 @@ abstract final class StateKeys {
   /// The key of a `PlaybackInfo`.
   static const String playback = 'playback';
 
+  /// The key of a `LoopModesInfo`.
+  static const String loopModes = 'loopModes';
+
   /// What the key of every [board] starts with.
   static const String boardPrefix = 'board/';
 

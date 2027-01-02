@@ -58,6 +58,9 @@ sealed class Command extends WireValue {
         'followsTempo' => SetFollowsTempo.fromJson(json),
         'pitchMode' => SetPitchMode.fromJson(json),
         'quantize' => SetQuantize.fromJson(json),
+        'loopMode' => SetLoopMode.fromJson(json),
+        'timingSource' => SetTimingSource.fromJson(json),
+        'rhythmTrack' => SetRhythmTrack.fromJson(json),
         'play' => const Play(),
         'stop' => const Stop(),
         'hit' => HitPad.fromJson(json),
@@ -1356,6 +1359,99 @@ final class SetQuantize extends Command {
 
   @override
   List<Object?> get props => [channel, quantize];
+}
+
+/// Switches to another loop mode. It is refused when it would do more than the
+/// player was told of.
+final class SetLoopMode extends Command {
+  /// Creates a [SetLoopMode].
+  const new(this.mode, {this.agreed = const ModeSwitch()});
+
+  /// Reads a [SetLoopMode].
+  factory fromJson(Map<String, Object?> json) => SetLoopMode(
+    json.readEnum('mode', LooperMode.values),
+    agreed: json.readObject('agreed', ModeSwitch.fromJson),
+  );
+
+  /// The mode.
+  final LooperMode mode;
+
+  /// What the player agreed to: loops that stop, and tracks that are cleared.
+  final ModeSwitch agreed;
+
+  @override
+  String get kind => 'loopMode';
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'mode': mode.name,
+    'agreed': agreed.toJson(),
+  };
+
+  @override
+  List<Object?> get props => [mode, agreed];
+}
+
+/// Sets the track that the others take their timing from in Sync and Band.
+final class SetTimingSource extends Command {
+  /// Creates a [SetTimingSource].
+  const new(this.channel, {this.stops = false});
+
+  /// Reads a [SetTimingSource].
+  factory fromJson(Map<String, Object?> json) =>
+      SetTimingSource(json.read('ch'), stops: json.read('stops'));
+
+  /// The track, from 0.
+  final int channel;
+
+  /// Whether the player agreed that loops stop for it.
+  final bool stops;
+
+  @override
+  String get kind => 'timingSource';
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': channel,
+    'stops': stops,
+  };
+
+  @override
+  List<Object?> get props => [channel, stops];
+}
+
+/// Lets a track always play in Band, or take turns with the others.
+final class SetRhythmTrack extends Command {
+  /// Creates a [SetRhythmTrack].
+  const new({required this.channel, required this.rhythm});
+
+  /// Reads a [SetRhythmTrack].
+  factory fromJson(Map<String, Object?> json) =>
+      SetRhythmTrack(channel: json.read('ch'), rhythm: json.read('rhythm'));
+
+  /// The track, from 0.
+  final int channel;
+
+  /// Whether it always plays.
+  final bool rhythm;
+
+  @override
+  String get kind => 'rhythmTrack';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': channel,
+    'rhythm': rhythm,
+  };
+
+  @override
+  List<Object?> get props => [channel, rhythm];
 }
 
 /// Starts what Stop stopped. It changes nothing while music plays.

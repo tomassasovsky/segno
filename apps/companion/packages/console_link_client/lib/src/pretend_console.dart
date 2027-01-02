@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
+import 'package:console_link_client/src/pretend_modes.dart';
 import 'package:console_link_client/src/pretend_pedals.dart';
 import 'package:console_link_client/src/pretend_playback.dart';
 import 'package:console_link_client/src/pretend_recording.dart';
@@ -69,6 +70,7 @@ class PretendConsole {
   BackingInfo _backing = const BackingInfo(gain: 0.7, pan: 0);
   final PretendRecording _recording = PretendRecording();
   final PretendPlayback _playback = PretendPlayback();
+  final PretendModes _modes = PretendModes();
   double _clickPan = 0;
   FadeUnit _fadeUnit = .loops;
 
@@ -236,8 +238,12 @@ class PretendConsole {
       SetSecondPress(:final overdubs) => _change(
         () => _recording.overdubs = overdubs,
       ),
-      SetLoopLength(channel: _?) => const .refused(.locked),
-      SetLoopLength(:final bars) => _recording.setBars(bars) ? _ok : _invalid,
+      // Multi has one length for all.
+      SetLoopLength(channel: _?) when _modes.mode == .multi => const .refused(
+        .locked,
+      ),
+      SetLoopLength(:final channel, :final bars) =>
+        _recording.setBars(channel, bars) ? _ok : _invalid,
       SetLayerFade(:final channel, :final percent) =>
         _recording.setFade(channel, percent) ? _ok : _invalid,
       SetTrackStart(:final start) => _change(() => _playback.start = start),
@@ -253,6 +259,13 @@ class PretendConsole {
         _playback.setPitch(channel, pitch) ? _ok : _invalid,
       SetQuantize(:final channel, :final quantize) =>
         _playback.setQuantize(channel, quantize) ? _ok : _invalid,
+      SetLoopMode() => _setMode(command, now),
+      SetTimingSource() => _setSource(command, now),
+      SetRhythmTrack(:final channel, :final rhythm) => _onTrack(
+        channel,
+        (_) =>
+            rhythm ? _modes.rhythm.add(channel) : _modes.rhythm.remove(channel),
+      ),
       Play() => _play(now),
       Stop() => _stop(now),
       HitPad() => _hit(command, now),
@@ -628,6 +641,28 @@ class PretendConsole {
     return _ok;
   }
 
+  CommandAnswer _setMode(SetLoopMode command, int now) {
+    if (command.mode == _modes.mode) return _ok;
+    if (_playing && !command.agreed.stops) {
+      return const .refused(.wouldInterrupt);
+    }
+    _stop(now);
+    return _change(() => _modes.mode = command.mode);
+  }
+
+  CommandAnswer _setSource(SetTimingSource command, int now) {
+    final SetTimingSource(:channel, :stops) = command;
+    if (!_modes.hasSource || !_recorded.contains(channel)) return _notFound;
+    if (_playing && !stops) return const .refused(.wouldInterrupt);
+    _stop(now);
+    return _change(() => _modes.source = channel);
+  }
+
+  Set<int> get _recorded => {
+    for (final (channel, track) in _rig.tracks.indexed)
+      if (track.recorded) channel,
+  };
+
   CommandAnswer _openSession(OpenSession command) {
     final next = kPretendSongs.indexWhere((song) => song.id == command.session);
     if (next < 0) return _notFound;
@@ -935,7 +970,7 @@ class PretendConsole {
       StateKeys.rig: RigInfo(
         running: true,
         starting: false,
-        mode: LooperMode.multi,
+        mode: _modes.mode,
         takeArmed: false,
         busy: loading,
         trackCount: _rig.tracks.length,
@@ -980,7 +1015,15 @@ class PretendConsole {
       ]),
       StateKeys.trails: TrailsInfo(_trails),
       StateKeys.recording: _recording.infoWith(_click.mode),
-      StateKeys.playback: _playback.info,
+      StateKeys.playback: _playback.infoWith(_modes.missingBeat),
+      StateKeys.loopModes: _modes.infoOf(
+        _recorded,
+        length: LoopLength(
+          seconds: kPretendBars * numerator * 60 / _rig.bpm,
+          bars: kPretendBars,
+        ),
+        playing: _playing,
+      ),
       StateKeys.footswitches: _footswitches(language),
       for (final (channel, track) in _rig.tracks.indexed)
         StateKeys.track(channel): TrackInfo(

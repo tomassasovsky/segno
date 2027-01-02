@@ -21,8 +21,8 @@ class PretendPlayback {
   LoopQuantize _quantize = LoopQuantize.off;
   final Map<int, LoopQuantize> _ownQuantizes = {};
 
-  /// What the app is told.
-  PlaybackInfo get info => PlaybackInfo(
+  /// What the app is told, while notes have no beat for [missingBeat].
+  PlaybackInfo infoWith(MissingBeat? missingBeat) => PlaybackInfo(
     start: start,
     stop: stop,
     stopInTracks: stopInTracks,
@@ -34,6 +34,7 @@ class PretendPlayback {
     ownPitches: {..._ownPitches},
     quantize: _quantize,
     ownQuantizes: {..._ownQuantizes},
+    missingBeat: missingBeat,
   );
 
   /// Sets whether loops play once, on the track at [channel] or on those

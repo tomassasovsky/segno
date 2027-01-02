@@ -73,6 +73,10 @@ Object? settingOf(Command command, StateValue value) =>
       (SetQuantize(:final channel?), PlaybackInfo(:final ownQuantizes)) => (
         ownQuantizes[channel],
       ),
+      (SetLoopMode(), RigInfo(:final mode)) => mode,
+      (SetTimingSource(), LoopModesInfo(:final source)) => (source,),
+      (SetRhythmTrack(:final channel), LoopModesInfo(:final rhythm)) =>
+        rhythm.contains(channel),
       (SetKitSound(:final kit), InstrumentsInfo(:final kits)) => [
         for (final KitInfo(:id, :sound) in kits)
           if (id == kit) sound,

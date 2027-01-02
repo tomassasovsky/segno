@@ -64,6 +64,9 @@ const List<Command> commandExamples = [
     channel: 1,
     quantize: LoopQuantize(LoopQuantizeNote.eighthTriplet, amount: 50),
   ),
+  SetLoopMode(LooperMode.multi, agreed: ModeSwitch(stops: true, clears: {1})),
+  SetTimingSource(1, stops: true),
+  SetRhythmTrack(channel: 1, rhythm: true),
   Play(),
   Stop(),
   HitPad(kit: 'kit-1', note: 36, velocity: 110),
@@ -254,6 +257,16 @@ final Map<String, StateValue> stateExamples = {
     quantize: LoopQuantize.off,
     ownQuantizes: {1: LoopQuantize(LoopQuantizeNote.sixteenth, amount: 75)},
     missingBeat: MissingBeat.song,
+  ),
+  StateKeys.loopModes: const LoopModesInfo(
+    switches: {
+      LooperMode.multi: ModeSwitch(stops: true, clears: {1}),
+      LooperMode.free: ModeSwitch(),
+    },
+    lengths: {0: LoopLength(seconds: 8, bars: 4), 1: LoopLength(seconds: 5.5)},
+    source: 0,
+    sources: {0: true, 1: true},
+    rhythm: {0},
   ),
   StateKeys.footswitches: const FootswitchesInfo([
     FootswitchInfo(

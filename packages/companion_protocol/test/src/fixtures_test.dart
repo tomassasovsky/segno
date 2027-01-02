@@ -22,6 +22,7 @@ const _kinds = {
   'trackTiming', 'takeStart', 'secondPress', 'loopLength', 'layerFade',
   'trackStart', 'trackStop', 'stopInTracks',
   'playsOnce', 'followsTempo', 'pitchMode', 'quantize',
+  'loopMode', 'timingSource', 'rhythmTrack',
   'play', 'stop',
   'pedalOn', 'knob', 'pedalAdd', 'pedalRemove', 'pedalMove', 'pedalSwap',
   'pedalCopy', 'pedalReset', 'pedalOnBeat', 'soundLoad',
