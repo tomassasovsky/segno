@@ -566,7 +566,7 @@ class LibraryDriveGoneNotice extends StatelessWidget {
           when gone.files.contains(key) =>
         l10n.useInLoopLoaded(l10n.trackName(names, track)),
       LibraryLoopFailed(:final key, :final track, :final lostDrive)
-          when lostDrive != null || gone.files.contains(key) =>
+          when lostDrive == gone.drive || gone.files.contains(key) =>
         l10n.useInLoopFailed(l10n.trackName(names, track)),
       _ => null,
     };
@@ -575,7 +575,7 @@ class LibraryDriveGoneNotice extends StatelessWidget {
           when gone.files.contains(key) =>
         loaded ? l10n.libraryBackingLoaded : l10n.libraryBackingAdded,
       LibraryBackingFailed(:final key, :final lostDrive, added: false)
-          when lostDrive != null || gone.files.contains(key) =>
+          when lostDrive == gone.drive || gone.files.contains(key) =>
         l10n.libraryBackingNotCopied,
       _ => null,
     };
