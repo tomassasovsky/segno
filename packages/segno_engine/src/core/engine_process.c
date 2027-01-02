@@ -30,6 +30,7 @@
 #include "engine_core.h"     /* valid_channel, le_track_set_len, le_mask_to_channel */
 #include "engine_fx.h"       /* fx_apply_chain, le_fx_entry_reset */
 #include "engine_heard.h"    /* the heard image (#1713) */
+#include "engine_own_ahead.h" /* le_own_ahead_block */
 #include "engine_own_copy.h" /* le_own_copy_block */
 #include "engine_own_rate.h" /* images at a rate of their own (SEG-288) */
 #include "engine_live.h"     /* the live input through a track (SEG-125) */
@@ -14759,6 +14760,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
                            looper_mode == LE_LOOPER_MODE_SONG;
   LE_PROF_MARK(LE_PROF_CMD);
   le_own_copy_block(e, frames); /* SEG-288 */
+  le_own_ahead_block(e);
   le_dub_block_update(e, perf_frame_base, frames);
   LE_PROF_MARK(LE_PROF_DUB);
 

@@ -26,6 +26,13 @@ extern "C" {
 /* The master, and each captured input as heard and raw (#1805). */
 #define LE_PCP_MAX_STREAMS (1 + 2 * LE_MAX_MONITORED_INPUTS)
 #define LE_PCP_PATH_MAX 1024
+/* The slot buffer. perf_drain.c asserts that the longest lists of parts and
+ * layers a take can have fit in it. */
+#define LE_PCP_BUF_BYTES (1024 * 1024)
+/* The most text one part takes in a slot, and one layer there or in
+ * performance.json. */
+#define LE_PCP_PART_JSON_MAX 256
+#define LE_PERF_LAYER_JSON_MAX 320
 
 /* A sealed part, in the order the drain sealed it. The drain appends these
  * and never changes one it has published. */
@@ -36,6 +43,25 @@ typedef struct le_perf_sealed_part {
   uint64_t overs;
   uint8_t sha256[LE_SHA256_BYTES];
 } le_perf_sealed_part;
+
+/* One layer file, listed only once it is closed: complete to any reader, and
+ * on the device once a checkpoint has synced it. `channel`, `slot` and
+ * `generation` are the key events.log's LE_PLOG_LAYER_RETIRED entry carries,
+ * for a renderer to find the sample-accurate frame (layer_staging_ring.h,
+ * docs/formats/performance-event-log-format.md). The drain appends these and
+ * never changes one it has published. */
+typedef struct le_perf_layer {
+  int32_t channel;
+  int32_t kind;
+  uint32_t restore_id;
+  int32_t slot;
+  uint32_t generation;
+  uint64_t frame;
+  int32_t frame_count;
+  int32_t lane_count;
+  uint32_t heard_mask; /* lanes whose heard image follows (#1713) */
+  char filename[64];   /* letters, digits, '-' and '.': never escaped */
+} le_perf_layer;
 
 /* One stream as of the last flush: its open part, if any (open_index 0
  * means none, every part sealed). */
@@ -54,6 +80,7 @@ typedef struct le_pcp_progress {
   int32_t sealed_count; /* entries of the take's sealed list now final */
   int32_t layer_count;  /* layer files written */
   uint64_t events_bytes;
+  uint32_t log_overruns; /* log entries lost to a full ring */
   uint64_t frames; /* whole frames every stream holds */
   uint64_t overs;
 } le_pcp_progress;
@@ -67,8 +94,7 @@ typedef struct le_pcp_take {
   int32_t sample_rate;
   const char* boot_id;
   const le_perf_sealed_part* sealed;
-  const char* layer_names; /* the first layer's file name */
-  size_t layer_stride;     /* bytes from one layer's name to the next */
+  const le_perf_layer* layers;
 } le_pcp_take;
 
 /* The writer's own state, one per take. */
@@ -87,6 +113,11 @@ typedef struct le_pcp_writer {
  * LE_PERF_RAW_STREAM_BASE + n (the input raw, #1805). */
 void le_perf_part_filename(int32_t stream, int32_t index, char* out,
                            size_t cap);
+
+/* Writes `layer` as its entry of a `layers` list, the same in
+ * performance.json and in a checkpoint, so a recovery can use either. Returns
+ * what snprintf would: the length, whether or not it fits. */
+int le_perf_layer_json(const le_perf_layer* layer, char* out, size_t cap);
 
 /* This boot's id (Linux /proc/sys/kernel/random/boot_id, macOS
  * kern.bootsessionuuid), or "" where the platform has none. */

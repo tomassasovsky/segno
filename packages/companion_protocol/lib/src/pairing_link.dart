@@ -12,18 +12,9 @@ class PairingLink extends Equatable {
 
   /// Reads a [text], or returns null when it is no such link.
   static PairingLink? tryParse(String text) {
-    final uri = Uri.tryParse(text);
-    if (uri == null || uri.scheme != 'segno' || uri.path != 'pair') return null;
-    final Map<String, List<String>> values;
-    try {
-      values = uri.queryParametersAll;
-    } on FormatException {
-      // Its escapes are no text.
-      return null;
-    }
-    if (values
+    if (_valuesOf(text)
         case {
-          'v': [_version],
+          'v': ['$_version'],
           'id': [final consoleId],
           'code': [final code],
           'at': [_, ...] && final at,
@@ -40,6 +31,25 @@ class PairingLink extends Equatable {
     return null;
   }
 
+  /// Whether [text] is such a link of a newer console, which this version of
+  /// the app cannot read.
+  static bool isNewer(String text) => switch (_valuesOf(text)) {
+    {'v': [final version]} => (int.tryParse(version) ?? 0) > _version,
+    _ => false,
+  };
+
+  /// What [text] holds, or null when it is no link to pair with.
+  static Map<String, List<String>>? _valuesOf(String text) {
+    final uri = Uri.tryParse(text);
+    if (uri == null || uri.scheme != 'segno' || uri.path != 'pair') return null;
+    try {
+      return uri.queryParametersAll;
+    } on FormatException {
+      // Its escapes are no text.
+      return null;
+    }
+  }
+
   static ({String host, int port})? _addressOf(String text) {
     final match = _address.firstMatch(text);
     if (match == null) return null;
@@ -47,7 +57,7 @@ class PairingLink extends Equatable {
     return port < 1 || port > 65535 ? null : (host: match[1]!, port: port);
   }
 
-  static const String _version = '1';
+  static const int _version = 1;
   static final RegExp _id = RegExp(r'^[0-9a-f]{64}$');
   static final RegExp _code = RegExp(r'^\d{6}$');
   static final RegExp _address = RegExp(r'^([\w.-]+):(\d{1,5})$');
