@@ -4680,11 +4680,12 @@ static inline void le_track_anchor_rebase(le_track* t) {
  * engine_session.c). Release orders the content mutation that PRECEDES a bump
  * before it for an acquire reader; it deliberately does NOT order writes that
  * FOLLOW an audio-side bump (overdub entry bumps before the pass's in-place
- * writes) — for that window the LOAD-BEARING guard is the wet cache's
- * collect-time re-check [B5] (engine_cache.c le_cache_collect): a render is
- * published only if the revision still equals the enqueue-time read, so a
- * copy torn by post-bump writes is discarded, never published. The enqueue
- * copy's own seqlock-style re-read narrows the same window earlier as a
+ * writes, and adds a fence of its own for a copy that is checked only once) —
+ * for that window the LOAD-BEARING guard is the wet cache's collect-time
+ * re-check [B5] (engine_cache.c le_cache_collect): a render is published only
+ * if the revision still equals the enqueue-time read, so a copy torn by
+ * post-bump writes is discarded, never published. The enqueue copy's own
+ * seqlock-style re-read narrows the same window earlier as a
  * cheap first line of defence. */
 static inline void le_audio_rev_bump(le_track* t) {
   const uint32_t rev =
