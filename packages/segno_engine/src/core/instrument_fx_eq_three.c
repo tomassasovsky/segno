@@ -163,5 +163,6 @@ const le_inst_fx le_ifx_eq_three = {
     .init = eq3_init,
     .set_values = eq3_set_values,
     .reset = eq3_reset,
+    .rests = fx_rests_at_once,
     .process = eq3_process,
 };

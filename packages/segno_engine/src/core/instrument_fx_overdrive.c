@@ -214,6 +214,7 @@ const le_inst_fx le_ifx_overdrive = {
     .init = ovd_init,
     .set_values = ovd_set_values,
     .reset = ovd_reset,
+    .rests = fx_rests_at_once,
     .process = ovd_process,
     .latency = ovd_latency,
 };

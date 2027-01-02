@@ -16,6 +16,9 @@
 
 enum { GLU_AUTO = 6, GLU_TAPS = 32, GLU_CENTRE = 16, GLU_BLOCK = 128 };
 
+/* The last frames of a rest, played as any others. */
+enum { GLU_WAKE = 16 };
+
 /* The circuit's parts. */
 static const double kGluAttack[7] = {82.0, 820.0, 2700.0, 8200.0, 27000.0, 82000.0, 270000.0};
 static const double kGluRelease[7] = {170689.66, 249579.84, 340760.88, 478756.47,
@@ -270,11 +273,15 @@ static double glu_solve(glue* g, double left, double right) {
   return cap;
 }
 
+/* How loud the detector hears: behind the gain, from the threshold. */
+static double glu_scale(const glue* g) {
+  return le_exp((GLU_DB_PER_VOLT * g->heard - (double)g->v.now[LE_IFX_GLU_THRESHOLD] - 18.0) *
+                GLU_LN_PER_DB);
+}
+
 /* The gain for a frame of what the detector hears. */
 static float glu_gain(glue* g, const float* side) {
-  const double scale = le_exp((GLU_DB_PER_VOLT * g->heard -
-                               (double)g->v.now[LE_IFX_GLU_THRESHOLD] - 18.0) *
-                              GLU_LN_PER_DB);
+  const double scale = glu_scale(g);
   double volts[2];
   for (int k = 0; k < 2; ++k) {
     glu_channel* c = &g->ch[k];
@@ -351,6 +358,10 @@ static void glu_frame_twice(glue* g, float* x) {
   g->at = (at + 1) % GLU_TAPS;
 }
 
+static int glu_is_over(const glue* g) {
+  return fabs(g->cap) < 1.0e-5 && fabs(g->db - g->makeup) < 1.0e-5;
+}
+
 static void glu_process(void* d, float* left, float* right, int32_t frames) {
   glue* g = (glue*)d;
   const int twice = glu_is(g, LE_IFX_GLU_OVERSAMPLE);
@@ -371,11 +382,83 @@ static void glu_process(void* d, float* left, float* right, int32_t frames) {
       /* let go all the way, in silence, it starts over */
       if (g->silent == GLU_BLOCK) {
         g->silent = 0;
-        if (fabs(g->cap) < 1.0e-5 && fabs(g->db - g->makeup) < 1.0e-5) glu_rest(g);
+        if (glu_is_over(g)) glu_rest(g);
       }
     }
     at += n;
   }
+}
+
+/* ---- silence ---- */
+
+/* Whether the curve turns silence itself down a little, as at 2:1: then the
+ * capacitor does not empty, but settles. */
+static int glu_settles(const glue* g) { return glu_curve(g, 0.0) < 0.0; }
+
+/* Whether silence now only lets go. What the detector's high-passes still hold
+ * gets louder as the gain comes back, and may pull it down again through the
+ * diodes: `most` is the loudest it can get. A capacitor that settles has to
+ * have done so. */
+static int glu_rests(const void* d) {
+  const glue* g = (const glue*)d;
+  const double scale = le_exp(-((double)g->v.now[LE_IFX_GLU_THRESHOLD] + 18.0) * GLU_LN_PER_DB);
+  const int settles = glu_settles(g);
+  const double least = settles ? glu_curve(g, 0.0) - 1.0e-5 : 0.0;
+  for (int k = 0; k < 2; ++k) {
+    const glu_channel* c = &g->ch[k];
+    if ((fabs(c->side.s1) + fabs(c->side.s2)) * scale > 1.0e-6) return 0;
+    const double most = fabs(c->slow) * scale + fabs(c->slower);
+    if (glu_curve(g, most) < least || glu_curve(g, -most) < least) return 0;
+  }
+  /* by the current still into the capacitor; Auto's second one takes longer */
+  return !settles || (g->bleed == 0.0 && fabs(g->history) < 1.0e-5 * g->release);
+}
+
+/* `n` of the circuit's frames with nothing to hear, and so with its diodes
+ * shut: what glu_solve does to the charge, `s`, and to Auto's second
+ * capacitor is then a product a frame. */
+static void glu_let_go(glue* g, double n) {
+  const double w = g->second, s = g->charge * (g->cap - w) + g->history;
+  const double a = 1.0 - g->bleed / GLU_AUTO_OHM, b = (g->charge - g->release) / g->both;
+  const double an = le_pow(a, n - 1.0), bn = le_pow(b, n - 1.0);
+  const double left = s * bn + g->charge * (1.0 - a) * w * (an - bn) / (a - b);
+  g->cap = g->node = g->heard = g->volts = w * an + left / g->both;
+  g->history = -left * g->release / g->both;
+  g->second = w * an * a;
+  g->db = g->target = g->makeup + GLU_DB_PER_VOLT * g->cap;
+}
+
+/* `n` frames of silence. The gain turns up the ringing of the detector's first
+ * high-pass as it lets go, and the second takes that in: the sum of it over
+ * the frames by Simpson's rule, with the ends' half a frame. */
+static void glu_silence(glue* g, double n) {
+  const int lets_go = !glu_settles(g);
+  const double a = le_pow(1.0 - g->slow, 0.5 * n), b = le_pow(1.0 - g->slower, 0.5 * n);
+  const double first = b * b * glu_scale(g);
+  if (lets_go) glu_let_go(g, 0.5 * n);
+  const double middle = a * b * glu_scale(g);
+  if (lets_go) glu_let_go(g, 0.5 * n);
+  const double last = a * a * glu_scale(g);
+  const double sum = n * (first + 4.0 * middle + last) / 6.0 + 0.5 * (first - last);
+  for (int k = 0; k < 2; ++k) {
+    g->ch[k].slower = g->ch[k].slower * b * b - g->ch[k].slow * g->slower * sum;
+    g->ch[k].slow *= a * a;
+  }
+}
+
+/* In steps, each twice as long as the one before: less and less changes. */
+static void glu_rested(void* d, int32_t frames) {
+  glue* g = (glue*)d;
+  const int32_t wake = frames < GLU_WAKE ? frames : GLU_WAKE;
+  double left = (double)(frames - wake) * g->rate / g->base;
+  for (double step = 0.02 * g->rate; left > 0.0; step *= 2.0) {
+    glu_silence(g, fmin(step, left));
+    left -= step;
+  }
+  g->silent = (g->silent + frames - wake) % GLU_BLOCK;
+  if (glu_is_over(g)) glu_rest(g);
+  float l[GLU_WAKE] = {0}, r[GLU_WAKE] = {0};
+  glu_process(d, l, r, wake);
 }
 
 static int32_t glu_latency(int32_t sample_rate, const float* v) {
@@ -392,6 +475,8 @@ const le_inst_fx le_ifx_glue = {
     .init = glu_init,
     .set_values = glu_set_values,
     .reset = glu_reset,
+    .rests = glu_rests,
+    .rest = glu_rested,
     .process = glu_process,
     .latency = glu_latency,
 };

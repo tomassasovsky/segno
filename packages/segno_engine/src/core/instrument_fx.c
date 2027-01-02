@@ -184,6 +184,14 @@ void le_fx_strip_free(le_fx_strip* s) {
 
 int32_t le_fx_strip_keeps(const le_fx_strip* s) { return s != NULL ? s->keeps : 0; }
 
+int le_fx_strip_rests(const le_fx_strip* s) {
+  for (int32_t i = 0; i < s->count; ++i) {
+    const fx_entry* e = &s->e[i];
+    if (e->fx->rests != NULL ? !e->fx->rests(e->d) : e->fx->reset != NULL) return 0;
+  }
+  return 1;
+}
+
 int le_fx_strip_counts(const le_fx_strip* s) { return s != NULL && s->counts; }
 
 int32_t le_fx_strip_latency(const le_fx_strip* s) { return s != NULL ? s->latency : 0; }
@@ -402,6 +410,13 @@ void le_fx_strip_run(le_fx_strip* s, float* l, float* r, int32_t n, const le_ins
     if (beat->bpm > 0.0f && e->fx->set_tempo != NULL) e->fx->set_tempo(e->d, beat->bpm);
     if (beat->frame > 0.0 && e->fx->set_beat != NULL) e->fx->set_beat(e->d, &now);
     run_entry(e, l, r, n, step);
+  }
+}
+
+void le_fx_strip_rest(le_fx_strip* s, int32_t frames) {
+  for (int32_t i = 0; i < s->count; ++i) {
+    const fx_entry* e = &s->e[i];
+    if (e->fx->rest != NULL && e->on != 0.0f) e->fx->rest(e->d, frames);
   }
 }
 
