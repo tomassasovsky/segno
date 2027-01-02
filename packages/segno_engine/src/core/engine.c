@@ -126,14 +126,17 @@ int le_lane_ensure_slot(le_engine* e, le_lane* ln, int32_t slot,
   return fresh != NULL ? LE_SLOT_FRESH : LE_SLOT_FAILED;
 }
 
-static void le_retire_listed(le_engine* e, float* buf);
+/* The ticket of a retired buffer until the next le_collect_retired draws one. */
+#define LE_TICKET_UNDRAWN UINT64_MAX
+
+static void le_retire_listed(le_engine* e, float* buf, uint64_t ticket);
 
 void le_free_audio_buffer(le_engine* e, float* buf) {
   if (buf == NULL) return;
   le_prefault_forget(e, buf);
   if (le_hold_take(e, buf) || le_image_take(e, buf)) return;
   if (le_image_reading(e)) {
-    le_retire_listed(e, buf);
+    le_retire_listed(e, buf, 0); /* no block has it: only the writer may */
     return;
   }
   le_rt_free(buf);
@@ -161,8 +164,7 @@ void le_lane_release_zero_spare(le_engine* e, le_lane_spares* sp) {
 }
 
 void le_collect_retired(le_engine* e, int all) {
-  const uint64_t published =
-      atomic_load_explicit(&e->a_commands_published, memory_order_acquire);
+  uint64_t fresh = 0;
   float* buf = e->retired;
   if (buf != NULL && !le_image_reading(e)) {
     float* kept = NULL;
@@ -170,7 +172,11 @@ void le_collect_retired(le_engine* e, int all) {
     while (buf != NULL) {
       le_rt_note* const note = le_rt_note_of(buf);
       float* const next = (float*)note->next;
-      if (all || note->ticket <= published) {
+      if (note->ticket == LE_TICKET_UNDRAWN) {
+        if (fresh == 0) fresh = le_block_ticket(e);
+        note->ticket = fresh;
+      }
+      if (all || le_block_over(e, note->ticket)) {
         le_rt_free(buf);
       } else {
         note->next = kept;
@@ -186,14 +192,13 @@ void le_collect_retired(le_engine* e, int all) {
 
 /* However many wait already: while the writer stands still in a chunk none goes,
  * and nobody waits for it. */
-static void le_retire_listed(le_engine* e, float* buf) {
+static void le_retire_listed(le_engine* e, float* buf, uint64_t ticket) {
   if (e->retired_count >= LE_RETIRED_MANY) {
-    /* Nothing is published while no callback runs: then nothing can be reading
-     * these either. */
+    /* No callback is running: then nothing can be reading these either. */
     le_collect_retired(e, !atomic_load_explicit(&e->a_running,
                                                 memory_order_acquire));
   }
-  *le_rt_note_of(buf) = (le_rt_note){e->retired, e->commands_posted + 1};
+  *le_rt_note_of(buf) = (le_rt_note){e->retired, ticket};
   e->retired = buf;
   ++e->retired_count;
 }
@@ -202,7 +207,8 @@ void le_retire_buffer(le_engine* e, float* buf) {
   if (buf == NULL) return;
   le_prefault_forget(e, buf);
   if (le_hold_take(e, buf) || le_image_take(e, buf)) return;
-  le_retire_listed(e, buf);
+  /* Some callers put the new buffer in place only after this. */
+  le_retire_listed(e, buf, LE_TICKET_UNDRAWN);
 }
 
 /* Shrinks an over-allocated slot to `frames`, PRESERVING the leading `frames`

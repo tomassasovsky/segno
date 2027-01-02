@@ -4254,9 +4254,9 @@ struct le_engine {
   int32_t ana_wait_frames;
   _Atomic int32_t a_tempo_settling;
   _Atomic int32_t a_ana_track; /* ana_track while ana_on, else -1 */
-  /* Buffers the callback may still name, waiting to be freed until the
-   * command posted after them has published (le_retire_buffer). The newest, and
-   * from there on by le_rt_note_of. */
+  /* Buffers the callback may still name, waiting to be freed until the block
+   * ticket of each is over (le_retire_buffer). The newest, and from there on by
+   * le_rt_note_of. */
   float* retired;
   int32_t retired_count;
   /* lane_growth_command as of the last pass that freed removed lanes'
