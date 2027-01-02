@@ -344,6 +344,26 @@ void main() {
           const MovePedal(chain: _voice, slot: _reverb, to: _voice, index: 0),
           board,
         ),
+        (
+          [],
+          const SwapPedal(chain: _voice, slot: _reverb, look: 'Delay'),
+          board,
+        ),
+        (
+          [],
+          const CopyPedal(chain: _voice, slot: _reverb, to: 'allTracks'),
+          'sharedBoards',
+        ),
+        (
+          [const SetKnob(chain: _voice, slot: _reverb, index: 0, setting: 1)],
+          const ResetPedal(chain: _voice, slot: _reverb),
+          knobs,
+        ),
+        (
+          [const SwapPedal(chain: _voice, slot: _reverb, look: 'Delay')],
+          const SetPedalOnBeat(chain: _voice, slot: _reverb, onBeat: false),
+          knobs,
+        ),
         ([], const LoadSound(spot: _voice, sound: 'mine-1'), board),
         ([], const SetEffectsOn(spot: _voice, on: false), 'track/4'),
         (
@@ -442,6 +462,25 @@ void main() {
         ),
         (
           const MovePedal(chain: _voice, slot: _reverb, to: _voice, index: 9),
+          .invalid,
+        ),
+        (
+          const SwapPedal(chain: _voice, slot: _reverb, look: 'Piano'),
+          .notFound,
+        ),
+        (const SwapPedal(chain: _voice, slot: 'x', look: 'Delay'), .notFound),
+        (const CopyPedal(chain: _voice, slot: 'x', to: 'track:0'), .notFound),
+        (
+          const CopyPedal(chain: _voice, slot: _reverb, to: 'nowhere'),
+          .notFound,
+        ),
+        (const ResetPedal(chain: _voice, slot: 'x'), .notFound),
+        (
+          const SetPedalOnBeat(chain: _voice, slot: 'x', onBeat: true),
+          .notFound,
+        ),
+        (
+          const SetPedalOnBeat(chain: _voice, slot: _reverb, onBeat: true),
           .invalid,
         ),
         (const LoadSound(spot: _voice, sound: 'x'), .notFound),

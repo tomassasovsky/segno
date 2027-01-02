@@ -132,6 +132,318 @@ void main() {
       CompanionRig.boot(catalogue: TestFxCatalogue(loaded: readyMade));
 
   group('$FxArea, over the native engine', () {
+    group('swaps a pedal', () {
+      test('for another in its place, one step to take back', () async {
+        final rig = await boot();
+        await rig.add('Overdrive');
+        final wah = await rig.add('Wah');
+        await rig.add('Reverb');
+
+        final answer = await rig.run(
+          SwapPedal(chain: _voice, slot: wah.slot, look: 'Delay'),
+        );
+        expect(answer, _isDone);
+        List<String> looks() => [
+          for (final pedal in rig.pedals(_voice)) pedal.look,
+        ];
+        expect(looks(), ['Overdrive', 'Delay', 'Reverb']);
+
+        await rig.undo(answer);
+        expect(looks(), ['Overdrive', 'Wah', 'Reverb']);
+        expect(rig.pedals(_voice)[1].slot, wah.slot);
+      });
+
+      test('that is not on the shelf or the board: not at all', () async {
+        final rig = await boot();
+        final wah = await rig.add('Wah');
+        for (final (slot, look) in [(wah.slot, 'Piano'), ('gone', 'Delay')]) {
+          expect(
+            await rig.run(SwapPedal(chain: _voice, slot: slot, look: look)),
+            _refused(CommandReason.notFound),
+          );
+        }
+        expect(rig.pedals(_voice).single.slot, wah.slot);
+      });
+    });
+
+    group('copies a pedal', () {
+      test('as it is set, to the end of every kind of board', () async {
+        final rig = await boot();
+        final delay = await rig.add('Delay');
+        final knob = delay.controls[1].index;
+        await rig.run(
+          SetKnob(chain: _voice, slot: delay.slot, index: knob, setting: 0.8),
+        );
+        await rig.run(SetPedalOn(chain: _voice, slot: delay.slot, on: false));
+
+        for (final to in ['input:1', 'track:0', 'allTracks', 'output:0']) {
+          await rig.add('Wah', chain: to);
+
+          final answer = await rig.run(
+            CopyPedal(chain: _voice, slot: delay.slot, to: to),
+          );
+          expect(answer, _isDone, reason: to);
+          expect(
+            [for (final pedal in rig.pedals(to)) pedal.look],
+            ['Wah', 'Delay'],
+            reason: to,
+          );
+          final copy = rig.pedals(to).last.slot;
+          expect(copy, isNot(delay.slot));
+          expect(rig.knobs(to)[copy]!.on, isFalse);
+          expect(
+            rig.knobs(to)[copy]!.values,
+            rig.knobs(_voice)[delay.slot]!.values,
+          );
+
+          await rig.undo(answer);
+          expect(rig.pedals(to).single.look, 'Wah', reason: to);
+        }
+        expect(rig.pedals(_voice).single.slot, delay.slot);
+      });
+
+      test('to a track whose echoes end with Stop, where its own do '
+          'too', () async {
+        final rig = await boot();
+        final delay = await rig.add('Delay');
+        await rig.record(0);
+        await rig.run(const SetTrails(spot: 'track:0', on: false));
+
+        final answer = await rig.run(
+          CopyPedal(chain: _voice, slot: delay.slot, to: 'track:0'),
+        );
+
+        expect(answer, _isDone);
+        expect(
+          rig.shown<TrailsInfo>(StateKeys.trails).spots['track:0'],
+          Trails.off,
+        );
+      });
+
+      test('not to a board that is not there, nor to a full one', () async {
+        final rig = await boot();
+        final wah = await rig.add('Wah');
+        // Off, so that only their number counts.
+        await rig.run(SetPedalOn(chain: _voice, slot: wah.slot, on: false));
+        Future<CommandAnswer> copy(String to) =>
+            rig.run(CopyPedal(chain: _voice, slot: wah.slot, to: to));
+
+        expect(await copy('input:99'), _refused(CommandReason.notFound));
+        for (var i = 0; i < kTrackEffectMax; i++) {
+          expect(await copy('output:0'), _isDone);
+        }
+        expect(await copy('output:0'), _refused(CommandReason.noRoom));
+      });
+    });
+
+    group('puts a pedal back to how it comes', () {
+      test('every control at once, one step to take back', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Reverb');
+        final fresh = rig.knobs(_voice);
+        for (final control in pedal.controls.take(3)) {
+          await rig.run(
+            SetKnob(
+              chain: _voice,
+              slot: pedal.slot,
+              index: control.index,
+              setting: control.rest > 0.5 ? 0 : 1,
+            ),
+          );
+        }
+        final turned = rig.knobs(_voice);
+        expect(turned, isNot(fresh));
+
+        final answer = await rig.run(
+          ResetPedal(chain: _voice, slot: pedal.slot),
+        );
+        expect(answer, _isDone);
+        expect(rig.knobs(_voice), fresh);
+
+        await rig.undo(answer);
+        expect(rig.knobs(_voice), turned);
+      });
+
+      test('also where one control sets another', () async {
+        // Mid Freq of the Dub Rack's EQ (15) sets its Mid Gain (7).
+        final rig = await boot();
+        const eq = TrackEffectType.eq;
+        List<double> params() =>
+            (rig.looper.monitorEffects(0).single as BuiltInEffect).params;
+        rig.looper.setMonitorEffects(
+          input: 0,
+          effects: [
+            BuiltInEffect(
+              type: eq,
+              slotId: 'eq',
+              module: 'Parametric EQ',
+              variant: 'Dub Rack',
+            ),
+          ],
+        );
+        final fresh = params();
+        for (final turns in [
+          [(15, 0.1), (7, 0.9)],
+          // The gain is where it comes, and the other one is not.
+          [(15, 0.1), (7, fresh[7])],
+        ]) {
+          for (final (index, setting) in turns) {
+            await rig.run(
+              SetKnob(
+                chain: _voice,
+                slot: 'eq',
+                index: index,
+                setting: setting,
+              ),
+            );
+          }
+          final turned = params();
+
+          final answer = await rig.run(
+            const ResetPedal(chain: _voice, slot: 'eq'),
+          );
+          expect(params(), fresh);
+
+          await rig.undo(answer);
+          expect(params(), turned);
+        }
+      });
+
+      test('with nothing to take back when it is as it comes', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Reverb');
+        expect(await rig.run(ResetPedal(chain: _voice, slot: pedal.slot)), _ok);
+      });
+
+      test('and not back over a knob turned since', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Reverb');
+        SetKnob turn(double setting) => SetKnob(
+          chain: _voice,
+          slot: pedal.slot,
+          index: pedal.controls.first.index,
+          setting: setting,
+        );
+        await rig.run(turn(0.9));
+        final answer = await rig.run(
+          ResetPedal(chain: _voice, slot: pedal.slot),
+        );
+        await rig.run(turn(0.1));
+
+        expect(
+          await rig.run(UndoEdit(answer.undo!)),
+          _refused(CommandReason.notFound),
+        );
+      });
+    });
+
+    group('has a pedal follow the beat', () {
+      test('or run free for as long as its note was, and back', () async {
+        final rig = await boot();
+        // The Delay comes with the time of its note at 120.
+        await rig.run(const SetTempo(90));
+        final pedal = await rig.add('Delay');
+        PedalSettings now() => rig.knobs(_voice)[pedal.slot]!;
+        PedalControl time() => rig.pedals(_voice).single.controls.first;
+        final note = now();
+        final noteAt = time();
+        expect(note.onBeat, isTrue);
+        expect(noteAt.choices, isNotNull);
+
+        final free = await rig.run(
+          SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: false),
+        );
+        expect(free, _isDone);
+        expect(now().onBeat, isFalse);
+        expect(time().choices, isNull);
+        final entry = rig.looper.monitorEffects(0).single as BuiltInEffect;
+        final way = fxNoteTimes(entry.type).single;
+        expect(
+          entry.params[way.time],
+          closeTo(
+            way.settingOfNote(entry, bpm: 90, tsNum: 4, tsDen: 4),
+            0.0005,
+          ),
+        );
+
+        final beat = await rig.run(
+          SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: true),
+        );
+        expect(beat, _isDone);
+        expect((now(), time()), (note, noteAt));
+
+        await rig.undo(beat);
+        expect(now().onBeat, isFalse);
+        await rig.undo(free);
+        expect((now(), time()), (note, noteAt));
+      });
+
+      test('by the tempo of the loop that plays', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Delay');
+        await rig.record(0);
+        await rig.until(
+          () => rig.looper.lastState.loopBpm != null,
+          what: 'the tempo of the loop',
+        );
+        final bpm = rig.looper.lastState.loopBpm!;
+        expect(bpm, isNot(closeTo(rig.transport.bpm, 1)));
+
+        await rig.run(
+          SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: false),
+        );
+
+        final entry = rig.looper.monitorEffects(0).single as BuiltInEffect;
+        final way = fxNoteTimes(entry.type).single;
+        expect(
+          entry.params[way.time],
+          closeTo(
+            way.settingOfNote(entry, bpm: bpm, tsNum: 4, tsDen: 4),
+            0.0005,
+          ),
+        );
+      });
+
+      test('with both its times when it has two', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Harmonizer');
+        final answer = await rig.run(
+          SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: false),
+        );
+        expect(answer, _isDone);
+        final entry = rig.looper.monitorEffects(0).single as BuiltInEffect;
+        expect(fxNoteTimes(entry.type).map((time) => time.onTime(entry)), [
+          true,
+          true,
+        ]);
+        await rig.undo(answer);
+        expect(rig.knobs(_voice)[pedal.slot]!.onBeat, isTrue);
+      });
+
+      test('with nothing to do when it does already', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Delay');
+        expect(
+          await rig.run(
+            SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: true),
+          ),
+          _ok,
+        );
+      });
+
+      test('only when it has a time', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Overdrive');
+        expect(rig.knobs(_voice)[pedal.slot]!.onBeat, isNull);
+        expect(
+          await rig.run(
+            SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: true),
+          ),
+          _refused(CommandReason.invalid),
+        );
+      });
+    });
+
     test('shows a pedal, its names in the language of the link', () async {
       final rig = await boot();
       expect(rig.board(_voice).runs.single.pedals, isEmpty);
@@ -1254,6 +1566,10 @@ void main() {
         const AddPedal(chain: _voice, index: 0, look: 'Wah'),
         RemovePedal(chain: _voice, slot: slot),
         MovePedal(chain: _voice, slot: slot, to: _voice, index: 0),
+        SwapPedal(chain: _voice, slot: slot, look: 'Wah'),
+        CopyPedal(chain: _voice, slot: slot, to: 'track:0'),
+        ResetPedal(chain: _voice, slot: slot),
+        SetPedalOnBeat(chain: _voice, slot: slot, onBeat: true),
         const LoadSound(spot: _voice, sound: null),
         const SetEffectsOn(spot: _voice, on: false),
         UndoEdit(off.undo!),

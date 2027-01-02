@@ -58,6 +58,10 @@ const List<Command> commandExamples = [
   AddPedal(chain: 'input:0', index: 2, look: 'Spring reverb'),
   RemovePedal(chain: 'input:0', slot: '1f2e3d4c-3'),
   MovePedal(chain: 'loop:0:0', slot: '1f2e3d4c-4', to: 'track:0', index: 1),
+  SwapPedal(chain: 'input:0', slot: '1f2e3d4c-3', look: 'Echo'),
+  CopyPedal(chain: 'input:0', slot: '1f2e3d4c-3', to: 'output:1'),
+  ResetPedal(chain: 'input:0', slot: '1f2e3d4c-3'),
+  SetPedalOnBeat(chain: 'input:0', slot: '1f2e3d4c-3', onBeat: true),
   LoadSound(spot: 'track:0', sound: 'vocal-close-reverb'),
   SetEffectsOn(spot: 'input:0', on: false),
   UndoEdit('u7'),
@@ -253,6 +257,7 @@ final Map<String, StateValue> stateExamples = {
     '1f2e3d4c-1': PedalSettings(
       on: true,
       values: {0: KnobValue(0.625, '2.4 s'), 2: KnobValue(1, 'Plate')},
+      onBeat: false,
     ),
   }),
   StateKeys.shelf: const ShelfInfo(

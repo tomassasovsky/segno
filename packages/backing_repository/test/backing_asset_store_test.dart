@@ -214,6 +214,19 @@ void main() {
       expect((await store.list()).single.importedAt, equals(when));
     });
 
+    test('still says when it came once an import has repaired it', () async {
+      final asset = await store.keep(
+        await stage('a.wav'),
+        name: 'a.wav',
+        importedAt: when,
+      );
+      File(asset!.path).writeAsStringSync('rot');
+
+      await store.import(writeAudio(temp, 'usb/a.wav'));
+
+      expect((await store.list()).single.importedAt, equals(when));
+    });
+
     test('leaves nothing once it is cancelled while it is checked', () async {
       final staged = await stage('a.wav');
       var asked = 0;

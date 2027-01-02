@@ -253,7 +253,8 @@ class BackingAssetStore {
         sourceChannels: probe.info.sourceChannels,
         sourceFrames: probe.info.sourceFrames,
         peaks: probe.peaks,
-        importedAt: importedAt,
+        // A repaired copy still came from a drive.
+        importedAt: importedAt ?? existing?.importedAt,
       );
       _publishInfo(dir, asset);
       _sync(store.path);

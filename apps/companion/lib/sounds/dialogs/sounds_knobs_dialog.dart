@@ -3,6 +3,7 @@ import 'package:companion/pedals/board/pedal_picture.dart';
 import 'package:companion/pedals/dialogs/knobs_dialog.dart';
 import 'package:companion/sounds/board/spot_sound.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
+import 'package:companion/sounds/dialogs/footswitch_row.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +17,10 @@ class const SoundsKnobsDialog({required final PedalInfo pedal, super.key})
     pedal: pedal,
     picture: _Picture(pedal: pedal),
     knobBuilder: (context, control) => _Knob(pedal: pedal, control: control),
+    settings: switch (BoardPlace.tryParse(pedal.chain)) {
+      final chain? => FootswitchRow(chain: chain, slot: pedal.slot),
+      null => null,
+    },
     onRemove: () => context.read<SoundsCubit>().removePedal(pedal),
   );
 }

@@ -151,6 +151,30 @@ void main() {
       );
     });
 
+    for (final size in const [
+      Size(1194, 834),
+      Size(844, 390),
+      Size(390, 844),
+    ]) {
+      testWidgets('puts the pedal on a footswitch at '
+          '${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+        console.footswitches();
+        await open(tester, every('Reverb'), size: size);
+        final fifth = within(
+          KnobsDialog,
+          find.widgetWithText(CompanionTap, '5'),
+        );
+        await tester.ensureVisible(fifth);
+        await tester.pumpAndSettle();
+        await tester.tap(fifth);
+
+        expect(console.sent, const [
+          SetFootswitch(chain: 'input:0', slot: 'r', to: 'console:4'),
+        ]);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('switches the pedal with a tap on it, and stays', (
       tester,
     ) async {
@@ -334,7 +358,11 @@ void main() {
 
   group('At a text scale of 1.3 on a phone, in Spanish,', () {
     setUpAll(loadScreenshotFonts);
-    setUp(() => console = SoundsConsole()..shelf());
+    setUp(
+      () => console = SoundsConsole()
+        ..shelf()
+        ..footswitches(ctrl: true),
+    );
 
     final spanish = lookupAppLocalizations(const Locale('es'));
 
@@ -367,8 +395,21 @@ void main() {
           ).where((why) => !why.contains('past the clip')),
           isEmpty,
         );
-        await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
         await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        // The footswitches are drawn in one row, where a number is as high as a
+        // finger but not as wide. Everything else is both.
+        await expectLater(
+          tester,
+          meetsGuideline(
+            const MinimumTapTargetGuideline(
+              size: Size(24, 44),
+              link: 'https://www.w3.org/TR/WCAG22/#target-size-minimum',
+            ),
+          ),
+        );
+        console.say(StateKeys.footswitches, const FootswitchesInfo([]));
+        await tester.pumpAndSettle();
+        await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
         handle.dispose();
       });
     }

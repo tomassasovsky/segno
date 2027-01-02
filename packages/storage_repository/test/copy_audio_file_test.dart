@@ -93,6 +93,29 @@ void main() {
         expect(repo.leases, isEmpty);
       });
 
+      test(
+        'leaves nothing when the drive is pulled after the last write',
+        () async {
+          repo = h.build(
+            initial: [h.record(1)],
+            copyBytes: (from, part, shouldAbort) async {
+              part.writeAsBytesSync(from.readAsBytesSync());
+              h.client.detach(1);
+              await pumpEventQueue();
+            },
+          );
+          await pumpEventQueue();
+
+          await expectLater(
+            copy(),
+            throwsA(const StorageFailure.volumeLost(1)),
+          );
+
+          expect(h.filesUnder(staging()), isEmpty);
+          expect(repo.leases, isEmpty);
+        },
+      );
+
       test('leaves nothing and throws $DriveExportCancelled when it is '
           'cancelled', () async {
         repo = h.build(
