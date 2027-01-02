@@ -55,6 +55,14 @@ void main() {
       });
     }
 
+    test('tells the link of a newer console from any other text', () {
+      expect(PairingLink.isNewer('segno:pair?v=2&what=changed'), isTrue);
+      expect(PairingLink.isNewer(text), isFalse);
+      expect(PairingLink.isNewer('segno:pair?v=next'), isFalse);
+      expect(PairingLink.isNewer('segno:pair'), isFalse);
+      expect(PairingLink.isNewer('https://example.com/?v=2'), isFalse);
+    });
+
     test('keeps the code and the id out of its text', () {
       expect('$link', 'PairingLink(addresses: 2)');
     });

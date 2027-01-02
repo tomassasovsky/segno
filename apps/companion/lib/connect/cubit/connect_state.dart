@@ -10,8 +10,11 @@ class const ConnectState({
   /// Whether one should have been found by now.
   final bool lookedLong = false,
 
-  /// The console whose code is asked for, or null.
-  final ConsoleToPair? pairing,
+  /// Whether the camera looks for the code of a console.
+  final bool isScanning = false,
+
+  /// Where the console is whose digits are asked for, or null.
+  final ConsoleAddress? pairing,
 
   /// Whether a console is asked something now.
   final bool isBusy = false,
@@ -50,6 +53,7 @@ class const ConnectState({
     console: console ?? this.console,
     found: found ?? this.found,
     lookedLong: lookedLong ?? this.lookedLong,
+    isScanning: isScanning,
     pairing: pairing,
     isBusy: isBusy,
     trouble: trouble,
@@ -59,13 +63,15 @@ class const ConnectState({
 
   /// The same consoles at another step. What is not given is over.
   ConnectState _at({
-    ConsoleToPair? pairing,
+    bool isScanning = false,
+    ConsoleAddress? pairing,
     bool isBusy = false,
     ConnectTrouble? trouble,
   }) => ConnectState(
     console: console,
     found: found,
     lookedLong: lookedLong,
+    isScanning: isScanning,
     pairing: pairing,
     isBusy: isBusy,
     trouble: trouble,
@@ -77,21 +83,13 @@ class const ConnectState({
     console,
     found,
     lookedLong,
+    isScanning,
     pairing,
     isBusy,
     trouble,
     delay,
     isDone,
   ];
-}
-
-/// A console that shows a code to type here.
-class const ConsoleToPair({
-  required final ConsoleAddress address,
-  required final String name,
-}) extends Equatable {
-  @override
-  List<Object?> get props => [address, name];
 }
 
 /// Why a console could not be chosen.
@@ -110,6 +108,12 @@ enum ConnectTrouble {
   consoleTooOld,
   appTooOld,
   wrongCode,
+
+  /// What was scanned is over.
+  oldCode,
+
+  /// Another console answers at the addresses that were scanned.
+  anotherConsole,
 
   /// The console shows no code now.
   noCodeShown,
