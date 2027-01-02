@@ -1145,6 +1145,10 @@ class MockAudioEngine
   @override
   bool clearRestorePending({int channel = 0}) => false;
 
+  /// The mock applies every command at once.
+  @override
+  bool emptyPending({int channel = 0}) => false;
+
   /// The mock keeps no history that could conflict with the current mode.
   @override
   EngineResult historyModeGate({required int channels, required bool redo}) =>

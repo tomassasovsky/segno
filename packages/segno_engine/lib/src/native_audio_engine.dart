@@ -1136,6 +1136,12 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  bool emptyPending({int channel = 0}) {
+    _checkAlive();
+    return le_engine_empty_pending(_engine, channel) != 0;
+  }
+
+  @override
   EngineResult undo({int channel = 0}) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_undo(_engine, channel));
