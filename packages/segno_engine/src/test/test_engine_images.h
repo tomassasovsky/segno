@@ -108,7 +108,7 @@ static void img_disarm(le_engine* e, image_gate* gate) {
   pthread_t release;
   const int held = gate != NULL && !atomic_load(&gate->release);
   if (held) CHECK(pthread_create(&release, NULL, img_release, gate) == 0);
-  CHECK(le_perf_disarm(e) == LE_OK); /* waits for every file */
+  CHECK(perf_disarm(e) == LE_OK); /* waits for every file */
   CHECK(e->perf.images == NULL);
   for (int s = 0; s < LE_POOL_SLOTS; ++s) CHECK(e->tracks[0].held[s] == 0);
   if (held) CHECK(pthread_join(release, NULL) == 0);
@@ -339,7 +339,7 @@ static void test_image_outlives_the_converted_copy(void) {
 }
 
 /* The take goes on for longer than the rings hold while an image stands still:
- * nothing of it is lost, and Stop waits for the image. */
+ * nothing of it is lost. */
 static void test_images_do_not_hold_the_take_back(void) {
   printf("test_images_do_not_hold_the_take_back\n");
   le_engine* e = img_rig(IMG_PLAIN);
@@ -1367,7 +1367,7 @@ static void test_image_failed_sync_ends_the_take(void) {
       le_engine_get_snapshot(e, &s);
       CHECK(s.perf_stop_reason == LE_PERF_STOP_WRITE_FAILED);
     }
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     le_perf_drain_set_image_hook_for_test(NULL, NULL);
     static char json[65536];
     snprintf(path, sizeof(path), "%s/performance.json", dir);
@@ -1378,13 +1378,92 @@ static void test_image_failed_sync_ends_the_take(void) {
   }
 }
 
-/* The engine is reconfigured, or destroyed, while an image is being written:
- * both wait for the file, which is whole. */
+/* Stop comes back while the writer stands still: the audio is complete, and the
+ * player goes on. Each image is named once it is written, so that a cut in
+ * between keeps it, and the take ends by itself with every file it would have
+ * had. Another one starts after that and not before. */
+static void test_stop_does_not_wait_for_the_images(void) {
+  printf("test_stop_does_not_wait_for_the_images\n");
+  static unsigned char want[4 << 20], got[4 << 20];
+  char dir[700], path[800];
+  size_t bytes = 0;
+  int files = 0;
+  for (int held = 0; held < 2; ++held) {
+    le_engine* e = img_rig(IMG_PLAIN);
+    /* A block into the first image, and then into the second. */
+    image_gate first = {.pass = 1}, gate = {.pass = 5};
+    if (held) le_perf_drain_set_image_hook_for_test(image_hold, &first);
+    snprintf(dir, sizeof(dir), "%s", render_test_dir("images-stop"));
+    perf_remove_slots(dir);
+    CHECK(perf_arm_checkpointed(e, dir, NULL, NULL, 100) == LE_OK);
+    img_run(e, 256);
+    img_press(e, 0, 2 * IMG_LEN);
+    img_press(e, 0, IMG_LEN);
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    img_run(e, 256);
+    le_snapshot s;
+    if (held) {
+      CHECK(image_wait_held(&first));
+      CHECK(le_perf_disarm(e) == LE_OK);
+      le_engine_get_snapshot(e, &s);
+      CHECK(s.perf_armed == 0 && s.perf_saving == 1 && s.perf_stopped == 0);
+      CHECK(le_perf_disarm(e) == LE_OK);
+      CHECK(perf_arm_dir(e, render_test_dir("images-next")) ==
+            LE_ERR_NOT_READY);
+      snprintf(path, sizeof(path), "%s/performance.json", dir);
+      static char json[65536];
+      CHECK(read_file_for_test(path, json, sizeof(json)) > 0);
+      CHECK(strstr(json, "\"sha256\"") != NULL); /* its parts are sealed */
+      CHECK(count_layer_entries_for_test(json) == 0);
+      le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+      atomic_store(&first.release, 1);
+      CHECK(image_wait_held(&gate));
+      for (int i = 0; i < 500 && count_layer_entries_for_test(
+                                     cp_newest_text(dir)) != 1; ++i) {
+        test_sleep_ms(10);
+      }
+      CHECK(count_layer_entries_for_test(cp_newest_text(dir)) == 1);
+      /* Over the loop that is being written. */
+      img_press(e, 0, 2 * IMG_LEN);
+      img_press(e, 0, IMG_LEN);
+      CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+      img_run(e, 512);
+      img_press(e, 0, IMG_LEN);
+      img_press(e, 0, 512);
+      le_engine_get_snapshot(e, &s);
+      CHECK(s.perf_saving == 1);
+      atomic_store(&gate.release, 1);
+      for (int i = 0; i < 10000 && s.perf_saving; ++i) {
+        test_sleep_ms(1);
+        le_engine_get_snapshot(e, &s);
+      }
+      CHECK(s.perf_saving == 0 && e->perf.drain == NULL);
+      CHECK(s.perf_stop_reason == LE_PERF_STOP_DISARM);
+      CHECK(perf_arm_dir(e, render_test_dir("images-next")) == LE_OK);
+      img_run(e, 256);
+    }
+    img_disarm(e, NULL);
+    int n = 0;
+    const size_t size = img_files(dir, held ? got : want, sizeof(want), &n);
+    if (!held) {
+      bytes = size;
+      files = n;
+    }
+    CHECK(files > 1 && n == files);
+    CHECK(size == bytes && (!held || memcmp(want, got, bytes) == 0));
+    CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+    le_engine_destroy(e);
+  }
+}
+
+/* The engine is reconfigured, or destroyed, while an image is being written,
+ * before a Stop or after it: both wait for the file, which is whole. */
 static void test_image_survives_the_engine(void) {
   printf("test_image_survives_the_engine\n");
   static unsigned char want[1 << 20], got[1 << 20];
   size_t bytes = 0;
-  for (int how = 0; how < 3; ++how) { /* Stop, a device change, closing */
+  for (int how = 0; how < 5; ++how) {
+    /* Stop; a device change, closing; the same after a Stop */
     le_engine* e = img_rig(IMG_HEARD);
     image_gate gate = {.pass = 2};
     if (how > 0) le_perf_drain_set_image_hook_for_test(image_hold, &gate);
@@ -1401,11 +1480,12 @@ static void test_image_survives_the_engine(void) {
       CHECK(pthread_create(&release, NULL, img_release, &gate) == 0);
     }
     /* Another device starts with no memory of the images' copies either. */
-    if (how == 1) le_image_before_write(e, 0, -1);
+    if (how == 1 || how == 3) le_image_before_write(e, 0, -1);
     if (how == 0) img_disarm(e, NULL);
-    if (how == 1) CHECK(le_engine_configure(e, 44100, 2, 2, IMG_LEN) == LE_OK);
-    if (how < 2) CHECK(e->perf.images == NULL);
-    if (how == 1) CHECK(e->retired_count == 0);
+    if (how > 2) CHECK(le_perf_disarm(e) == LE_OK);
+    if (how == 1 || how == 3) CHECK(le_engine_configure(e, 44100, 2, 2, IMG_LEN) == LE_OK);
+    if (how % 2 == 1 || how == 0) CHECK(e->perf.images == NULL);
+    if (how == 1 || how == 3) CHECK(e->retired_count == 0);
     le_engine_destroy(e);
     if (how > 0) CHECK(pthread_join(release, NULL) == 0);
     le_perf_drain_set_image_hook_for_test(NULL, NULL);
@@ -1415,6 +1495,7 @@ static void test_image_survives_the_engine(void) {
     snprintf(path, sizeof(path), "%s/performance.json", dir);
     CHECK(read_file_for_test(path, json, sizeof(json)) > 0);
     CHECK(count_layer_entries_for_test(json) >= 1);
+    CHECK((strstr(json, "device_changed") != NULL) == (how == 1));
     CHECK(nth_layer_filename_for_test(json, 0, name, sizeof(name)));
     snprintf(path, sizeof(path), "%s/%s", dir, name);
     const size_t n =

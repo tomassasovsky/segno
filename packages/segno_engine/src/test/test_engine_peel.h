@@ -732,7 +732,7 @@ static void test_peel_perf_fact(void) {
   process_const(e, 0.0f, LOOP_N, out);
   CHECK(le_engine_redo(e, 0) == LE_OK);
   process_const(e, 0.0f, LOOP_N, out);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   char path[700];
   snprintf(path, sizeof(path), "%s/events.log", dir);
   static unsigned char buf[1 << 20];
@@ -781,7 +781,7 @@ static void test_peel_stem_parity(void) {
     at = history_process(e, live, at, 3 * block, block);
     CHECK(le_engine_redo(e, 0) == LE_OK); swaps[3] = (uint64_t)at; /* A */
     at = history_process(e, live, at, 3 * block, block);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     CHECK(le_engine_peel(e, 0) == LE_ERR_INVALID); /* the original plays */
     const int p0 = (int)swaps[0], p1 = (int)swaps[1], p2 = (int)swaps[2];
     CHECK(fabsf(live[p0 - 1] - (a[(p0 - 1) % HR_LEN] + bb[(p0 - 1) % HR_LEN] +

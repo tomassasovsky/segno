@@ -112,7 +112,7 @@ static void run_first_take_case(int32_t mode, const char* mode_name,
   char path[700];
   snprintf(path, sizeof(path), "%s/track0-lane0.wav", dir);
   test_write_wav_mono(path, take, len, sr);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   char layers[2][64];
   odr_finalize_manifest(dir, 0, 0, snap.tracks[0].settled_take_id, 0, 0,
                         layers, 2);

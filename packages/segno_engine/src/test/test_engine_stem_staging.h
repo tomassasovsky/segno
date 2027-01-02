@@ -136,7 +136,7 @@ static sst_result sst_render(le_engine* e, const char* dir, int from) {
 
 static sst_result sst_finish(le_engine* e, const char* dir, int from) {
   sst_snapshot(e, dir, "disarm.wav", sst_disarm_json, sizeof(sst_disarm_json));
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   return sst_render(e, dir, from);
 }
 
@@ -387,7 +387,7 @@ static void test_stem_of_an_unfinished_pass(void) {
   sst_snapshot(e, dir, "disarm.wav", sst_disarm_json, sizeof(sst_disarm_json));
   CHECK(strstr(sst_disarm_json, "\"deferred\":true") != NULL);
   sst_run(e, 0, 0.0f, SST_LEN, 1);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   sst_expect("the last pass settles late", sst_render(e, dir, 0), SST_EXACT);
   le_engine_destroy(e);
 
@@ -416,13 +416,13 @@ static void test_stem_keeps_an_unpolled_retire(void) {
                  sizeof(sst_disarm_json));
     sst_run(e, 0, 0.0f, 1024, 0); /* the second pass retires, unread */
     if (k == 0) {
-      CHECK(le_perf_disarm(e) == LE_OK);
+      CHECK(perf_disarm(e) == LE_OK);
     } else if (k == 1) {
       CHECK(le_push(e, LE_CMD_CLEAR, 0, 0.0f) == LE_OK);
       sst_run(e, 0, 0.0f, 64, 0);
       CHECK(load_i32(&e->tracks[0].lanes[0].a_len) == 0);
       le_engine_drain_events(e);
-      CHECK(le_perf_disarm(e) == LE_OK);
+      CHECK(perf_disarm(e) == LE_OK);
     } else {
       CHECK(le_engine_configure(e, 48000, 1, 1, 48000) == LE_OK);
       CHECK(history_manifest_count(dir, "device_changed") == 1);
@@ -493,7 +493,7 @@ static void test_no_stem_of_an_undone_take(void) {
     CHECK((undo ? le_engine_undo(e, 0) : le_engine_record(e, 0)) == LE_OK);
     sst_run(e, 0, 0.0f, 1000, 1);
     sst_snapshot(e, dir, "disarm.wav", sst_disarm_json, sizeof(sst_disarm_json));
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     sst_finalize(dir);
     CHECK(le_perf_render_begin(e, dir) == LE_OK);
     test_wait_for_render(e, 20000);
@@ -536,7 +536,7 @@ static void test_stem_ignores_a_retire_before_the_arm(void) {
   const char* dir = render_test_dir("sst-retired-before");
   CHECK(perf_arm_dir_long(e, dir) == LE_OK);
   sst_run(e, 0, 0.0f, 64, 1);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(history_manifest_count(dir, "\"kind\": 0") == 0);
   le_engine_destroy(e);
 }

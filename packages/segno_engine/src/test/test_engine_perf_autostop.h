@@ -94,7 +94,7 @@ static void test_perf_autostop_idle_take_stops(void) {
   printf("test_perf_autostop_idle_take_stops\n");
   le_engine* e = autostop_arm(1, 0);
   autostop_pump(e, 0, 3 * 48000, autostop_silence);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(perf_sidecar_contains("\"stopped_early\": \"idle\""));
   CHECK(perf_sidecar_contains("\"capture_frames\": 48000,"));
   CHECK(perf_test_file_size("master-001.wav") == 84 + 48000 * 4);
@@ -111,7 +111,7 @@ static void test_perf_autostop_playing_never_stops(void) {
   for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); ++i) {
     le_engine* e = autostop_arm(1, 0);
     autostop_pump(e, 0, 4 * 48000, signals[i]);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     CHECK(!perf_sidecar_contains("\"stopped_early\""));
     CHECK(perf_sidecar_contains("\"capture_frames\": 192000,"));
     CHECK(autostop_reason(e) == LE_PERF_STOP_DISARM);
@@ -155,7 +155,7 @@ static void test_perf_autostop_hum_does_not_count(void) {
           CHECK(reason == LE_PERF_STOP_IDLE);
         }
       }
-      CHECK(le_perf_disarm(e) == LE_OK);
+      CHECK(perf_disarm(e) == LE_OK);
       CHECK(perf_sidecar_contains("\"stopped_early\": \"idle\""));
       CHECK(perf_sidecar_contains("\"capture_frames\": 48000,"));
       CHECK(autostop_reason(e) == LE_PERF_STOP_IDLE);
@@ -172,7 +172,7 @@ static void test_perf_autostop_event_restarts_the_period(void) {
   autostop_pump(e, 0, 40000, autostop_silence);
   CHECK(le_engine_set_track_volume(e, 0, 0.5f) == LE_OK);
   autostop_pump(e, 40000, 4 * 48000, autostop_silence);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(perf_sidecar_contains("\"stopped_early\": \"idle\""));
   /* Applied in the block after the call, logged at its first frame. */
   CHECK(perf_sidecar_contains("\"capture_frames\": 88000,"));
@@ -189,7 +189,7 @@ static void test_perf_autostop_input_heard_is_no_event(void) {
   CHECK(le_engine_set_tuner_input(e, 0) == LE_OK);
   CHECK(le_engine_set_tuner_mute(e, 1u) == LE_OK);
   autostop_pump(e, 40000, 4 * 48000, autostop_silence);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(perf_sidecar_contains("\"capture_frames\": 48000,"));
   static unsigned char buf[16384];
   char path[600];
@@ -211,7 +211,7 @@ static void test_perf_autostop_length_limit(void) {
   printf("test_perf_autostop_length_limit\n");
   le_engine* e = autostop_arm(0, 1);
   autostop_pump(e, 0, 2 * 48000, autostop_playing);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(perf_sidecar_contains("\"stopped_early\": \"length_limit\""));
   CHECK(perf_sidecar_contains("\"capture_frames\": 48000,"));
   CHECK(perf_test_file_size("input-0-001.wav") == 84 + 48000 * 8);
@@ -249,7 +249,7 @@ static void autostop_unattended_loop(int overdub) {
   CHECK(le_perf_arm(e, &target) == LE_OK);
   drain(e);
   autostop_pump(e, 0, 3 * 48000, autostop_silence);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(perf_sidecar_contains("\"stopped_early\": \"idle\""));
   CHECK(perf_sidecar_contains("\"capture_frames\": 48000,"));
   CHECK(perf_test_file_size("events.log") > 12 + 28 * 10); /* it logged */

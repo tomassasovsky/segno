@@ -435,6 +435,26 @@ void main() {
       expect(engine.lastPerfCaptureDir, repo.armedDirectory);
     });
 
+    test('a cancelled arm ends once the engine has saved what it stopped, '
+        'and the next one is not refused', () async {
+      engine
+        ..perfArmQueues = true
+        ..perfSaving = true;
+      EngineResult? ended;
+      final arming = repo.arm().then((result) => ended = result);
+      while (engine.perfDisarmCalls == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(ended, isNull);
+
+      engine.perfSaving = false;
+      await arming;
+      expect(ended, EngineResult.device);
+      engine.perfArmQueues = false;
+      expect(await repo.arm(), EngineResult.ok);
+    });
+
     test('a post-arm snapshot exception stops capture and preserves its '
         'directory', () async {
       final broken = _ThrowAfterArmEngine()..throwSnapshot = true;
@@ -1554,29 +1574,29 @@ void main() {
     );
   });
 
-  group('disarm', () {
-    Future<void> armAndSeedNative(
-      FakePerformanceEngine e,
-      PerformanceRepository r,
-    ) async {
-      await r.arm();
-      // Past the disarm double-press guard window (D-GUARD) — this helper's
-      // callers arm then disarm within the same test body, which a fixed
-      // fake clock would otherwise always land inside.
-      clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
-      writeNativeSidecar(r.armedDirectory!, capturedInputs: const [0]);
-      writeOpenPart(
-        '${r.armedDirectory!}/master-001.wav',
-        Float32List.fromList([0.1, 0.2, 0.3, 0.4]),
-        tornBytes: 4,
-      );
-      writeOpenPart(
-        '${r.armedDirectory!}/input-0-001.wav',
-        Float32List.fromList([0.5, 0.6, 0.7, 0.8]),
-        stream: 1,
-      );
-    }
+  Future<void> armAndSeedNative(
+    FakePerformanceEngine e,
+    PerformanceRepository r,
+  ) async {
+    await r.arm();
+    // Past the disarm double-press guard window (D-GUARD) — this helper's
+    // callers arm then disarm within the same test body, which a fixed
+    // fake clock would otherwise always land inside.
+    clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+    writeNativeSidecar(r.armedDirectory!, capturedInputs: const [0]);
+    writeOpenPart(
+      '${r.armedDirectory!}/master-001.wav',
+      Float32List.fromList([0.1, 0.2, 0.3, 0.4]),
+      tornBytes: 4,
+    );
+    writeOpenPart(
+      '${r.armedDirectory!}/input-0-001.wav',
+      Float32List.fromList([0.5, 0.6, 0.7, 0.8]),
+      stream: 1,
+    );
+  }
 
+  group('disarm', () {
     test('a disarm whose lane export or engine disarm throws reports the '
         'take armed again, never leaving it finalizing (#1639)', () async {
       final broken = _ThrowAfterArmEngine();
@@ -1614,6 +1634,36 @@ void main() {
       expect(await localRepo.disarmAndFinalize(), EngineResult.ok);
       await pumpEventQueue();
       expect(statuses.last, PerformanceCaptureStatus.done);
+    });
+
+    test('finalizes a take only once the engine has written its loops, and '
+        'refuses another one until then (SEG-327)', () async {
+      await armAndSeedNative(engine, repo);
+      final dir = repo.armedDirectory!;
+      engine.perfSaving = true;
+      final statuses = <PerformanceCaptureStatus>[];
+      final sub = repo.captureStatus.skip(1).listen(statuses.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+
+      final stop = repo.disarm();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(engine.perfArmed, isFalse);
+      expect(statuses, [PerformanceCaptureStatus.finalizing]);
+      expect(repo.readManifest(dir)!.finalized, isFalse);
+      expect(engine.renderBeginCalls, 0);
+      expect(await repo.arm(), EngineResult.notReady);
+      expect(File('$dir/disarm-snapshot.json').existsSync(), isTrue);
+
+      engine.perfSaving = false;
+      expect(await stop, EngineResult.ok);
+      await pumpEventQueue();
+
+      expect(statuses.last, PerformanceCaptureStatus.done);
+      expect(repo.readManifest(dir)!.finalized, isTrue);
+      expect(engine.renderBeginCalls, 1);
+      expect(File('$dir/disarm-snapshot.json').existsSync(), isFalse);
     });
 
     test('a stop whose take says nowhere what it holds is not done: it ends '
@@ -2549,6 +2599,33 @@ void main() {
         expect(manifest.finalized, isTrue);
       },
     );
+
+    for (final (frames, kept) in [(2, true), (3, false)]) {
+      test('recoverCapture ${kept ? 'has' : 'leaves out'} the disarm snapshot '
+          'of a take that ${kept ? 'still is' : 'no longer is'} as long as it '
+          'was at Stop (SEG-327)', () async {
+        final dir = '${tempDir.path}/exports/perf-crashed';
+        Directory(dir).createSync(recursive: true);
+        writeNativeSidecar(dir);
+        writeOpenPart(
+          '$dir/master-001.wav',
+          Float32List.fromList([0.25, 0.5, 0.25, 0.5]),
+        );
+        File('$dir/disarm-snapshot.json').writeAsStringSync(
+          jsonEncode({
+            'frames': frames,
+            'snapshot': const PerformanceDisarmSnapshot(tempoBpm: 97).toJson(),
+          }),
+        );
+
+        await repo.recoverCapture(dir);
+
+        final manifest = repo.readManifest(dir)!;
+        expect(manifest.finalized, isTrue);
+        expect(manifest.disarmSnapshot?.tempoBpm, kept ? 97 : isNull);
+        expect(File('$dir/disarm-snapshot.json').existsSync(), isFalse);
+      });
+    }
 
     test(
       "a crash-salvaged manifest keeps the arm snapshot's tempo as the only "
@@ -4774,6 +4851,46 @@ void main() {
           expect(engine.lastRenderCaptureDir, dir);
         });
 
+        for (final discarded in [false, true]) {
+          test('waits for the loops of a take that was stopped, and for its '
+              'render${discarded ? ' until that is cancelled' : ''} '
+              '(SEG-327)', () async {
+            await retrying();
+            await armAndSeedNative(engine, owing);
+            final next = owing.armedDirectory!;
+            final begun = engine.renderBeginCalls;
+            engine.perfSaving = true;
+
+            final stop = owing.disarm();
+            await settle();
+            // A session opens and fails to, all while the loops are written.
+            owing.holdRender();
+            await settle();
+            owing.resumeRender();
+            await settle();
+            expect(engine.renderBeginCalls, begun);
+            expect(owing.armBusy, PerformanceArmBusy.finalizing);
+
+            engine.perfSaving = false;
+            expect(await stop, EngineResult.ok);
+            expect(engine.renderBeginCalls, begun + 1);
+            expect(engine.lastRenderCaptureDir, next);
+            await settle();
+            expect(engine.lastRenderCaptureDir, next);
+            expect(owing.armBusy, PerformanceArmBusy.rendering);
+
+            if (discarded) {
+              await owing.discardUnfinalized(next);
+            } else {
+              writeIndex('{"lanes":[]}', next);
+              engine.renderProgress = PerformanceRenderProgress.empty;
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+            expect(engine.lastRenderCaptureDir, dir);
+            expect(owing.armBusy, isNull);
+          });
+        }
+
         for (final held in [false, true]) {
           test('gives way to a render that is asked for'
               '${held ? ' while a session opens' : ''}', () async {
@@ -5009,19 +5126,22 @@ void main() {
       await guarded.disarmAndFinalize();
     });
 
-    /// What the table holds while the finalize is under way: read as soon
-    /// as the engine has been disarmed, when the finalize is waiting on its
-    /// first file read.
+    /// What the table holds as the finalize publishes the take's manifest.
     Future<List<GuardKind>> activeWhileFinalizing() async {
-      final disarms = engine.perfDisarmCalls;
-      final done = guarded.disarmAndFinalize();
-      while (engine.perfDisarmCalls == disarms) {
-        await Future<void>.delayed(Duration.zero);
-      }
-      final kinds = [for (final op in guards.active) op.kind];
-      await done;
+      writeNativeSidecar(guarded.armedDirectory!);
+      List<GuardKind>? kinds;
+      final testZone = Zone.current;
+      await IOOverrides.runZoned(
+        guarded.disarmAndFinalize,
+        createFile: (path) {
+          if (path.endsWith('/performance.json.publishing')) {
+            kinds ??= [for (final op in guards.active) op.kind];
+          }
+          return testZone.run(() => File(path));
+        },
+      );
       expect(guards.active, isEmpty);
-      return kinds;
+      return kinds!;
     }
 
     test('a take on a drive holds its guard through the finalize, which '
@@ -5036,6 +5156,44 @@ void main() {
     test('a take on Internal lets its guard go before the finalize', () async {
       await guarded.arm();
       expect(await activeWhileFinalizing(), isEmpty);
+    });
+
+    test('a stopped take holds its guard until the engine has written its '
+        'loops', () async {
+      await guarded.arm();
+      engine.perfSaving = true;
+      final done = guarded.disarmAndFinalize();
+      while (engine.perfDisarmCalls == 0) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(blockingDeviceChange(), [GuardKind.capture]);
+      // A session opens meanwhile: it waits for the take itself.
+      expect(
+        guards.blockers(GuardKind.sessionApply, const GuardScope.internal()),
+        isEmpty,
+      );
+
+      engine.perfSaving = false;
+      expect(await done, EngineResult.ok);
+      expect(guards.active, isEmpty);
+    });
+
+    test('a cancelled arm holds its guard until the engine has saved what it '
+        'stopped', () async {
+      engine
+        ..perfArmQueues = true
+        ..perfSaving = true;
+      final arming = guarded.arm();
+      while (engine.perfDisarmCalls == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(blockingDeviceChange(), [GuardKind.capture]);
+
+      engine.perfSaving = false;
+      expect(await arming, EngineResult.device);
+      expect(guards.active, isEmpty);
     });
 
     test('arm is refused at its commit while a device change is in '

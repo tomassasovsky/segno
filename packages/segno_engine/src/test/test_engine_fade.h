@@ -407,7 +407,7 @@ static void test_fade_actual_arm_render(void) {
   for (int i = 256; i < 384; ++i) CHECK(live[i] == 0);
   CHECK(fabsf(live[384] - .5f * before_clear.fade.amount) < 1e-6f);
   CHECK(fabsf(live[384] - .248666666667f) < 1e-6f);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(le_engine_export_track(e, 0, pcm, 128) == 128);
   char path[700]; snprintf(path, sizeof(path), "%s/track.wav", dir);
   test_write_wav_mono(path, pcm, 128, 48000);
@@ -742,7 +742,7 @@ static void test_fade_restore_capture_lifetime(void) {
     le_engine_process(e, live + 137, in, 128);
     CHECK(e->tracks[0].redo_count == 2);
     CHECK(le_engine_clear(e, 0) == LE_OK); drain(e);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     fade_finalize_manifest(dir, "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}");
     fade_render_status(e, dir, 1);
     CHECK(test_read_wet_stem(dir, 0, replay, 265) == 265);
@@ -814,7 +814,7 @@ static void test_fade_restore_history_replacement(void) {
     CHECK(le_engine_play(e, 0) == LE_OK); le_engine_process(e, live + n++, in, 1);
     CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
     CHECK(le_engine_clear(e, 0) == LE_OK); drain(e);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     fade_finalize_manifest(dir, "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}");
     // Every same-span swap is a staged image with a callback fact (#1143):
     // the stem is sample-exact, not a truthful failure any more.
@@ -841,7 +841,7 @@ static void test_fade_restore_frozen_render(void) {
   le_engine_process(e, live, input, 128);
   CHECK(le_engine_play(e, 0) == LE_OK);
   le_engine_process(e, live + 128, input, 128);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   fade_finalize_manifest(dir, "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}");
   fade_render_status(e, dir, 1);
   CHECK(test_read_wet_stem(dir, 0, replay, 256) == 256);
@@ -872,7 +872,7 @@ static void test_fade_restore_surviving_grid_phase(void) {
   CHECK(perf_arm_dir(e, dir) == LE_OK);
   CHECK(le_engine_undo(e, 0) == LE_OK);
   le_engine_process(e, live, zero, 128);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   fade_finalize_manifest(dir, "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}");
   fade_render_status(e, dir, 1);
   CHECK(test_read_wet_stem(dir, 0, replay, 128) == 128);
@@ -912,7 +912,7 @@ static void test_fade_restore_source_end_edges(void) {
     if (racing_swap) le_test_fade_hook = fade_redo_selected_source;
     le_engine_process(e, live + 1, input, 1);
     CHECK(live[1] == (racing_swap ? .5f : 0));
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     fade_finalize_manifest(dir, "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}");
     // #1143: the mid-frame Redo is applied by the NEXT frame's mixer, so the
     // fact names the slot this frame actually mixed (the staged Undo target);
@@ -1012,7 +1012,7 @@ static void test_fade_restore_staging_and_manifest_capacity(void) {
       CHECK(output == .125f);
     }
     note_settled_tracks_for_test(e);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
     char path[700]; snprintf(path, sizeof(path), "%s/performance.json", dir);
     char* json = malloc(1024 * 1024); CHECK(json != NULL);
@@ -1070,7 +1070,7 @@ static void test_fade_grouped_muted_restore_stems(void) {
   le_engine_get_track(e, 1, &track);
   CHECK(track.state == LE_TRACK_PLAYING && track.muted);
   for (int i = 0; i < 128; ++i) CHECK(output[i] == .125f);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   fade_finalize_manifest(dir, "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}");
   fade_render_status(e, dir, 1);
   CHECK(test_read_wet_stem(dir, 0, stem, 128) == 128);
@@ -1104,7 +1104,7 @@ static void test_fade_restore_overdub_source_end(void) {
     CHECK(output[0] > 0);
     const float heard = output[0];
     CHECK(le_engine_clear(e, 0) == LE_OK); drain(e);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     fade_finalize_manifest(dir, "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}");
     // The overdub was cleared before the loop came round to it: the stem plays
     // the image it was written over (SEG-50).

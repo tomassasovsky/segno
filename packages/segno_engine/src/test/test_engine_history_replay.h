@@ -171,7 +171,7 @@ static void test_history_undo_redo_literal_parity(void) {
     CHECK(le_engine_play(e, 0) == LE_OK);
     const uint64_t play_at = (uint64_t)at;
     at = history_process(e, live, at, 3 * block, block);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
 
     /* Literal content at each span (phase 37 + offset into the loop). */
     for (int i = 0; i < 37; ++i) CHECK(live[i] == 0);
@@ -244,7 +244,7 @@ static void test_history_redo_from_empty_parity(void) {
   fade_check_stationary(e, 1);
   CHECK(fabsf(live[redo_at] - (float)((redo_at % HR_LEN) + 1) / 256) < 1e-6f);
   for (uint64_t f = empty_at; f < redo_at; ++f) CHECK(live[f] == 0);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(history_count_code(dir, LE_CMD_UNDO_TO_EMPTY, 0) == 1);
   le_perf_log_entry facts[8];
   const int n = history_source_facts(dir, 0, facts, 8);
@@ -280,7 +280,7 @@ static void test_history_batch_before_callback(void) {
   CHECK(le_engine_redo(e, 0) == LE_OK); /* id 3: A+B */
   CHECK(le_engine_undo(e, 0) == LE_OK); /* id 4: back to the mixed slot (A) */
   at = history_process(e, live, at, 5, 1);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_log_entry facts[8];
   const int n = history_source_facts(dir, 0, facts, 8);
   CHECK(n == 1);
@@ -314,7 +314,7 @@ static void test_history_arm_window_swap(void) {
   CHECK(le_engine_undo(e, 0) == LE_OK); /* id 1: A+B, published before ARM applies */
   static float live[64];
   const int at = history_process(e, live, 0, 8, 8);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(fabsf(live[0] - (a[0] + b[0])) < 1e-6f);
   le_perf_log_entry facts[4];
   const int n = history_source_facts(dir, 0, facts, 4);
@@ -356,7 +356,7 @@ static void test_history_mid_block_swap_frame(void) {
   at = history_process(e, live, at, 128, 128); /* swap admitted at frame 128 + f */
   CHECK(le_test_fade_hook == NULL);
   at = history_process(e, live, at, 128, 128);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   const int swap_at = 128 + f + 1;
   CHECK(fabsf(live[swap_at - 1] - (a[f] + b[f] + c[f])) < 1e-6f); /* still A+B+C */
   CHECK(fabsf(live[swap_at] - (a[f + 1] + b[f + 1])) < 1e-6f);     /* A+B from f+1 */
@@ -389,7 +389,7 @@ static void test_history_restore_then_empty_same_block(void) {
   CHECK(le_engine_redo(e, 0) == LE_OK); /* Redo-from-empty: image 2 */
   at = history_process(e, live, at, 4, 1);
   CHECK(live[4] == .5f);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_log_entry facts[2];
   CHECK(history_source_facts(dir, 0, facts, 2) == 1);
   CHECK(facts[0].cmd.code == LE_PLOG_SOURCE_APPLIED && facts[0].frame == 4);
@@ -419,7 +419,7 @@ static void test_history_stopped_swap_then_play(void) {
   CHECK(le_engine_play(e, 0) == LE_OK);
   const uint64_t play_at = (uint64_t)at;
   at = history_process(e, live, at, 40, 1);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   for (uint64_t f = 0; f < play_at; ++f) CHECK(live[f] == 0);
   CHECK(live[play_at] != 0);
   le_perf_log_entry facts[8];
@@ -486,7 +486,7 @@ static void test_history_staging_refusal_fails_stem_keeps_undo(void) {
     CHECK(atomic_load(&e->a_perf_layer_overruns) == 1);
     atomic_store(&gate.release, 1);
     note_settled_tracks_for_test(e);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
     le_perf_log_entry facts[4];
     const int n = history_source_facts(dir, 0, facts, 4);
@@ -537,7 +537,7 @@ static void test_history_missing_image_and_manifest_full(void) {
     CHECK(le_engine_redo(e, 0) == LE_OK); /* image 2: dropped when full */
     at = history_process(e, live, at, 3, 1);
     note_settled_tracks_for_test(e);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
     le_perf_log_entry facts[4];
     CHECK(history_source_facts(dir, 0, facts, 4) == 2);
@@ -583,7 +583,7 @@ static void test_history_capture_namespace(void) {
     CHECK((capture ? le_engine_redo(e, 0) : le_engine_undo(e, 0)) == LE_OK);
     at = history_process(e, live[capture], at, 5, 1);
     frames[capture] = at;
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     le_perf_log_entry facts[4];
     CHECK(history_source_facts(dirs[capture], 0, facts, 4) == 1);
     CHECK(facts[0].cmd.restore_log.image_id == 1 && facts[0].frame == 5);
@@ -639,7 +639,7 @@ static void test_history_import_during_capture_fails_truthfully(void) {
     const uint64_t play_at = (uint64_t)at;
     at = history_process(e, live, at, 3, 1);
     CHECK(live[play_at] == .0625f);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     /* Image 1 was mixed (322); image 2 was emptied in the same block it was
      * admitted (no fact); the imported PCM is provenance lost (323/0). */
     le_perf_log_entry facts[8];

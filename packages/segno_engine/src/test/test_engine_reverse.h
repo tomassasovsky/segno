@@ -579,7 +579,7 @@ static void test_reverse_rapid_double_toggles(void) {
   for (int k = 0; k < 299; ++k) CHECK(live[737 + k] == (float)((737 + k) % len));
   fade_result(e, id, LE_OK);
   fade_result(e, other, LE_OK);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_log_entry first, last;
   CHECK(rev_log_facts(dir, 0, &first, &last) == 4);
   CHECK(last.cmd.reverse_log.reversed == 0);
@@ -661,7 +661,7 @@ static void test_reverse_render_segment_overflow(void) {
     /* Let the drain thread empty the log ring, so every fact reaches disk. */
     if (i % 256 == 255) test_sleep_ms(30);
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   rev_render_track_wav(e, dir, len);
   int32_t done = 0, count = 0, channel = -1, succeeded = 1;
   CHECK(le_perf_render_poll(e, &done, NULL, &count) == LE_OK);
@@ -714,7 +714,7 @@ static void test_reverse_material_resets(void) {
   drain(e);
   le_engine_get_track(e, 1, &snap);
   CHECK(snap.reversed == 0);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_log_entry first, last;
   const int facts = rev_log_facts(dir, 0, &first, &last);
   CHECK(facts == 5); /* toggle, clear, capture reset, toggle, undo-to-empty */
@@ -813,7 +813,7 @@ static void test_reverse_actual_arm_render(void) {
   rev_process(e, live + 768, 640, 512); /* the second turn completes */
   CHECK(le_engine_toggle_reverse(e, 0, &id) == LE_OK); /* a third turn */
   rev_process(e, live + 1408, 512, 512);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(le_engine_export_track(e, 0, pcm, len) == len);
   char path[700];
   snprintf(path, sizeof(path), "%s/track.wav", dir);
@@ -855,7 +855,7 @@ static void test_reverse_restored_image_tracks_phase(void) {
   rev_process(e, live + 128, 128, 512);
   CHECK(le_engine_toggle_reverse(e, 0, &id) == LE_OK);
   rev_process(e, live + 256, 768, 512);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   for (int i = 64; i < 128; ++i) CHECK(live[i] == 0);
   /* The restore re-established the held grid, so the image plays from 0;
    * the toggle at index 128 turns it around. */
@@ -916,7 +916,7 @@ static void test_reverse_render_armed_reversed(void) {
   CHECK(perf_arm_dir(e, dir) == LE_OK);
   drain(e);
   rev_process(e, live, 512, 512);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(live[1] == live[0] - 1 || (live[0] == 0 && live[1] == 999));
   CHECK(le_engine_export_track(e, 0, pcm, len) == len);
   char path[700];

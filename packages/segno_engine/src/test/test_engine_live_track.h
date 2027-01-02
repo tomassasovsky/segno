@@ -1113,7 +1113,7 @@ static void test_live_is_logged(void) {
     lt_mode(x, 1, LE_MONITOR_THROUGH_OFF);
     lt_run(x, TAKE);
     CHECK(x->n - from == N);
-    CHECK(le_perf_disarm(x->e) == LE_OK);
+    CHECK(perf_disarm(x->e) == LE_OK);
 
     static unsigned char buf[1 << 16];
     char path[700];
@@ -1173,7 +1173,7 @@ static void test_live_log_waits_for_room(void) {
     lt_run(x, 64);
   }
   CHECK(x->e->live.logged_track == -1);
-  CHECK(le_perf_disarm(x->e) == LE_OK);
+  CHECK(perf_disarm(x->e) == LE_OK);
 
   static unsigned char buf[2 << 20];
   char path[700];

@@ -26,6 +26,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "perf_disarm.h"
 #include "segno_engine_api.h"
 
 static int g_failures = 0;
@@ -203,7 +204,7 @@ static void drop_race(double fps, int run) {
     le_engine_get_snapshot(g_engine, &s);
     stopped_while_armed = s.perf_stopped && s.perf_armed;
   }
-  CHECK(le_perf_disarm(g_engine) == LE_OK);
+  CHECK(perf_disarm(g_engine) == LE_OK);
   le_engine_get_snapshot(g_engine, &s);
 
   int parts = 0;
@@ -359,7 +360,7 @@ static void test_layers_staged_while_checkpoints_are_written(void) {
     sleep_ms(12);
   }
   pthread_join(audio, NULL);
-  CHECK(le_perf_disarm(g_engine) == LE_OK);
+  CHECK(perf_disarm(g_engine) == LE_OK);
 
   char path[800];
   snprintf(path, sizeof(path), "%s/performance.json", dir);
@@ -408,7 +409,7 @@ int main(void) {
   pthread_join(audio, NULL);
   pthread_join(control, NULL);
 
-  CHECK(le_perf_disarm(g_engine) == LE_OK);
+  CHECK(perf_disarm(g_engine) == LE_OK);
   le_snapshot s;
   le_engine_get_snapshot(g_engine, &s);
   const uint64_t elapsed = s.perf_frames;

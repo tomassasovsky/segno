@@ -62,7 +62,7 @@ static void test_perf_raw_tap_is_the_clean_input(void) {
   CHECK(e->perf_raw_mask == UINT64_C(3));
   float none[2 * N];
   CHECK(le_engine_perf_monitor_pop_for_test(e, 1, none, N) == 0);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -116,7 +116,7 @@ static le_engine* perf_raw_take(uint64_t part_bytes, int frames) {
     for (int i = 0; i < 50; ++i) in[i] = perf_indexed_sample(base + i);
     le_engine_process(e, out, in, 50);
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   return e;
 }
 
@@ -191,7 +191,7 @@ static void test_perf_raw_input_counts_as_playing(void) {
   CHECK(le_engine_set_monitor_input_mute(e, 0, 1) == LE_OK);
   drain(e);
   autostop_pump(e, 0, 4 * 48000, autostop_playing);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(!perf_sidecar_contains("\"stopped_early\""));
   CHECK(autostop_reason(e) == LE_PERF_STOP_DISARM);
   le_engine_destroy(e);
@@ -217,7 +217,7 @@ static void test_perf_arm_skips_loopback_inputs(void) {
   CHECK(e->perf.input_mask == UINT64_C(1));
   float scratch[64];
   CHECK(le_engine_perf_raw_pop_for_test(e, 1, scratch, 64) == 0);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -275,6 +275,6 @@ static void test_perf_master_holds_the_monitor_chain(void) {
   /* The overdrive changed the signal: the master is not the clean input. */
   CHECK(wet_sq > 0.0);
   CHECK(diff_sq > 0.01 * wet_sq);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }

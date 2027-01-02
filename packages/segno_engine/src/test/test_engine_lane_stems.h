@@ -203,7 +203,7 @@ static float* lst_run(const char* name, int only, uint64_t* frames) {
     }
   }
   const int32_t take_id = snap.tracks[0].settled_take_id;
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   float* master = calloc((size_t)*frames, sizeof(float));
   CHECK(master != NULL);
@@ -439,7 +439,7 @@ static void test_lane_count_is_logged(void) {
   CHECK(le_engine_import_track_lane(e, 1, 0, pcm, 256) == LE_OK);
   CHECK(le_engine_import_track_lane(e, 1, 1, pcm, 256) == LE_OK);
   process_const(e, 0.0f, 64, out);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   char path[600];
   snprintf(path, sizeof(path), "%s/events.log", perf_test_dir());

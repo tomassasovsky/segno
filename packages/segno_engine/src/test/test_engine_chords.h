@@ -403,7 +403,7 @@ static void test_chords_engine_midi_and_its_log(void) {
   CHECK(le_engine_detach_midi_input(e, 2) == LE_OK);
   chord_engine_run(e, 4, &at);
   CHECK(le_chord_of(e->fx_tempo.chords, LE_CHORD_MIDI) == CHORD_MIN(8));
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
 
   static unsigned char buf[65536];
   const size_t n = read_binary_file_for_test(path, buf, sizeof(buf));

@@ -549,6 +549,12 @@ destinations reads as described under "Snapshots written before capture
 destinations" above (#1853). Any `arm-snapshot.json` that does not read keeps
 the take unfinalized, its reason logged, for a build that can read it.
 
+`disarmSnapshot` has such a file too, `disarm-snapshot.json`: a stop returns
+before the engine has written every loop, and the finalize waits for the rest.
+It holds the snapshot as `snapshot` and the take's length as `frames`. A
+recovery uses it when the take it has is that long, and not otherwise, since a
+shorter one ends before those loops. The finalize deletes it.
+
 A build with #1844 (#1842) finalized such a take without `armSnapshot` and
 kept its `arm-snapshot.json`. Each start puts that snapshot back: a finalized
 take, in the exports root or `recovered/`, whose manifest has no

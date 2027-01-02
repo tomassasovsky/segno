@@ -872,7 +872,13 @@ struct le_perf_drain {
   le_staged_layer* image_storage[2 * LE_PD_MAX_LAYERS];
   _Atomic int images_stop;   /* end once the ring is empty */
   _Atomic int images_failed; /* a file could not be written */
-  _Atomic int ended;         /* the images thread is joined */
+  _Atomic int images_done;   /* the thread is over */
+  _Atomic int ended;         /* and joined */
+  /* 1 once the take's audio is complete and nothing reads the capture rings or
+   * takes another image; and once its files are too, the last checkpoint
+   * among them. */
+  _Atomic int closed;
+  _Atomic int finished;
   /* What the images put on the volume, and what of them will never be, in
    * bytes. The drain counts the first into bytes_written. */
   _Atomic uint64_t image_bytes;
@@ -908,6 +914,14 @@ int le_perf_drain_self_stopped(struct le_perf_drain* drain) {
 int le_perf_drain_ended(struct le_perf_drain* drain) {
   return drain != NULL &&
          atomic_load_explicit(&drain->ended, memory_order_acquire);
+}
+
+int le_perf_drain_closed(struct le_perf_drain* drain) {
+  return atomic_load_explicit(&drain->closed, memory_order_acquire);
+}
+
+int le_perf_drain_finished(struct le_perf_drain* drain) {
+  return atomic_load_explicit(&drain->finished, memory_order_acquire);
 }
 
 /* Counts `bytes` the take has put on its volume, and publishes the total. */
@@ -1375,9 +1389,10 @@ static void le_pd_images_thread_main(void* arg) {
       }
       atomic_store_explicit(&y->done, 1, memory_order_release);
     }
-    if (stop) return;
+    if (stop) break;
     le_pd_sleep_ms(LE_PD_POLL_MS);
   }
+  atomic_store_explicit(&d->images_done, 1, memory_order_release);
 }
 
 /* Has it write what it was handed, and ends it. */
@@ -2252,6 +2267,42 @@ int le_perf_checkpoint_now_for_test(struct le_engine* engine) {
   return le_pd_checkpoint(engine->perf.drain);
 }
 
+/* Publishes what the take holds by now, [frames] long, and writes the sidecar.
+ *
+ * The sidecar (with the disk_full marker, if something just failed) comes
+ * BEFORE d->self_stopped: le_perf_drain_self_stopped lets a caller observe that
+ * flag while the thread is still alive, so the store must happen strictly
+ * after the marker it implies is already durably on disk. */
+static int le_pd_report(le_perf_drain* d, int ok, uint64_t frames) {
+  le_pd_publish_overs(d);
+  le_pd_publish_progress(d);
+  if (!ok && d->stop_reason == LE_PERF_STOP_NONE) {
+    d->stop_reason = LE_PERF_STOP_WRITE_FAILED;
+  }
+  const int sidecar_ok = le_pd_write_sidecar(d, !ok, frames);
+  if (d->stop_reason != LE_PERF_STOP_NONE) le_pd_publish_stop(d);
+  return ok && sidecar_ok;
+}
+
+/* The take's audio is complete. The images may need a while yet: they are
+ * named as they come, so that a cut meanwhile keeps the ones that are written. */
+static int le_pd_finish_take(le_perf_drain* d, int ok, uint64_t frames) {
+  atomic_store_explicit(&d->closed, 1, memory_order_release);
+  atomic_store_explicit(&d->cp_now, 1, memory_order_release);
+  atomic_store_explicit(&d->images_stop, 1, memory_order_release);
+  int polls = 0;
+  while (!atomic_load_explicit(&d->images_done, memory_order_acquire)) {
+    le_pd_sleep_ms(LE_PD_POLL_MS);
+    if (++polls % (LE_PD_FLUSH_MS / LE_PD_POLL_MS) != 0) continue;
+    le_pd_count_images(d);
+    (void)le_pd_report(d, ok, frames);
+  }
+  le_pd_finish_images(d);
+  le_pd_count_images(d);
+  if (atomic_load_explicit(&d->images_failed, memory_order_relaxed)) ok = 0;
+  return le_pd_report(d, ok, frames);
+}
+
 static int le_pd_drain_cycle(le_perf_drain* d, int final) {
   le_engine* e = d->engine;
   float scratch[LE_PD_SCRATCH_SAMPLES];
@@ -2468,30 +2519,11 @@ static int le_pd_drain_cycle(le_perf_drain* d, int final) {
       if (pf == NULL || pf->w.file == NULL) continue;
       if (!le_pd_seal_part(d, pf)) ok = 0;
     }
-    /* The audio first: it is complete, whatever the images still need. */
-    le_pd_publish_progress(d);
-    le_pd_finish_images(d);
-    le_pd_count_images(d);
-    if (atomic_load_explicit(&d->images_failed, memory_order_relaxed)) ok = 0;
   }
 
-  le_pd_publish_overs(d);
-  le_pd_publish_progress(d);
-
-  /* Write the sidecar (with the disk_full marker, if this cycle just failed)
-   * BEFORE publishing d->self_stopped — le_perf_drain_self_stopped
-   * lets a caller observe that flag while the thread is still alive (unlike
-   * device_changed, only ever checked after a full join), so the store must
-   * happen strictly after the marker it implies is already durably on disk,
-   * never before. */
-  if (!ok && d->stop_reason == LE_PERF_STOP_NONE) {
-    d->stop_reason = LE_PERF_STOP_WRITE_FAILED;
-  }
-  const int sidecar_ok =
-      le_pd_write_sidecar(d, !ok, elapsed < d->stop_frame ? elapsed
-                                                           : d->stop_frame);
-  if (d->stop_reason != LE_PERF_STOP_NONE) le_pd_publish_stop(d);
-  return ok && sidecar_ok;
+  const uint64_t frames = elapsed < d->stop_frame ? elapsed : d->stop_frame;
+  const int reported = le_pd_report(d, ok, frames);
+  return final ? le_pd_finish_take(d, ok, frames) : reported;
 }
 
 static void le_pd_drain_thread_main(void* arg) {
@@ -2576,10 +2608,11 @@ static void le_pd_drain_thread_main(void* arg) {
    * so the on-disk state reflects everything captured up to this moment.
    * Its own failure is not actionable — the thread is exiting either way. */
   le_pd_drain_cycle(d, 1);
-  /* Whatever ended the take, its last state is made durable now, not at the
-   * next interval: a self-stop can be followed by a crash before any
-   * disarm. */
-  atomic_store_explicit(&d->cp_now, 1, memory_order_release);
+  /* Whatever ended the take, its last state is made durable now: a self-stop
+   * can be followed by a crash before any disarm. */
+  atomic_store_explicit(&d->cp_stop, 1, memory_order_release);
+  le_pd_thread_join(d->cp_thread);
+  atomic_store_explicit(&d->finished, 1, memory_order_release);
 }
 
 /* Closes every file `d` opened, without sealing (a start that failed half
@@ -2737,8 +2770,15 @@ le_perf_drain* le_perf_drain_start(le_engine* engine,
   return d;
 }
 
+void le_perf_drain_close(le_perf_drain* drain) {
+  atomic_store_explicit(&drain->running, 0, memory_order_release);
+  while (!le_perf_drain_closed(drain)) le_pd_sleep_ms(1);
+}
+
 void le_perf_drain_stop(le_perf_drain* drain, le_perf_stop_reason reason) {
   if (drain == NULL) return;
+  /* Disarmed before, and only its images were still to come. */
+  if (le_perf_drain_closed(drain)) reason = LE_PERF_STOP_DISARM;
   if (!atomic_load_explicit(&drain->self_stopped, memory_order_acquire) &&
       reason == LE_PERF_STOP_DEVICE_CHANGED) {
     atomic_store_explicit(&drain->device_changed, 1, memory_order_release);
@@ -2753,11 +2793,6 @@ void le_perf_drain_stop(le_perf_drain* drain, le_perf_stop_reason reason) {
                                           &none, (int32_t)reason,
                                           memory_order_relaxed,
                                           memory_order_relaxed);
-
-  /* The last checkpoint, after the final pass sealed the parts: the thread
-   * writes it on its way out. */
-  atomic_store_explicit(&drain->cp_stop, 1, memory_order_release);
-  le_pd_thread_join(drain->cp_thread);
 
   /* The final pass sealed (and closed) every part it could; whatever is
    * still open here failed to seal and is closed as it stands — its header

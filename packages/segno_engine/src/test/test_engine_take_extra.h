@@ -866,7 +866,7 @@ static void test_take_extra_render_matches_live(void) {
       snprintf(path, sizeof(path), "%s/track%d-lane0.wav", dir, ch);
       test_write_wav_mono(path, buf, n, 12000);
     }
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     char names[ODR_MAX_IMAGES][64];
     CHECK(odr_finalize_manifest(dir, 1, offset, snap.tracks[1].settled_take_id,
                                 snap.tracks[0].settled_take_id, 0, names,
@@ -919,7 +919,7 @@ static void test_take_end_before_the_capture(void) {
     CHECK(le_engine_record(e, 1) == LE_OK);
     drain(e);
     tg_advance(e, 500);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     char path[700];
     snprintf(path, sizeof(path), "%s/events.log", dir);
     static unsigned char logbuf[1 << 18];

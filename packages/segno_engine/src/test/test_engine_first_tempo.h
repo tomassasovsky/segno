@@ -702,7 +702,7 @@ static void ft_stems_run(int own) {
     at += 1984;
     CHECK(ft_tempo_is(e, kBpm[k]));
   }
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   char path[700];
   snprintf(path, sizeof(path), "%s/track.wav", dir);
   test_write_wav_mono(path, ft_take, FT_LEN, FT_SR);

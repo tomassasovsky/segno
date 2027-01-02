@@ -2206,8 +2206,8 @@ static void own_performance(int dub) {
   own_run_loud(&p, t.len);
   OWN_OK(&p, le_engine_undo(e, 0));
   own_run_loud(&p, t.len);
-  CHECK(le_perf_disarm(p.own) == LE_OK);
-  CHECK(le_perf_disarm(p.twin) == LE_OK);
+  CHECK(perf_disarm(p.own) == LE_OK);
+  CHECK(perf_disarm(p.twin) == LE_OK);
 
   static unsigned char file[2][1 << 20];
   char path[760];
@@ -2298,7 +2298,7 @@ static void test_own_rate_long_layer(void) {
                                   memory_order_relaxed);
     }
     CHECK(seen >= layer / 2);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     events = perf_test_file_size("events.log");
     CHECK(perf_sidecar_contains(limited ? "\"capture_frames\": 700,"
                                         : "\"capture_frames\": 1000,"));

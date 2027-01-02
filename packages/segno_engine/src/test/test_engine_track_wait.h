@@ -665,7 +665,7 @@ static void test_track_wait_render_matches_live(void) {
   CHECK(le_engine_stop_track_when(e, 0, LE_STOP_END, 0, 0) == LE_OK);
   rev_process(e, live + at, 1000, 64), at += 1000;
   CHECK(tw_state(e, 0) == LE_TRACK_STOPPED);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   rev_render_track_wav(e, dir, len);
   const int frames = test_read_wet_stem(dir, 0, replay, 12000);
   CHECK(frames == at);

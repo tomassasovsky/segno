@@ -31,6 +31,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "perf_disarm.h"
 #include "segno_engine_api.h"
 
 #define SR 48000
@@ -185,7 +186,7 @@ int main(void) {
           /* The arm is posted with the pump parked only as long as the
            * device-free disarm needs; starts then race its apply. */
           pause_pump();
-          rc = armed ? le_perf_disarm(e) : race_perf_arm(e, capture_dir);
+          rc = armed ? perf_disarm(e) : race_perf_arm(e, capture_dir);
           resume_pump();
           if (rc == LE_OK) {
             if (!armed) ++arms;
@@ -223,7 +224,7 @@ int main(void) {
   }
   if (armed) {
     pause_pump();
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     resume_pump();
   }
   atomic_store_explicit(&g_stop, 1, memory_order_release);

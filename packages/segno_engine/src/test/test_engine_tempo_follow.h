@@ -386,7 +386,7 @@ static void test_follow_render_parity(void) {
   tf_process(e, live + at, 1500, 0.0f);
   at += 1500;
   fade_result(e, id, LE_OK);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(tf_snap(e).tracks[0].head_rate_milli == 1000);
   float pcm[TF_LEN];
   CHECK(le_engine_export_track(e, 0, pcm, TF_LEN) == TF_LEN);
@@ -457,7 +457,7 @@ static void test_follow_arm_while_retimed(void) {
   static float live[3 * TF_LEN], replay[3 * TF_LEN];
   const int total = 2 * TF_LEN90;
   tf_process(e, live, total, 0.0f);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   float pcm[TF_LEN];
   CHECK(le_engine_export_track(e, 0, pcm, TF_LEN) == TF_LEN);
   char path[700];
@@ -983,7 +983,7 @@ static void test_follow_mode_switch_render_parity(void) {
   CHECK(le_engine_play(e, 0) == LE_OK);
   tf_process(e, live + at, 12000, 0.0f);
   at += 12000;
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(tf_snap(e).tracks[0].head_rate_milli == 749);
   float pcm[TF_LEN];
   CHECK(le_engine_export_track(e, 0, pcm, TF_LEN) == TF_LEN);

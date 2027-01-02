@@ -2202,6 +2202,9 @@ typedef struct le_snapshot {
   int32_t loop_quantize;
   int32_t loop_quantize_amount;
   int32_t loop_quantize_bypass;
+  /* Trailing (SEG-327): 1 from le_perf_disarm until every file of the take is
+   * written. Nothing reads the take before that, and no other is armed. */
+  int32_t perf_saving;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
@@ -4713,7 +4716,8 @@ typedef enum le_perf_stop_reason {
  * `checkpoint_ms`, no output enabled to capture, or ring allocation failure),
  * or LE_ERR_DEVICE (the drain thread could not be started — e.g. a directory
  * could not be created — or a previous disarm's quiescent wait bailed out and
- * left a stale drain session still live). */
+ * left a stale drain session still live), or LE_ERR_NOT_READY (the take before
+ * it is still being saved). */
 LE_EXPORT int32_t le_perf_arm(le_engine* engine, const le_perf_target* target);
 
 /* Says that the bundle has track `channel`'s loop as it was at content revision
@@ -4727,9 +4731,11 @@ LE_EXPORT int32_t le_perf_note_loop(le_engine* engine, int32_t channel,
 /* Disarms performance-recording capture: tells the audio thread to stop
  * writing, waits for a published-quiescent handshake to confirm it has (so
  * there is never a use-after-free or an audio-thread free) — mirroring the
- * plugin-slot teardown handshake — then stops and joins the drain thread
- * (which runs one final drain-and-flush pass) before freeing the rings.
- * Idempotent (a second call while already disarmed is a no-op success).
+ * plugin-slot teardown handshake — then has the drain thread run one final
+ * drain-and-flush pass. It returns once the take's audio is complete. The loop
+ * images that are not written yet follow, with the last sidecar and checkpoint:
+ * le_snapshot.perf_saving says when the take is whole. A device change and
+ * le_engine_destroy wait for it. Idempotent (a second call while already disarmed is a no-op success).
  * Returns LE_OK, or LE_ERR_DEVICE if the callback could not be confirmed
  * quiescent (a stalled device; the rings and drain thread are left
  * retracted-but-running and are reclaimed by a later retry or at

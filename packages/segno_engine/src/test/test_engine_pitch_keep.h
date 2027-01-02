@@ -321,7 +321,7 @@ static void test_pitch_render_parity(void) {
                         8 * PK_LEN - 2 * PK_LEN90 - at) >= 0);
   tf_process(e, live + at, PK_LEN90, 0.0f);
   at += PK_LEN90;
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(at < 8 * PK_LEN);
   /* the tail sounds the take's own pitch: the stretch render played */
   CHECK(stretch_power_at(live, at - PK_LEN90, at, 220.0, PK_SR) >
@@ -471,7 +471,7 @@ static void test_pitch_bridge_retime_and_stop(void) {
     steps += fabsf(live[i + 1] - live[i]) > 1.2f * slope;
   }
   CHECK(steps == 0);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   static float pcm[PK_LEN];
   CHECK(le_engine_export_track(e, 0, pcm, PK_LEN) == PK_LEN);
   char path[700];
@@ -706,7 +706,7 @@ static void test_pitch_stop_fade_render_parity(void) {
   CHECK(le_engine_stop_track(e, 0) == LE_OK);
   tf_process(e, live + at, 2000, 0.0f);
   at += 2000;
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   /* the fade sounded and ended */
   CHECK(fabsf(live[stop_at + 8]) + fabsf(live[stop_at + 12]) > 0.0f);
   CHECK(live[at - 1] == 0.0f);

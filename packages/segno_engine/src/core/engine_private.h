@@ -2611,11 +2611,14 @@ typedef struct le_perf_capture {
   uint32_t kept_rev[LE_MAX_TRACKS];
 
   /* The capture-to-disk drain thread (perf_drain.h), spawned by le_perf_arm
-   * right after the ring set above is published and joined by le_perf_disarm
+   * right after the ring set above is published and joined by le_perf_finish
    * before the rings are freed. Opaque here (perf_drain.c owns the
    * definition) — control-thread lifecycle only; engine_process.c never
    * touches it. NULL when not armed. */
   struct le_perf_drain* drain;
+  /* 1 from the disarm until the take's last files are written
+   * (le_perf_finish). Control thread. */
+  int saving;
 } le_perf_capture;
 
 /* ---- Tuner analysis geometry (independent of the octaver's constants) ----

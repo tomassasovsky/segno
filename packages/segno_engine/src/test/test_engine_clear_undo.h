@@ -465,7 +465,7 @@ static void test_settled_waits_for_a_held_clear_undo(void) {
   drain(e);
   CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
   CHECK(le_engine_undo(e, 0) == LE_OK);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -565,7 +565,7 @@ static void test_held_clear_undos_replay(void) {
   le_engine_drain_events(e);
   const int back = at;
   at = history_process(e, live, at, 2 * HR_LEN, 1);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   for (int i = back; i < at; ++i) {
     CHECK(fabsf(live[i] - (a[i % HR_LEN] + b[i % HR_LEN])) < 1e-6f);
   }

@@ -308,7 +308,7 @@ static void test_audition_and_performance_capture(void) {
   }
   le_backing_buffer* b = bk_buffer(64, 0.0f);
   CHECK(le_engine_audition_start(e, b) == LE_ERR_ALREADY_RUNNING);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(le_engine_audition_start(e, b) == LE_OK);
   CHECK(au_state(e).owned == 1); /* the arm handed the first one back */
   le_engine_destroy(e);
@@ -330,7 +330,7 @@ static void test_audition_start_racing_an_arm(void) {
   CHECK(s.frames == 0 && s.position == 0);
   for (int i = 0; i < 256 * 2; ++i) CHECK(out[i] == 0.0f);
   CHECK(s.owned == 0); /* handed back and freed at the collect */
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 

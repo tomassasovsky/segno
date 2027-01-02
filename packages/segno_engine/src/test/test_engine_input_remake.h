@@ -175,7 +175,7 @@ static inr_take inr_play(const char* name, le_fx_recipe pedals, int events) {
   CHECK(atomic_load(&e->a_perf_log_overruns) == 0);
   t.frames = (uint64_t)snap.perf_frames;
   CHECK(t.frames > RMK_BLOCK && t.frames < 2 * RMK_BLOCK);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 
   t.live = calloc((size_t)t.frames * 2, sizeof(float));

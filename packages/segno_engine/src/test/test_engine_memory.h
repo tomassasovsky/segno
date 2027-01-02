@@ -1133,7 +1133,7 @@ static void test_memory_while_a_performance_records(void) {
   CHECK(t->undo_count == 1 && t->redo_count == 0);
   CHECK(le_engine_redo(e, 0) == LE_ERR_INVALID);
   at = history_process(e, live, at, 200, 16);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_perf_log_entry facts[8];
   CHECK(history_source_facts(dir, 0, facts, 8) == 3);
   history_render_parity(e, dir, arm, live, at);

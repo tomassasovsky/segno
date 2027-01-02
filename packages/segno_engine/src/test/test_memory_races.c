@@ -34,6 +34,7 @@
 #include "engine_core.h"
 #include "engine_memory.h"
 #include "engine_private.h"
+#include "perf_disarm.h"
 #include "segno_engine_api.h"
 
 #define SR 48000
@@ -157,7 +158,7 @@ static void save_some(le_engine* e) {
 static void next_performance(le_engine* e, int arm) {
   static char dir[512];
   const char* tmp = getenv("TMPDIR");
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   CHECK(e->perf.images == NULL);
   if (!arm) return;
   snprintf(dir, sizeof(dir), "%s/segno_memory_races", tmp ? tmp : "/tmp");

@@ -12,7 +12,7 @@ static float stt_live[STT_MAX], stt_stem[STT_MAX];
  * [frames] of stt_live. */
 static void stt_check(le_engine* e, const char* dir, const char* name,
                       int frames, int len, int sr, float limit) {
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   static float pcm[PK_LEN];
   CHECK(le_engine_export_track(e, 0, pcm, len) == len);
   char path[700];
@@ -224,7 +224,7 @@ static void test_stop_tail_stems_take_ends_with_the_arm(void) {
     le_track_snapshot snap;
     le_engine_get_track(e, 1, &snap);
     CHECK((snap.state == LE_TRACK_STOPPED) == stops);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     char path[700];
     snprintf(path, sizeof(path), "%s/events.log", dir);
     static unsigned char buf[65536];

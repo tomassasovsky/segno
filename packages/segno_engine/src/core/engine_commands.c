@@ -1558,7 +1558,7 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
   /* A capture owns its worker and ring from before the callback acknowledges
    * the ARM until the DISARM has joined the worker, so a pass that retires in
    * the last armed block is still staged. */
-  if (engine->perf.drain == NULL || le_perf_drain_ended(engine->perf.drain)) {
+  if (engine->perf.drain == NULL || le_perf_drain_closed(engine->perf.drain)) {
     return 0;
   }
   if (channel < 0 || channel >= engine->track_count) return 0;
@@ -1962,6 +1962,9 @@ void le_engine_drain_events(le_engine* engine) {
   le_bounce_collect(engine);
   le_bounce_groups_settle(engine);
   le_release_removed_lanes(engine);
+  if (engine->perf.saving && le_perf_drain_finished(engine->perf.drain)) {
+    le_perf_finish(engine);
+  }
   le_image_collect(engine, le_perf_drain_ended(engine->perf.drain));
   le_collect_retired(engine, 0);
   /* Before anything asks for memory. */
@@ -7515,8 +7518,9 @@ int32_t le_perf_arm(le_engine* engine, const le_perf_target* target) {
   if (engine->perf.drain != NULL) {
     /* A queued arm or incomplete disarm still owns these rings and worker.
      * Reallocating them would race that worker. Require successful disarm
-     * before a new arm can take ownership. */
-    return LE_ERR_DEVICE;
+     * before a new arm can take ownership; the take that is still being saved
+     * ends by itself. */
+    return engine->perf.saving ? LE_ERR_NOT_READY : LE_ERR_DEVICE;
   }
 
   int32_t out_ch[2];
@@ -7716,8 +7720,9 @@ int32_t le_perf_note_loop(le_engine* engine, int32_t channel, uint32_t rev) {
 
 int32_t le_perf_disarm(le_engine* engine) {
   if (engine == NULL) return LE_ERR_INVALID;
-  if (!atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire) &&
-      engine->perf.drain == NULL) {
+  if (engine->perf.saving ||
+      (!atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire) &&
+       engine->perf.drain == NULL)) {
     return LE_OK; /* already disarmed: idempotent */
   }
   /* A track whose last pass settled after the disarm snapshot deferred it was
@@ -7786,16 +7791,23 @@ int32_t le_perf_disarm(le_engine* engine) {
   }
 
   /* The audio thread has confirmed quiescent (or there is no concurrent
-   * writer at all — the device-free test pump). Stop and join the drain
-   * thread BEFORE freeing the rings below: it is the rings' last reader
-   * (le_audio_ring_pop), and its own final drain-and-flush pass needs them
-   * intact. The passes that retired since the last poll are staged first, so
-   * that final pass writes them too. */
+   * writer at all — the device-free test pump). The passes that retired since
+   * the last poll are staged first, so that the drain's final pass takes them
+   * too. The images it has still to write keep nobody waiting: the poll ends
+   * the capture once they are on the drive. */
   le_perf_stage_queued(engine, 1);
+  le_perf_drain_close(engine->perf.drain);
+  engine->perf.saving = 1;
+  le_perf_log_callback_telemetry(engine, /*stalled=*/0);
+  return LE_OK;
+}
+
+void le_perf_finish(le_engine* engine) {
+  if (!engine->perf.saving) return;
   le_perf_drain_stop(engine->perf.drain, LE_PERF_STOP_DISARM);
   engine->perf.drain = NULL;
+  engine->perf.saving = 0;
   le_image_collect(engine, 1); /* every file is written, or never will be */
-
   le_audio_ring_release(&engine->perf.master_ring);
   for (int32_t c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
     le_audio_ring_release(&engine->perf.monitor_ring[c]);
@@ -7803,8 +7815,6 @@ int32_t le_perf_disarm(le_engine* engine) {
   }
   engine->perf.input_mask = 0;
   engine->perf_raw_mask = 0;
-  le_perf_log_callback_telemetry(engine, /*stalled=*/0);
-  return LE_OK;
 }
 
 /* ---- performance-recording capture test seams (engine_internal.h) ---- *

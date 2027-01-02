@@ -343,7 +343,7 @@ static void test_own_memory_of_a_performance_copy(void) {
     CHECK(t->undo_count == 0 && t->redo_count == 2);
     omem_export(e, now);
     CHECK(memcmp(was, now, sizeof(was)) == 0);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     mem_rig_close(e);
   }
 }

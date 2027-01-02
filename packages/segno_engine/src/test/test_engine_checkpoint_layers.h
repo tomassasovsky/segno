@@ -113,7 +113,7 @@ static void test_checkpoint_describes_each_layer(void) {
     if (at != NULL) after = at;
   }
   CHECK(count_layer_entries_for_test(text) == 3);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -159,7 +159,7 @@ static void test_checkpoint_names_no_layer_before_it_is_safe(void) {
   CHECK(le_perf_checkpoint_now_for_test(e) == 0);
   CHECK(perf_newest_slot(dir).sequence == standing);
   CHECK(count_layer_entries_for_test(cp_newest_text(dir)) == 1);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   le_engine_destroy(e);
 }
 
@@ -196,7 +196,7 @@ static void test_checkpoint_holds_the_most_layers(void) {
     }
   }
   cp_wait_sidecar_layers(dir, most);
-  CHECK(le_perf_disarm(e) == LE_OK);
+  CHECK(perf_disarm(e) == LE_OK);
   const char* text = cp_newest_text(dir);
   CHECK(count_layer_entries_for_test(text) == most);
   printf("  %d layers: a slot of %zu bytes\n", most, strlen(text));

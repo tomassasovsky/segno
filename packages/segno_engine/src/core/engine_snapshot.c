@@ -594,8 +594,10 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
       &engine->a_perf_zero_filled_frames, memory_order_relaxed);
   /* No drain (never armed, or already disarmed) reads as "not stopped" -- the
    * flag describes a live capture that died, not the absence of one. */
-  out->perf_stopped =
-      engine->perf.drain ? le_perf_drain_self_stopped(engine->perf.drain) : 0;
+  out->perf_saving = engine->perf.saving;
+  out->perf_stopped = engine->perf.drain && !engine->perf.saving
+                          ? le_perf_drain_self_stopped(engine->perf.drain)
+                          : 0;
   out->perf_ring_seconds = atomic_load_explicit(&engine->a_perf_ring_seconds,
                                                 memory_order_relaxed);
   out->perf_stop_reason = atomic_load_explicit(&engine->a_perf_stop_reason,

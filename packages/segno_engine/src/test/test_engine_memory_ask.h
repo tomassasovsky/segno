@@ -231,7 +231,7 @@ static void test_ask_of_a_performance_copy(void) {
     CHECK(e->tracks[0].undo_count == 0 && e->tracks[0].redo_count == own);
     CHECK(le_engine_export_track(e, 0, got, ASK_LEN) == ASK_LEN);
     CHECK(memcmp(want, got, sizeof(got)) == 0);
-    CHECK(le_perf_disarm(e) == LE_OK);
+    CHECK(perf_disarm(e) == LE_OK);
     mem_rig_close(e);
   }
 }
