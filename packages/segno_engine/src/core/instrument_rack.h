@@ -30,6 +30,11 @@ typedef struct le_rack_set le_rack_set;
 
 #define LE_RACK_SUSTAIN_MAX 16
 
+/* Calls job(arg, k) for each k under `jobs`, in any order and on any threads,
+ * and returns once all are done. */
+typedef void (*le_rack_run)(void* ctx, void (*job)(void* arg, uint32_t k), void* arg,
+                            uint32_t jobs);
+
 typedef struct le_rack {
   int32_t sample_rate;
   /* setting thread */
@@ -43,6 +48,8 @@ typedef struct le_rack {
   int32_t voice_limit;
   float tempo;          /* 0: none yet */
   le_voice_timer* timer; /* NULL: its voices are not timed */
+  le_rack_run run; /* NULL: every chain plays on the thread that renders */
+  void* run_ctx;
   le_note_time time;    /* where the note effects are in the song */
   /* the pedals, which a set taken later starts with */
   float expression[3];
@@ -96,6 +103,9 @@ void le_rack_set_tempo(le_rack* r, float bpm);
 void le_rack_set_beat(le_rack* r, const le_inst_beat* beat);
 /* Times its instruments' voices from the next block on; NULL: no more. */
 void le_rack_set_timer(le_rack* r, le_voice_timer* timer);
+/* Its chains play through `run`, each a job with its instruments and effects,
+ * when two or more play. The sound is the same. NULL: one after another. */
+void le_rack_set_jobs(le_rack* r, le_rack_run run, void* ctx);
 void le_rack_render(le_rack* r, float* left, float* right, int32_t frames);
 int32_t le_rack_active(const le_rack* r);
 int32_t le_rack_fading(const le_rack* r);

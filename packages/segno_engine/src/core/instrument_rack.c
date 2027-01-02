@@ -4,6 +4,11 @@
  * A set is a flat list of chains in which each names the chain it is inside,
  * so everything that goes to every instrument (a pedal, the voice budget)
  * loops over the list, and only a note and the sound follow the nesting.
+ *
+ * The chains of the rack itself can play at the same time, each on any thread
+ * (play_apart). A chain that plays touches only what is its own: what it holds
+ * and its effects, and the rest of the rack only to read it. The thread that
+ * renders does the rest before and after: notes, returns, and the sum.
  */
 #include "instrument_rack.h"
 
@@ -30,6 +35,8 @@
  * after that what a return that runs later plays into it, heard RACK_CHUNK
  * frames late whatever the chunks' lengths. */
 #define RACK_BUS (2 * RACK_CHUNK)
+/* More notes than a chain can start in a chunk. */
+#define RACK_STARTS 65536
 
 /* The chains of one rack. */
 typedef struct rack_row {
@@ -69,6 +76,16 @@ typedef struct rack_chain {
   int32_t quiet_max; /* frames of quiet it sleeps after */
   int32_t rest_from; /* and those its effects may stop after */
   int32_t rested;    /* frames they have stopped for */
+  /* A chain that can play apart from the others, one of the rack itself: */
+  float* out;        /* what it played, RACK_CHUNK frames left then right */
+  int32_t starts;    /* whether it, or what it holds, plays notes of itself as
+                      * it renders */
+  int32_t played;    /* whether `out` holds this chunk */
+  int32_t busy;      /* what render_held returned for it */
+  uint64_t clock;    /* counts the notes it starts while it plays apart */
+  uint64_t first;    /* where that count began */
+  le_voice_timer timer;
+  uint64_t ns;       /* what it took last, when timed */
 } rack_chain;
 
 static const rack_row kNoRow = {.first = -1, .playing = -1};
@@ -79,6 +96,7 @@ struct le_rack_set {
   int32_t left;      /* of them, those left */
   int32_t count;
   rack_row row; /* of the rack itself */
+  int32_t job[LE_INST_CHAINS_MAX]; /* the chains that play apart now */
   rack_chain c[LE_INST_CHAINS_MAX];
 };
 
@@ -95,6 +113,7 @@ static void free_set(le_rack_set* s) {
     le_rt_free(c->d);
     le_rt_free(c->bus);
     le_rt_free(c->line);
+    le_rt_free(c->out);
     le_fx_strip_free(c->strip);
     le_note_fx_free(c->notes);
   }
@@ -325,17 +344,37 @@ static int32_t make_lines(le_rack_set* s) {
   return LE_OK;
 }
 
+/* The chain of the rack itself that `at` is in, or is. */
+static int32_t top_of(const le_rack_set* s, int32_t at) {
+  while (s->c[at].is.rack >= 0) at = s->c[at].is.rack;
+  return at;
+}
+
+/* Readies the rack's own chains to play apart; one alone never does. */
+static int32_t make_outs(le_rack_set* s) {
+  for (int32_t i = 0; i < s->count; ++i) {
+    if (s->c[i].notes != NULL && le_note_fx_keeps_time(s->c[i].notes)) s->c[top_of(s, i)].starts = 1;
+  }
+  if (s->row.first < 0 || s->c[s->row.first].next < 0) return LE_OK;
+  for (int32_t i = s->row.first; i >= 0; i = s->c[i].next) {
+    s->c[i].out = (float*)le_rt_alloc_prefaulted(2 * RACK_CHUNK * sizeof(float));
+    if (s->c[i].out == NULL) return LE_ERR_CAPACITY;
+  }
+  return LE_OK;
+}
+
 int32_t le_rack_commit(le_rack* r) {
   if (r == NULL || r->building == NULL) return LE_ERR_INVALID;
   le_rack_set* s = r->building;
   order_returns(s, &s->row);
   for (int32_t i = 0; i < s->count; ++i) order_returns(s, &s->c[i].row);
   (void)line_up(s, &s->row);
-  const int32_t lines = make_lines(s);
-  if (lines != LE_OK) {
+  int32_t made = make_lines(s);
+  if (made == LE_OK) made = make_outs(s);
+  if (made != LE_OK) {
     free_set(s);
     r->building = NULL;
-    return lines;
+    return made;
   }
   r->building = NULL;
   /* a set committed before and not taken was never read: freed here */
@@ -680,6 +719,11 @@ void le_rack_set_tempo(le_rack* r, float bpm) {
 
 void le_rack_set_timer(le_rack* r, le_voice_timer* timer) { r->timer = timer; }
 
+void le_rack_set_jobs(le_rack* r, le_rack_run run, void* ctx) {
+  r->run = run;
+  r->run_ctx = ctx;
+}
+
 void le_rack_set_beat(le_rack* r, const le_inst_beat* beat) {
   if (r == NULL || beat == NULL || !(beat->frame > 0.0)) return;
   le_note_time* t = &r->time;
@@ -863,11 +907,12 @@ static void hand_on(le_rack_set* s, const rack_row* row, rack_chain* c, const fl
 }
 
 static int render_row(le_rack* r, le_rack_set* s, const rack_row* row, float* l, float* rr,
-                      int32_t n);
+                      int32_t n, le_voice_timer* timer);
 
 /* Renders what chain `at` holds, playing the notes that come due on the way.
  * Returns whether it is busy. */
-static int render_held(le_rack* r, le_rack_set* s, int32_t at, float* cl, float* cr, int32_t n) {
+static int render_held(le_rack* r, le_rack_set* s, int32_t at, float* cl, float* cr, int32_t n,
+                       le_voice_timer* timer) {
   rack_chain* c = &s->c[at];
   const double start = r->time.now;
   /* a set that leaves only fades */
@@ -882,36 +927,118 @@ static int render_held(le_rack* r, le_rack_set* s, int32_t at, float* cl, float*
       m = le_note_fx_run(c->notes, m, &out);
     }
     if (c->d != NULL) {
-      le_device_render(c->dv, c->d, cl + done, cr + done, m, r->timer);
+      le_device_render(c->dv, c->d, cl + done, cr + done, m, timer);
       busy = c->dv->active(c->d) > 0 || c->dv->fading(c->d) > 0;
     } else {
-      busy = render_row(r, s, &c->row, cl + done, cr + done, m);
+      busy = render_row(r, s, &c->row, cl + done, cr + done, m, timer);
     }
     done += m;
   }
-  r->time.now = start;
+  if (timed) r->time.now = start; /* else other chains may be reading it */
   return busy || (timed && le_note_fx_waits(c->notes));
+}
+
+/* Where the song is now. The rack counts on where it has no beats, for a chain
+ * that slept too. */
+static le_inst_beat beat_of(const le_rack* r) {
+  const le_note_time* t = &r->time;
+  return (le_inst_beat){
+      .bpm = r->tempo, .frame = t->frame, .bar = t->bar, .at = t->now - t->top, .running = 1};
+}
+
+/* ---- the rack's own chains, each on any thread ---- */
+
+typedef struct rack_round {
+  le_rack* r;
+  le_rack_set* s;
+  int32_t n;
+  le_inst_beat beat;
+} rack_round;
+
+/* Plays chain `k` of the round into its `out`. */
+static void play_job(void* arg, uint32_t k) {
+  const rack_round* w = (const rack_round*)arg;
+  const int32_t at = w->s->job[k];
+  rack_chain* c = &w->s->c[at];
+  le_voice_timer* t = w->r->timer != NULL ? &c->timer : NULL;
+  const uint64_t from = t != NULL ? le_timer_read(t, NULL, 0) : 0;
+  if (!c->starts) c->busy = render_held(w->r, w->s, at, c->out, c->out + RACK_CHUNK, w->n, t);
+  finish(c, c->out, c->out + RACK_CHUNK, w->n, &w->beat, c->busy);
+  if (t != NULL) c->ns = le_timer_read(t, NULL, 0) - from;
+}
+
+/* Gives every instrument of the chains that play apart its chain's count of
+ * note starts, or with `back` the engine's again. */
+static void share_clocks(const le_rack* r, le_rack_set* s, int back) {
+  EACH_INSTRUMENT(s, rack_chain* top = &s->c[top_of(s, i_)];
+                  if (top->played) c->dv->share_clock(c->d, back ? r->clock : &top->clock);)
+}
+
+/* Plays the rack's own chains that are awake, each as a job, when there are
+ * two or more. Some instruments number a note only as they render it, so each
+ * chain has numbers of its own meanwhile, in the chains' order: whose note is
+ * older stays what it is when they play one after another. */
+static void play_apart(le_rack* r, le_rack_set* s, int32_t n) {
+  if (r->run == NULL) return;
+  int32_t jobs = 0;
+  for (int32_t i = s->row.first; i >= 0; i = s->c[i].next) jobs += s->c[i].awake;
+  if (jobs < 2) return;
+  jobs = 0;
+  for (int32_t i = s->row.first; i >= 0; i = s->c[i].next) {
+    rack_chain* c = &s->c[i];
+    if (!c->awake) continue;
+    c->played = 1;
+    if (r->clock != NULL) c->clock = c->first = *r->clock + (uint64_t)jobs * RACK_STARTS;
+    if (r->timer != NULL) c->timer = (le_voice_timer){.now = r->timer->now, .ctx = r->timer->ctx};
+    /* the dearest of the last chunk first, so the threads end together */
+    int32_t k = jobs++;
+    for (; k > 0 && s->c[s->job[k - 1]].ns < c->ns; --k) s->job[k] = s->job[k - 1];
+    s->job[k] = i;
+  }
+  if (r->clock != NULL) share_clocks(r, s, 0);
+  /* the notes a chain plays of itself go through the rack */
+  for (int32_t i = s->row.first; i >= 0; i = s->c[i].next) {
+    rack_chain* c = &s->c[i];
+    if (c->played && c->starts) {
+      c->busy = render_held(r, s, i, c->out, c->out + RACK_CHUNK, n, r->timer);
+    }
+  }
+  rack_round w = {r, s, n, beat_of(r)};
+  const uint64_t from = r->timer != NULL ? le_timer_read(r->timer, NULL, 0) : 0;
+  r->run(r->run_ctx, play_job, &w, (uint32_t)jobs);
+  if (r->timer != NULL) r->timer->apart -= (int64_t)(le_timer_read(r->timer, NULL, 0) - from);
+  for (int32_t k = 0; k < jobs; ++k) {
+    const rack_chain* c = &s->c[s->job[k]];
+    if (r->timer != NULL) {
+      r->timer->ns += c->timer.ns;
+      r->timer->apart += (int64_t)c->ns;
+    }
+    /* the newest note has the engine's count */
+    if (r->clock != NULL && c->clock > c->first && c->clock > *r->clock) *r->clock = c->clock;
+  }
+  if (r->clock != NULL) share_clocks(r, s, 1);
 }
 
 /* Renders one rack, its chains and returns added up, into `l` and `rr`.
  * Returns whether any of them is awake. */
 static int render_row(le_rack* r, le_rack_set* s, const rack_row* row, float* l, float* rr,
-                      int32_t n) {
-  const le_note_time* t = &r->time;
-  /* the rack counts on where the song has no beats, for a chain that slept too */
-  const le_inst_beat beat = {
-      .bpm = r->tempo, .frame = t->frame, .bar = t->bar, .at = t->now - t->top, .running = 1};
+                      int32_t n, le_voice_timer* timer) {
+  const le_inst_beat beat = beat_of(r);
   int awake = 0;
   float cl[RACK_CHUNK], cr[RACK_CHUNK];
   memset(l, 0, sizeof(float) * (size_t)n);
   memset(rr, 0, sizeof(float) * (size_t)n);
   for (int32_t i = row->first; i >= 0; i = s->c[i].next) {
     rack_chain* c = &s->c[i];
-    if (!c->awake) continue;
-    const int busy = render_held(r, s, i, cl, cr, n);
-    finish(c, cl, cr, n, &beat, busy);
+    if (c->played) { /* apart, and already through its effects */
+      c->played = 0;
+      hand_on(s, row, c, c->out, c->out + RACK_CHUNK, l, rr, n);
+    } else if (c->awake) {
+      const int busy = render_held(r, s, i, cl, cr, n, timer);
+      finish(c, cl, cr, n, &beat, busy);
+      hand_on(s, row, c, cl, cr, l, rr, n);
+    }
     awake |= c->awake;
-    hand_on(s, row, c, cl, cr, l, rr, n);
   }
   for (int32_t i = row->playing; i >= 0; i = s->c[i].next) {
     rack_chain* c = &s->c[i];
@@ -947,7 +1074,8 @@ void le_rack_render(le_rack* r, float* left, float* right, int32_t frames) {
     float* l = left + f0;
     float* rr = right + f0;
     if (r->live != NULL) {
-      render_row(r, r->live, &r->live->row, l, rr, n);
+      play_apart(r, r->live, n);
+      render_row(r, r->live, &r->live->row, l, rr, n, r->timer);
     } else {
       memset(l, 0, sizeof(float) * (size_t)n);
       memset(rr, 0, sizeof(float) * (size_t)n);
@@ -955,7 +1083,7 @@ void le_rack_render(le_rack* r, float* left, float* right, int32_t frames) {
     for (le_rack_set** at = &r->leaving; *at != NULL;) {
       le_rack_set* s = *at;
       float sl[RACK_CHUNK], sr[RACK_CHUNK];
-      render_row(r, s, &s->row, sl, sr, n);
+      render_row(r, s, &s->row, sl, sr, n, r->timer);
       for (int32_t i = 0; i < n && s->left > 0; ++i) {
         const float g = (float)--s->left / (float)s->fade;
         l[i] += sl[i] * g;
