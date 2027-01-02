@@ -50,6 +50,9 @@ class FootswitchesArea extends BridgeArea {
         })
       >{};
 
+  /// The [_plugged] that was shown last.
+  List<PedalCtrlJack> _pluggedShown = const [];
+
   /// The jacks with a footswitch in them.
   List<PedalCtrlJack> get _plugged => [
     for (final jack in PedalCtrlJack.values)
@@ -60,17 +63,17 @@ class FootswitchesArea extends BridgeArea {
   Iterable<Stream<Object?>> get wakes => [
     _control.stream.map((state) => state.footswitches).distinct(),
     _pedal.statusChanges,
-    _pedal.events
-        .where((event) => event is CtrlChanged)
-        .map((_) => _plugged)
-        .distinct(listEquals),
+    // A pedal that moves says so many times a second.
+    _pedal.events.where(
+      (event) => event is CtrlChanged && !listEquals(_plugged, _pluggedShown),
+    ),
   ];
 
   @override
   void addTo(Map<String, StateValue> view, ViewAsk ask) {
     final l10n = ask.l10n;
     final among = _edits.now;
-    final plugged = _plugged;
+    final plugged = _pluggedShown = _plugged;
     final last = _shown[l10n];
     if (last != null &&
         identical(last.among.bindings, among.bindings) &&
@@ -142,8 +145,21 @@ class FootswitchesArea extends BridgeArea {
       return const CommandAnswer.refused(CommandReason.invalid);
     }
     final revision = _looper.sessionRevision;
+    final before = _edits.now;
+    // What the step back writes again: those that turned it and the new one,
+    // and what the new one turned until now gets it back.
+    final switches = {...before.of(target), ?to}.whereType<ConsoleFootswitch>();
+    final targets = {
+      target,
+      if (to is ConsoleFootswitch) ...before.reachedBy(to),
+    };
+    List<Object?> standing() => [
+      for (final on in switches) _edits.now.putOn(on),
+      for (final each in targets) ...[each, ..._edits.now.of(each)],
+    ];
     final (:result, :back) = await _edits.move(target, to);
-    final left = _edits.now.of(target);
+    final left = standing();
+    bool stands() => listEquals(standing(), left);
     return switch (back) {
       null => _answerOf(result),
       final back => CommandAnswer.ok(
@@ -151,8 +167,14 @@ class FootswitchesArea extends BridgeArea {
           deviceId,
           EditStep(
             revision: revision,
-            stands: () => listEquals(_edits.now.of(target), left),
-            back: () => _turns.run(_edits, () async => _answerOf(await back())),
+            stands: stands,
+            // Another change may have had its turn first.
+            back: () => _turns.run(
+              _edits,
+              () async => stands()
+                  ? _answerOf(await back())
+                  : const CommandAnswer.refused(CommandReason.notFound),
+            ),
           ),
         ),
       ),

@@ -197,6 +197,129 @@ void main() {
       expect(rig.turning('input:0'), ['4']);
     });
 
+    test('a change is not taken back once what had the switch has '
+        'another', () async {
+      final rig = await CompanionRig.boot();
+      await rig.put('output:0', 'console:2');
+      final answer = await rig.put('input:0', 'console:2');
+      await rig.put('output:0', 'console:4');
+
+      expect(
+        await rig.run(UndoEdit(answer.undo!)),
+        _refused(CommandReason.notFound),
+      );
+      expect(rig.turning('input:0'), ['3']);
+      expect(rig.turning('output:0'), ['5']);
+    });
+
+    test('a change is not taken back once the switch it left turns something '
+        'else', () async {
+      final rig = await CompanionRig.boot();
+      await rig.put('input:0', 'console:2');
+      final answer = await rig.put('input:0', 'console:4');
+      await rig.put('output:0', 'console:2');
+
+      expect(
+        await rig.run(UndoEdit(answer.undo!)),
+        _refused(CommandReason.notFound),
+      );
+      expect(rig.turning('input:0'), ['5']);
+      expect(rig.turning('output:0'), ['3']);
+    });
+
+    test('a change that came while the undo waited stays', () async {
+      final rig = await CompanionRig.boot();
+      await rig.put('input:0', 'console:2');
+      final answer = await rig.put('input:0', 'console:4');
+
+      final answers = await Future.wait([
+        rig.put('output:0', 'console:2'),
+        rig.run(UndoEdit(answer.undo!)),
+      ]);
+
+      expect(answers, [_isDone, _refused(CommandReason.notFound)]);
+      expect(rig.turning('input:0'), ['5']);
+      expect(rig.turning('output:0'), ['3']);
+    });
+
+    test('nothing changes while a session loads', () async {
+      final rig = await CompanionRig.boot();
+      rig.runtime.fxPersistence.reserveSessionLoad();
+      addTearDown(rig.runtime.fxPersistence.cancelSessionLoad);
+
+      expect(
+        await rig.put('input:0', 'console:2'),
+        _refused(CommandReason.sessionBusy),
+      );
+      expect(rig.turning('input:0'), isEmpty);
+    });
+
+    test('changes are taken back one after the other', () async {
+      final rig = await CompanionRig.boot();
+      await rig.plugIn();
+      final answers = [
+        await rig.put('output:0', 'console:2'),
+        await rig.put('input:0', 'console:2'),
+        await rig.put('output:0', 'ctrl1:0'),
+        await rig.put('input:0', 'ctrl1:0'),
+      ];
+
+      for (final answer in answers.reversed) {
+        expect(await rig.run(UndoEdit(answer.undo!)), _ok);
+      }
+
+      expect(rig.turning('output:0'), isEmpty);
+      expect(rig.turning('input:0'), isEmpty);
+      expect(rig.turning('track:2'), ['3']);
+    });
+
+    test('a switch tells the phones at its first press, also after the board '
+        'was gone', () async {
+      final rig = await CompanionRig.boot();
+      await rig.plugIn();
+      var told = 0;
+      final hearing = rig.bridge.changes.listen((_) => told++);
+      addTearDown(hearing.cancel);
+      Future<void> quiet() =>
+          Future<void>.delayed(const Duration(milliseconds: 300));
+      bool offered() => rig.switches().switches.any(
+        (each) => each.id == 'ctrl1:0' && each.plugged,
+      );
+      void press(int value) => rig.link.emit(
+        CtrlMessage(
+          jack: PedalCtrlJack.ctrl1,
+          kind: PedalCtrlKind.switchPedal,
+          value: value,
+        ),
+      );
+
+      // Another firmware that the console does not speak to, and back.
+      rig.link.emit(
+        const HelloMessage(
+          protocolVersion: PedalLinkCodec.protocolVersion + 1,
+          firmwareMajor: 2,
+          firmwareMinor: 0,
+        ),
+      );
+      await rig.until(() => !offered(), what: 'board that is gone');
+      rig.link.hello();
+      await quiet();
+      expect(offered(), isFalse);
+
+      told = 0;
+      press(255);
+      await quiet();
+      expect(told, greaterThan(0));
+      expect(offered(), isTrue);
+
+      await quiet();
+      told = 0;
+      press(0);
+      press(255);
+      await quiet();
+      expect(told, 0, reason: 'it was offered already');
+    });
+
     test('two quick taps leave the last one', () async {
       final rig = await CompanionRig.boot();
       await rig.plugIn();
@@ -246,6 +369,11 @@ void main() {
           await rig.put('input:0', to),
           const CommandAnswer.failed(CommandReason.notSaved),
         );
+        expect(rig.turning('input:0'), isEmpty);
+
+        disk.full = false;
+        expect(await rig.put('input:0', to), _isDone);
+        expect(rig.turning('input:0'), hasLength(1));
       });
     }
   });

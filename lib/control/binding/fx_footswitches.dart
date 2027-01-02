@@ -63,6 +63,9 @@ class FxFootswitches extends Equatable {
   PedalBinding? _binding(PedalBindingKey key) =>
       bindings.lookup(key.button, bank: key.bank ?? 0);
 
+  /// What was put on [on], or null when it is as it came.
+  PedalBinding? putOn(ConsoleFootswitch on) => _binding(on.key);
+
   ExternalSwitchSetup? _button(JackFootswitch on) =>
       external.forJack(on.jack).switchAt(on.index);
 
