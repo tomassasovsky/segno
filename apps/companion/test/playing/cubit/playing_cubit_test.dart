@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/playing/playing.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:document_store_client/testing.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songs_repository/songs_repository.dart';
 
@@ -55,15 +58,18 @@ void main() {
 
       blocTest(
         'reads what an earlier run of the app kept',
-        setUp: () async {
+        setUp: () {
           final documents = FakeDocumentStore();
-          final before = SongsRepository(documents: documents);
-          await before.change((_) => drawnBook);
-          await before.setPlace(
-            (place) => place.atSong('A cappella').atPart(1),
-          );
-          // It keeps them a moment later.
-          await Future<void>.delayed(const Duration(milliseconds: 300));
+          fakeAsync((async) {
+            final before = SongsRepository(documents: documents);
+            unawaited(before.change((_) => drawnBook));
+            async.flushMicrotasks();
+            unawaited(
+              before.setPlace((place) => place.atSong('A cappella').atPart(1)),
+            );
+            // It keeps them a moment later.
+            async.elapse(const Duration(milliseconds: 300));
+          });
           songs = SongsRepository(documents: documents);
         },
         build: build,
