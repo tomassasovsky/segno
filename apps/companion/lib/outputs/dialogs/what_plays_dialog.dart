@@ -1,6 +1,6 @@
 import 'package:companion/common/cubit_dialog.dart';
 import 'package:companion/common/dialog_scroll.dart';
-import 'package:companion/common/name_text.dart';
+import 'package:companion/common/place_tile.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/cubit/outputs_cubit.dart';
 import 'package:companion/outputs/view/source_look.dart';
@@ -65,56 +65,18 @@ class const _SourceTile({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final scale = context.scale;
     final colors = context.colors;
-    final wide = context.isWide;
     final color = source.colorIn(colors);
-    return CompanionTap(
+    return PlaceTile(
+      mark: SourceMark(source: source, color: isOn ? colors.onInk : color),
+      name: source.nameIn(context.l10n),
+      isOwn: switch (source.source.kind) {
+        PlaySourceKind.backing || PlaySourceKind.click => true,
+        PlaySourceKind.input || PlaySourceKind.track => false,
+      },
+      color: color,
       onTap: onTap,
-      toggled: isOn,
-      radius: context.spacing.tileCorner,
-      ground: isOn ? color : colors.option,
-      minSize: Size(44, scale(60)),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          scale(wide ? 12 : 6),
-          scale(6),
-          scale(wide ? 16 : 10),
-          scale(6),
-        ),
-        child: Row(
-          spacing: scale(10),
-          children: [
-            SourceMark(source: source, color: isOn ? colors.onInk : color),
-            Expanded(
-              child: NameText(
-                source.nameIn(context.l10n),
-                isOwn: switch (source.source.kind) {
-                  PlaySourceKind.backing || PlaySourceKind.click => true,
-                  PlaySourceKind.input || PlaySourceKind.track => false,
-                },
-                alignment: AlignmentDirectional.centerStart,
-                maxLines: 2,
-                style: context.type.button.copyWith(
-                  color: isOn ? colors.onInk : colors.ink,
-                  fontSize: wide ? null : scale(14),
-                ),
-              ),
-            ),
-            SizedBox.square(
-              dimension: scale(20),
-              child: isOn
-                  ? CompanionIcon(
-                      CompanionIcons.check,
-                      size: scale(20),
-                      color: colors.onInk,
-                      stroke: 2.6,
-                    )
-                  : null,
-            ),
-          ],
-        ),
-      ),
+      isOn: isOn,
     );
   }
 }

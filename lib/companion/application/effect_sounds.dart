@@ -5,38 +5,32 @@ import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/logging/log_sink.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/model/shelf_pedal.dart';
 import 'package:segno/looper/model/sound_board.dart';
-import 'package:settings_repository/settings_repository.dart';
 
 /// The pedals and the sounds a board can get: the ready-made ones and those
 /// the player saved.
 class EffectSounds {
   /// Creates [EffectSounds]. It reads nothing before [follow] or [find].
-  new({required this._settings, required this._catalogue, required this._log});
+  new({required this._presets, required this._catalogue, required this._log}) {
+    _saves = _presets.stream.listen((_) => _changed());
+  }
 
-  /// How long after something was shown the saved sounds are read again.
-  /// Nothing says that they changed, and reading them is a look in memory.
-  static const _again = Duration(seconds: 1);
-
-  final SettingsRepository _settings;
+  final FxPresetsCubit _presets;
   final FxCatalogueRepository _catalogue;
   final LogSink _log;
 
+  late final StreamSubscription<void> _saves;
   final _changes = StreamController<void>.broadcast();
   final _infos = <AppLocalizations, ShelfInfo>{};
 
   /// The ready-made sounds, or null until they are read.
   FxCatalogue? _readyMade;
   Future<void>? _reading;
-  String? _savedText;
-  List<FxUserPreset> _saved = const [];
-  bool _failed = false;
-  bool _following = false;
-  Timer? _next;
   bool _closed = false;
 
   /// Another number each time the sounds changed.
@@ -53,19 +47,9 @@ class EffectSounds {
     _changes.add(null);
   }
 
-  /// Reads the ready-made sounds once, and the saved ones now and a moment
-  /// after each call.
+  /// Reads the ready-made sounds, once.
   void follow() {
-    if (_closed) return;
-    if (!_following) {
-      _following = true;
-      unawaited(_readReadyMade());
-      unawaited(_readSaved());
-    }
-    _next ??= Timer(_again, () {
-      _next = null;
-      unawaited(_readSaved());
-    });
+    if (!_closed) unawaited(_readReadyMade());
   }
 
   Future<void> _readReadyMade() => _reading ??= () async {
@@ -77,22 +61,6 @@ class EffectSounds {
     }
     _changed();
   }();
-
-  Future<void> _readSaved() async {
-    try {
-      final text = await _settings.loadFxUserPresets();
-      if (text == _savedText) return;
-      _savedText = text;
-      _saved = FxUserPreset.decodeAll(text);
-      _changed();
-    } on Object catch (error, stack) {
-      // It is tried again each second.
-      if (!_failed) {
-        _log.error('companion saved sounds', error: error, stack: stack);
-      }
-      _failed = true;
-    }
-  }
 
   /// The ready-made sound [id], or null when there is none or they are not
   /// read yet.
@@ -108,16 +76,19 @@ class EffectSounds {
   Future<FxLibraryChoice?> find(String id) async {
     await _readReadyMade();
     if (readyMade(id) case final choice?) return choice;
-    await _readSaved();
-    for (final saved in _saved) {
-      if (saved.id == id) return FxSavedChoice(saved);
-    }
-    return null;
+    final mine = await saved(id);
+    return mine == null ? null : FxSavedChoice(mine);
+  }
+
+  /// The sound [id] that the player saved, or null when there is none.
+  Future<FxUserPreset?> saved(String id) async {
+    await _presets.load();
+    return _presets.state.where((saved) => saved.id == id).firstOrNull;
   }
 
   /// What the console calls [chain].
   SoundName nameOf(List<TrackEffect> chain) =>
-      SoundName.of(chain, _readyMade ?? FxCatalogue.empty, _saved);
+      SoundName.of(chain, _readyMade ?? FxCatalogue.empty, _presets.state);
 
   /// The shelf in the language of [l10n], or null until the ready-made sounds
   /// are read.
@@ -151,7 +122,8 @@ class EffectSounds {
           ),
       ],
       saved: [
-        for (final saved in _saved) _sound(saved.id, saved.name, saved.entries),
+        for (final saved in _presets.state)
+          _sound(saved.id, saved.name, saved.entries),
       ],
     );
   }
@@ -180,7 +152,7 @@ class EffectSounds {
   /// Reads nothing more.
   Future<void> close() async {
     _closed = true;
-    _next?.cancel();
+    await _saves.cancel();
     await _changes.close();
   }
 }

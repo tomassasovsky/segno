@@ -2,6 +2,7 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/control/application/footswitch_edits.dart';
 import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
@@ -79,6 +80,17 @@ CommandAnswer answerOfFx(
   FxEditStatus.overBudget => const CommandAnswer.refused(CommandReason.noRoom),
   FxEditStatus.stale => const CommandAnswer.refused(CommandReason.notFound),
   FxEditStatus.refused => const CommandAnswer.refused(CommandReason.notReady),
+};
+
+/// The answer to a command that ended in the footswitch edit [result].
+CommandAnswer answerOfFootswitch(FootswitchResult result) => switch (result) {
+  FootswitchResult.done => const CommandAnswer.ok(),
+  FootswitchResult.overBudget => const CommandAnswer.refused(
+    CommandReason.noRoom,
+  ),
+  FootswitchResult.notSaved => const CommandAnswer.failed(
+    CommandReason.notSaved,
+  ),
 };
 
 /// Why [value] cannot be set, or null when it is between [from] and [to].

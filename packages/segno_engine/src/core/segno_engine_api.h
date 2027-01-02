@@ -3745,10 +3745,22 @@ LE_EXPORT int32_t le_backing_decode_watched(
  * and to measure it: fills [info] and [buckets] per-bucket absolute peaks
  * (max of both sides; buckets may be 0). The same refusals as a whole-file
  * decode, minus the memory one; a file it accepts decodes at every engine
- * rate. What an import runs before it keeps a file. */
+ * rate. What an import runs before it keeps a file. [job] (may be NULL)
+ * watches it. */
 LE_EXPORT int32_t le_backing_probe_file(const char* path,
                                         le_backing_decode_info* info,
-                                        float* peaks, int32_t buckets);
+                                        float* peaks, int32_t buckets,
+                                        le_load_job* job);
+
+/* How long [path] is, for a list of files: fills [info] from the header of a
+ * WAV, and by reading an MP3 through, as an MP3 states no length. The header
+ * is checked as a decode checks it, and the audio is not: a file it accepts
+ * can still be damaged further in, which le_backing_probe_file finds. Refuses
+ * with LE_ERR_TOO_LONG past LE_BACKING_MAX_SECONDS. [job] (may be NULL)
+ * watches the reading. */
+LE_EXPORT int32_t le_backing_measure_file(const char* path,
+                                          le_backing_decode_info* info,
+                                          le_load_job* job);
 
 /* Stretches [in] to exactly [frames] frames in a new buffer, its pitch
  * unchanged (SEG-225: a file made to fit the loop's tempo). [in] stays the
