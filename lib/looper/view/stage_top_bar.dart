@@ -20,7 +20,6 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/looper/model/missing_beat.dart';
 import 'package:segno/looper/view/foot_mode_name.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';

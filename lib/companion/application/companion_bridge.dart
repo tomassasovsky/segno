@@ -39,6 +39,7 @@ import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
@@ -68,6 +69,7 @@ class CompanionBridge implements CompanionConsole {
     required RecordTimingSettings timing,
     required RecordSettings record,
     required PlaybackSettings playback,
+    required TrackTransportSettings transport,
     required ControlCubit control,
     required PedalRepository pedal,
     required TracksCubit tracks,
@@ -176,6 +178,7 @@ class CompanionBridge implements CompanionConsole {
       timing: timing,
       record: record,
       playback: playback,
+      transport: transport,
       takeLocked: takeLocked,
     );
     _footswitches = FootswitchesArea(
@@ -378,6 +381,13 @@ class CompanionBridge implements CompanionConsole {
         SetSecondPress() => _loop.setSecondPress(command),
         SetLoopLength() => _loop.setLoopLength(command),
         SetLayerFade() => _loop.setLayerFade(command),
+        SetTrackStart() => _loop.setTrackStart(command),
+        SetTrackStop() => _loop.setTrackStop(command),
+        SetStopInTracks() => _loop.setStopInTracks(command),
+        SetPlaysOnce() => _loop.setPlaysOnce(command),
+        SetFollowsTempo() => _loop.setFollowsTempo(command),
+        SetPitchMode() => _loop.setPitchMode(command),
+        SetQuantize() => _loop.setQuantize(command),
         HitPad() => _beat.hitPad(command),
         AddKit() => _beat.addKit(command),
         SetKitSound() => _beat.setKitSound(command, deviceId: deviceId),

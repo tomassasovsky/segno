@@ -53,6 +53,9 @@ abstract final class StateKeys {
   /// The key of a `RecordingInfo`.
   static const String recording = 'recording';
 
+  /// The key of a `PlaybackInfo`.
+  static const String playback = 'playback';
+
   /// What the key of every [board] starts with.
   static const String boardPrefix = 'board/';
 

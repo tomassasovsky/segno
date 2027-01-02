@@ -1,0 +1,12 @@
+{
+  "kind": "quantize",
+  "ch": 1,
+  "quantize": {
+    "note": "eighthTriplet",
+    "amount": 50
+  },
+  "t": "do",
+  "id": 12,
+  "rev": 3,
+  "at": 81200344
+}

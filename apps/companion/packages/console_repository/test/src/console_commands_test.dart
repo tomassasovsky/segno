@@ -963,6 +963,94 @@ void main() {
             recordingOf(ownFades: const {1: 30, 2: 5}),
           ),
           (
+            const SetTrackStart(TrackStart.aligned),
+            const SetTrackStart(TrackStart.immediate),
+            StateKeys.playback,
+            playbackOf(),
+            playbackOf(start: TrackStart.aligned),
+          ),
+          (
+            const SetTrackStop(TrackStop.fade),
+            const SetTrackStop(TrackStop.now),
+            StateKeys.playback,
+            playbackOf(),
+            playbackOf(stop: TrackStop.fade),
+          ),
+          (
+            const SetStopInTracks(StopInTracks.stop),
+            const SetStopInTracks(StopInTracks.mute),
+            StateKeys.playback,
+            playbackOf(),
+            playbackOf(stopInTracks: StopInTracks.stop),
+          ),
+          (
+            const SetPlaysOnce(once: true),
+            const SetPlaysOnce(once: false),
+            StateKeys.playback,
+            playbackOf(),
+            playbackOf(once: true),
+          ),
+          (
+            const SetPlaysOnce(channel: 1, once: false),
+            const SetPlaysOnce(channel: 1, once: null),
+            StateKeys.playback,
+            playbackOf(),
+            playbackOf(ownOnce: const {1: false}),
+          ),
+          (
+            const SetFollowsTempo(follows: false),
+            const SetFollowsTempo(follows: true),
+            StateKeys.playback,
+            playbackOf(),
+            playbackOf(follows: false),
+          ),
+          (
+            const SetFollowsTempo(channel: 1, follows: true),
+            const SetFollowsTempo(channel: 1, follows: null),
+            StateKeys.playback,
+            playbackOf(),
+            playbackOf(ownFollows: const {1: true}),
+          ),
+          (
+            const SetPitchMode(pitch: PitchMode.followsSpeed),
+            const SetPitchMode(pitch: PitchMode.unchanged),
+            StateKeys.playback,
+            playbackOf(),
+            playbackOf(pitch: PitchMode.followsSpeed),
+          ),
+          (
+            const SetPitchMode(channel: 1, pitch: PitchMode.unchanged),
+            const SetPitchMode(channel: 1, pitch: null),
+            StateKeys.playback,
+            playbackOf(),
+            playbackOf(ownPitches: const {1: PitchMode.unchanged}),
+          ),
+          (
+            const SetQuantize(
+              quantize: LoopQuantize(LoopQuantizeNote.off, amount: 50),
+            ),
+            const SetQuantize(quantize: LoopQuantize.off),
+            StateKeys.playback,
+            playbackOf(),
+            playbackOf(
+              quantize: const LoopQuantize(LoopQuantizeNote.off, amount: 50),
+            ),
+          ),
+          (
+            const SetQuantize(channel: 1, quantize: LoopQuantize.off),
+            const SetQuantize(channel: 1, quantize: null),
+            StateKeys.playback,
+            playbackOf(
+              ownQuantizes: const {2: LoopQuantize(LoopQuantizeNote.quarter)},
+            ),
+            playbackOf(
+              ownQuantizes: const {
+                1: LoopQuantize.off,
+                2: LoopQuantize(LoopQuantizeNote.quarter),
+              },
+            ),
+          ),
+          (
             const SetKitSound(kit: 'kit-1', sound: 'b'),
             const SetKitSound(kit: 'kit-1', sound: 'a'),
             StateKeys.instruments,
@@ -1002,6 +1090,7 @@ void main() {
               SetClickPan() ||
               SetFadeTime() ||
               SetLayerFade() ||
+              SetQuantize() ||
               SetTempo() ||
               SetClickLevel()) {
         test('of ${command.kind}: a finger on it has its value at once', () {
@@ -1019,5 +1108,36 @@ void main() {
         });
       }
     }
+
+    test('a finger on how far notes move leaves the note to others', () {
+      inFakeTime((rig) {
+        rig.console.state[StateKeys.playback] = playbackOf(
+          quantize: const LoopQuantize(LoopQuantizeNote.quarter),
+        );
+        rig.link();
+        final hold =
+            rig.app.hold(
+              back: const SetQuantize(
+                quantize: LoopQuantize(LoopQuantizeNote.quarter),
+              ),
+            )..turn(
+              const SetQuantize(
+                quantize: LoopQuantize(LoopQuantizeNote.quarter, amount: 60),
+              ),
+            );
+
+        rig.console.patch({
+          StateKeys.playback: playbackOf(
+            quantize: const LoopQuantize(LoopQuantizeNote.eighth),
+          ),
+        });
+
+        expect(
+          rig.app.value<PlaybackInfo>(StateKeys.playback)?.quantize,
+          const LoopQuantize(LoopQuantizeNote.eighth, amount: 60),
+        );
+        unawaited(hold.release());
+      });
+    });
   });
 }

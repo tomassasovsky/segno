@@ -7,10 +7,17 @@ export 'package:audio_values/audio_values.dart'
         ClickMode,
         FadeUnit,
         FirstLoopEnd,
+        LoopQuantize,
+        LoopQuantizeNote,
         LooperMode,
+        MissingBeat,
         MonitorThrough,
+        PitchMode,
         RecordTiming,
-        TrackState;
+        StopInTracks,
+        TrackStart,
+        TrackState,
+        TrackStop;
 
 export 'src/board_place.dart';
 export 'src/clock_sync.dart';
