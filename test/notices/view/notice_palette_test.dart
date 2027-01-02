@@ -7,6 +7,7 @@ void main() {
     test('draws each NoticeIcon as its Lucide glyph', () {
       const glyphs = {
         NoticeIcon.bluetoothOff: LucideIcons.bluetoothOff,
+        NoticeIcon.check: LucideIcons.circleCheck,
         NoticeIcon.download: LucideIcons.download,
         NoticeIcon.hourglass: LucideIcons.hourglass,
         NoticeIcon.info: LucideIcons.info,
