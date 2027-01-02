@@ -435,6 +435,26 @@ void main() {
       expect(engine.lastPerfCaptureDir, repo.armedDirectory);
     });
 
+    test('a cancelled arm ends once the engine has saved what it stopped, '
+        'and the next one is not refused', () async {
+      engine
+        ..perfArmQueues = true
+        ..perfSaving = true;
+      EngineResult? ended;
+      final arming = repo.arm().then((result) => ended = result);
+      while (engine.perfDisarmCalls == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(ended, isNull);
+
+      engine.perfSaving = false;
+      await arming;
+      expect(ended, EngineResult.device);
+      engine.perfArmQueues = false;
+      expect(await repo.arm(), EngineResult.ok);
+    });
+
     test('a post-arm snapshot exception stops capture and preserves its '
         'directory', () async {
       final broken = _ThrowAfterArmEngine()..throwSnapshot = true;
@@ -5106,19 +5126,22 @@ void main() {
       await guarded.disarmAndFinalize();
     });
 
-    /// What the table holds while the finalize is under way: read as soon
-    /// as the engine has been disarmed, when the finalize is waiting on its
-    /// first file read.
+    /// What the table holds as the finalize publishes the take's manifest.
     Future<List<GuardKind>> activeWhileFinalizing() async {
-      final disarms = engine.perfDisarmCalls;
-      final done = guarded.disarmAndFinalize();
-      while (engine.perfDisarmCalls == disarms) {
-        await Future<void>.delayed(Duration.zero);
-      }
-      final kinds = [for (final op in guards.active) op.kind];
-      await done;
+      writeNativeSidecar(guarded.armedDirectory!);
+      List<GuardKind>? kinds;
+      final testZone = Zone.current;
+      await IOOverrides.runZoned(
+        guarded.disarmAndFinalize,
+        createFile: (path) {
+          if (path.endsWith('/performance.json.publishing')) {
+            kinds ??= [for (final op in guards.active) op.kind];
+          }
+          return testZone.run(() => File(path));
+        },
+      );
       expect(guards.active, isEmpty);
-      return kinds;
+      return kinds!;
     }
 
     test('a take on a drive holds its guard through the finalize, which '
@@ -5133,6 +5156,44 @@ void main() {
     test('a take on Internal lets its guard go before the finalize', () async {
       await guarded.arm();
       expect(await activeWhileFinalizing(), isEmpty);
+    });
+
+    test('a stopped take holds its guard until the engine has written its '
+        'loops', () async {
+      await guarded.arm();
+      engine.perfSaving = true;
+      final done = guarded.disarmAndFinalize();
+      while (engine.perfDisarmCalls == 0) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(blockingDeviceChange(), [GuardKind.capture]);
+      // A session opens meanwhile: it waits for the take itself.
+      expect(
+        guards.blockers(GuardKind.sessionApply, const GuardScope.internal()),
+        isEmpty,
+      );
+
+      engine.perfSaving = false;
+      expect(await done, EngineResult.ok);
+      expect(guards.active, isEmpty);
+    });
+
+    test('a cancelled arm holds its guard until the engine has saved what it '
+        'stopped', () async {
+      engine
+        ..perfArmQueues = true
+        ..perfSaving = true;
+      final arming = guarded.arm();
+      while (engine.perfDisarmCalls == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(blockingDeviceChange(), [GuardKind.capture]);
+
+      engine.perfSaving = false;
+      expect(await arming, EngineResult.device);
+      expect(guards.active, isEmpty);
     });
 
     test('arm is refused at its commit while a device change is in '

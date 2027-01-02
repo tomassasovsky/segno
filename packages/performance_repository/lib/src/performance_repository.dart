@@ -1008,11 +1008,16 @@ class PerformanceRepository {
       _armedDir = null;
       _armSnapshot = null;
       _armedAt = null;
-      _releaseCaptureGuard();
       if (_status != PerformanceCaptureStatus.idle) {
         _setStatus(PerformanceCaptureStatus.idle);
       }
-      await _untilSaved(); // or the next arm is refused
+      try {
+        // Or the next arm is refused, and a device change would wait for the
+        // files with the sound off.
+        await _untilSaved();
+      } finally {
+        _releaseCaptureGuard();
+      }
     } else {
       _armedAt = null;
       _setStatus(PerformanceCaptureStatus.armed);
@@ -1106,9 +1111,9 @@ class PerformanceRepository {
       // only engages once grid content exists, so a tempo dialed in — or
       // derived by the first loop — after an arm-over-empty-grid is only
       // knowable now. This is the authoritative tempo a DAW export stamps;
-      // the arm-time copy serves crash salvage, which never gets this pass
-      // (#281). Read before perfDisarm, while the engine is still the live
-      // session's.
+      // the arm-time copy serves a take cut before its Stop (#281); one cut
+      // after it has this in its disarm snapshot file. Read before perfDisarm,
+      // while the engine is still the live session's.
       tempoBpm: snapshot.tempoBpm,
       tracks: _describeLanes(snapshot, written),
       chains: _endChains(_chains()),
@@ -1183,15 +1188,15 @@ class PerformanceRepository {
       _setStatus(PerformanceCaptureStatus.armed);
       return result;
     }
-    // Nothing is capturing from here on: the finalize below is file work
-    // that _finalizesInFlight fences. On Internal the guard goes now. A take
-    // on a USB drive keeps it through the finalize, which writes its WAVs to
-    // that drive for as long as the take ran: a restart or an eject let in
+    // Nothing is capturing from here on, but the engine still writes the
+    // take's loops, and closing the device waits for them with the sound off:
+    // the guard stays until they are written, and the finalizing status
+    // refuses the next arm. The finalize after that is file work that
+    // _finalizesInFlight fences, and on Internal the guard goes before it. A
+    // take on a USB drive keeps it through the finalize, which writes its WAVs
+    // to that drive for as long as the take ran: a restart or an eject let in
     // meanwhile would cut them (#1177). Either way it is released in a
     // finally, so a finalize that throws leaves nothing refused behind it.
-    if (_captureGuard?.operation.scope.generation == null) {
-      _releaseCaptureGuard();
-    }
     _stopped = (dir: dir, arm: _armSnapshot, disarm: disarmSnapshot);
     final bool finalized;
     try {
@@ -1199,6 +1204,9 @@ class PerformanceRepository {
         await _keepDisarmSnapshot(dir, disarmSnapshot);
       }
       await _untilSaved();
+      if (_captureGuard?.operation.scope.generation == null) {
+        _releaseCaptureGuard();
+      }
       finalized = await _finalize(
         dir,
         armSnapshot: _armSnapshot,

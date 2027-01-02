@@ -1873,7 +1873,9 @@ abstract interface class EnginePerformanceCapture {
   /// (every output disabled), or the rings could not be allocated, or
   /// [EngineResult.device] if the drain thread could not be started (e.g. a
   /// directory could not be created) or a previous disarm's quiescent wait
-  /// bailed out and left a stale drain session live.
+  /// bailed out and left a stale drain session live. Returns
+  /// [EngineResult.notReady] while the take before it is still being saved
+  /// ([EngineSnapshot.isPerfSaving]).
   EngineResult perfArm(PerfTarget target);
 
   /// Sets the capture policy the NEXT [perfArm] freezes for its take (slice
