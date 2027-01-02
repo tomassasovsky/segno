@@ -7024,6 +7024,18 @@
     "@libraryAudioUsb": {
         "description": "Library Audio: the chip of the files on the USB drives that are in."
     },
+    "libraryImported": "Imported",
+    "@libraryImported": {
+        "description": "Library Audio: the chip of the files copied from a USB drive."
+    },
+    "libraryColumnImported": "Imported",
+    "@libraryColumnImported": {
+        "description": "Library Audio: the column with the day a file was copied from a USB drive."
+    },
+    "libraryImportedKept": "Copied from a USB drive. It stays here when you take the drive out.",
+    "@libraryImportedKept": {
+        "description": "Under the waveform of a file copied from a USB drive."
+    },
     "libraryAudioColumnType": "Type",
     "@libraryAudioColumnType": {
         "description": "Library Audio: heading over WAV or MP3."

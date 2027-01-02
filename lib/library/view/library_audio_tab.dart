@@ -82,6 +82,22 @@ class _LibraryAudioTabState extends State<LibraryAudioTab> {
           context.read<LibraryLoopCubit>().dismiss(null);
         },
       ),
+      // Each has copied a drive's file in, perhaps with the drive gone since.
+      BlocListener<LibraryLoopCubit, LibraryLoopState>(
+        listenWhen: (previous, current) =>
+            previous is LibraryLoopLoading &&
+            previous.drive != null &&
+            (current is! LibraryLoopLoading || current.drive == null),
+        listener: (context, _) =>
+            unawaited(context.read<LibraryAudioCubit>().refreshImported()),
+      ),
+      BlocListener<LibraryBackingCubit, LibraryBackingState>(
+        listenWhen: (previous, current) =>
+            previous is LibraryBackingRunning &&
+            current is! LibraryBackingRunning,
+        listener: (context, _) =>
+            unawaited(context.read<LibraryAudioCubit>().refreshImported()),
+      ),
       BlocListener<LibraryAudioCubit, LibraryAudioState>(
         listenWhen: (previous, current) =>
             previous.export.runtimeType != current.export.runtimeType &&
@@ -123,8 +139,9 @@ class LibraryAudioSearch extends StatelessWidget {
   );
 }
 
-/// `Performances`, `Session exports`, `Saved audio`, and `USB` while a drive
-/// is in.
+/// `Performances`, `Session exports`, `Saved audio`, `Imported` once it holds a
+/// file or a drive is in, and `USB` while a drive is in. Large text can need
+/// more than the width, so they scroll.
 class LibraryAudioChips extends StatelessWidget {
   /// Creates the chips.
   const new({super.key});
@@ -138,23 +155,37 @@ class LibraryAudioChips extends StatelessWidget {
     final hasDrive = context.select<LibraryAudioCubit, bool>(
       (c) => c.state.drives.isNotEmpty,
     );
+    final hasImported = context.select<LibraryAudioCubit, bool>(
+      (c) => c.state.imported.isNotEmpty,
+    );
     final cubit = context.read<LibraryAudioCubit>();
-    return Row(
-      spacing: 10,
-      children: [
-        for (final (value, label) in [
-          (LibraryAudioFolder.performances, l10n.libraryAudioPerformances),
-          (LibraryAudioFolder.sessions, l10n.libraryAudioSessionExports),
-          (LibraryAudioFolder.saved, l10n.librarySavedAudio),
-          if (hasDrive) (LibraryAudioFolder.drive, l10n.libraryAudioUsb),
-        ])
-          LibraryChip(
-            key: Key('library_audio_folder_${value.name}'),
-            label: label,
-            selected: value == folder,
-            onTap: () => cubit.openFolder(value),
-          ),
-      ],
+    return SizedBox(
+      height: LibraryChip.height,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          spacing: 10,
+          children: [
+            for (final (value, label) in [
+              (LibraryAudioFolder.performances, l10n.libraryAudioPerformances),
+              (LibraryAudioFolder.sessions, l10n.libraryAudioSessionExports),
+              (LibraryAudioFolder.saved, l10n.librarySavedAudio),
+              // An open list keeps its chip.
+              if (hasImported ||
+                  hasDrive ||
+                  folder == LibraryAudioFolder.imported)
+                (LibraryAudioFolder.imported, l10n.libraryImported),
+              if (hasDrive) (LibraryAudioFolder.drive, l10n.libraryAudioUsb),
+            ])
+              LibraryChip(
+                key: Key('library_audio_folder_${value.name}'),
+                label: label,
+                selected: value == folder,
+                onTap: () => cubit.openFolder(value),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -162,8 +193,8 @@ class LibraryAudioChips extends StatelessWidget {
 const double _lengthWidth = 120;
 const double _whenWidth = 220;
 
-/// Name, Length, and Recorded over performances, Type over a drive's files,
-/// or Saved over the others.
+/// Name, Length, and Recorded over performances, Imported over the files that
+/// came from a drive, Type over a drive's own, or Saved over the others.
 class LibraryAudioHeadings extends StatelessWidget {
   /// Creates the headings.
   const new({super.key});
@@ -184,6 +215,7 @@ class LibraryAudioHeadings extends StatelessWidget {
             LibraryAudioFolder.performances => l10n.libraryAudioColumnRecorded,
             LibraryAudioFolder.sessions ||
             LibraryAudioFolder.saved => l10n.libraryColumnSaved,
+            LibraryAudioFolder.imported => l10n.libraryColumnImported,
             LibraryAudioFolder.drive => l10n.libraryAudioColumnType,
           },
         ),
@@ -366,6 +398,7 @@ class LibraryAudioRow extends StatelessWidget {
       ),
       LibraryMixdown(:final session) => (false, session.modifiedAt),
       LibrarySavedAudio(:final file) => (false, file.savedAt),
+      LibraryImported(:final asset) => (false, asset.importedAt),
       LibraryDriveAudio() => (false, null),
     };
     final tag = recovered ? context.l10n.libraryAudioRecovered : null;
@@ -499,6 +532,7 @@ class LibraryAudioSide extends StatelessWidget {
                 LibraryAudioFolder.performances ||
                 LibraryAudioFolder.sessions => l10n.libraryAudioNoSelection,
                 LibraryAudioFolder.saved ||
+                LibraryAudioFolder.imported ||
                 LibraryAudioFolder.drive => l10n.librarySavedAudioNoSelection,
               },
             }, textKey: const Key('library_audio_no_selection'))
@@ -598,6 +632,7 @@ class LibraryAudioDetail extends StatelessWidget {
           LibraryRecording() => l10n.libraryAudioRecordingKept,
           LibraryMixdown() => l10n.libraryAudioSessionKept,
           LibrarySavedAudio() => l10n.librarySavedAudioKept,
+          LibraryImported() => l10n.libraryImportedKept,
           LibraryDriveAudio(:final drive) => l10n.libraryDriveAudioKept(
             libraryDriveName(l10n, drive),
           ),
@@ -1027,13 +1062,13 @@ class LibraryAudioFoot extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (item is! LibraryDriveAudio) LibraryAudioLine(item: item),
+            if (!item.fromDrive) LibraryAudioLine(item: item),
             LibraryBackingLine(item: item),
             LibraryLoopLine(item: item),
-            if (item is! LibraryDriveAudio) LibraryAudioUseActions(item: item),
+            if (!item.fromDrive) LibraryAudioUseActions(item: item),
           ],
         ),
-        item is LibraryDriveAudio
+        item.fromDrive
             ? Align(
                 alignment: Alignment.centerLeft,
                 child: LibraryUseAsBackingButton(item: item),
@@ -1085,7 +1120,7 @@ class LibraryAudioFoot extends StatelessWidget {
                 label: l10n.libraryAudioDone,
                 onTap: cubit.dismissExport,
               ),
-              _ when item is LibraryDriveAudio => SetupMorphButton(
+              _ when item.fromDrive => SetupMorphButton(
                 key: const Key('library_audio_main'),
                 primary: true,
                 label: l10n.useInLoop,
@@ -1110,7 +1145,7 @@ class LibraryAudioFoot extends StatelessWidget {
                           context,
                           LibraryAudioExportKind.savedAudio,
                         ),
-                        LibraryDriveAudio() => null,
+                        LibraryImported() || LibraryDriveAudio() => null,
                       },
               ),
             },
@@ -1469,7 +1504,7 @@ class LibraryAudioSideActions extends StatelessWidget {
           delete,
         ],
         LibrarySavedAudio() => [const Spacer(), delete],
-        LibraryDriveAudio() => const [],
+        LibraryImported() || LibraryDriveAudio() => const [],
         LibraryMixdown() => [
           SetupButton(
             key: const Key('library_audio_export_stems'),

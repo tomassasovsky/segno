@@ -20,6 +20,8 @@ Future<({String held, String path})> libraryAudioFile(
       return (held: bundle, path: '$bundle/${SessionRepository.mixdownName}');
     case LibrarySavedAudio(:final file):
       return (held: file.path, path: file.path);
+    case LibraryImported(:final asset):
+      return (held: asset.path, path: asset.path);
     // Where it is now: it is copied into the console before it is used.
     case LibraryDriveAudio(:final path):
       return (held: path, path: path);

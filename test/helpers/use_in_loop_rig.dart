@@ -197,12 +197,14 @@ class UseInLoopRig {
   }
 
   /// Opens the Library on the files of [drive], which holds the drawn ones
-  /// unless it is [empty].
+  /// unless it is [empty]. The console keeps the [imported] ones of them, each
+  /// with when it came.
   Future<void> pumpOnUsb(
     WidgetTester tester, {
     required FakeDrive drive,
     Locale? locale,
     bool empty = false,
+    List<(String, DateTime)> imported = const [],
   }) async {
     for (final (name, content) in [
       if (!empty) ...[
@@ -229,7 +231,17 @@ class UseInLoopRig {
         syncDirectory: (_) {},
       ),
     );
+    for (final (name, at) in imported) {
+      final staged = File('${await files.staging()}/$name')
+        ..createSync(recursive: true);
+      File('${drive.mount}/$name').copySync(staged.path);
+      await files.keep(staged.path, name: name, importedAt: at);
+    }
     await pump(tester, storage: drive, locale: locale);
+    await tester.ensureVisible(
+      find.byKey(const Key('library_audio_folder_drive')),
+    );
+    await tester.pumpAndSettle();
     await pressKey(tester, 'library_audio_folder_drive');
   }
 

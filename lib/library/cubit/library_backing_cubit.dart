@@ -82,17 +82,20 @@ class LibraryBackingCubit({
         GuardScope.internal(item: held),
         purpose: 'adding to Backing',
       );
-      final asset = item is LibraryDriveAudio
-          ? await keepDriveAudio(
-              item,
-              storage: _storage,
-              files: _files,
-              cancelled: () => isClosed,
-            )
-          : await _player.importFile(
-              path,
-              name: '${driveSafeName(item.name)}.wav',
-            );
+      final asset = switch (item) {
+        LibraryDriveAudio() => await keepDriveAudio(
+          item,
+          storage: _storage,
+          files: _files,
+          cancelled: () => isClosed,
+        ),
+        // It is among the backing files already.
+        LibraryImported(:final asset) => asset,
+        _ => await _player.importFile(
+          path,
+          name: '${driveSafeName(item.name)}.wav',
+        ),
+      };
       end = asset == null
           ? const LibraryBackingIdle()
           : await _load(item.key, asset, replacing: replacing);

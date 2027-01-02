@@ -243,6 +243,54 @@ void main() {
       },
     );
 
+    group('files copied from a drive', () {
+      Future<void> keep(String name, DateTime at) async {
+        final staged = File('${await backing.store.staging()}/$name')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('frames=480;$name');
+        await backing.store.keep(staged.path, name: name, importedAt: at);
+      }
+
+      setUp(() {
+        when(() => performance.listCaptures()).thenAnswer((_) async => []);
+        when(() => performance.listSavedAudio()).thenAnswer((_) async => []);
+        when(() => sessions.listSessions()).thenAnswer((_) async => []);
+      });
+
+      blocTest<LibraryAudioCubit, LibraryAudioState>(
+        'load lists them, newest first, without the other backing files',
+        setUp: () async {
+          final own = File('${backing.temp.path}/Take.wav')
+            ..writeAsStringSync('frames=100;own');
+          await backing.store.import(own.path);
+          await keep('Clave.wav', DateTime(2027));
+          await keep('Groove.mp3', DateTime(2027, 1, 2));
+        },
+        build: build,
+        act: (cubit) => cubit.load(),
+        verify: (cubit) => expect([
+          for (final i in cubit.state.imported) (i.name, i.format),
+        ], equals([('Groove.mp3', 'MP3'), ('Clave.wav', 'WAV')])),
+      );
+
+      blocTest<LibraryAudioCubit, LibraryAudioState>(
+        'refreshImported adds one that was copied since, which select then '
+        'reads',
+        build: build,
+        act: (cubit) async {
+          await cubit.load();
+          await keep('Clave.wav', DateTime(2027));
+          await cubit.refreshImported();
+          cubit.openFolder(LibraryAudioFolder.imported);
+          await cubit.select(cubit.state.items.single);
+        },
+        verify: (cubit) {
+          expect(cubit.state.selected?.name, equals('Clave.wav'));
+          expect(cubit.state.peaks, hasLength(LibraryAudioCubit.peakCount));
+        },
+      );
+    });
+
     blocTest<LibraryAudioCubit, LibraryAudioState>(
       'goes back to Performances, saying why, when the drive is pulled',
       build: build,
