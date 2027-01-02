@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/console_link_client.dart';
+import 'package:console_repository/src/another_console.dart';
 import 'package:console_repository/src/console_clock.dart';
 import 'package:console_repository/src/console_commands.dart';
 import 'package:console_repository/src/console_mirror.dart';
@@ -153,6 +154,22 @@ class ConsoleRepository {
   Future<CommandAnswer> edit(Command command, {required Command back}) =>
       _commands.send(command, back: back);
 
+  /// Mutes the track at [channel], or brings it in, when the player can.
+  Future<void> switchTrackMute(int channel) async {
+    final track = value<TrackInfo>(StateKeys.track(channel));
+    if (track == null || !track.canMute) return;
+    final muted = track.isMutedByPlayer;
+    final to = SetTrackMute(channel: channel, muted: !muted);
+    await (track.parked
+        // Its mute was the one of Stop, which no command brings back, so it is
+        // no step to undo.
+        ? send(to)
+        : edit(
+            to,
+            back: SetTrackMute(channel: channel, muted: muted),
+          ));
+  }
+
   /// A finger touches a control: one step to [undo], for which [back] puts the
   /// old value back.
   ControlHold hold({required Command back}) => _commands.hold(back: back);
@@ -179,9 +196,9 @@ class ConsoleRepository {
     _lookAt();
   }
 
-  /// Chooses the [board] of a track or an input, a [BoardPlace.text], whose
-  /// pedals the console sends while [CompanionPage.sounds] shows. It stays
-  /// chosen while another page does.
+  /// Chooses the [board], a [BoardPlace.text], whose pedals the console sends
+  /// while [CompanionPage.sounds] shows. It stays chosen while another page
+  /// does.
   void showBoard(String? board) {
     _board = board;
     _lookAt();
@@ -203,6 +220,42 @@ class ConsoleRepository {
   /// Throws: a [LinkException] when no console answers there.
   Future<FromConsole<HelloReply>> hello(ConsoleAddress address) =>
       _client.hello(address);
+
+  /// Finds the console that shows [link], at whichever of its addresses answers
+  /// first: this device may be on only one of its networks.
+  ///
+  /// Throws: a [NoConsole] when nobody answers, an [AnotherConsole] when only
+  /// others do.
+  Future<({ConsoleAddress address, HelloReply reply})> find(
+    PairingLink link,
+  ) async {
+    final found = Completer<({ConsoleAddress address, HelloReply reply})?>();
+    var isAnother = false;
+
+    Future<void> ask(ConsoleAddress address) async {
+      try {
+        final (:consoleId, :reply) = await _client.hello(address);
+        if (consoleId != link.consoleId) {
+          isAnother = true;
+        } else if (!found.isCompleted) {
+          found.complete((address: address, reply: reply));
+        }
+      } on LinkException {
+        // Not there.
+      }
+    }
+
+    unawaited(
+      Future.wait([
+        for (final (:host, :port) in link.addresses)
+          ask(ConsoleAddress(host, port)),
+      ]).then((_) {
+        if (!found.isCompleted) found.complete(null);
+      }),
+    );
+    return await found.future ??
+        (throw isAnother ? const AnotherConsole() : const NoConsole());
+  }
 
   /// Reads the consoles this device knows, and links with the one it used last.
   /// The app calls it once, at its start.

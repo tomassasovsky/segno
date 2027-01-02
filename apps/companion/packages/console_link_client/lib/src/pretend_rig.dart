@@ -103,7 +103,7 @@ class PretendTrackValues {
   });
 
   /// Its name.
-  final String name;
+  String name;
 
   /// Whether it holds a loop.
   final bool recorded;
@@ -125,6 +125,15 @@ class PretendTrackValues {
 
   /// The outputs it plays in.
   List<int> outputs = [0];
+
+  /// `TrackListen.solo`.
+  bool solo = false;
+
+  /// `TrackListen.through`.
+  MonitorThrough through = .off;
+
+  /// `TrackDirection.reversed`.
+  bool reversed = false;
 }
 
 /// An input of a [PretendRig].
@@ -133,9 +142,9 @@ class PretendInputValues {
   new(this.name, this.source, {required this.gain, this.outputs = const [0]});
 
   /// Its name.
-  final String name;
+  String name;
 
-  /// What plays into it.
+  /// What plays into it at first.
   final InputSource source;
 
   /// `InputInfo.gain`.
@@ -147,8 +156,11 @@ class PretendInputValues {
   /// `InputInfo.muted`.
   bool muted = false;
 
-  /// The outputs it is heard in.
+  /// The outputs it is heard in, unless it is never heard.
   List<int> outputs;
+
+  /// `InputInfo.heard`.
+  InputHeard heard = .on;
 }
 
 /// What one session of the pretend console holds. It keeps the player's
@@ -224,6 +236,9 @@ class PretendRig {
 
   /// The sound each spot came from.
   final Map<String, PretendSound?> sounds = {};
+
+  /// The spots whose echoes end with Stop.
+  final Set<String> cut = {};
 
   // Another song has its beats elsewhere.
   final int _turn;

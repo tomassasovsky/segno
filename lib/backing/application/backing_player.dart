@@ -342,6 +342,9 @@ class BackingPlayer {
 
   // ---- the Session ----
 
+  /// The bytes the loaded and the staged file take.
+  int get heldBytes => _repository.heldBytes;
+
   /// The Session's share of the backing: the prepared order, the loaded
   /// item and the durable [mix].
   SessionBacking capture(BackingMix mix) => SessionBacking(

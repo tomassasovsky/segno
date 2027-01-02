@@ -1051,14 +1051,30 @@ class FxEdits {
   /// Puts every effect of [address]'s chain at [placement]: heard in what Stop
   /// cuts, or ringing out after it.
   Future<FxEditResult> setPlacement(FxAddress address, FxPlacement placement) =>
-      _editChain(
-        address,
-        (current) => switch (address.stage) {
-          // Their stage is after the mix.
-          FxStage.output || FxStage.allTracks => null,
-          _ => (entries: fxSetPlacement(current, placement), groupId: null),
-        },
-      );
+      _editChain(address, (current) => _placed(address, current, placement));
+
+  /// Puts every effect of each chain of [addresses] at [placement], as
+  /// [setPlacement] does: all of them or none.
+  Future<FxBoardResult> setPlacements(
+    Iterable<FxAddress> addresses,
+    FxPlacement placement,
+  ) async {
+    final (:status, groupId: _, :changes) = await _editChains({
+      for (final address in addresses)
+        address: (current) => _placed(address, current, placement),
+    });
+    return (status: status, changes: changes);
+  }
+
+  static _Proposal? _placed(
+    FxAddress address,
+    List<TrackEffect> current,
+    FxPlacement placement,
+  ) => switch (address.stage) {
+    // Their stage is after the mix.
+    FxStage.output || FxStage.allTracks => null,
+    _ => (entries: fxSetPlacement(current, placement), groupId: null),
+  };
 
   /// Changes one effect's power by stable identity, even after a reorder.
   FxEditResult setEffectEnabled(

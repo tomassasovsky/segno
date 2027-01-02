@@ -183,6 +183,25 @@ static void snd_close(le_engine* e) {
   mem_rig_close(e);
 }
 
+/* A session that opens has the memory of the sound that an instrument has let
+ * go (SEG-300). */
+static void test_session_room_without_replaced_sounds(void) {
+  printf("test_session_room_without_replaced_sounds\n");
+  le_engine* e = snd_take_rig(0);
+  float in[256] = {0}, out[512];
+  /* A slot without effects holds a few bytes of its own. */
+  CHECK(le_engine_set_instrument_effects(e, 0, NULL, 0, NULL, NULL) == LE_OK);
+  for (int i = 0; i < 64; ++i) le_engine_process(e, out, in, 256);
+  const int64_t room = le_engine_session_room(e, 0);
+  CHECK(snd_effects(e, 0) == LE_OK);
+  for (int i = 0; i < 64; ++i) le_engine_process(e, out, in, 256);
+  CHECK(le_engine_session_room(e, 0) <= room - snd_strip_bytes(TAKE_RATE) / 2);
+  CHECK(le_engine_set_instrument_effects(e, 0, NULL, 0, NULL, NULL) == LE_OK);
+  for (int i = 0; i < 64; ++i) le_engine_process(e, out, in, 256);
+  CHECK(le_engine_session_room(e, 0) == room);
+  snd_close(e);
+}
+
 /* A take on [ch] that goes on until the memory ends it; returns its length. */
 static int32_t snd_take(le_engine* e, int32_t ch) {
   CHECK(le_engine_record(e, ch) == LE_OK);
@@ -1194,6 +1213,7 @@ static void run_memory_sound_tests(void) {
   test_sounds_ask_for_what_they_take();
   test_sounds_give_up_the_oldest_steps();
   test_sounds_are_asked_for_whole();
+  test_session_room_without_replaced_sounds();
   test_sounds_have_their_room();
   test_sounds_and_the_newest_step();
   test_sounds_and_a_cleared_take();

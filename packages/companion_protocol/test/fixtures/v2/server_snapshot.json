@@ -94,6 +94,95 @@
         ]
       }
     },
+    "output/1": {
+      "gain": 0.75,
+      "pan": -0.5,
+      "muted": false,
+      "mono": true
+    },
+    "listen": {
+      "tracks": [
+        {
+          "solo": false,
+          "through": "armed"
+        },
+        {
+          "solo": true,
+          "through": "off"
+        }
+      ]
+    },
+    "sharedBoards": {
+      "looks": {
+        "allTracks": [
+          {
+            "look": "Comp",
+            "on": true
+          }
+        ],
+        "output:1": []
+      }
+    },
+    "backing": {
+      "gain": 1.25,
+      "pan": 0.5
+    },
+    "clickPan": {
+      "pan": -0.25
+    },
+    "fade": {
+      "unit": "loops",
+      "time": 1.0,
+      "own": {
+        "2": 0.25
+      }
+    },
+    "directions": {
+      "tracks": [
+        {
+          "reversed": true,
+          "canTurn": true
+        },
+        {
+          "reversed": false,
+          "canTurn": false
+        }
+      ]
+    },
+    "trails": {
+      "spots": {
+        "input:0": "off",
+        "track:0": "mixed"
+      }
+    },
+    "footswitches": {
+      "switches": [
+        {
+          "id": "console:0",
+          "name": "1",
+          "plugged": true,
+          "turns": [
+            {
+              "chain": "track:0"
+            }
+          ]
+        },
+        {
+          "id": "ctrl1:0",
+          "name": "CTRL 1",
+          "plugged": false,
+          "turns": [
+            {
+              "chain": "loop:0:1",
+              "slot": "s3"
+            },
+            {
+              "chain": "input:0"
+            }
+          ]
+        }
+      ]
+    },
     "board/track:0": {
       "sound": {
         "id": "vocal-close-reverb",

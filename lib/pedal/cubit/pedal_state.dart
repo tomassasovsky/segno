@@ -49,27 +49,3 @@ class PedalState extends Equatable {
     powerSupply,
   ];
 }
-
-/// What a CTRL control last reported.
-class PedalCtrlReading extends Equatable {
-  /// Creates a [PedalCtrlReading].
-  const new({required this.kind, required this.value});
-
-  /// What the board decided is plugged into the jack.
-  final PedalCtrlKind kind;
-
-  /// The exact `0..255` physical sample; no calibration is applied here.
-  final int value;
-
-  /// What the board read, before application calibration.
-  int get raw => value;
-
-  /// The travel as a percentage, for display.
-  int get percent => (value * 100 / 255).round();
-
-  /// The raw position as a percentage of the whole scale, for calibrating.
-  int get rawPercent => (raw * 100 / 255).round();
-
-  @override
-  List<Object?> get props => [kind, value];
-}

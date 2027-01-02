@@ -6,6 +6,7 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_repository/companion_repository.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
@@ -14,8 +15,13 @@ import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/companion/application/beat_area.dart';
 import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/companion/application/edit_undo.dart';
+import 'package:segno/companion/application/footswitches_area.dart';
 import 'package:segno/companion/application/fx_area.dart';
+import 'package:segno/companion/application/listen_area.dart';
 import 'package:segno/companion/application/mix_area.dart';
+import 'package:segno/companion/application/names_area.dart';
+import 'package:segno/companion/application/output_mix_area.dart';
+import 'package:segno/companion/application/playing_area.dart';
 import 'package:segno/companion/application/routing_area.dart';
 import 'package:segno/companion/application/sessions_area.dart';
 import 'package:segno/companion/application/takes_area.dart';
@@ -24,6 +30,7 @@ import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/backing_settings.dart';
+import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
@@ -50,8 +57,10 @@ class CompanionBridge implements CompanionConsole {
     required FxCatalogueRepository fxCatalogue,
     required TempoSettings tempo,
     required BackingSettings backing,
+    required FadeSettings fade,
     required RecordTimingSettings timing,
     required ControlCubit control,
+    required PedalRepository pedal,
     required TracksCubit tracks,
     required InputsCubit inputs,
     required OutputsCubit outputs,
@@ -117,6 +126,43 @@ class CompanionBridge implements CompanionConsole {
       shutsDown: _shutsDown,
       log: log,
     );
+    _listen = ListenArea(
+      looper: looper,
+      mix: mix,
+      fxEdits: fxEdits,
+      fxPersistence: fxPersistence,
+      shutsDown: _shutsDown,
+    );
+    _outputMix = OutputMixArea(
+      looper: looper,
+      mix: mix,
+      fxPersistence: fxPersistence,
+      backing: backing,
+      shutsDown: _shutsDown,
+    );
+    _names = NamesArea(
+      looper: looper,
+      fxPersistence: fxPersistence,
+      tracks: tracks,
+      inputs: inputs,
+      outputs: outputs,
+      instruments: instruments,
+      undo: _undo,
+    );
+    _playing = PlayingArea(
+      looper: looper,
+      fxPersistence: fxPersistence,
+      fade: fade,
+      takeLocked: takeLocked,
+    );
+    _footswitches = FootswitchesArea(
+      looper: looper,
+      fxPersistence: fxPersistence,
+      control: control,
+      pedal: pedal,
+      undo: _undo,
+      has: _fx.has,
+    );
     _sessions = SessionsArea(
       looper: looper,
       performance: performance,
@@ -148,6 +194,11 @@ class CompanionBridge implements CompanionConsole {
   late final FxArea _fx;
   late final BeatArea _beat;
   late final RoutingArea _routing;
+  late final ListenArea _listen;
+  late final OutputMixArea _outputMix;
+  late final NamesArea _names;
+  late final PlayingArea _playing;
+  late final FootswitchesArea _footswitches;
   late final SessionsArea _sessions;
   late final TakesArea _takes;
   late final List<BridgeArea> _areas = [
@@ -155,6 +206,11 @@ class CompanionBridge implements CompanionConsole {
     _fx,
     _beat,
     _routing,
+    _listen,
+    _outputMix,
+    _names,
+    _playing,
+    _footswitches,
     _sessions,
     _takes,
   ];
@@ -265,7 +321,23 @@ class CompanionBridge implements CompanionConsole {
         SetInputPan() => _mix.setInputPan(command),
         SetInputMute() => _mix.setInputMute(command),
         SetInputRecords() => _mix.setInputRecords(command),
+        SetInputHeard() => _routing.setHeard(command, deviceId: deviceId),
+        SetMonitorThrough() => _listen.setMonitorThrough(command),
+        SetTrackSolo() => _listen.setSolo(command),
         SetPlaysIn() => _routing.setPlaysIn(command, deviceId: deviceId),
+        SetOutputLevel() => _outputMix.setOutputLevel(command),
+        SetOutputPan() => _outputMix.setOutputPan(command),
+        SetOutputMute() => _outputMix.setOutputMute(command),
+        SetOutputMono() => _outputMix.setOutputMono(command),
+        SetBackingLevel() => _outputMix.setBackingLevel(command),
+        SetBackingPan() => _outputMix.setBackingPan(command),
+        SetClickPan() => _outputMix.setClickPan(command),
+        RenameSpot() => _names.rename(command, deviceId: deviceId),
+        SetTrails() => _fx.setTrails(command, deviceId: deviceId),
+        SetFadeTime() => _playing.setFadeTime(command),
+        SetFadeUnit() => _playing.setFadeUnit(command),
+        SetTrackReversed() => _playing.setReversed(command),
+        SetFootswitch() => _footswitches.set(command, deviceId: deviceId),
         SetTempo() => _mix.setTempo(command),
         Play() => _mix.play(),
         Stop() => _mix.stop(),

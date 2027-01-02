@@ -173,6 +173,17 @@ enum CompanionIcons {
   /// such icon.
   locked([_Box(5, 11, 14, 9, 2), _Line('M8 11V8a4 4 0 0 1 8 0v3')]),
 
+  /// Reads a code with the camera.
+  scan([
+    _Line(
+      'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 '
+      '1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 8h3v3H8zM13 13h3v3h-3zM14 8h2M8 14v2',
+    ),
+  ]),
+
+  /// Takes the last digit back.
+  backspace([_Line('M9 6h11v12H9l-6-6zM11.500 9.500l5 5M16.500 9.500l-5 5')]),
+
   /// An input with a voice.
   microphone([
     _Box(9, 2, 6, 12, 3),
@@ -198,6 +209,16 @@ enum CompanionIcons {
 
   /// The loop of a track.
   loop([_Line('M3 12h2l2-6 3 13 3-15 3 12 2-4h3')]),
+
+  /// What else there is to set.
+  more([
+    _Round(5, 12, 1.6, filled: true),
+    _Round(12, 12, 1.6, filled: true),
+    _Round(19, 12, 1.6, filled: true),
+  ]),
+
+  /// All tracks together.
+  allTracks([_Line('M3 12h3l2.500-6 3.500 13 3.500-11 2 4H21')]),
 
   /// A drum pad.
   kick([

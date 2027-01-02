@@ -352,21 +352,9 @@
             }
         }
     },
-    "connectConsoles": "Your consoles",
-    "@connectConsoles": {
-        "description": "Over the list of consoles that this device is paired with and those on the network"
-    },
-    "connectPaired": "Paired",
-    "@connectPaired": {
-        "description": "Under the name of a console this device is paired with"
-    },
     "connectConnected": "Connected",
     "@connectConnected": {
         "description": "Under the name of the console that is on"
-    },
-    "connectNew": "On this network",
-    "@connectNew": {
-        "description": "Under the name of a console that this device is not paired with yet"
     },
     "connectForget": "Forget {name}",
     "@connectForget": {
@@ -411,28 +399,71 @@
     },
     "connectDo": "Connect",
     "@connectDo": {
-        "description": "Button: connects to the typed address, or with the typed code"
+        "description": "Button: connects to the typed address"
     },
     "connectCodeTitle": "Type the code",
     "@connectCodeTitle": {
         "description": "Title while the console's code is asked for"
     },
-    "connectCodeText": "On {name}, open Setup, Network, Phones and tablets. It shows six digits.",
+    "connectCodeText": "Segno shows six digits under Phones and tablets.",
     "@connectCodeText": {
-        "description": "Where the code of the console called {name} is",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
+        "description": "Over the boxes for the digits: where the console shows them"
+    },
+    "connectScan": "Scan the code",
+    "@connectScan": {
+        "description": "Button and title: reads the code of a console with the camera"
+    },
+    "connectScanWhere": "On Segno: Setup, Network, Phones and tablets",
+    "@connectScanWhere": {
+        "description": "Under the button to scan: where the console shows its code"
+    },
+    "connectPick": "Or pick it here",
+    "@connectPick": {
+        "description": "Title over the consoles on the network"
+    },
+    "connectNotNow": "Not now",
+    "@connectNotNow": {
+        "description": "Button: closes the page without a console"
+    },
+    "connectAim": "Point it at the code on Segno",
+    "@connectAim": {
+        "description": "Over the picture of the camera"
+    },
+    "connectScanHelp": "On Segno, open Setup, Network, Phones and tablets.",
+    "@connectScanHelp": {
+        "description": "Under the picture of the camera: where the console shows its code"
+    },
+    "connectTypeInstead": "Type the code instead",
+    "@connectTypeInstead": {
+        "description": "Button: the six digits in place of the camera"
+    },
+    "connectDigitDelete": "Delete",
+    "@connectDigitDelete": {
+        "description": "Key that takes the last digit back. Read by a screen reader"
+    },
+    "connectOldCode": "That code is over. Scan the one Segno shows now.",
+    "@connectOldCode": {
+        "description": "The code that was scanned has changed or was used"
+    },
+    "connectAnotherConsole": "Another Segno answers there. Scan the code on yours again.",
+    "@connectAnotherConsole": {
+        "description": "The addresses in the scanned code lead to another console"
+    },
+    "connectCameraForbidden": "Segno may not use the camera. Allow it in this device’s settings, or type the code.",
+    "@connectCameraForbidden": {
+        "description": "In place of the picture of the camera: the player did not allow it"
+    },
+    "connectNoCamera": "This device has no camera to scan with. Type the code instead.",
+    "@connectNoCamera": {
+        "description": "In place of the picture of the camera: there is none"
+    },
+    "connectCameraOff": "The camera doesn’t work right now. Another app may be using it. You can type the code instead.",
+    "@connectCameraOff": {
+        "description": "In place of the picture of the camera: it is in use or failed"
     },
     "connectCode": "Code",
     "@connectCode": {
-        "description": "Label of the field for the console's code"
-    },
-    "connectBack": "Back to the list",
-    "@connectBack": {
-        "description": "Button: from the code to the list of consoles"
+        "description": "What a screen reader calls the boxes for the console's digits"
     },
     "connectBadAddress": "That isn’t an address. Try segno.local, or the numbers Segno shows.",
     "@connectBadAddress": {
@@ -678,6 +709,35 @@
     "@mixNoLoops": {
         "description": "Over the tracks while all of them are empty"
     },
+    "mixTracks": "Tracks",
+    "@mixTracks": {
+        "description": "The side of the mixer with the tracks"
+    },
+    "mixChannels": "Inputs and outputs",
+    "@mixChannels": {
+        "description": "The side of the mixer with the inputs, the backing track, the click and the outputs"
+    },
+    "mixJacks": "Out {numbers}",
+    "mixPlays": "{jacks}. What plays in {output}",
+    "@mixPlays": {
+        "description": "What a screen reader says of the button over the level of an output",
+        "placeholders": {
+            "jacks": {
+                "type": "String"
+            },
+            "output": {
+                "type": "String"
+            }
+        }
+    },
+    "@mixJacks": {
+        "description": "The jacks of an output, short",
+        "placeholders": {
+            "numbers": {
+                "type": "String"
+            }
+        }
+    },
     "@@sounds": "Sounds",
     "soundsOwn": "Your own sound",
     "@soundsOwn": {
@@ -690,6 +750,14 @@
     "soundsMute": "Mute",
     "@soundsMute": {
         "description": "Button: mutes the track or the input whose pedals are shown"
+    },
+    "soundsSolo": "Solo",
+    "@soundsSolo": {
+        "description": "Button: lets the track whose pedals are shown play alone"
+    },
+    "soundsSilencedBySolo": "silent while another track is soloed",
+    "@soundsSilencedBySolo": {
+        "description": "Read by a screen reader after the name of a track"
     },
     "soundsEffectsOff": "Effects off",
     "@soundsEffectsOff": {
@@ -724,7 +792,7 @@
     "@soundsRecordsTo": {
         "description": "Over the numbers of the tracks an input records to"
     },
-    "soundsRigs": "Inputs and tracks",
+    "soundsRigs": "Inputs, tracks and outputs",
     "@soundsRigs": {
         "description": "Read by a screen reader for the row that chooses whose pedals show"
     },
@@ -819,6 +887,139 @@
     "@soundsSaved": {
         "description": "Beside the families of ready sounds: those that the player saved on Segno"
     },
+    "soundsAllTracks": "All tracks",
+    "@soundsAllTracks": {
+        "description": "The board that every track runs through, and where its cable starts"
+    },
+    "soundsAllTracksTile": "All tracks",
+    "@soundsAllTracksTile": {
+        "description": "The same on its small tile below the boards, in one or two short words"
+    },
+    "soundsEverything": "Everything",
+    "@soundsEverything": {
+        "description": "Where the cable of an output starts: everything that plays in it"
+    },
+    "soundsOwnOutputs": "Each track keeps its own output",
+    "@soundsOwnOutputs": {
+        "description": "Under the speaker of all tracks, which has no level and no outputs of its own"
+    },
+    "soundsStereo": "Stereo",
+    "@soundsStereo": {
+        "description": "Choice under the speaker of an output: each side plays its own"
+    },
+    "soundsMono": "Mono",
+    "@soundsMono": {
+        "description": "Choice under the speaker of an output: both sides play the same"
+    },
+    "@@more": "More for one input, track or output",
+    "more": "More for {name}",
+    "@more": {
+        "description": "Read by a screen reader for the button that opens what else can be set for an input, a track or an output",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "morePlugged": "What is plugged in?",
+    "@morePlugged": {
+        "description": "Above the choices for an input: morePluggedGuitar and so on"
+    },
+    "morePluggedGuitar": "Guitar",
+    "@morePluggedGuitar": {
+        "description": "Choice of morePlugged. It becomes the name of the input, and Segno reads from the name what is plugged in"
+    },
+    "morePluggedMic": "Vocal mic",
+    "@morePluggedMic": {
+        "description": "Choice of morePlugged"
+    },
+    "morePluggedKeys": "Keys",
+    "@morePluggedKeys": {
+        "description": "Choice of morePlugged"
+    },
+    "morePluggedDrums": "Drums",
+    "@morePluggedDrums": {
+        "description": "Choice of morePlugged"
+    },
+    "morePluggedOther": "Something else",
+    "@morePluggedOther": {
+        "description": "Choice of morePlugged: the player writes the name"
+    },
+    "moreName": "Name",
+    "@moreName": {
+        "description": "Beside the field with the name of an input, a track or an output"
+    },
+    "moreRecordsFrom": "Records from",
+    "@moreRecordsFrom": {
+        "description": "Beside the inputs that a track can record"
+    },
+    "moreFadeTime": "Fade time",
+    "@moreFadeTime": {
+        "description": "Beside how long a track takes to fade"
+    },
+    "moreFade": "Fade",
+    "@moreFade": {
+        "description": "Name of that slider"
+    },
+    "moreFadeLoops": "{loops, plural, one{1 loop} other{{loops} loops}}",
+    "@moreFadeLoops": {
+        "description": "How long a track fades, as passes of its loop",
+        "placeholders": {
+            "loops": {
+                "type": "int"
+            }
+        }
+    },
+    "moreFadePart": "{part} loop",
+    "@moreFadePart": {
+        "description": "The same for less than one pass, as “½ loop”",
+        "placeholders": {
+            "part": {
+                "type": "String"
+            }
+        }
+    },
+    "moreFadeSeconds": "{seconds} s",
+    "@moreFadeSeconds": {
+        "description": "How long a track fades, as “4.0 s”",
+        "placeholders": {
+            "seconds": {
+                "type": "String"
+            }
+        }
+    },
+    "moreFadeInLoops": "Loops",
+    "@moreFadeInLoops": {
+        "description": "Choice: Fade time counts in loops"
+    },
+    "moreFadeInSeconds": "Seconds",
+    "@moreFadeInSeconds": {
+        "description": "Choice: Fade time counts in seconds"
+    },
+    "moreDirection": "Direction",
+    "@moreDirection": {
+        "description": "Beside which way a track plays: moreForward or moreReverse"
+    },
+    "moreForward": "Forward",
+    "@moreForward": {
+        "description": "Choice of moreDirection"
+    },
+    "moreReverse": "Reverse",
+    "@moreReverse": {
+        "description": "Choice of moreDirection"
+    },
+    "moreTrails": "Trails",
+    "@moreTrails": {
+        "description": "Beside what the echoes of the pedals do when the music stops, as delay pedals call it"
+    },
+    "moreTrailsOn": "Echoes ring out",
+    "@moreTrailsOn": {
+        "description": "Choice of moreTrails"
+    },
+    "moreTrailsOff": "Echoes stop too",
+    "@moreTrailsOff": {
+        "description": "Choice of moreTrails"
+    },
     "@@outputs": "Outputs",
     "outputsButton": "Outputs",
     "@outputsButton": {
@@ -878,6 +1079,75 @@
         "description": "In the dialog of an input or a track that plays in no output",
         "placeholders": {
             "name": {
+                "type": "String"
+            }
+        }
+    },
+    "outputsHear": "Hear it live",
+    "@outputsHear": {
+        "description": "In the dialog of an input: when it is heard while it is played. The words of the console"
+    },
+    "outputsHearNever": "Never",
+    "@outputsHearNever": {
+        "description": "Choice of outputsHear"
+    },
+    "outputsHearRecording": "While recording",
+    "@outputsHearRecording": {
+        "description": "Choice of outputsHear: while a track it records to is armed or records"
+    },
+    "outputsHearAlways": "Always",
+    "@outputsHearAlways": {
+        "description": "Choice of outputsHear"
+    },
+    "outputsThrough": "Monitor through",
+    "@outputsThrough": {
+        "description": "In the dialog of a track: when the live input is heard through the pedals of the track. The words of the console"
+    },
+    "outputsThroughOff": "Off",
+    "@outputsThroughOff": {
+        "description": "Choice of outputsThrough"
+    },
+    "outputsThroughArmed": "Armed",
+    "@outputsThroughArmed": {
+        "description": "Choice of outputsThrough"
+    },
+    "outputsThroughRecording": "Recording",
+    "@outputsThroughRecording": {
+        "description": "Choice of outputsThrough"
+    },
+    "outputsThroughOffHelp": "Your live input keeps its normal sound.",
+    "@outputsThroughOffHelp": {
+        "description": "What outputsThroughOff does"
+    },
+    "outputsThroughArmedHelp": "Your live input goes through this track’s pedals while the track is selected.",
+    "@outputsThroughArmedHelp": {
+        "description": "What outputsThroughArmed does"
+    },
+    "outputsThroughRecordingHelp": "Your live input goes through this track’s pedals while it records.",
+    "@outputsThroughRecordingHelp": {
+        "description": "What outputsThroughRecording does"
+    },
+    "outputsPlaysHere": "Plays here",
+    "@outputsPlaysHere": {
+        "description": "Button under the speaker of an output, followed by how many inputs, tracks and sounds play in it"
+    },
+    "outputsPlaysHereNow": "What plays in {output}: {count}",
+    "@outputsPlaysHereNow": {
+        "description": "Read by a screen reader for that button",
+        "placeholders": {
+            "output": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "outputsPlays": "What plays in {output}",
+    "@outputsPlays": {
+        "description": "The title of the dialog with everything that can play in an output",
+        "placeholders": {
+            "output": {
                 "type": "String"
             }
         }

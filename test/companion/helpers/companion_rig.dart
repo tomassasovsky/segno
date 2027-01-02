@@ -38,7 +38,10 @@ const _sampleRate = 48000;
 /// every real one does: the console keeps input settings under it.
 class CompanionRigEngine extends PumpedNativeEngine {
   @override
-  String get deviceName => _open ? 'Test interface' : '';
+  String get deviceName => _open ? name : '';
+
+  /// What the interface is called.
+  String name = 'Test interface';
 
   bool _open = false;
 
@@ -68,6 +71,26 @@ class CompanionRigEngine extends PumpedNativeEngine {
   }) => input == refusedMute
       ? le.EngineResult.notReady
       : super.setMonitorInputMute(input: input, muted: muted);
+
+  /// Whether the engine takes no chain of a track itself.
+  bool refusesTrackChains = false;
+
+  @override
+  le.EngineResult setFxRecipe({
+    required le.FxOwner owner,
+    required le.FxRecipe recipe,
+    required int revision,
+    int channel = 0,
+    int lane = 0,
+  }) => refusesTrackChains && owner == le.FxOwner.track
+      ? le.EngineResult.notReady
+      : super.setFxRecipe(
+          owner: owner,
+          recipe: recipe,
+          revision: revision,
+          channel: channel,
+          lane: lane,
+        );
 
   /// The notes that were started and let go on instruments, in order.
   final notes = <String>[];
@@ -168,6 +191,9 @@ class CompanionRig {
   /// The audio engine.
   final engine = CompanionRigEngine();
 
+  /// The board with the footswitches, and what is plugged into it.
+  final link = FakePedalLink();
+
   /// What the console and the bridge logged as broken.
   final log = RecordingLog();
 
@@ -237,7 +263,7 @@ class CompanionRig {
       snapshots: snapshots.stream,
       midiCaptures: OpenMidiCaptures(),
     );
-    final pedal = PedalRepository(FakePedalLink());
+    final pedal = PedalRepository(link);
     final controllers = ControllerRepository(sources: const []);
     final midi = MidiDeviceRepository(
       captures: null,
@@ -294,8 +320,10 @@ class CompanionRig {
       fxCatalogue: catalogue,
       tempo: runtime.tempo,
       backing: runtime.backingSettings,
+      fade: runtime.fade,
       timing: runtime.timing,
       control: runtime.control,
+      pedal: pedal,
       tracks: runtime.tracks,
       inputs: runtime.inputs,
       outputs: runtime.outputs,

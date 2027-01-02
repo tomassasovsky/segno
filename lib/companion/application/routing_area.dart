@@ -124,10 +124,43 @@ class RoutingArea extends BridgeArea {
     );
   }
 
-  /// Why [source] cannot be routed now, or not to [output].
-  CommandReason? _refusal(PlaySource source, {required int output}) {
+  /// Sets when an input is heard while it is played, or both of a pair.
+  Future<CommandAnswer> setHeard(
+    SetInputHeard command, {
+    required String deviceId,
+  }) {
+    final source = PlaySource.input(command.input);
+    final mode = switch (command.heard) {
+      InputHeard.off => MonitorMode.off,
+      InputHeard.auto => MonitorMode.auto,
+      InputHeard.on => MonitorMode.on,
+    };
+    return _edit(
+      command.control,
+      refusal: () => _refusal(source),
+      write: () async {
+        final modes = {
+          for (final MapEntry(key: member, value: heard) in _heardOf(
+            source,
+          ).entries)
+            if (heard != mode) member: mode,
+        };
+        return modes.isEmpty
+            ? const CommandAnswer.ok()
+            : await _changeInputs(source, (
+                masks: const {},
+                modes: modes,
+              ), deviceId);
+      },
+    );
+  }
+
+  /// Why [source] cannot be changed now, or not to play in [output].
+  CommandReason? _refusal(PlaySource source, {int? output}) {
     final rig = SoundRig.of(_looper.lastState);
-    if (output < 0 || output >= rig.buses) return CommandReason.notFound;
+    if (output != null && (output < 0 || output >= rig.buses)) {
+      return CommandReason.notFound;
+    }
     return switch (source) {
       PlaySource(kind: .input, :final index!)
           when [
@@ -166,14 +199,14 @@ class RoutingArea extends BridgeArea {
     return done;
   }
 
-  /// Keeps the step [back] of a change to whether [source] plays in [output],
-  /// made in the session [revision], and answers its key. It is refused once
-  /// the change no longer [stands], also when that happens while it waits for
-  /// its turn.
+  /// Keeps the step [back] of a change to [source], or to whether it plays in
+  /// [output], made in the session [revision], and answers its key. It is
+  /// refused once the change no longer [stands], also when that happens while
+  /// it waits for its turn.
   String _keep(
     PlaySource source,
     String deviceId, {
-    required int output,
+    required int? output,
     required int revision,
     required bool Function() stands,
     required Future<CommandAnswer> Function() back,
@@ -210,7 +243,12 @@ class RoutingArea extends BridgeArea {
       channels: state.status.outputChannels,
     );
     return source.kind == PlaySourceKind.input
-        ? await _routeInput(source, after, command, deviceId)
+        ? await _changeInputs(
+            source,
+            monitorRoutes(_heardOf(source), after, hear: on),
+            deviceId,
+            output: output,
+          )
         : await _route(
             source,
             after,
@@ -256,17 +294,15 @@ class RoutingArea extends BridgeArea {
     }
   }
 
-  Future<CommandAnswer> _routeInput(
+  /// Puts [after] into the inputs of [source], and keeps the step back. It is
+  /// refused once one of them is heard at another time or plays elsewhere.
+  Future<CommandAnswer> _changeInputs(
     PlaySource source,
-    int mask,
-    SetPlaysIn command,
-    String deviceId,
-  ) async {
-    final members = _looper.lastState.inputSetup.membersOf(source.index!);
-    final heard = {
-      for (final member in members) member: _looper.monitorMode(member),
-    };
-    final after = monitorRoutes(heard, mask, hear: command.on);
+    MonitorRoutes after,
+    String deviceId, {
+    int? output,
+  }) async {
+    final heard = _heardOf(source);
     final before = (
       masks: {
         for (final member in after.masks.keys)
@@ -281,7 +317,7 @@ class RoutingArea extends BridgeArea {
       undo: _keep(
         source,
         deviceId,
-        output: command.output,
+        output: output,
         revision: revision,
         stands: () =>
             after.masks.entries.every(
@@ -294,6 +330,12 @@ class RoutingArea extends BridgeArea {
       ),
     );
   }
+
+  /// When the input of [source] is heard, or both of a pair, the left first.
+  Map<int, MonitorMode> _heardOf(PlaySource source) => {
+    for (final member in _looper.lastState.inputSetup.membersOf(source.index!))
+      member: _looper.monitorMode(member),
+  };
 
   Future<CommandAnswer> _applyInputs(MonitorRoutes routes) async {
     try {

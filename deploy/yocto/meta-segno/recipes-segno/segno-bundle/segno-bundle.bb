@@ -34,6 +34,7 @@ SRC_URI = "file://segno.service \
            file://segno-kiosk-launch \
            file://homescreen.toml \
            file://segno-runtime.conf \
+           file://segno-memory-sysctl.conf \
            file://segno-rtirq.service \
            file://segno-rtirq \
            file://segno-data-grow.service \
@@ -221,7 +222,8 @@ FILES:${PN} += "/opt/segno ${bindir}/segno-kiosk-launch ${bindir}/segno-rtirq \
                 ${sysconfdir}/tmpfiles.d/10-segno-pstore.conf \
                 ${sysconfdir}/systemd/system/serial-getty@ttyS0.service \
                 ${sysconfdir}/systemd/system/serial-getty@ttyAMA0.service \
-                ${sysconfdir}/tmpfiles.d/segno-runtime.conf"
+                ${sysconfdir}/tmpfiles.d/segno-runtime.conf \
+                ${sysconfdir}/sysctl.d/60-segno-memory.conf"
 
 python do_fetch:prepend() {
     if not d.getVar('SEGNO_BUNDLE_DIR'):
@@ -447,6 +449,10 @@ do_install() {
     # The runtime directories the USB storage service and the app share
     # (/run/segno/usb, /run/media/segno), created at boot.
     install -m 0644 ${UNPACKDIR}/segno-runtime.conf ${D}${sysconfdir}/tmpfiles.d/segno-runtime.conf
+
+    # No memory compaction in advance: it makes audio callbacks late (SEG-330).
+    install -d ${D}${sysconfdir}/sysctl.d
+    install -m 0644 ${UNPACKDIR}/segno-memory-sysctl.conf ${D}${sysconfdir}/sysctl.d/60-segno-memory.conf
 }
 
 # Rebuild when CI stamps a new version/channel (otherwise sstate can leave a

@@ -10,8 +10,8 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
 
-/// Reads the boards of the tracks and the inputs for the companion app, the
-/// way the console's own Sound page lays them out.
+/// Reads the boards of the inputs, the tracks and the outputs for the companion
+/// app, the way the console's own Sound page lays them out.
 class EffectBoards {
   /// Creates [EffectBoards] that name their sounds out of [_sounds].
   new({
@@ -28,21 +28,28 @@ class EffectBoards {
   final _shown = <(BoardPlace, AppLocalizations), _Shown>{};
 
   /// The cables of the board of [spot], or null when the rig has no such
-  /// track or input.
+  /// place.
   List<BoardCable>? cablesOf(BoardPlace spot) {
+    final BoardPlace(:stage, :index) = spot;
     final state = _looper.lastState;
-    if (spot.stage == BoardStage.input) {
-      final rig = SoundRig.of(state);
-      final there = [
-        ...rig.inputs,
-        ...rig.instruments,
-      ].any((source) => source.input == spot.index);
-      return there ? [_inputCable(spot.index)] : null;
-    }
-    if (spot.stage != BoardStage.track) return null;
-    return switch (_trackOf(state, spot.index)) {
-      final track? => _trackCables(track),
-      null => null,
+    final rig = SoundRig.of(state);
+    return switch (stage) {
+      BoardStage.input
+          when [
+            ...rig.inputs,
+            ...rig.instruments,
+          ].any((source) => source.input == index) =>
+        [_inputCable(index)],
+      BoardStage.track => switch (_trackOf(state, index)) {
+        final track? => _trackCables(track),
+        null => null,
+      },
+      BoardStage.allTracks => [_sharedCable(const FxDestination.allTracks())],
+      BoardStage.output when index >= 0 && index < rig.buses => [
+        _sharedCable(FxDestination.output(index)),
+      ],
+      // A loop's pedals are on the board of its track.
+      BoardStage.input || BoardStage.output || BoardStage.loop => null,
     };
   }
 
@@ -51,6 +58,9 @@ class EffectBoards {
 
   BoardCable _inputCable(int input) =>
       (input: input, chains: [_chainOf(FxDestination.liveInput(input))]);
+
+  BoardCable _sharedCable(FxDestination destination) =>
+      (input: null, chains: [_chainOf(destination)]);
 
   List<BoardCable> _trackCables(Track track) {
     final inputs = boardInputs(track);
@@ -91,10 +101,50 @@ class EffectBoards {
         _looper.trackEffects(index),
         _looper.trackChainEnabled(index),
       ),
-      // They are on no board of the app.
-      FxStage.allTracks || FxStage.output => throw ArgumentError.value(address),
+      FxStage.allTracks => (
+        _looper.allTracksEffects,
+        _looper.allTracksChainEnabled,
+      ),
+      FxStage.output => (
+        _looper.outputEffects(index),
+        _looper.outputChainEnabled(index),
+      ),
     };
     return (entries: _fxPersistence.withoutTrials(address, chain), on: on);
+  }
+
+  /// The boards that several sources run through.
+  wire.SharedBoardsInfo sharedBoards() => wire.SharedBoardsInfo({
+    for (final spot in [
+      const BoardPlace.allTracks(),
+      for (var bus = 0; bus < SoundRig.of(_looper.lastState).buses; bus++)
+        BoardPlace.output(bus),
+    ])
+      spot.text: looksOf(spot),
+  });
+
+  /// Whether the echoes of each input and track ring out after Stop. One
+  /// without pedals has none.
+  wire.TrailsInfo trails() {
+    final state = _looper.lastState;
+    final rig = SoundRig.of(state);
+    return wire.TrailsInfo({
+      for (final spot in [
+        for (final source in [...rig.inputs, ...rig.instruments])
+          BoardPlace.input(source.input),
+        for (final track in state.tracks) BoardPlace.track(track.channel),
+      ])
+        if (BoardTrails.of([
+              for (final cable in cablesOf(spot) ?? const <BoardCable>[])
+                for (final chain in cable.chains) ...chain.entries,
+            ])
+            case final trails?)
+          spot.text: switch (trails) {
+            BoardTrails.on => wire.Trails.on,
+            BoardTrails.off => wire.Trails.off,
+            BoardTrails.mixed => wire.Trails.mixed,
+          },
+    });
   }
 
   /// The small pictures of the pedals of [spot]. It is asked for every track
@@ -116,7 +166,7 @@ class EffectBoards {
       _looks[(entry.module, entry.typeCode)] ??= effectLook(entry);
 
   /// The pedals of [spot] and how they are set, or null when the rig has no
-  /// such track or input. The same objects come again while nothing changes.
+  /// such place. The same objects come again while nothing changes.
   ({wire.BoardInfo board, KnobsInfo knobs})? boardOf(
     BoardPlace spot,
     AppLocalizations l10n,

@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "rt_alloc.h"
+
 /* Frees what `z`, which is not in `s`, has for itself: its sample too, unless a
  * pad of the set plays it. */
 static void free_sample(const le_pad_set* s, const le_pad_sample* z) {
@@ -15,7 +17,7 @@ static void free_sample(const le_pad_set* s, const le_pad_sample* z) {
   for (int32_t i = 0; i < s->count; ++i) {
     if (s->samples[i].samples == z->samples) return;
   }
-  free(z->samples);
+  le_rt_free(z->samples);
 }
 
 static void free_set(le_pad_set* s) {
@@ -99,7 +101,9 @@ int32_t le_pad_samples_add(le_pad_samples* d, const double* zone, const int16_t*
   }
   const size_t span = (size_t)frames + LE_PAD_GUARD_FRAMES;
   const size_t elem = int16 != NULL ? sizeof(int16_t) : sizeof(float);
-  void* samples = calloc(span * (size_t)channels, elem);
+  /* A mapping of its own goes back to the system at once. The heap can keep a
+   * freed block, and a session's loops count on that memory (SEG-300). */
+  void* samples = le_rt_alloc(span * (size_t)channels * elem);
   if (samples == NULL) return -2;
   le_pad_sample z = {.frames = frames, .channels = channels, .rate = sample_rate,
                      .is16 = int16 != NULL, .samples = samples};
@@ -120,7 +124,7 @@ int32_t le_pad_samples_add(le_pad_samples* d, const double* zone, const int16_t*
     }
   }
   const int32_t result = give_pad(d->building, z, zone, markers, marker_count);
-  if (result != 0) free(samples);
+  if (result != 0) le_rt_free(samples);
   return result;
 }
 

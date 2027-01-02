@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:companion/common/small_pedals.dart';
+import 'package:companion/l10n/l10n.dart';
 import 'package:companion/mix/mix.dart';
+import 'package:companion/mix/view/channel_strip.dart';
 import 'package:companion/mix/view/track_strip.dart';
 import 'package:companion/outputs/outputs.dart';
 import 'package:companion/playing/playing.dart';
@@ -177,10 +179,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
         expect(find.byType(OutputsTableDialog), findsNothing);
-        expect(
-          tester.getTopLeft(strip(0)).dy,
-          lessThan(tester.getTopLeft(find.byType(MixView)).dy + 20),
-        );
+        expect(find.text('Outputs'), findsNothing);
       });
     }
 
@@ -370,7 +369,7 @@ void main() {
 
       await tester.tap(find.text('Track 1'));
 
-      expect(console.sent, const [SetTrackMute(channel: 0, muted: true)]);
+      expect(console.muteSwitches, [0]);
     });
 
     testWidgets(
@@ -551,7 +550,9 @@ void main() {
       console
         ..mixTrack(0, name: 'Bass')
         ..mixTrack(1, name: 'Keys', muted: true)
-        ..mixTrack(2, name: 'Voice', state: TrackState.empty);
+        ..mixTrack(2, name: 'Voice', state: TrackState.empty)
+        ..mixTrack(3, name: 'Lead')
+        ..listen(solo: {0});
       await pumpPage(tester);
 
       expect(
@@ -575,11 +576,275 @@ void main() {
         tester.getSemantics(find.bySemanticsLabel('Keys: bring it in')),
         isSemantics(isButton: true, isToggled: false, hasTapAction: true),
       );
+      // The solo of another silences it, and not its own mute.
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Lead: mute')),
+        isSemantics(isButton: true, isToggled: true, hasTapAction: true),
+      );
       expect(
         tester.getSemantics(find.bySemanticsLabel('Voice\nEmpty')),
         isSemantics(isButton: true, isEnabled: false, hasTapAction: false),
       );
       semantics.dispose();
+    });
+
+    group('with the inputs and outputs', () {
+      final l10n = lookupAppLocalizations(const Locale('en'));
+
+      setUp(
+        () => console
+          ..mixBacking()
+          ..mixClick()
+          ..mixOutput(0)
+          ..mixOutput(1),
+      );
+
+      Finder channel(MixChannelKind kind, [int index = 0]) =>
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is ChannelStrip &&
+                widget.id == (kind: kind, index: index),
+          );
+      Finder inChannel(Finder finder, MixChannelKind kind, [int index = 0]) =>
+          find.descendant(of: channel(kind, index), matching: finder);
+
+      Future<void> pumpChannels(
+        WidgetTester tester, {
+        Size size = _tablet,
+        Locale locale = const Locale('en'),
+      }) async {
+        await pumpPage(tester, size: size, locale: locale);
+        await tester.tap(find.text(lookupAppLocalizations(locale).mixChannels));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      Future<void> open(WidgetTester tester, Finder button) async {
+        await tester.tap(button);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      testWidgets('shows them instead of the tracks, and the tracks again', (
+        tester,
+      ) async {
+        await pumpChannels(tester);
+        expect(find.byType(ChannelStrip), findsNWidgets(6));
+        expect(find.byType(TrackStrip), findsNothing);
+
+        await open(tester, find.text(l10n.mixTracks));
+        expect(find.byType(ChannelStrip), findsNothing);
+        expect(find.byType(TrackStrip), findsNWidgets(8));
+      });
+
+      testWidgets('has a pan for each input and output, and no mute for the '
+          'backing track and the click', (tester) async {
+        await pumpChannels(tester);
+
+        expect(find.byType(PanSlider), findsNWidgets(4));
+        for (final kind in [MixChannelKind.backing, MixChannelKind.click]) {
+          expect(inChannel(find.text(l10n.trackOn), kind), findsNothing);
+        }
+        await tester.tap(find.text(l10n.outputsBacking));
+        expect(console.sent, isEmpty);
+      });
+
+      testWidgets('turns, pans and mutes an output', (tester) async {
+        await pumpChannels(tester);
+        const main = MixChannelKind.output;
+
+        await tester.drag(
+          inChannel(find.byType(LevelFader), main),
+          const Offset(0, 120),
+        );
+        await tester.pump();
+        expect(
+          console.holds.single.turned.last,
+          isA<SetOutputLevel>().having((level) => level.gain, 'gain', isNot(1)),
+        );
+        expect(console.holds.single.released, isTrue);
+
+        await tester.drag(
+          inChannel(find.byType(PanSlider), main),
+          const Offset(-30, 0),
+        );
+        expect(
+          console.holds.last.turned.last,
+          isA<SetOutputPan>().having((pan) => pan.pan, 'pan', lessThan(0)),
+        );
+
+        await tester.tap(inChannel(find.text('Main'), main));
+        expect(console.sent, const [SetOutputMute(output: 0, muted: true)]);
+        console.mixOutput(0, muted: true);
+        await tester.pump();
+        await tester.pump();
+        expect(inChannel(find.text(l10n.trackMuted), main), findsOneWidget);
+      });
+
+      testWidgets('stays with the finger when another one comes before it', (
+        tester,
+      ) async {
+        console.nameInputs({1: 'Guitar'});
+        await pumpChannels(tester);
+        final finger = await tester.startGesture(
+          tester.getCenter(
+            inChannel(find.byType(LevelFader), MixChannelKind.input, 1),
+          ),
+        );
+        await finger.moveBy(const Offset(0, 40));
+        await finger.moveBy(const Offset(0, 40));
+
+        console.nameInputs({0: 'Vocal mic', 1: 'Guitar'});
+        await tester.pump();
+        await tester.pump();
+        expect(channel(MixChannelKind.input), findsOneWidget);
+        final turned = console.holds.single.turned.length;
+        await finger.moveBy(const Offset(0, 40));
+
+        expect(console.holds.single.turned, hasLength(turned + 1));
+        expect(console.holds.single.released, isFalse);
+        await finger.up();
+        expect(console.holds.single.released, isTrue);
+      });
+
+      testWidgets('tells a screen reader the jacks, and no button where there '
+          'is none', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpChannels(tester);
+
+        expect(
+          find.bySemanticsLabel(l10n.mixPlays('Outputs 3–4', 'Monitor')),
+          findsOneWidget,
+        );
+        expect(
+          tester.getSemantics(find.text(l10n.outputsBacking)),
+          isNot(isSemantics(isButton: true)),
+        );
+        handle.dispose();
+      });
+
+      testWidgets('shows the number of a single jack on a phone', (
+        tester,
+      ) async {
+        console.route(
+          outputs: const [OutputInfo(id: 0, name: 'Main', jacks: 'Output 5')],
+        );
+        await pumpChannels(tester, size: _phone);
+
+        expect(find.text('Out 5'), findsOneWidget);
+      });
+
+      testWidgets('lets go of a channel that is pulled out under a finger', (
+        tester,
+      ) async {
+        await pumpChannels(tester);
+        final finger = await tester.startGesture(
+          tester.getCenter(
+            inChannel(find.byType(LevelFader), MixChannelKind.input, 1),
+          ),
+        );
+        await finger.moveBy(const Offset(0, 40));
+        await finger.moveBy(const Offset(0, 40));
+        expect(console.holds.single.released, isFalse);
+
+        console.nameInputs({0: 'Vocal mic'});
+        await tester.pump();
+        await tester.pump();
+
+        expect(console.holds.single.released, isTrue);
+        await finger.up();
+      });
+
+      for (final (name, size) in const [
+        ('tablet', _tablet),
+        ('phone', _phone),
+      ]) {
+        testWidgets('leads from an input to where it plays on a $name', (
+          tester,
+        ) async {
+          await pumpChannels(tester, size: size);
+          await open(
+            tester,
+            inChannel(find.text('Main'), MixChannelKind.input),
+          );
+          expect(find.byType(WhereItPlaysDialog), findsOneWidget);
+        });
+
+        testWidgets('leads from the click to the table on a $name', (
+          tester,
+        ) async {
+          await pumpChannels(tester, size: size);
+          await open(
+            tester,
+            inChannel(find.text('Main'), MixChannelKind.click),
+          );
+          expect(find.byType(OutputsTableDialog), findsOneWidget);
+        });
+
+        testWidgets('leads from an output to what plays in it on a $name', (
+          tester,
+        ) async {
+          await pumpChannels(tester, size: size);
+          await open(
+            tester,
+            inChannel(
+              find.text(size == _phone ? 'Out 3–4' : 'Outputs 3–4'),
+              MixChannelKind.output,
+              1,
+            ),
+          );
+          expect(find.byType(WhatPlaysDialog), findsOneWidget);
+          expect(find.text(l10n.outputsPlays('Monitor')), findsOneWidget);
+        });
+      }
+
+      testWidgets('scrolls to the last of many, as large as the others', (
+        tester,
+      ) async {
+        console
+          ..nameInputs({for (var id = 0; id < 8; id++) id: 'Input ${id + 1}'})
+          ..route(outputs: manyOutputs(8));
+        for (var id = 0; id < 8; id++) {
+          console.mixOutput(id);
+        }
+        await pumpChannels(tester);
+        final first = tester.getSize(channel(MixChannelKind.input));
+        expect(channel(MixChannelKind.output, 7), findsNothing);
+
+        await tester.drag(
+          find.byType(ListView),
+          const Offset(-5000, 0),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(channel(MixChannelKind.output, 7).hitTestable(), findsOneWidget);
+        expect(tester.getSize(channel(MixChannelKind.output, 7)), first);
+      });
+
+      for (final (name, size) in const [
+        ('tablet', _tablet),
+        ('small tablet', Size(1024, 768)),
+        ('phone', _phone),
+      ]) {
+        testWidgets('cuts no text at a scale of 1.3 on a $name, in Spanish', (
+          tester,
+        ) async {
+          tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          console.mixInput(1, name: 'Guitar', muted: true);
+
+          await pumpChannels(tester, size: size, locale: const Locale('es'));
+
+          expect([
+            for (final why in clippedTexts(tester))
+              // A row may cut a name that the player gave.
+              if (!why.contains('Vocal mic')) why,
+          ], isEmpty);
+          expect(tester.takeException(), isNull);
+        });
+      }
     });
   });
 }

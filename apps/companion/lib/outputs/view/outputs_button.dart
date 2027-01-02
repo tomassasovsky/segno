@@ -1,4 +1,3 @@
-import 'package:companion/common/cubit_dialog.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/outputs/cubit/outputs_cubit.dart';
 import 'package:companion/outputs/dialogs/outputs_table_dialog.dart';
@@ -19,11 +18,7 @@ class const OutputsButton({
       ? CompanionButton(
           label: context.l10n.outputsButton,
           icon: hasIcon ? CompanionIcons.outputs : null,
-          onPressed: () => showCubitDialog<OutputsCubit, OutputsState>(
-            context,
-            const OutputsTableDialog(),
-            staysWhile: (state) => state.hasOutputs,
-          ),
+          onPressed: () => OutputsTableDialog.show(context),
         )
       : const SizedBox.shrink();
 }
