@@ -41,6 +41,10 @@ class PretendConsole {
   int _lastChange = 0;
   int _lastPedal = 0;
 
+  /// The sounds the player saved.
+  List<PretendSound> _saved = [kPretendSaved];
+  int _lastSound = 1;
+
   int _open = 0;
   int? _loading;
   int _revision = 1;
@@ -241,6 +245,9 @@ class PretendConsole {
       SetKnob() => _turn(command),
       AddPedal() => _addPedal(command),
       LoadSound() => _loadSound(command),
+      SaveSound() => _saveSound(command),
+      RenameSound() => _renameSound(command),
+      DeleteSound(:final sound) => _deleteSound(sound),
       SetEffectsOn(:final spot, :final on) => _setPedals(spot, {
         for (final chain in _chainsOf(spot))
           chain: [
@@ -775,9 +782,12 @@ class PretendConsole {
 
   CommandAnswer _loadSound(LoadSound command) {
     final LoadSound(:spot, sound: id) = command;
-    final choice = kPretendShelf.where((sound) => sound.id == id).firstOrNull;
+    final choice = _soundOf(id);
     if (id != null && choice == null) return _notFound;
-    final pedals = [...?choice?.kinds.map(_newPedal)];
+    final pedals = [
+      for (final pedal in choice?.pedals ?? const <PretendPedal>[])
+        pedal.copyWith(slot: 'pedal-${++_lastPedal}'),
+    ];
     return _setPedals(
       spot,
       {
@@ -791,6 +801,80 @@ class PretendConsole {
             : PretendSound(id: choice.id, name: choice.name, pedals: pedals),
       ),
     );
+  }
+
+  /// The sound [id], a ready one or one that the player saved.
+  PretendSound? _soundOf(String? id) => [
+    ..._saved,
+    for (final sound in kPretendShelf)
+      if (sound.id == id)
+        PretendSound(
+          id: sound.id,
+          name: sound.name,
+          pedals: [for (final kind in sound.kinds) .fresh('', kind)],
+        ),
+  ].where((sound) => sound.id == id).firstOrNull;
+
+  /// The saved sound called [name], or null.
+  PretendSound? _savedAs(String name) => _saved
+      .where((sound) => sound.name.toLowerCase() == name.toLowerCase())
+      .firstOrNull;
+
+  CommandAnswer _saveSound(SaveSound command) {
+    final SaveSound(:spot, :replacing) = command;
+    final name = command.name.trim();
+    final chains = _chainsOf(spot);
+    if (chains.isEmpty) return _notFound;
+    final pedals = [for (final chain in chains) ..._rig.pedalsOf(chain)];
+    if (pedals.isEmpty || name.isEmpty) return _invalid;
+    final same = _savedAs(name);
+    if (same != null && same.id != replacing) return _invalid;
+    final sound = PretendSound(
+      id: same?.id ?? 'mine-${++_lastSound}',
+      name: same?.name ?? name,
+      pedals: pedals,
+    );
+    _saved = [
+      for (final each in _saved)
+        if (each == same) sound else each,
+      if (same == null) sound,
+    ];
+    _rig.sounds[spot] = sound;
+    return _ok;
+  }
+
+  CommandAnswer _renameSound(RenameSound command) {
+    final RenameSound(:spot, sound: id, :replacing) = command;
+    final name = command.name.trim();
+    final old = _saved.where((sound) => sound.id == id).firstOrNull;
+    if (old == null || _chainsOf(spot).isEmpty) return _notFound;
+    final same = _savedAs(name);
+    if (name.isEmpty || (same != null && same != old && same.id != replacing)) {
+      return _invalid;
+    }
+    _saved = [
+      for (final each in _saved)
+        if (each == old)
+          PretendSound(id: id, name: name, pedals: old.pedals)
+        else if (each != same)
+          each,
+    ];
+    if (_rig.sounds[spot] case final here? when here.id == id) {
+      _rig.sounds[spot] = PretendSound(id: id, name: name, pedals: here.pedals);
+    }
+    return _ok;
+  }
+
+  CommandAnswer _deleteSound(String id) {
+    final at = _saved.indexWhere((sound) => sound.id == id);
+    if (at < 0) return _notFound;
+    final sound = _saved[at];
+    _saved = [..._saved]..removeAt(at);
+    return _keep(() {
+      if (_savedAs(sound.name) != null) return false;
+      _saved = [..._saved]..insert(math.min(at, _saved.length), sound);
+      return true;
+    });
   }
 
   // What the app is told.
@@ -973,10 +1057,11 @@ class PretendConsole {
     final sound = _rig.sounds[spot];
     return BoardInfo(
       sound: BoardSound(
-        id: sound?.id,
+        id: _soundOf(sound?.id)?.id,
         name: sound?.name,
         changed:
             sound != null &&
+            _soundOf(sound.id) != null &&
             !_same(sound.pedals, [
               for (final chain in chains) ..._rig.pedalsOf(chain),
             ]),
@@ -993,7 +1078,7 @@ class PretendConsole {
     );
   }
 
-  static ShelfInfo _shelf(String language) => ShelfInfo(
+  ShelfInfo _shelf(String language) => ShelfInfo(
     groups: [
       for (final MapEntry(key: name, value: kinds) in kPretendGroups.entries)
         PedalGroup(
@@ -1009,23 +1094,20 @@ class PretendConsole {
       for (final family in kPretendSounds.keys)
         SoundFamily(
           name: pretendText(family, language),
-          sounds: _soundsOf(family),
-        ),
-    ],
-    saved: _soundsOf(null),
-  );
-
-  static List<SoundInfo> _soundsOf(String? family) => [
-    for (final sound in kPretendShelf)
-      if (sound.family == family)
-        SoundInfo(
-          id: sound.id,
-          name: sound.name,
-          looks: [
-            for (final kind in sound.kinds) PretendPedal.fresh('', kind).look,
+          sounds: [
+            for (final sound in kPretendShelf)
+              if (sound.family == family) _info(_soundOf(sound.id)!),
           ],
         ),
-  ];
+    ],
+    saved: [..._saved.map(_info)],
+  );
+
+  static SoundInfo _info(PretendSound sound) => SoundInfo(
+    id: sound.id,
+    name: sound.name,
+    looks: [for (final pedal in sound.pedals) pedal.look],
+  );
 
   /// Where the loops are.
   Anchors anchors(int now) {

@@ -297,6 +297,14 @@ class StageConsole implements CompanionConsole {
         return _undoably(_board, {
           'sound': {'id': ?sound, 'changed': false},
         });
+      case SaveSound(:final name) || RenameSound(:final name):
+        put(_board, {
+          'sound': {'name': name, 'changed': false},
+        });
+      case DeleteSound():
+        return _undoably(_board, {
+          'sound': {'changed': false},
+        });
       case UndoEdit(:final undo):
         final back = _back.remove(undo);
         if (back == null) return const .refused(.notFound);

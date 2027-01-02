@@ -7,38 +7,35 @@ import 'package:companion_ui/companion_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_art/pedal_art.dart';
 
-/// Every pedal of the console, by what it does. A tap puts one at the end of
-/// the board.
-class const AddPedalDialog({
+/// Every pedal of the console, by what it does, to choose one.
+class const PedalShelfDialog({
+  required final String title,
   required final List<PedalGroup> groups,
 
   /// The player chose the pedal that has this look.
-  required final ValueChanged<String> onAdd,
+  required final ValueChanged<String> onChosen,
   super.key,
 }) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return CompanionDialog(
-      title: l10n.soundsAddPedal,
-      closeLabel: l10n.close,
-      scrolls: false,
-      child: DialogScroll(
-        slivers: [
-          SliverList.builder(
-            itemCount: groups.length,
-            itemBuilder: (context, index) =>
-                _Group(groups[index], onAdd: onAdd),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => CompanionDialog(
+    title: title,
+    closeLabel: context.l10n.close,
+    scrolls: false,
+    child: DialogScroll(
+      slivers: [
+        SliverList.builder(
+          itemCount: groups.length,
+          itemBuilder: (context, index) =>
+              _Group(groups[index], onChosen: onChosen),
+        ),
+      ],
+    ),
+  );
 }
 
 class const _Group(
   final PedalGroup group, {
-  required final ValueChanged<String> onAdd,
+  required final ValueChanged<String> onChosen,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -60,7 +57,8 @@ class const _Group(
           spacing: scale(16),
           runSpacing: scale(10),
           children: [
-            for (final pedal in group.pedals) _Choice(pedal, onAdd: onAdd),
+            for (final pedal in group.pedals)
+              _Choice(pedal, onChosen: onChosen),
           ],
         ),
       ],
@@ -70,17 +68,14 @@ class const _Group(
 
 class const _Choice(
   final PedalChoice pedal, {
-  required final ValueChanged<String> onAdd,
+  required final ValueChanged<String> onChosen,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final PedalChoice(:look, :name) = pedal;
     final height = context.scale(context.isWide ? 128 : 104);
     return CompanionTap(
-      onTap: () {
-        onAdd(look);
-        Navigator.pop(context);
-      },
+      onTap: () => onChosen(look),
       label: name,
       radius: context.spacing.tileCorner,
       child: kFxStompSpecs.containsKey(look)
