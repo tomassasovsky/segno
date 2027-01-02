@@ -273,29 +273,36 @@ void le_image_drop(le_engine* e, le_staged_layer* y) {
   le_image_free(e, y);
 }
 
+/* How many frames at the end of buffer [b] of lane [l] [y] has still to read: 0
+ * for a buffer that it has none of. */
+static int32_t le_image_left(const le_staged_layer* y, int32_t l, int b) {
+  if (le_image_last(le_image_now(y))->buf[l][b] == NULL) return 0;
+  const int64_t to = (b > 0 ? 2 : 1) * (int64_t)y->frame_count;
+  const int64_t left = to - atomic_load_explicit(&y->at, memory_order_acquire);
+  return left <= 0                ? 0
+         : left > y->frame_count ? y->frame_count
+                                 : (int32_t)left;
+}
+
 /* Copies what [y] has still to read, and lets go of everything else. Without
  * the memory for it the image is lost, and counted as a layer overrun. */
 static void le_image_copy(le_engine* e, le_staged_layer* y) {
   le_image_source* const s = le_image_now(y);
   le_image_source* const to = le_image_next(y, 0);
   const int32_t len = y->frame_count;
-  const int64_t done = atomic_load_explicit(&y->at, memory_order_acquire);
-  const int heard = done >= len;
-  const le_image_bufs* const base = le_image_last(s);
   int64_t frames = 0;
   for (int32_t l = 0; l < y->lane_count; ++l) {
-    for (int b = heard; b < LE_IMAGE_BUFFERS; ++b) {
-      if (base->buf[l][b] == NULL) continue;
-      frames += len - ((b > 0) == heard ? done - (heard ? len : 0) : 0);
-    }
+    for (int b = 0; b < LE_IMAGE_BUFFERS; ++b) frames += le_image_left(y, l, b);
   }
   int ok = to != NULL &&
-           le_mem_ask_copy(e, y->channel,
-                           frames * (int64_t)sizeof(float)) == LE_OK;
+           (frames == 0 || le_mem_ask_copy(e, y->channel,
+                                           frames * (int64_t)sizeof(float)) ==
+                               LE_OK);
   le_image_bufs copy = {.slot = -1};
   for (int32_t l = 0; l < y->lane_count; ++l) {
-    for (int b = heard; ok && b < LE_IMAGE_BUFFERS; ++b) {
-      if (base->buf[l][b] == NULL) continue;
+    for (int b = 0; ok && b < LE_IMAGE_BUFFERS; ++b) {
+      int32_t at = len - le_image_left(y, l, b);
+      if (at == len) continue;
       /* A mapping: what the writer is past is never touched, and costs nothing. */
       float* const buf = (float*)le_rt_alloc((size_t)len * sizeof(float));
       copy.buf[l][b] = buf;
@@ -303,8 +310,6 @@ static void le_image_copy(le_engine* e, le_staged_layer* y) {
       if (!ok) break;
       copy.ours[l] |= (uint8_t)(1u << b);
       copy.apart[l] = copy.ours[l];
-      int32_t at =
-          (b > 0) == heard ? (int32_t)(done - (heard ? len : 0)) : 0;
       while (at < len) {
         int32_t end = (at | (LE_DUB_CHUNK - 1)) + 1;
         if (end > len) end = len;
@@ -399,6 +404,7 @@ static void le_image_keep_saved(le_engine* e, le_staged_layer* y,
                      .in_slot = 1};
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     for (int b = 0; b < LE_IMAGE_BUFFERS; ++b) {
+      if (le_image_last(was)->buf[l][b] == NULL) continue; /* not [y]'s */
       p.buf[l][b] = atomic_load_explicit(&f->buf[l][b], memory_order_relaxed);
     }
   }
@@ -541,8 +547,12 @@ void le_image_shadow(le_engine* e, int32_t ch, int32_t slot) {
   atomic_store_explicit(&t->a_dub_save_of[slot], (uint8_t)i,
                         memory_order_relaxed);
   le_image_note(e, ch, f);
+  const int32_t live = load_i32(&t->lanes[0].a_live);
   for (le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
-    if (le_image_open(y, ch) &&
+    if (!le_image_open(y, ch)) continue;
+    /* A pass writes the live loop: of any other this shadow has to hold nothing. */
+    const le_image_bufs* const p = le_image_last(le_image_now(y));
+    if (p->in_slot && p->slot == live &&
         atomic_load_explicit(&y->covered, memory_order_relaxed) &&
         !le_image_fits(e, y, f)) {
       le_image_copy(e, y);

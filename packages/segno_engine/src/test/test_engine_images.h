@@ -961,6 +961,157 @@ static void test_image_keeps_its_slot_from_an_import(void) {
   le_engine_destroy(e);
 }
 
+/* A loop that Undo brings back, with the writer inside it. */
+static le_staged_layer* img_held_loop(le_engine* e, const char* dir,
+                                      image_gate* gate) {
+  CHECK(perf_arm_dir(e, render_test_dir(dir)) == LE_OK);
+  img_run(e, 256);
+  img_press(e, 0, 3000);
+  img_press(e, 0, IMG_LEN);
+  img_written(e);
+  le_test_image_ctx = gate;
+  le_test_image_hook = image_hold;
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  CHECK(image_wait_held(gate));
+  img_run(e, 256);
+  le_staged_layer* y = e->perf.images;
+  while (y != NULL && y->kind != 1) y = y->next;
+  CHECK(y != NULL && !atomic_load(&y->done));
+  return y;
+}
+
+/* A buffer that no block has, freed while the writer is inside a chunk, goes as
+ * soon as the writer is past it: no press and no block has to follow. */
+static void test_freed_buffer_waits_for_the_writer_only(void) {
+  printf("test_freed_buffer_waits_for_the_writer_only\n");
+  le_engine* e = img_rig(IMG_PLAIN);
+  image_gate gate = {.pass = 0};
+  (void)img_held_loop(e, "images-freed", &gate);
+  for (le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
+    if (atomic_load(&y->reading) != NULL) {
+      le_image_before_write(e, 0, y->source->part[0].slot);
+    }
+  }
+  CHECK(le_image_reading(e));
+  float* const freed = (float*)le_rt_alloc(sizeof(float));
+  le_free_audio_buffer(e, freed);
+  le_engine_drain_events(e);
+  CHECK(img_retired(e, freed));
+  atomic_store(&gate.release, 1);
+  for (int i = 0; i < 10000 && le_image_reading(e); ++i) test_sleep_ms(1);
+  le_engine_drain_events(e);
+  CHECK(!img_retired(e, freed));
+  img_disarm(e, &gate);
+  le_test_image_hook = NULL;
+  le_engine_destroy(e);
+}
+
+/* An image that is read to its end and not put away yet: what writes its loop
+ * then needs no memory for a copy, and the file is whole. */
+static void test_read_image_needs_no_memory(void) {
+  printf("test_read_image_needs_no_memory\n");
+  for (int take = IMG_PLAIN; take <= IMG_HEARD; ++take) {
+    le_engine* e = img_rig(take);
+    const int32_t live = load_i32(&e->tracks[0].lanes[0].a_live);
+    le_staged_layer* y = le_image_new(e, 0, live, IMG_LEN);
+    CHECK(y != NULL && (y->heard_mask != 0u) == (take == IMG_HEARD));
+    float chunk[LE_IMAGE_CHUNK_SAMPLES];
+    int32_t width, n;
+    while ((n = le_image_read(y, chunk, &width)) > 0) {
+    }
+    CHECK(n == 0);
+    le_test_mem_available_hook = img_no_memory;
+    le_image_before_write(e, 0, live);
+    le_test_mem_available_hook = test_mem_unknown;
+    CHECK(!atomic_load(&y->lost));
+    CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+    CHECK(e->tracks[0].held[live] == 0);
+    le_image_drop(e, y);
+    le_engine_destroy(e);
+    le_test_heard_force = 0;
+  }
+}
+
+/* A loop without a heard image is overdubbed with one: the image does not take
+ * the shadow's heard buffers, which it has nothing in and would copy. */
+static void test_image_takes_no_heard_buffers_it_has_not(void) {
+  printf("test_image_takes_no_heard_buffers_it_has_not\n");
+  le_engine* e = img_rig(IMG_PLAIN);
+  le_track* t = &e->tracks[0];
+  image_gate gate = {.pass = le_dub_chunks(IMG_LEN) + 3};
+  le_staged_layer* y = img_held_loop(e, "images-not-heard", &gate);
+  CHECK(y->heard_mask == 0u);
+  img_press(e, 0, 3000);
+  le_dub_saved* f = atomic_load(&t->a_first_saved);
+  CHECK(f != NULL && atomic_load(&y->covered));
+  static float heard[IMG_LEN];
+  for (int b = 1; b < LE_IMAGE_BUFFERS; ++b) atomic_store(&f->buf[0][b], heard);
+  img_press(e, 0, 512);
+  le_image_settle(e, 0);
+  CHECK(y->source->parts == 2);
+  for (int b = 1; b < LE_IMAGE_BUFFERS; ++b) {
+    CHECK(y->source->part[0].buf[0][b] == NULL);
+    atomic_store(&f->buf[0][b], NULL);
+  }
+  CHECK(y->source->part[0].buf[0][0] != NULL);
+  img_disarm(e, &gate);
+  le_test_image_hook = NULL;
+  le_engine_destroy(e);
+}
+
+/* Clear in the middle of an overdub of a loop that is being written, then a
+ * short take and an overdub of that: its layers need no room for the long loop,
+ * which nothing writes any more, and none of it is copied in the press. */
+static void test_short_take_copies_no_long_image(void) {
+  printf("test_short_take_copies_no_long_image\n");
+  enum { LONG = 5 * 48000 };
+  le_engine* e = le_engine_create();
+  le_test_heard_force = 0;
+  CHECK(le_engine_configure(e, 48000, 2, 2, 20 * 48000) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  img_press(e, 0, LONG);
+  img_press(e, 0, 512);
+  image_gate gate = {.pass = le_dub_chunks(LONG) + 3};
+  CHECK(perf_arm_dir(e, render_test_dir("images-short")) == LE_OK);
+  img_run(e, 256);
+  img_press(e, 0, 3000);
+  img_press(e, 0, LONG);
+  img_written(e);
+  le_test_image_ctx = &gate;
+  le_test_image_hook = image_hold;
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  CHECK(image_wait_held(&gate));
+  img_run(e, 256);
+  le_staged_layer* y = e->perf.images;
+  while (y != NULL && y->kind != 1) y = y->next;
+  CHECK(y != NULL);
+  img_press(e, 0, 3000);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  img_run(e, 512);
+  CHECK(atomic_load(&y->covered));
+  /* Record, and from there straight into an overdub. */
+  CHECK(le_engine_set_rec_dub(e, 1) == LE_OK);
+  g_mem_rig = e;
+  le_test_mem_available_hook = img_no_copy;
+  img_press(e, 0, 2000);
+  img_press(e, 0, 6000);
+  le_track* t = &e->tracks[0];
+  CHECK(load_i32(&t->a_state) == LE_TRACK_OVERDUBBING);
+  CHECK(t->outstanding_count > 0);
+  CHECK(t->lanes[0].pool_cap[t->outstanding_slots[t->outstanding_count - 1]] <
+        LONG);
+  CHECK(!atomic_load(&gate.release));
+  CHECK(atomic_load(&y->covered) && !atomic_load(&y->lost));
+  CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+  le_test_mem_available_hook = test_mem_unknown;
+  g_mem_rig = NULL;
+  img_disarm(e, &gate);
+  le_test_image_hook = NULL;
+  CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+  le_engine_destroy(e);
+}
+
 /* A Peel while the callback has still to take a Record press: the overdub goes
  * over the image that the Peel brought back, which is written to its file as it
  * came back. */
