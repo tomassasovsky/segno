@@ -142,6 +142,8 @@ OutputMixInfo _output(OutputMixInfo output, {double? gain, double? pan}) =>
 
 FadeInfo _faded(FadeInfo info, SetFadeTime fade) {
   final SetFadeTime(:channel, :time) = fade;
+  // The unit changed under the finger, and the new one has other times.
+  if (time != null && !info.unit.has(time)) return info;
   return FadeInfo(
     unit: info.unit,
     time: channel == null ? time ?? info.time : info.time,
