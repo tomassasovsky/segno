@@ -4635,7 +4635,10 @@ class LooperRepository {
       return _mixFailure(EngineResult.notReady);
     }
     if (_recordStart.live.soundStart && state == engine.TrackState.empty) {
-      if (!_engine.commandsSettled) return EngineResult.notReady;
+      if (!_engine.commandsSettled) {
+        _oweRecordRetry(channel);
+        return EngineResult.notReady;
+      }
       final applied = _engine.snapshot();
       final usable = applied.tracks[channel].lanes.any(
         (lane) => _routable(lane.inputChannel, applied),
@@ -4862,7 +4865,7 @@ class LooperRepository {
         if (attached == engine.EngineResult.notReady) {
           // Owed one retry, as a fresh capture's refusal is; a retry that
           // is still refused says so on the track.
-          if (!_retryingRecord) _recordRetry = _RecordRetry(channel);
+          _oweRecordRetry(channel);
           return attached.toRepo;
         }
         // Nor while there is no memory for it: the loops fill it all.
@@ -4901,14 +4904,24 @@ class LooperRepository {
     } else {
       detached.forEach(_engine.discardPreparedPlugin);
       // The engine's own fresh-capture refusal (#1146): the callback may
-      // still hold this track's buffers for one block. Owed one retry.
+      // still hold this track's buffers for one block. Owed one retry. Until
+      // that block has run the track reads as it was before the Clear or the
+      // Undo that empties it; the retry finds out whether it was emptied.
       if (result == engine.EngineResult.notReady &&
-          state == engine.TrackState.empty &&
-          !_retryingRecord) {
-        _recordRetry = _RecordRetry(channel);
+          (state == engine.TrackState.empty || !_engine.commandsSettled)) {
+        _oweRecordRetry(channel);
       }
     }
     return result.toRepo;
+  }
+
+  void _oweRecordRetry(int channel) {
+    if (!_retryingRecord) _recordRetry = _RecordRetry(channel);
+  }
+
+  /// A Clear or an Undo after the press: the take is not wanted any more.
+  void _dropRecordRetry(int channel) {
+    if (recordRetryPending(channel)) _recordRetry = null;
   }
 
   /// What the takes that have not landed yet will run live once they do, by
@@ -5158,6 +5171,7 @@ class LooperRepository {
   EngineResult _clearTrack(int channel) {
     final result = _engine.clearUndoable(channel: channel);
     if (!result.isOk) return result.toRepo;
+    _dropRecordRetry(channel);
     _pendingClearUndo.remove(channel);
     _restoreFxStaged.remove(channel);
     _snapshotForClearRestore(channel);
@@ -5602,6 +5616,7 @@ class LooperRepository {
     if (_bounceTracks.contains(channel)) {
       return _reportRecoveryResult(EngineResult.notReady, redo: false);
     }
+    _dropRecordRetry(channel);
     _settlePendingClearUndos();
     // A grouped clear comes back as one operation, whichever member is asked.
     final group = _intactClearGroup();

@@ -355,6 +355,26 @@ void main() {
     });
   });
 
+  test('a press refused while a command waits leaves a loop that still plays '
+      'then as it is', () async {
+    engine.nextSnapshot = _rig(2, state: le.TrackState.playing);
+    final repo = start();
+    engine
+      ..recordResult = le.EngineResult.notReady
+      ..commandsAreSettled = false;
+
+    expect(repo.record(), EngineResult.notReady);
+    engine
+      ..recordResult = le.EngineResult.ok
+      ..commandsAreSettled = true;
+    await poll();
+    await poll();
+
+    expect(recordCalls(), 1, reason: 'a second one would overdub');
+    expect(refusals, isEmpty);
+    expect(repo.recordRetryPending(0), isFalse);
+  });
+
   test('a punch-in refused on a reversed track is reported as an overdub '
       'refusal, not retried', () async {
     engine.nextSnapshot = _rig(2, state: le.TrackState.playing);
