@@ -204,17 +204,25 @@ class FakeDrive implements StorageRepository {
   }
 
   /// Follows the repository, without its guards: the files whose names end in
-  /// one of [extensions], sorted by name, skipping hidden ones.
+  /// one of [extensions], sorted by name, skipping hidden ones, and nothing of
+  /// another drive.
   @override
   Future<List<String>> listAudioFiles(
     int generation, {
     required Set<String> extensions,
-  }) async => [
-    for (final file in files)
-      if (!file.split('/').last.startsWith('.') &&
-          extensions.any(file.toLowerCase().endsWith))
-        '$mount/$file',
-  ]..sort((a, b) => a.split('/').last.compareTo(b.split('/').last));
+  }) async {
+    String name(String path) => path.split('/').last.toLowerCase();
+    return [
+      if (generation == this.generation)
+        for (final file in files)
+          if (!name(file).startsWith('.') &&
+              extensions.any(name(file).endsWith))
+            '$mount/$file',
+    ]..sort((a, b) {
+      final byName = name(a).compareTo(name(b));
+      return byName != 0 ? byName : a.compareTo(b);
+    });
+  }
 
   /// Follows the repository: [hold] and [heldAt] keep the copy on the way, a
   /// cancel throws [DriveExportCancelled], and a drive that is not [present]
@@ -355,6 +363,15 @@ class FakeDrives implements StorageRepository {
   @override
   List<RemovableVolume> get current => [
     for (final drive in drives) ...drive.current,
+  ];
+
+  @override
+  Future<List<String>> listAudioFiles(
+    int generation, {
+    required Set<String> extensions,
+  }) async => [
+    for (final drive in drives)
+      ...await drive.listAudioFiles(generation, extensions: extensions),
   ];
 
   @override

@@ -9,6 +9,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/model/library_audio_item.dart';
 import 'package:session_repository/session_repository.dart';
+import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 import '../../helpers/backing_fixture.dart';
@@ -52,10 +53,10 @@ void main() {
       await backing.dispose();
     });
 
-    LibraryAudioCubit build() => LibraryAudioCubit(
+    LibraryAudioCubit build({StorageRepository? storage}) => LibraryAudioCubit(
       performance: performance,
       sessions: sessions,
-      storage: drive,
+      storage: storage ?? drive,
       files: backing.store,
       guards: GuardRegistry(),
     );
@@ -88,6 +89,19 @@ void main() {
           expect(cubit.state.readingDrives, isFalse);
         },
       );
+
+      blocTest<LibraryAudioCubit, LibraryAudioState>(
+        'keeps the lengths that were read when it is opened again',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          await cubit.measure(named(cubit, 'Clave.wav'));
+          cubit.openFolder(LibraryAudioFolder.performances);
+          await open(cubit);
+        },
+        verify: (cubit) =>
+            expect(named(cubit, 'Clave.wav').frames, equals(480)),
+      );
     });
 
     group('measure', () {
@@ -111,6 +125,34 @@ void main() {
           );
           expect(drive.reads, isEmpty);
         },
+      );
+
+      final read = <String>[];
+
+      blocTest<LibraryAudioCubit, LibraryAudioState>(
+        'reads the file asked for last first',
+        setUp: read.clear,
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          final states = cubit.stream.listen((state) {
+            for (final item in state.driveAudio) {
+              if (item.unmeasured ||
+                  item.problem == LibraryFileProblem.format ||
+                  read.contains(item.name)) {
+                continue;
+              }
+              read.add(item.name);
+            }
+          });
+          for (final name in ['Long.wav', 'Groove.MP3', 'Clave.wav']) {
+            unawaited(cubit.measure(named(cubit, name)));
+          }
+          await pumpEventQueue();
+          await states.cancel();
+        },
+        verify: (_) =>
+            expect(read, equals(['Long.wav', 'Clave.wav', 'Groove.MP3'])),
       );
 
       blocTest<LibraryAudioCubit, LibraryAudioState>(
@@ -218,9 +260,78 @@ void main() {
         expect(state.drives, isEmpty);
         expect(state.driveAudio, isEmpty);
         expect(state.selectedKey, isNull);
-        expect(state.unlisted, equals(const LibraryDriveGone('SEGNO USB')));
+        expect(
+          state.unlisted,
+          isA<LibraryDriveGone>()
+              .having((u) => u.drive, 'drive', equals('SEGNO USB'))
+              .having(
+                (u) => u.files,
+                'files',
+                contains('${drive.mount}/Clave.wav'),
+              ),
+        );
       },
     );
+
+    blocTest<LibraryAudioCubit, LibraryAudioState>(
+      'no longer says that the drive is gone once it is back',
+      build: build,
+      act: (cubit) async {
+        await open(cubit);
+        drive
+          ..present = false
+          ..announce();
+        await pumpEventQueue();
+        expect(cubit.state.unlisted, isNotNull);
+        drive
+          ..present = true
+          ..announce();
+        await pumpEventQueue();
+      },
+      verify: (cubit) {
+        expect(cubit.state.unlisted, isNull);
+        expect(cubit.state.drives, hasLength(1));
+      },
+    );
+
+    group('with two drives', () {
+      late FakeDrive other;
+      late FakeDrives both;
+
+      setUp(() {
+        other = FakeDrive(
+          '${backing.temp.path}/other',
+          storageIo: FakeStorageIo(),
+          generation: 4,
+          label: 'OTHER',
+        );
+        File('${other.mount}/Bass.wav')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('frames=480');
+        both = FakeDrives([drive, other]);
+      });
+
+      tearDown(() => both.close());
+
+      blocTest<LibraryAudioCubit, LibraryAudioState>(
+        'keeps the list open on the files of the one that stays',
+        build: () => build(storage: both),
+        act: (cubit) async {
+          await open(cubit);
+          expect(named(cubit, 'Bass.wav').drive, equals('OTHER'));
+          expect(named(cubit, 'Clave.wav').drive, equals('SEGNO USB'));
+          drive.present = false;
+          both.announce();
+          await pumpEventQueue();
+        },
+        verify: (cubit) {
+          expect(cubit.state.folder, equals(LibraryAudioFolder.drive));
+          expect([
+            for (final i in cubit.state.driveAudio) i.name,
+          ], equals(['Bass.wav']));
+        },
+      );
+    });
 
     blocTest<LibraryAudioCubit, LibraryAudioState>(
       'keeps nothing of a drive that was pulled while it was looked through',

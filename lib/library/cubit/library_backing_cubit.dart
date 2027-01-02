@@ -146,7 +146,8 @@ class LibraryBackingCubit({
 
   /// Drops how the last one ended when it was [key]'s, as the selection
   /// leaves that file. One that ended while another was selected stays to be
-  /// read, except one that lost its drive, which was said there.
+  /// read, except one that lost its drive, which was said there: any
+  /// [key], or none, drops that.
   void dismiss(String? key) {
     final ended = switch (state) {
       LibraryBackingDone(:final key) || LibraryBackingFailed(:final key) => key,

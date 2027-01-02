@@ -165,7 +165,8 @@ class LibraryLoopCubit({
 
   /// Drops how the last load ended when it was [key]'s: on `Done`, or as the
   /// selection leaves that file. One that ended while another was selected
-  /// stays to be read, except one that lost its drive, which was said there.
+  /// stays to be read, except one that lost its drive, which was said there:
+  /// any [key], or none, drops that.
   void dismiss(String? key) {
     final ended = switch (state) {
       LibraryLoopLoaded(:final key) || LibraryLoopFailed(:final key) => key,

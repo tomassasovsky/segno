@@ -239,14 +239,17 @@ final class LibraryRecordingGone extends LibraryUnlisted {
 
 /// The drive whose files showed is out, or being ejected.
 final class LibraryDriveGone extends LibraryUnlisted {
-  /// Creates the reason for [drive].
-  const new(this.drive);
+  /// Creates the reason for [drive], whose [files] went with it.
+  const new(this.drive, {this.files = const {}});
 
   /// The drive's label; empty when it has none.
   final String drive;
 
+  /// The keys of its files.
+  final Set<String> files;
+
   @override
-  List<Object?> get props => [drive];
+  List<Object?> get props => [drive, files];
 }
 
 /// A drive whose files can be listed.

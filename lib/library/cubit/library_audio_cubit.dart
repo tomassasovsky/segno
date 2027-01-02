@@ -242,6 +242,8 @@ class LibraryAudioCubit({
     final lost =
         closes || (selected is LibraryDriveAudio && !left.contains(selected));
     if (lost) stopPreview();
+    // With a drive in again, that one went is old.
+    final returned = gone == null && state.unlisted is LibraryDriveGone;
     emit(
       state.copyWith(
         drives: drives,
@@ -249,8 +251,16 @@ class LibraryAudioCubit({
         readingDrives: false,
         folder: closes ? LibraryAudioFolder.performances : null,
         query: closes ? '' : null,
-        clearSelection: lost,
-        unlisted: lost && gone != null ? LibraryDriveGone(gone.label) : null,
+        clearSelection: lost || returned,
+        unlisted: lost && gone != null
+            ? LibraryDriveGone(
+                gone.label,
+                files: {
+                  for (final item in state.driveAudio)
+                    if (item.generation == gone.generation) item.key,
+                },
+              )
+            : null,
       ),
     );
     if (showing && !closes) unawaited(_readDrives());

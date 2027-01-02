@@ -145,18 +145,15 @@ final class LibraryDriveAudio extends LibraryAudioItem {
     path: path,
     generation: generation,
     drive: drive,
-    problem: playable.any(path.toLowerCase().endsWith)
+    problem: BackingAssetStore.playable.any(path.toLowerCase().endsWith)
         ? null
         : LibraryFileProblem.format,
   );
 
-  /// How the names of the files that can be used end.
-  static const Set<String> playable = {'.wav', '.mp3'};
-
   /// How the names of every file that is listed end: those Segno does not
   /// read are shown, so that the player learns why they are not there to use.
   static const Set<String> listed = {
-    ...playable,
+    ...BackingAssetStore.playable,
     '.aac',
     '.aif',
     '.aiff',
