@@ -737,7 +737,42 @@ static void test_record_behind_a_clear_waits_during_the_first_loop(void) {
   }
 }
 
+/* A host holds a Record back while the track is about to be emptied, whatever
+ * empties it; the snapshot still shows the take then. */
+static void test_empty_pending_until_the_callback_empties(void) {
+  printf("test_empty_pending_until_the_callback_empties\n");
+  CHECK(le_engine_empty_pending(NULL, 0) == 0);
+  for (int by = 0; by < 3; ++by) { /* Clear, Undo of a take, Undo of a loop */
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_empty_pending(e, 0) == 0);
+    CHECK(le_engine_configure(e, 48000, 1, 1, 9600) == LE_OK);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    pump_frames(e, .5f, 1024);
+    if (by != 1) {
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      pump_frames(e, 0.0f, 1024);
+    }
+    CHECK(le_engine_empty_pending(e, 0) == 0);
+    CHECK((by == 0 ? le_engine_clear_undoable(e, 0) : le_engine_undo(e, 0)) ==
+          LE_OK);
+    CHECK(load_i32(&e->tracks[0].a_state) != LE_TRACK_EMPTY);
+    CHECK(le_engine_empty_pending(e, 0) == 1);
+    CHECK(le_engine_empty_pending(e, 1) == 0);
+    CHECK(le_engine_empty_pending(e, -1) == 0);
+    CHECK(le_engine_empty_pending(e, e->track_count) == 0);
+    pump_frames(e, 0.0f, 64);
+    CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_EMPTY);
+    CHECK(le_engine_empty_pending(e, 0) == 0);
+    /* A command that puts the take back is not one that empties. */
+    le_engine_drain_events(e);
+    CHECK((by == 0 ? le_engine_undo(e, 0) : le_engine_redo(e, 0)) == LE_OK);
+    CHECK(le_engine_empty_pending(e, 0) == 0);
+    le_engine_destroy(e);
+  }
+}
+
 static void run_clear_undo_tests(void) {
+  test_empty_pending_until_the_callback_empties();
   test_undo_at_any_gap_after_a_clear();
   test_presses_behind_a_held_clear_undo();
   test_record_while_a_cleared_take_returns();
