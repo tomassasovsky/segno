@@ -12,6 +12,7 @@ enum NoticeTone { neutral, success, warning, critical }
 /// The icon a notice or its action names, which the notice views draw.
 enum NoticeIcon {
   bluetoothOff,
+  check,
   download,
   hourglass,
   info,
