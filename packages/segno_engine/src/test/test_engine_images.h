@@ -16,11 +16,15 @@ static void img_run(le_engine* e, int frames) {
       g_img_rand = g_img_rand * 1664525u + 1013904223u;
       in[i] = (float)(g_img_rand >> 16) / 655360.0f;
     }
-    const le_audio_ring* ring = &e->perf.master_ring;
-    while (e->perf.drain != NULL &&
-           ((atomic_load(&ring->tail) - atomic_load(&ring->head)) &
-            ring->mask) > ring->capacity / 2) {
-      test_sleep_ms(1);
+    /* The input's too: the drain empties it after the master's. */
+    const le_audio_ring* rings[] = {&e->perf.master_ring, &e->perf_raw_ring[0]};
+    for (int r = 0; r < 2; ++r) {
+      const le_audio_ring* ring = rings[r];
+      while (e->perf.drain != NULL &&
+             ((atomic_load(&ring->tail) - atomic_load(&ring->head)) &
+              ring->mask) > ring->capacity / 2) {
+        test_sleep_ms(1);
+      }
     }
     le_engine_process(e, out, in, (uint32_t)n);
     le_engine_drain_events(e);
@@ -321,6 +325,50 @@ static void test_image_is_copied_before_the_callback_writes(void) {
   }
 }
 
+static int64_t img_no_copy(void) {
+  return g_mem_rig->mem_copying ? 0 : INT64_MAX;
+}
+
+/* Clear, then a new take, while the loop with its heard image is written: the
+ * image gets the buffers it reads, and the take others. Nothing is copied, so
+ * nothing is lost where there is no memory for a copy. */
+static void test_record_after_clear_copies_no_image(void) {
+  printf("test_record_after_clear_copies_no_image\n");
+  le_engine* e = img_rig(IMG_HEARD);
+  CHECK(perf_arm_dir(e, render_test_dir("images-clear")) == LE_OK);
+  img_run(e, 256);
+  img_press(e, 0, 3000);
+  img_press(e, 0, IMG_LEN);
+  image_gate gate = {.pass = 4};
+  le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  CHECK(image_wait_held(&gate));
+  const le_staged_layer* y = e->perf.images;
+  CHECK(y != NULL && y->kind == 1 && y->heard_mask == 3u);
+  const le_staged_layer was = *y;
+  img_run(e, 256);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  img_run(e, 512);
+  g_mem_rig = e;
+  le_test_mem_available_hook = img_no_copy;
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+  CHECK(memcmp(was.buf, y->buf, sizeof(was.buf)) == 0);
+  for (int l = 0; l < 2; ++l) {
+    const int32_t live = load_i32(&e->tracks[0].lanes[l].a_live);
+    float* now[LE_IMAGE_BUFFERS];
+    CHECK(le_lane_slot_buffers(e, 0, l, live, now) == LE_IMAGE_BUFFERS);
+    for (int b = 0; b < LE_IMAGE_BUFFERS; ++b) CHECK(now[b] != was.buf[l][b]);
+  }
+  le_test_mem_available_hook = test_mem_unknown;
+  g_mem_rig = NULL;
+  img_run(e, IMG_LEN);
+  img_disarm(e, &gate);
+  CHECK(atomic_load(&e->a_perf_layer_overruns) == 0);
+  le_engine_destroy(e);
+  le_test_heard_force = 0;
+}
+
 /* A Peel while the callback has still to take a Record press: the overdub goes
  * over the image that the Peel brought back, which is written to its file as it
  * came back. */
@@ -402,6 +450,43 @@ static void test_image_write_failure_ends_the_take(void) {
     int files = 0;
     (void)img_files(render_test_dir("images-after"), got, sizeof(got), &files);
     CHECK(files >= 1);
+    le_engine_destroy(e);
+  }
+}
+
+/* The drive does not take the sync in the middle of a long image: no checkpoint
+ * and no sidecar names the file, and the take ends there. */
+static void test_image_failed_sync_ends_the_take(void) {
+  printf("test_image_failed_sync_ends_the_take\n");
+  enum { FRAMES = 5 << 20 }; /* 20 MB */
+  for (int fails = 0; fails < 2; ++fails) {
+    le_engine* e = make_configured_engine();
+    image_gate gate = {.pass = 1};
+    le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+    char dir[700], path[800], away[820];
+    snprintf(dir, sizeof(dir), "%s", render_test_dir("images-sync"));
+    CHECK(perf_arm_dir(e, dir) == LE_OK);
+    drain(e);
+    CHECK(cp_stage(e, 0, 0, 1, FRAMES, 0) == 1);
+    CHECK(image_wait_held(&gate));
+    snprintf(path, sizeof(path), "%s/layer-0-4800-1.pcm", dir);
+    snprintf(away, sizeof(away), "%s-away", path);
+    /* Its writes go on, and the sync does not find it. */
+    if (fails) CHECK(rename(path, away) == 0);
+    atomic_store(&gate.release, 1);
+    if (fails) {
+      CHECK(poll_drain_self_stopped_for_test(e->perf.drain, 20000));
+      le_snapshot s;
+      le_engine_get_snapshot(e, &s);
+      CHECK(s.perf_stop_reason == LE_PERF_STOP_WRITE_FAILED);
+    }
+    CHECK(le_perf_disarm(e) == LE_OK);
+    le_perf_drain_set_image_hook_for_test(NULL, NULL);
+    static char json[65536];
+    snprintf(path, sizeof(path), "%s/performance.json", dir);
+    CHECK(read_file_for_test(path, json, sizeof(json)) > 0);
+    CHECK((strstr(json, "layer-0-4800-1.pcm") == NULL) == fails);
+    CHECK(strstr(cp_newest_text(dir), "layer-0-4800-1.pcm") == NULL || !fails);
     le_engine_destroy(e);
   }
 }

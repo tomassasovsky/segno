@@ -867,7 +867,9 @@ struct le_perf_drain {
    * `layers` and then counts them in `layer_count`. */
   le_pd_thread_t images_thread;
   le_layer_staging_ring image_ring;
-  le_staged_layer* image_storage[LE_LAYER_STAGING_RING_CAPACITY];
+  /* A ring holds one fewer than its capacity: this one holds every image that
+   * the manifest has room for, however far behind the writer is. */
+  le_staged_layer* image_storage[2 * LE_PD_MAX_LAYERS];
   _Atomic int images_stop;   /* end once the ring is empty */
   _Atomic int images_failed; /* a file could not be written */
   _Atomic int ended;         /* the images thread is joined */
@@ -2681,7 +2683,7 @@ le_perf_drain* le_perf_drain_start(le_engine* engine,
   }
 
   le_layer_staging_ring_init(&d->image_ring, d->image_storage,
-                             LE_LAYER_STAGING_RING_CAPACITY);
+                             2 * LE_PD_MAX_LAYERS);
   d->master_file.stream = 0;
   d->master_file.channels = engine->perf.master_channels;
   int ok = le_pd_open_part(d, &d->master_file);

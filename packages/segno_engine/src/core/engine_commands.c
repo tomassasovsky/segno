@@ -1655,8 +1655,9 @@ static uint32_t le_stage_source_image(le_engine* engine, int32_t channel,
 static void le_shrink_layer(le_engine* engine, int32_t ch, int32_t slot,
                             int32_t len) {
   le_track* t = &engine->tracks[ch];
-  const int32_t want = le_layer_slot_frames(engine, len);
-  if (le_image_keeps(engine, ch, slot) > want) return;
+  int32_t want = le_layer_slot_frames(engine, len);
+  const int32_t kept = le_image_keeps(engine, ch, slot);
+  if (kept > want) want = kept;
   const int32_t lanes = le_lanes_active(t);
   for (int32_t l = 0; l < lanes; ++l) {
     le_lane_shrink_slot(engine, &t->lanes[l], slot, want);
@@ -2921,11 +2922,7 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
   const int32_t st = le_effective_state(t);
   if (st != LE_TRACK_RECORDING && st != LE_TRACK_OVERDUBBING) {
     e->capture_seq[channel] = ++e->capture_seq_next; /* le_keep_standbys */
-    /* An EMPTY track's own buffers were replaced if an image reads them. */
-    le_image_before_write(e, channel,
-                          st == LE_TRACK_EMPTY
-                              ? load_i32(&t->lanes[0].a_live)
-                              : -1);
+    if (st != LE_TRACK_EMPTY) le_image_before_write(e, channel, -1);
   }
   if (st == LE_TRACK_EMPTY) {
     /* The take's heard image (#1713): zeroed planes beside every clean live
@@ -2933,6 +2930,9 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
      * to match, before anything is faulted in or posted. */
     (void)le_heard_prepare_capture(e, channel, image ? image->heard_mask : 0u,
                                    e->heard_zero);
+    /* An image that read this slot has its buffers now; what the slot could
+     * not get others for is copied. */
+    le_image_before_write(e, channel, load_i32(&t->lanes[0].a_live));
     if (fresh_shadow >= 0) (void)le_heard_match_shadow(e, channel, fresh_shadow, 0u);
     /* A Band section's Sound start becomes a handoff from its loop top if a
      * section sounds by the time the signal arrives: fault in that start

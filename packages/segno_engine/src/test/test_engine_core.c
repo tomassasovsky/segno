@@ -43296,6 +43296,8 @@ int main(void) {
   SHARD(test_image_is_copied_before_the_callback_writes);
   SHARD(test_image_under_a_record_on_its_way);
   SHARD(test_image_write_failure_ends_the_take);
+  SHARD(test_image_failed_sync_ends_the_take);
+  SHARD(test_record_after_clear_copies_no_image);
   SHARD(test_image_survives_the_engine);
   SHARD(run_own_copy_tests);
   SHARD(test_own_copies_play_and_edit);
