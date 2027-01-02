@@ -47,6 +47,9 @@ void main() {
           own: {0: 2},
           empty: {1},
           trails: {'input:0': Trails.on, 'track:0': Trails.mixed},
+        )
+        ..footswitches(
+          turns: {'console:0': const FootswitchTurn(chain: 'track:0')},
         ),
     );
 
@@ -76,7 +79,12 @@ void main() {
       (
         'an input',
         const BoardPlace.input(0),
-        [l10n.morePlugged, l10n.moreName, l10n.moreTrails],
+        [
+          l10n.morePlugged,
+          l10n.moreName,
+          l10n.moreTrails,
+          l10n.footswitchTitle,
+        ],
       ),
       (
         'a track',
@@ -87,9 +95,14 @@ void main() {
           l10n.moreFadeTime,
           l10n.moreDirection,
           l10n.moreTrails,
+          l10n.footswitchTitle,
         ],
       ),
-      ('an output', const BoardPlace.output(0), [l10n.moreName]),
+      (
+        'an output',
+        const BoardPlace.output(0),
+        [l10n.moreName, l10n.footswitchTitle],
+      ),
       (
         'a track without pedals',
         const BoardPlace.track(2),
@@ -98,6 +111,7 @@ void main() {
           l10n.moreRecordsFrom,
           l10n.moreFadeTime,
           l10n.moreDirection,
+          l10n.footswitchTitle,
         ],
       ),
     ]) {
@@ -112,6 +126,7 @@ void main() {
             l10n.moreFadeTime,
             l10n.moreDirection,
             l10n.moreTrails,
+            l10n.footswitchTitle,
           ])
             if (inDialog(find.text(title)).evaluate().isNotEmpty) title,
         ], rows);
@@ -129,9 +144,39 @@ void main() {
         l10n.moreFadeTime,
         l10n.moreDirection,
         l10n.moreTrails,
+        l10n.footswitchTitle,
       ]) {
         expect(inDialog(find.text(title)), findsNothing);
       }
+    });
+
+    testWidgets('puts a board on a footswitch and takes it off', (
+      tester,
+    ) async {
+      await open(tester, spot: const BoardPlace.output(0));
+      expect(isChosen(tester, l10n.footswitchNone), isTrue);
+
+      await tester.tap(choice('3'));
+      console.footswitches(
+        turns: {'console:2': const FootswitchTurn(chain: 'output:0')},
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(isChosen(tester, '3'), isTrue);
+      expect(isChosen(tester, l10n.footswitchNone), isFalse);
+
+      await tester.tap(choice(l10n.footswitchNone));
+      expect(console.sent, const [
+        SetFootswitch(chain: 'output:0', to: 'console:2'),
+        SetFootswitch(chain: 'output:0', to: null),
+      ]);
+    });
+
+    testWidgets('has its own footswitch for a track, which is never '
+        'without', (tester) async {
+      await open(tester, spot: const BoardPlace.track(0));
+      expect(isChosen(tester, '1'), isTrue);
+      expect(choice(l10n.footswitchNone), findsNothing);
     });
 
     group('the name', () {

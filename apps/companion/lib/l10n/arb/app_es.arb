@@ -206,6 +206,8 @@
     "moreTrails": "Trails",
     "moreTrailsOn": "Los ecos siguen",
     "moreTrailsOff": "Los ecos paran",
+    "footswitchTitle": "Pedal en modo FX",
+    "footswitchNone": "Ninguno",
     "@@outputs": "Outputs",
     "outputsButton": "Salidas",
     "outputsTitle": "Dónde suena todo",

@@ -132,8 +132,17 @@ KnobsInfo knobsInfoOf(List<BoardCable> cables, AppLocalizations l10n) =>
                     control.text(l10n),
                   ),
               },
+              onBeat: _onBeat(entry),
             ),
     });
+
+/// Whether every time [entry] can take as a note follows the beat, or null
+/// when it has none.
+bool? _onBeat(TrackEffect entry) {
+  if (entry is! BuiltInEffect) return null;
+  final times = fxNoteTimes(entry.type);
+  return times.isEmpty ? null : !times.any((time) => time.onTime(entry));
+}
 
 /// A setting as it is sent: finer than any knob turns, and a third of the
 /// digits.
