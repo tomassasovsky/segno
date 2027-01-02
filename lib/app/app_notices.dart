@@ -82,6 +82,7 @@ abstract final class AppNoticeId {
   static const footQuantizeRefused = 'footQuantizeRefused';
   static const tempoRefused = 'tempoRefused';
   static const footBounce = 'footBounce';
+  static const useInLoop = 'useInLoop';
   static const footBackingFailed = 'footBackingFailed';
   static const footPeelRefused = 'footPeelRefused';
   static const assignedActionRefused = 'assignedActionRefused';

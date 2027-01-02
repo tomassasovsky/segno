@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -163,6 +164,9 @@ void main() {
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<PedalRepository>.value(value: pedal),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
+          RepositoryProvider<BackingRepository>(
+            create: (_) => testBackingRepository(),
+          ),
           RepositoryProvider<StorageRepository>.value(value: storage ?? drive),
           RepositoryProvider<SessionSettingsCoordinator>.value(
             value: _MockSessionSettings(),

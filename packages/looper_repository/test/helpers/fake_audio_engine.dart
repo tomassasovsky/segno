@@ -641,6 +641,13 @@ class FakeAudioEngine
   bool clearRestorePending({int channel = 0}) =>
       clearRestorePendingChannels.contains(channel);
 
+  /// The channels a posted command empties once the callback runs.
+  Set<int> emptyPendingChannels = {};
+
+  @override
+  bool emptyPending({int channel = 0}) =>
+      emptyPendingChannels.contains(channel);
+
   @override
   bool redoReclears({int channel = 0}) {
     calls.add('redoReclears');

@@ -197,6 +197,25 @@ void main() {
       expect(probe.peaks, [left(499), left(999)]);
     });
 
+    test('measures a file without decoding it', () async {
+      final info = await NativeAudioDecoder().measure(writeWav('m.wav', 1000));
+      expect(info.sourceFrames, 1000);
+      await expectLater(
+        NativeAudioDecoder().measure('${dir.path}/absent.wav'),
+        throwsA(isA<EngineException>()),
+      );
+    });
+
+    test('a cancelled probe throws $AudioLoadCancelled', () async {
+      await expectLater(
+        NativeAudioDecoder().probe(
+          writeWav('c.wav', 1000),
+          cancelled: () => true,
+        ),
+        throwsA(isA<AudioLoadCancelled>()),
+      );
+    });
+
     test('refusals throw their reason', () async {
       // Not a format the decoder accepts: refused before any decoder runs.
       File('${dir.path}/text.wav').writeAsStringSync('not audio');
