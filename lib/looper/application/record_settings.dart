@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/settings_families.dart';
@@ -219,14 +220,16 @@ class RecordSettings implements RecordLengthControl {
 
   /// Entering Multi retires the held track presets to their Released values.
   @override
-  Future<RecordLengthOutcome> setLooperMode(LooperMode mode) async => _convert(
-    await owner.update(
-      (live) => mode == LooperMode.multi && live.mode != LooperMode.multi
-          ? live.withMode(mode, overrides: owner.durable.trackOverrides)
-          : live.withMode(mode),
-      address: const LooperModeAddress(),
-      edit: const LooperModeAddress(),
-    ),
+  Future<RecordLengthOutcome> setLooperMode(LooperMode mode) async =>
+      _convert(await changeLooperMode(mode));
+
+  /// [setLooperMode], with the outcome of a setting.
+  Future<SettingOutcome> changeLooperMode(LooperMode mode) => owner.update(
+    (live) => mode == LooperMode.multi && live.mode != LooperMode.multi
+        ? live.withMode(mode, overrides: owner.durable.trackOverrides)
+        : live.withMode(mode),
+    address: const LooperModeAddress(),
+    edit: const LooperModeAddress(),
   );
 
   /// Multi shares the default: a track preset is not editable there.
@@ -311,13 +314,30 @@ class RecordSettings implements RecordLengthControl {
   /// Marks [channel] as one of Band's rhythm tracks (SEG-203), or as a
   /// section with [rhythm] off, and saves the marks. It starts and stops
   /// nothing.
-  Future<void> setRhythmTrack(int channel, {required bool rhythm}) async {
+  Future<SettingOutcome> setRhythmTrack(
+    int channel, {
+    required bool rhythm,
+  }) async {
     _userEditRevision++;
-    final channels = {..._repository.state.transport.rhythmTracks};
-    rhythm ? channels.add(channel) : channels.remove(channel);
-    if (!_repository.setRhythmTracks(channels).isOk) return;
-    await _settings.saveRhythmTracks(
-      channels.fold(0, (mask, channel) => mask | 1 << channel),
-    );
+    final before = _repository.state.transport.rhythmTracks;
+    final channels = {...before.where((each) => each != channel)};
+    if (rhythm) channels.add(channel);
+    final result = _repository.setRhythmTracks(channels);
+    if (!result.isOk) {
+      return SettingOutcome(SettingStatus.rejected, engineResult: result);
+    }
+    try {
+      await _settings.saveRhythmTracks(
+        channels.fold(0, (mask, channel) => mask | 1 << channel),
+      );
+    } on Object catch (error, stack) {
+      _log.error('rhythm tracks: save failed', error: error, stack: stack);
+      // What is not saved stays as it was, unless it changed again meanwhile.
+      if (setEquals(_repository.state.transport.rhythmTracks, channels)) {
+        _repository.setRhythmTracks(before);
+      }
+      return SettingOutcome(SettingStatus.rejected, error: error);
+    }
+    return const SettingOutcome(SettingStatus.applied);
   }
 }

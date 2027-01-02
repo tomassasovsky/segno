@@ -328,6 +328,14 @@ class StageConsole implements CompanionConsole {
                   'ownQuantizes': {'$channel': ?command.toJson()['quantize']},
                 },
         );
+      case SetLoopMode(:final mode):
+        put(StateKeys.rig, {'mode': mode.name});
+      case SetTimingSource(:final channel):
+        put(StateKeys.loopModes, {'source': channel});
+      case SetRhythmTrack(:final channel, :final rhythm):
+        put(StateKeys.loopModes, {
+          'rhythm': [if (rhythm) channel],
+        });
       case Play():
         put(StateKeys.transport, {'playing': true});
       case Stop():

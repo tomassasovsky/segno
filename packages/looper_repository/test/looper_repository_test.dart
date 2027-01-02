@@ -1324,6 +1324,7 @@ void main() {
         final repo = rigOfThree();
         engine.undoRestoresClearChannels = {0, 1, 2};
         expect(repo.clearAll([0, 1, 2]), EngineResult.ok);
+        expect(repo.clearCount, 1);
         expect(calls('clearUndoable'), 3);
         expect(repo.undo(channel: 2), EngineResult.ok);
         expect(calls('undo'), 3);
@@ -1367,7 +1368,9 @@ void main() {
         test('a second Clear all on the empty rig keeps the group '
             '(#1642)', () {
           final repo = clearedRig();
+          final clears = repo.clearCount;
           expect(repo.clearAll(const []), EngineResult.ok);
+          expect(repo.clearCount, clears);
           expect(repo.state.clearAllUndoable, isTrue);
           expect(repo.undo(channel: 3), EngineResult.ok);
           expect(calls('undo'), 3);
@@ -1617,7 +1620,9 @@ void main() {
           engine.undoRestoresClearChannels = {0, 1, 2};
           repo.clear(channel: 2);
           engine.redoReclearsChannels = {0, 1};
+          final clears = repo.clearCount;
           repo.redo(channel: 1);
+          expect(repo.clearCount, clears + 1);
           expect(calls('redo'), 2);
           expect(repo.state.clearAllUndoable, isTrue);
         });

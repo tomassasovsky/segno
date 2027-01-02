@@ -19,6 +19,7 @@ import 'package:segno/companion/application/footswitches_area.dart';
 import 'package:segno/companion/application/fx_area.dart';
 import 'package:segno/companion/application/listen_area.dart';
 import 'package:segno/companion/application/loop_area.dart';
+import 'package:segno/companion/application/loop_mode_area.dart';
 import 'package:segno/companion/application/mix_area.dart';
 import 'package:segno/companion/application/names_area.dart';
 import 'package:segno/companion/application/output_mix_area.dart';
@@ -181,6 +182,13 @@ class CompanionBridge implements CompanionConsole {
       transport: transport,
       takeLocked: takeLocked,
     );
+    _loopModes = LoopModeArea(
+      looper: looper,
+      fxPersistence: fxPersistence,
+      record: record,
+      undo: _undo,
+      takeLocked: takeLocked,
+    );
     _footswitches = FootswitchesArea(
       looper: looper,
       fxPersistence: fxPersistence,
@@ -227,6 +235,7 @@ class CompanionBridge implements CompanionConsole {
   late final NamesArea _names;
   late final PlayingArea _playing;
   late final LoopArea _loop;
+  late final LoopModeArea _loopModes;
   late final FootswitchesArea _footswitches;
   late final SessionsArea _sessions;
   late final TakesArea _takes;
@@ -240,6 +249,7 @@ class CompanionBridge implements CompanionConsole {
     _names,
     _playing,
     _loop,
+    _loopModes,
     _footswitches,
     _sessions,
     _takes,
@@ -388,6 +398,9 @@ class CompanionBridge implements CompanionConsole {
         SetFollowsTempo() => _loop.setFollowsTempo(command),
         SetPitchMode() => _loop.setPitchMode(command),
         SetQuantize() => _loop.setQuantize(command),
+        SetLoopMode() => _loopModes.setLoopMode(command, deviceId: deviceId),
+        SetTimingSource() => _loopModes.setTimingSource(command),
+        SetRhythmTrack() => _loopModes.setRhythmTrack(command),
         HitPad() => _beat.hitPad(command),
         AddKit() => _beat.addKit(command),
         SetKitSound() => _beat.setKitSound(command, deviceId: deviceId),

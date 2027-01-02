@@ -1,0 +1,34 @@
+{
+  "key": "loopModes",
+  "value": {
+    "switches": {
+      "multi": {
+        "stops": true,
+        "clears": [
+          1
+        ]
+      },
+      "free": {
+        "stops": false,
+        "clears": []
+      }
+    },
+    "lengths": {
+      "0": {
+        "seconds": 8.0,
+        "bars": 4
+      },
+      "1": {
+        "seconds": 5.5
+      }
+    },
+    "source": 0,
+    "sources": {
+      "0": true,
+      "1": true
+    },
+    "rhythm": [
+      0
+    ]
+  }
+}

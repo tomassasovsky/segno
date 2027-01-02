@@ -137,6 +137,8 @@ class ConsoleMirror {
     SetFollowsTempo() ||
     SetPitchMode() ||
     SetQuantize() => StateKeys.playback,
+    SetLoopMode() => StateKeys.rig,
+    SetTimingSource() || SetRhythmTrack() => StateKeys.loopModes,
     SetKitSound() => StateKeys.instruments,
     SetKnob(:final chain, :final slot) => _knobsOf(chain, slot),
     // What they change is no value of its own. Each by its name, so that a new
