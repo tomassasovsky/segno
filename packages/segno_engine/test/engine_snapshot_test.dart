@@ -1260,6 +1260,7 @@ void main() {
       int fxAddedLatencyFrames = 0,
       int outputEnabledMask = 0xFFFFFFFF,
       bool isPerfArmed = false,
+      bool isPerfSaving = false,
       int perfFrames = 0,
       int perfOverruns = 0,
       int perfZeroFilledFrames = 0,
@@ -1311,6 +1312,7 @@ void main() {
       latencyRequest: latencyRequest,
       outputEnabledMask: outputEnabledMask,
       isPerfArmed: isPerfArmed,
+      isPerfSaving: isPerfSaving,
       perfFrames: perfFrames,
       perfOverruns: perfOverruns,
       perfZeroFilledFrames: perfZeroFilledFrames,
@@ -1478,6 +1480,10 @@ void main() {
 
     test('outputEnabledMask participates in equality', () {
       expect(build(), isNot(equals(build(outputEnabledMask: 0x1))));
+    });
+
+    test('isPerfSaving participates in equality', () {
+      expect(build(), isNot(equals(build(isPerfSaving: true))));
     });
 
     test('isPerfArmed participates in equality', () {
@@ -1887,6 +1893,7 @@ void main() {
         'latencyRequest',
         'outputEnabledMask',
         'isPerfArmed',
+        'isPerfSaving',
         'perfFrames',
         'perfOverruns',
         'perfZeroFilledFrames',
