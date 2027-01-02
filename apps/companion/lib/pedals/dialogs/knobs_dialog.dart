@@ -5,8 +5,7 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Every control of [pedal], its switch, and the button that takes it off the
-/// board.
+/// Every control of [pedal], and its switch.
 ///
 /// Its owner makes what a finger turns, so that this is not built again with
 /// each move of it.
@@ -19,10 +18,12 @@ class const KnobsDialog({
   /// Makes a control, which is a [PedalKnob].
   required final Widget Function(BuildContext context, PedalControl control)
   knobBuilder,
-  required final VoidCallback onRemove,
 
   /// What else there is to set for it, under the controls.
   final Widget? settings,
+
+  /// The buttons at the end, which are always in sight.
+  final List<Widget> actions = const [],
   super.key,
 }) extends StatelessWidget {
   /// From here on the picture is beside the controls, as on a phone held
@@ -57,17 +58,7 @@ class const KnobsDialog({
       title: pedal.name,
       closeLabel: l10n.close,
       scrolls: false,
-      actions: [
-        CompanionButton(
-          label: l10n.soundsRemove,
-          icon: CompanionIcons.remove,
-          ground: CompanionButtonGround.raised,
-          onPressed: () {
-            onRemove();
-            Navigator.pop(context);
-          },
-        ),
-      ],
+      actions: actions,
       child: MediaQuery.widthOf(context) >= _besideFrom
           ? Column(
               mainAxisSize: MainAxisSize.min,
@@ -129,6 +120,21 @@ class const KnobsDialog({
             ),
     );
   }
+}
+
+/// Takes the pedal of a dialog off the board, and closes the dialog.
+class const RemovePedalButton({required final VoidCallback onRemove, super.key})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => CompanionButton(
+    label: context.l10n.soundsRemove,
+    icon: CompanionIcons.remove,
+    ground: CompanionButtonGround.raised,
+    onPressed: () {
+      onRemove();
+      Navigator.pop(context);
+    },
+  );
 }
 
 /// Gives the picture of a [pedal] its shape.

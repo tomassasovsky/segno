@@ -95,6 +95,85 @@ void main() {
       );
     });
 
+    group('a swap', () {
+      const input = 'input:0';
+      late Completer<CommandAnswer> answer;
+
+      PedalInfo amp(String slot) => PedalInfo(
+        slot: slot,
+        chain: input,
+        look: 'Amp',
+        name: 'Amp',
+        plugin: false,
+        controls: const [],
+      );
+      void has(List<PedalInfo> pedals) => console.board(input, [
+        BoardRun(input: 0, chains: const [input], pedals: pedals),
+      ]);
+
+      setUp(() {
+        answer = Completer();
+        when(() => console.send(any())).thenAnswer((call) {
+          console.sent.add(call.positionalArguments.single as Command);
+          return answer.future;
+        });
+      });
+
+      blocTest<SoundsCubit, SoundsState>(
+        'leads from the old pedal to the one in its place, also when that is '
+        'swapped too',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          final first = cubit.swapPedal(SoundsConsole.reverb, 'Amp');
+          has([amp('1'), SoundsConsole.delay]);
+          await heard();
+          answer.complete(const CommandAnswer.ok(undo: '1'));
+          await first;
+          answer = Completer();
+          final second = cubit.swapPedal(amp('1'), 'Amp');
+          has([amp('2'), SoundsConsole.delay]);
+          await heard();
+          answer.complete(const CommandAnswer.ok(undo: '2'));
+          await second;
+        },
+        verify: (cubit) {
+          expect(console.sent, const [
+            SwapPedal(chain: input, slot: 'r', look: 'Amp'),
+            SwapPedal(chain: input, slot: '1', look: 'Amp'),
+          ]);
+          expect(cubit.state.pedalIn('r'), amp('2'));
+          expect(cubit.state.pedalIn('d'), SoundsConsole.delay);
+        },
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'that is taken back leads to the old pedal again',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit.swapPedal(SoundsConsole.reverb, 'Amp').ignore();
+          has([amp('1'), SoundsConsole.delay]);
+          await heard();
+          has([SoundsConsole.reverb, SoundsConsole.delay]);
+        },
+        verify: (cubit) =>
+            expect(cubit.state.pedalIn('r'), SoundsConsole.reverb),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'that the console refused does not lead to a later pedal',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          answer.complete(const CommandAnswer.refused(.noRoom));
+          await cubit.swapPedal(SoundsConsole.reverb, 'Amp');
+          has([SoundsConsole.delay, amp('1')]);
+        },
+        verify: (cubit) => expect(cubit.state.pedalIn('r'), isNull),
+      );
+    });
+
     group('of a track with two inputs', () {
       blocTest<SoundsCubit, SoundsState>(
         'has the pedals of the first input, and those that both share',

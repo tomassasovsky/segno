@@ -47,6 +47,13 @@ class const SoundsState({
 
   /// Which tracks play alone. Null until the console says it.
   final ListenInfo? listen,
+
+  /// For each pedal that was swapped while this board shows, the slot of the
+  /// one that took its place.
+  final Map<String, String> swapped = const {},
+
+  /// What was done to a pedal last, until the player changes something else.
+  final PedalDone? done,
 }) extends Equatable {
   /// Everything with a board, in the order of the strip.
   List<BoardPlace> get spots => [
@@ -117,13 +124,16 @@ class const SoundsState({
       if (input != shownInput) ?inputs[input]?.name,
   ];
 
-  /// The pedal [slot] as the board has it now, on whichever cable, or null when
-  /// it is not there.
-  PedalInfo? pedalIn(String slot) => [
-    for (final run in board?.runs ?? const <BoardRun>[])
-      for (final pedal in run.pedals)
-        if (pedal.slot == slot) pedal,
-  ].firstOrNull;
+  /// The pedal [slot] as the board has it now, on whichever cable, or the one
+  /// that took its place. Null when there is neither.
+  PedalInfo? pedalIn(String slot) {
+    final pedals = {for (final pedal in board.pedals) pedal.slot: pedal};
+    String? now = slot;
+    while (now != null && !pedals.containsKey(now)) {
+      now = swapped[now];
+    }
+    return pedals[now];
+  }
 
   /// Whether this board has pedals, and none is on.
   bool get areEffectsOff {
@@ -155,6 +165,8 @@ class const SoundsState({
     picture,
     shelf,
     listen,
+    swapped,
+    done,
   ];
 }
 
@@ -166,3 +178,26 @@ class const BoardOutput({
   @override
   List<Object?> get props => [name, mix];
 }
+
+extension on BoardInfo? {
+  /// Its pedals, on whichever cable.
+  Iterable<PedalInfo> get pedals =>
+      this?.runs.expand((run) => run.pedals) ?? const [];
+}
+
+/// Something that was done to a pedal. Each time it is another one, also when
+/// the same is done again.
+sealed class const PedalDone({
+  /// Whether the console can take it back.
+  required final bool canUndo,
+});
+
+/// A copy of [pedal], which is its name, is at the end of the board of [to].
+final class const PedalCopied({
+  required final String pedal,
+  required final BoardPlace to,
+  required super.canUndo,
+}) extends PedalDone;
+
+/// Every control of a pedal is back to how it comes.
+final class const PedalReset({required super.canUndo}) extends PedalDone;
