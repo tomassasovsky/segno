@@ -4,11 +4,13 @@
  */
 #include "instrument_budget.h"
 
+#include <math.h>
 #include <string.h>
 #include <time.h>
 
 #include "engine_private.h"
 #include "engine_telemetry.h" /* le_now_ns */
+#include "instrument_rack.h"
 #include "synth_voice.h"
 
 /* ---- measuring ---- */
@@ -26,23 +28,6 @@ static uint64_t thread_ns(void* ctx) {
 #endif
 }
 
-static void cost_put(le_budget_cost* c, float ns) {
-  c->last[c->at] = ns > 0.0f ? ns : 0.0f;
-  c->at = (c->at + 1) % LE_BUDGET_WINDOW;
-  if (c->n < LE_BUDGET_WINDOW) c->n++;
-  float top[3] = {0.0f, 0.0f, 0.0f};
-  for (int32_t i = 0; i < c->n; ++i) {
-    float x = c->last[i];
-    for (int32_t k = 0; k < 3; ++k) {
-      if (x <= top[k]) continue;
-      const float t = top[k];
-      top[k] = x;
-      x = t;
-    }
-  }
-  c->ns = top[2]; /* 0 with fewer than three: not known */
-}
-
 static void* device_at(le_engine* e, int32_t i, int32_t slot) {
   return (char*)e->dev[i] + (size_t)slot * le_inst_devices[i].size;
 }
@@ -50,6 +35,14 @@ static void* device_at(le_engine* e, int32_t i, int32_t slot) {
 /* The load whose voices slot `slot`'s notes are. */
 static int32_t load_of(const le_engine* e, int32_t slot) {
   return e->inst_device[slot] != LE_INST_DEVICE_NONE ? slot : LE_BUDGET_PATCHES;
+}
+
+/* The rack of load `load` when its chains play apart; else NULL: one thread
+ * plays all of it. */
+static le_rack* rack_apart(le_engine* e, int32_t load) {
+  if (load == LE_BUDGET_PATCHES || e->inst_device[load] != LE_INST_DEVICE_RACK) return NULL;
+  le_rack* r = device_at(e, LE_INST_DEVICE_RACK - LE_INST_DEVICE_DRIFT, load);
+  return r->run != NULL ? r : NULL;
 }
 
 static void recount(le_engine* e, int32_t load) {
@@ -64,11 +57,18 @@ static void recount(le_engine* e, int32_t load) {
   }
   l->kept = l->fading = l->own = 0;
   int32_t sounds = 0;
+  le_rack* apart = rack_apart(e, load);
   for (int32_t i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
     if (!e->inst_dev_used[load][i]) continue;
     const le_inst_device* dv = &le_inst_devices[i];
     const void* d = device_at(e, i, load);
-    const int32_t kept = dv->voices_kept(d), fading = dv->fading(d);
+    int32_t kept, fading;
+    if (d == apart) {
+      le_rack_count(apart, &kept, &fading);
+    } else {
+      kept = dv->voices_kept(d);
+      fading = dv->fading(d);
+    }
     l->kept += kept;
     l->fading += fading;
     if (dv->id != e->inst_device[load]) continue;
@@ -104,14 +104,14 @@ void le_budget_close(le_engine* e, int32_t load, const void* timed, uint32_t fra
   const float total = (float)(here + b->timer.apart);
   const float voices = load == LE_BUDGET_PATCHES ? total : (float)b->timer.ns;
   const float n = (float)(l->kept + l->fading);
-  if (load != LE_BUDGET_PATCHES) cost_put(&l->effects, (total - voices) / (float)frames);
+  if (load != LE_BUDGET_PATCHES) le_cost_put(&l->effects, (total - voices) / (float)frames);
   if (l->clean && n > 0.0f) {
     const float one = voices / n / (float)frames;
     if (l->seen <= 0.0f || one < l->seen) l->seen = one;
     if (l->started == 0) {
-      cost_put(&l->voice, one);
+      le_cost_put(&l->voice, one);
     } else if (l->voice.ns > 0.0f) {
-      cost_put(&l->start, (voices - l->voice.ns * n * (float)frames) / (float)l->started);
+      le_cost_put(&l->start, (voices - l->voice.ns * n * (float)frames) / (float)l->started);
     }
   }
 }
@@ -130,29 +130,48 @@ static float voice_ns(const le_budget_load* l) {
 typedef struct block {
   float room;    /* ns in it */
   float frames;
-  float effects; /* of every instrument */
+  float effects; /* of every instrument, no voice playing */
   float start;   /* kept free for the dearest start */
+  float idle[LE_BUDGET_LOADS]; /* of `effects`, a rack's chains that play apart */
+  int8_t dear[LE_BUDGET_LOADS]; /* is_dear */
+  int32_t line[LE_BUDGET_LOADS]; /* the voices of LE_RACK_LINE */
 } block;
 
-/* Whether `voices` of load `l` do not fit even alone. */
-static int too_dear(const block* k, const le_budget_load* l, int32_t voices) {
-  return (float)voices * voice_ns(l) * k->frames + k->effects + l->start.ns > k->room;
+/* What `voices` of load `i` add to its effects; in a rack whose chains play
+ * apart they are those `which` names. */
+static float voices_ns(le_engine* e, const block* k, int32_t i, int which, int32_t voices) {
+  const le_budget_load* l = &e->inst_budget->load[i];
+  le_rack* r = rack_apart(e, i);
+  if (r == NULL) return (float)voices * voice_ns(l) * k->frames;
+  return le_rack_round_ns(r, which, voices, voice_ns(l), (int32_t)k->frames) - k->idle[i];
+}
+
+/* Whether voices of load `l` that take `ns` do not fit even alone. */
+static int too_dear(const block* k, const le_budget_load* l, float ns) {
+  return ns + k->effects + l->start.ns > k->room;
 }
 
 /* A load whose last note does not fit even alone is `dear`. Fading every other
  * instrument would not make it fit, so it is counted apart from them: one such
  * note may play over the room, and only such notes give way to it. */
-static int is_dear(const block* k, const le_budget_load* l) {
-  return l->each > 0 && too_dear(k, l, l->each);
+static int is_dear(le_engine* e, const block* k, int32_t i) {
+  const le_budget_load* l = &e->inst_budget->load[i];
+  return l->each > 0 && too_dear(k, l, voices_ns(e, k, i, LE_RACK_LAST, l->each));
 }
 
-/* What the voices of the dear loads, or of the others, take. */
-static float playing_ns(const le_budget* b, const block* k, int dear, int with_fading) {
+/* What the voices of the dear loads, or of the others, take, and with them what
+ * `more` names: LE_RACK_FADING, every voice that fades; LE_RACK_LINE, of the
+ * racks that play apart, the notes that wait. */
+static float playing_ns(le_engine* e, const block* k, int dear, int more) {
+  const le_budget* b = e->inst_budget;
   float ns = dear ? 0.0f : k->effects;
   for (int32_t i = 0; i < LE_BUDGET_LOADS; ++i) {
     const le_budget_load* l = &b->load[i];
-    const int32_t voices = (is_dear(k, l) == dear ? l->kept : 0) + (with_fading ? l->fading : 0);
-    ns += (float)voices * voice_ns(l) * k->frames;
+    const int kept = k->dear[i] == dear ? LE_RACK_KEPT : 0;
+    const int line = more & LE_RACK_LINE && k->line[i] > 0 ? LE_RACK_LINE : 0;
+    const int32_t voices = (kept ? l->kept : 0) + (more & LE_RACK_FADING ? l->fading : 0) +
+                           (line ? k->line[i] : 0);
+    if (voices > 0) ns += voices_ns(e, k, i, kept | (more & LE_RACK_FADING) | line, voices);
   }
   return ns;
 }
@@ -173,12 +192,12 @@ static int fade_oldest(le_engine* e, const block* k, int dear, int spare) {
   for (int released = 1; released >= 0; --released) {
     uint64_t oldest = end;
     int32_t load = -1, device = -1;
-    if (is_dear(k, &b->load[LE_BUDGET_PATCHES]) == dear && le_synth_oldest(s, released) < oldest) {
+    if (k->dear[LE_BUDGET_PATCHES] == dear && le_synth_oldest(s, released) < oldest) {
       oldest = le_synth_oldest(s, released);
       load = LE_BUDGET_PATCHES;
     }
     for (int32_t j = 0; j < LE_MAX_INSTRUMENTS; ++j) {
-      if (b->load[j].kept == 0 || is_dear(k, &b->load[j]) != dear) continue;
+      if (b->load[j].kept == 0 || k->dear[j] != dear) continue;
       for (int32_t i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
         if (!e->inst_dev_used[j][i]) continue;
         const uint64_t start = le_inst_devices[i].oldest(device_at(e, i, j), released);
@@ -225,8 +244,11 @@ static void drop(le_budget* b, le_budget_event* ev) {
 
 /* The start of a note of load `l` must fit beside what plays, unless the note
  * is one that does not fit even alone. */
-static void reserve_start(block* k, const le_budget_load* l) {
-  if (l->start.ns > k->start && !too_dear(k, l, l->each > 0 ? l->each : 1)) k->start = l->start.ns;
+static void reserve_start(le_engine* e, block* k, int32_t i) {
+  const le_budget_load* l = &e->inst_budget->load[i];
+  if (l->start.ns <= k->start) return;
+  const float ns = voices_ns(e, k, i, LE_RACK_LAST, l->each > 0 ? l->each : 1);
+  if (!too_dear(k, l, ns)) k->start = l->start.ns;
 }
 
 /* The oldest event leaves the line, and happens unless it is a dropped note. */
@@ -323,40 +345,56 @@ static int32_t added_by(le_engine* e, const le_budget_event* ev, int32_t more) {
 }
 
 /* Drops from the line the notes that cannot sound together with those after
- * them: the newest win. Returns what the others will take. The notes of a
+ * them: the newest win. Returns what the others will take; those of a rack
+ * whose chains play apart are its LE_RACK_LINE instead. The notes of a
  * sound being measured are left alone: a guess would cost a light one most of
  * its first chord, and fade what plays for nothing. */
-static float thin_line(le_engine* e, const block* k) {
+static float thin_line(le_engine* e, block* k) {
   le_budget* b = e->inst_budget;
   int32_t more[LE_BUDGET_LOADS] = {0};
-  float ns = 0.0f;
+  float ns = 0.0f, apart[LE_BUDGET_LOADS] = {0.0f}, all_apart = 0.0f;
   int dear = 0;
   for (int32_t i = b->count - 1; i >= 0; --i) {
     le_budget_event* ev = line_at(b, i);
     if (!is_note(ev)) continue;
     const int32_t load = load_of(e, ev->slot), n = added_by(e, ev, more[load]);
     if (n == 0 || b->load[load].voice.ns <= 0.0f) continue;
-    const float cost = (float)n * voice_ns(&b->load[load]) * k->frames;
-    const int alone = too_dear(k, &b->load[load], n);
-    if (alone ? dear > 0 : ns > 0.0f && ns + cost + k->effects + k->start > k->room) {
+    le_rack* r = rack_apart(e, load);
+    if (r != NULL) le_rack_count_note(r, ev->note, (float)ev->velocity);
+    float cost = voices_ns(e, k, load, LE_RACK_NOTE, n);
+    const int alone = too_dear(k, &b->load[load], cost);
+    if (r != NULL && !alone) {
+      cost = voices_ns(e, k, load, LE_RACK_LINE | LE_RACK_NOTE, k->line[load] + n) - apart[load];
+    }
+    const float others = ns + all_apart;
+    if (alone ? dear > 0 : others > 0.0f && others + cost + k->effects + k->start > k->room) {
       drop(b, ev);
       continue;
     }
-    if (alone) dear = 1;
-    else ns += cost;
     more[load] += n;
+    if (alone) {
+      dear = 1;
+    } else if (r != NULL) {
+      le_rack_put(r, LE_RACK_LINE, LE_RACK_LINE | LE_RACK_NOTE);
+      k->line[load] += n;
+      apart[load] += cost;
+      all_apart += cost;
+    } else {
+      ns += cost;
+    }
   }
   return ns;
 }
 
 /* Whether the first note of the line starts now. When it does not fit, the
  * oldest notes begin to fade and it waits for them. */
-static int may_start(le_engine* e, const block* k, int32_t started) {
+static int may_start(le_engine* e, block* k, int32_t started) {
   le_budget* b = e->inst_budget;
   const le_budget_event* ev = line_at(b, 0);
   const int32_t n = added_by(e, ev, 0);
   if (n == 0) return 1; /* it takes over a voice that plays */
-  le_budget_load* l = &b->load[load_of(e, ev->slot)];
+  const int32_t load = load_of(e, ev->slot);
+  le_budget_load* l = &b->load[load];
   const int32_t waited = (int32_t)(b->now - ev->at);
   const int late = waited >= e->sample_rate * LE_BUDGET_WAIT_MS / 1000;
   /* Known three blocks after the first note. */
@@ -365,15 +403,28 @@ static int may_start(le_engine* e, const block* k, int32_t started) {
     return 0;
   }
   l->each = n;
-  if (is_dear(k, l)) {
+  le_rack* r = rack_apart(e, load);
+  if (r != NULL) {
+    le_rack_count_note(r, ev->note, (float)ev->velocity);
+    le_rack_put(r, LE_RACK_LAST, LE_RACK_NOTE);
+    le_rack_put(r, LE_RACK_LINE, LE_RACK_NOTE);
+  }
+  k->dear[load] = (int8_t)is_dear(e, k, load);
+  if (k->dear[load]) {
     while (fade_oldest(e, k, 1, 0)) {
     }
     return 1;
   }
-  const float cost = (float)n * voice_ns(l) * k->frames + k->start * (float)(1 + started);
-  while (playing_ns(b, k, 0, 0) + cost > k->room && fade_oldest(e, k, 0, 0)) {
+  /* in a rack that plays apart the note is counted among what plays, where it
+   * lands; else it is added to it */
+  memset(k->line, 0, sizeof(k->line));
+  float cost = k->start * (float)(1 + started);
+  if (r != NULL) k->line[load] = n;
+  else cost += voices_ns(e, k, load, LE_RACK_NOTE, n);
+  while (playing_ns(e, k, 0, LE_RACK_LINE) + cost > k->room && fade_oldest(e, k, 0, 0)) {
   }
-  return late || all_fading(b) == 0 || playing_ns(b, k, 0, 1) + cost <= k->room;
+  return late || all_fading(b) == 0 ||
+         playing_ns(e, k, 0, LE_RACK_LINE | LE_RACK_FADING) + cost <= k->room;
 }
 
 void le_budget_begin(le_engine* e, uint32_t frames) {
@@ -388,25 +439,31 @@ void le_budget_begin(le_engine* e, uint32_t frames) {
         (e->inst_device[i] != LE_INST_DEVICE_NONE || le_fx_slot_live(&e->inst_fx[i]))) {
       k.effects += l->effects.ns * k.frames;
     }
+    le_rack* r = rack_apart(e, i);
+    if (r == NULL) continue;
+    le_rack_put(r, LE_RACK_LINE, 0);
+    k.idle[i] = le_rack_round_ns(r, 0, 0, 0.0f, (int32_t)frames);
+    k.effects += k.idle[i];
   }
   for (int32_t i = 0; i < LE_BUDGET_LOADS; ++i) {
-    if (b->load[i].kept > 0) reserve_start(&k, &b->load[i]);
+    if (b->load[i].kept > 0) reserve_start(e, &k, i);
   }
   for (int32_t i = 0; i < b->count; ++i) {
     const le_budget_event* ev = line_at(b, i);
-    if (is_note(ev)) reserve_start(&k, &b->load[load_of(e, ev->slot)]);
+    if (is_note(ev)) reserve_start(e, &k, load_of(e, ev->slot));
   }
+  for (int32_t i = 0; i < LE_BUDGET_LOADS; ++i) k.dear[i] = (int8_t)is_dear(e, &k, i);
   /* What plays no longer fits: the room shrank, a sound got dearer, or a rack
    * made notes itself. Of the dear notes one stays. */
-  while (playing_ns(b, &k, 0, 0) + k.start > k.room && fade_oldest(e, &k, 0, 1)) {
+  while (playing_ns(e, &k, 0, 0) + k.start > k.room && fade_oldest(e, &k, 0, 1)) {
   }
   float one = 0.0f;
   for (int32_t i = 0; i < LE_BUDGET_LOADS; ++i) {
     const le_budget_load* l = &b->load[i];
-    const float ns = (float)l->each * voice_ns(l) * k.frames;
-    if (is_dear(&k, l) && l->kept > 0 && ns > one) one = ns;
+    if (!k.dear[i] || l->kept == 0) continue;
+    one = fmaxf(one, voices_ns(e, &k, i, LE_RACK_LAST, l->each));
   }
-  while (playing_ns(b, &k, 1, 0) > one && fade_oldest(e, &k, 1, 1)) {
+  while (playing_ns(e, &k, 1, 0) > one && fade_oldest(e, &k, 1, 1)) {
   }
 
   b->now += frames;
@@ -414,7 +471,9 @@ void le_budget_begin(le_engine* e, uint32_t frames) {
   b->turn = b->turn + (int32_t)frames < most ? b->turn + (int32_t)frames : most;
   if (b->count == 0) return;
   const float waiting = thin_line(e, &k);
-  while (waiting > 0.0f && playing_ns(b, &k, 0, 0) + waiting + k.start > k.room &&
+  int waits = waiting > 0.0f;
+  for (int32_t i = 0; i < LE_BUDGET_LOADS; ++i) waits |= k.line[i] > 0;
+  while (waits && playing_ns(e, &k, 0, LE_RACK_LINE) + waiting + k.start > k.room &&
          fade_oldest(e, &k, 0, 0)) {
   }
   for (int32_t started = 0; b->count > 0;) {
@@ -449,4 +508,6 @@ void le_budget_set_room(le_engine* e, int32_t ns_per_frame) {
 void le_budget_new_sound(le_engine* e, int32_t slot) {
   le_budget_forget(e, slot, 0u, 0u);
   memset(&e->inst_budget->load[slot], 0, sizeof(le_budget_load));
+  const int32_t rack = LE_INST_DEVICE_RACK - LE_INST_DEVICE_DRIFT;
+  if (e->dev[rack] != NULL) le_rack_forget(device_at(e, rack, slot));
 }

@@ -22,13 +22,21 @@ typedef struct bud {
   bud_voices of[16];
   int32_t n;
   int32_t frames; /* the block bud_run plays */
+  /* What the effects of a chain that plays as a job take at each reading after
+   * its first that ends no voices, ns. */
+  uint64_t effects;
+  int32_t inside; /* the readings of the job so far; 0: no job */
 } bud;
 
 static uint64_t bud_now(void* ctx) {
   bud* b = (bud*)ctx;
-  const le_voice_timer* t = &b->e->inst_budget->timer;
+  const le_voice_timer* t = le_test_timer;
   b->t += b->read;
-  if (t->timed == NULL) return b->t;
+  if (t->timed == NULL) {
+    if (b->inside > 1) b->t += b->effects;
+    b->inside += b->inside > 0;
+    return b->t;
+  }
   float ns = 0.0f;
   if (t->timed == b->e->synth) {
     const le_synth* s = b->e->synth;

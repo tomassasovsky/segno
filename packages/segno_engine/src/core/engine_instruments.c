@@ -1446,8 +1446,18 @@ static le_inst_beat song_beat(le_engine* e) {
   return b;
 }
 
+#ifdef LE_NATIVE_TESTS
+le_rack_run le_test_rack_run;
+#endif
+
 /* Plays the chains of a rack on the callback and the workers (le_rack_run). */
 static void rack_round(void* e, void (*job)(void*, uint32_t), void* arg, uint32_t jobs) {
+#ifdef LE_NATIVE_TESTS
+  if (le_test_rack_run != NULL) {
+    le_test_rack_run(e, job, arg, jobs);
+    return;
+  }
+#endif
   LE_PROF_MARK(LE_PROF_CMD); /* what the instruments did before */
   le_jobs_run((le_engine*)e, job, arg, jobs, &((le_engine*)e)->inst_round_tm);
 }
@@ -1523,7 +1533,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
   le_synth_render(s, bus, LE_MAX_INSTRUMENTS, (int32_t)frames);
   if (patches != NULL) le_budget_close(e, LE_BUDGET_PATCHES, s, frames);
   const le_inst_beat beat = song_beat(e);
-  const int workers = load_i32(&e->fx_par.a_workers) > 0;
+  const int32_t workers = load_i32(&e->fx_par.a_workers);
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
     float* right = bus[k] + LE_INST_BUS_FRAMES;
     le_voice_timer* timer = le_budget_open(e, k);
@@ -1540,7 +1550,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
       if (dv->id == LE_INST_DEVICE_RACK) {
         le_rack_set_beat((le_rack*)d, &beat);
         le_rack_set_timer((le_rack*)d, timer);
-        le_rack_set_jobs((le_rack*)d, workers ? rack_round : NULL, e);
+        le_rack_set_jobs((le_rack*)d, workers > 0 ? rack_round : NULL, e, workers + 1);
       }
       float dl[256], dr[256];
       for (uint32_t f0 = 0; f0 < frames; f0 += 256) {

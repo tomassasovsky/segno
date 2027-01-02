@@ -191,6 +191,12 @@ assumes the worst order instead. For Crisp Kit that would add about 15 µs that 
 
 Which note fades, which waits and the 10 ms limit stay as they are.
 
+**When a worker comes late,** or does other work, the round keeps the callback longer than the
+layout says. The rack learns which part of the time the others should save they do not (the third
+largest of the last 16 rounds, like every cost), and plans with it. With no help at all that is the
+plain sum again. A worker that only starts late can hide behind a longer job, so the first periods
+with more pads may be over the room until it shows.
+
 ## 4. Other sizes
 
 - **Two or more instruments.** One round for all of them, never one each: the chains of every rack
