@@ -561,9 +561,9 @@ void main() {
         // this cubit's `performance` reads — not the cubit's own `now`.
         clock = clock.add(const Duration(seconds: 2));
         await cubit.toggleArm();
-        await pumpEventQueue();
 
-        expect(cubit.state, isNot(isA<PerformanceRecorderArmed>()));
+        // The take still writes its files after it has stopped.
+        await waitForCompleted(cubit);
       },
     );
 
