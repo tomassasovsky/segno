@@ -160,6 +160,38 @@ void main() {
       expect(lessLong.height, long.height);
     });
 
+    testWidgets('share the whole width equally, or by their words', (
+      tester,
+    ) async {
+      Future<List<double>> widths({required bool even}) async {
+        await tester.pumpLook(
+          Center(
+            child: SizedBox(
+              width: 400,
+              child: CompanionSegmented<int>(
+                segments: const {0: 'Never', 1: 'While recording'},
+                selected: 0,
+                expanded: true,
+                even: even,
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        );
+        return [
+          for (final word in ['Never', 'While recording'])
+            tester.getSize(find.widgetWithText(CompanionTap, word)).width,
+        ];
+      }
+
+      final [never, recording] = await widths(even: true);
+      expect(never, recording);
+
+      final [short, long] = await widths(even: false);
+      expect(long, greaterThan(short * 1.5));
+      expect(short + long, closeTo(never + recording, .1));
+    });
+
     testWidgets('say whether they are on, chosen or out of use', (
       tester,
     ) async {

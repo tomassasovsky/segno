@@ -2,6 +2,7 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 
@@ -62,6 +63,23 @@ CommandAnswer answerOfSetting(SettingOutcome outcome) =>
       SettingStatus.rejected || SettingStatus.recoveryRequired =>
         const CommandAnswer.failed(CommandReason.notSaved),
     };
+
+/// The answer to a command that ended in the effects edit [status], which the
+/// app takes back with [undo].
+CommandAnswer answerOfFx(
+  FxEditStatus status, {
+  String? undo,
+}) => switch (status) {
+  FxEditStatus.applied ||
+  FxEditStatus.unchanged => CommandAnswer.ok(undo: undo),
+  FxEditStatus.unsaved => CommandAnswer.ok(
+    reason: CommandReason.notSaved,
+    undo: undo,
+  ),
+  FxEditStatus.overBudget => const CommandAnswer.refused(CommandReason.noRoom),
+  FxEditStatus.stale => const CommandAnswer.refused(CommandReason.notFound),
+  FxEditStatus.refused => const CommandAnswer.refused(CommandReason.notReady),
+};
 
 /// Why [value] cannot be set, or null when it is between [from] and [to].
 /// Also refuses what is no number.

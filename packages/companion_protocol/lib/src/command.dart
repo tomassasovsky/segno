@@ -1,4 +1,5 @@
 import 'package:audio_values/audio_values.dart';
+import 'package:companion_protocol/src/state_value.dart';
 import 'package:companion_protocol/src/wire.dart';
 
 /// Something the player did on the app, for the console to do.
@@ -21,6 +22,9 @@ sealed class Command extends WireValue {
         'inputPan' => SetInputPan.fromJson(json),
         'inputMute' => SetInputMute.fromJson(json),
         'inputRecords' => SetInputRecords.fromJson(json),
+        'inputHeard' => SetInputHeard.fromJson(json),
+        'monitorThrough' => SetMonitorThrough.fromJson(json),
+        'trackSolo' => SetTrackSolo.fromJson(json),
         'playsIn' => SetPlaysIn.fromJson(json),
         'outputLevel' => SetOutputLevel.fromJson(json),
         'outputPan' => SetOutputPan.fromJson(json),
@@ -255,6 +259,106 @@ final class SetInputMute extends Command {
 
   @override
   List<Object?> get props => [input, muted];
+}
+
+/// Sets when an input is heard while it is played.
+final class SetInputHeard extends Command {
+  /// Creates a [SetInputHeard].
+  const new({required this.input, required this.heard});
+
+  /// Reads a [SetInputHeard].
+  factory fromJson(Map<String, Object?> json) => SetInputHeard(
+    input: json.read('input'),
+    heard: json.readEnum('heard', InputHeard.values),
+  );
+
+  /// The input, by its id.
+  final int input;
+
+  /// When it is heard.
+  final InputHeard heard;
+
+  @override
+  String get kind => 'inputHeard';
+
+  @override
+  Object get control => (kind, input);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'input': input,
+    'heard': heard.name,
+  };
+
+  @override
+  List<Object?> get props => [input, heard];
+}
+
+/// Sets when a track's pedals are heard on the inputs it records.
+final class SetMonitorThrough extends Command {
+  /// Creates a [SetMonitorThrough].
+  const new({required this.channel, required this.mode});
+
+  /// Reads a [SetMonitorThrough].
+  factory fromJson(Map<String, Object?> json) => SetMonitorThrough(
+    channel: json.read('ch'),
+    mode: json.readEnum('mode', MonitorThrough.values),
+  );
+
+  /// The track, from 0.
+  final int channel;
+
+  /// When they are heard.
+  final MonitorThrough mode;
+
+  @override
+  String get kind => 'monitorThrough';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': channel,
+    'mode': mode.name,
+  };
+
+  @override
+  List<Object?> get props => [channel, mode];
+}
+
+/// Lets only the tracks that play alone be heard, or ends that for a track.
+final class SetTrackSolo extends Command {
+  /// Creates a [SetTrackSolo].
+  const new({required this.channel, required this.solo});
+
+  /// Reads a [SetTrackSolo].
+  factory fromJson(Map<String, Object?> json) =>
+      SetTrackSolo(channel: json.read('ch'), solo: json.read('solo'));
+
+  /// The track, from 0.
+  final int channel;
+
+  /// Whether it plays alone, with the others that do.
+  final bool solo;
+
+  @override
+  String get kind => 'trackSolo';
+
+  @override
+  Object get control => (kind, channel);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'ch': channel,
+    'solo': solo,
+  };
+
+  @override
+  List<Object?> get props => [channel, solo];
 }
 
 /// Sets whether an input records to a track.

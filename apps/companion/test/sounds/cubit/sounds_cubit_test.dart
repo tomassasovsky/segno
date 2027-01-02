@@ -518,6 +518,73 @@ void main() {
       );
 
       blocTest<SoundsCubit, SoundsState>(
+        'switches the mute of the track',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..choose(const BoardPlace.track(1))
+            ..switchMute();
+        },
+        verify: (_) => expect(console.muteSwitches, [1]),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'has no solo for an input, whatever the track of its number has',
+        setUp: () => console.listen(solo: {0}),
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit.switchSolo();
+        },
+        verify: (cubit) {
+          expect(cubit.state.spot, const BoardPlace.input(0));
+          expect(cubit.state.isSolo, isNull);
+          expect(console.sent, isEmpty);
+          expect(console.edits, isEmpty);
+        },
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'lets the track play alone, and with the others again',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..switchSolo()
+            ..choose(const BoardPlace.track(1))
+            // The console did not say which play alone yet.
+            ..switchSolo();
+          expect(cubit.state.isSolo, isNull);
+          expect(cubit.state.isSilenced(0), isFalse);
+
+          console.listen();
+          await heard();
+          cubit.switchSolo();
+
+          console.listen(solo: {1, 4});
+          await heard();
+          expect(cubit.state.isSolo, isTrue);
+          expect(
+            [for (var channel = 0; channel < 8; channel++) channel]
+                .where(cubit.state.isSilenced),
+            [0, 2, 3, 5, 6, 7],
+          );
+          cubit.switchSolo();
+        },
+        verify: (_) => expect(console.edits, const [
+          (
+            to: SetTrackSolo(channel: 1, solo: true),
+            back: SetTrackSolo(channel: 1, solo: false),
+          ),
+          (
+            to: SetTrackSolo(channel: 1, solo: false),
+            back: SetTrackSolo(channel: 1, solo: true),
+          ),
+        ]),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
         'lets the input record to one more track, or to one less',
         build: build,
         act: (cubit) async {

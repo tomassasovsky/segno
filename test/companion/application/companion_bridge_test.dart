@@ -63,6 +63,7 @@ void main() {
         StateKeys.input(1),
         StateKeys.click,
         StateKeys.routing,
+        StateKeys.listen,
         StateKeys.output(0),
         StateKeys.backing,
         StateKeys.clickPan,

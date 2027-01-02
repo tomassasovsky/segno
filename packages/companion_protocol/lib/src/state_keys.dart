@@ -26,6 +26,9 @@ abstract final class StateKeys {
   /// The key of a `RoutingInfo`.
   static const String routing = 'routing';
 
+  /// The key of a `ListenInfo`.
+  static const String listen = 'listen';
+
   /// The key of a `BackingInfo`.
   static const String backing = 'backing';
 

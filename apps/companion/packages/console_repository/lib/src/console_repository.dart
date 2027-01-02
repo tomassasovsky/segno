@@ -154,6 +154,22 @@ class ConsoleRepository {
   Future<CommandAnswer> edit(Command command, {required Command back}) =>
       _commands.send(command, back: back);
 
+  /// Mutes the track at [channel], or brings it in, when the player can.
+  Future<void> switchTrackMute(int channel) async {
+    final track = value<TrackInfo>(StateKeys.track(channel));
+    if (track == null || !track.canMute) return;
+    final muted = track.isMutedByPlayer;
+    final to = SetTrackMute(channel: channel, muted: !muted);
+    await (track.parked
+        // Its mute was the one of Stop, which no command brings back, so it is
+        // no step to undo.
+        ? send(to)
+        : edit(
+            to,
+            back: SetTrackMute(channel: channel, muted: muted),
+          ));
+  }
+
   /// A finger touches a control: one step to [undo], for which [back] puts the
   /// old value back.
   ControlHold hold({required Command back}) => _commands.hold(back: back);

@@ -28,6 +28,9 @@ class ScriptedConsole extends Mock implements ConsoleRepository {
   final List<ScriptedHold> holds = [];
   int undos = 0;
 
+  /// The tracks that were to mute, or to come in.
+  final List<int> muteSwitches = [];
+
   /// What the console says to a command.
   CommandAnswer Function(Command command) answer = (_) =>
       const CommandAnswer.ok();
@@ -57,6 +60,9 @@ class ScriptedConsole extends Mock implements ConsoleRepository {
               .listen((_) => listener.add(value<T>(key)))
               .cancel;
       });
+
+  @override
+  Future<void> switchTrackMute(int channel) async => muteSwitches.add(channel);
 
   @override
   ControlHold hold({required Command back}) {
@@ -105,6 +111,21 @@ class ScriptedConsole extends Mock implements ConsoleRepository {
           trackCount: 8,
         ),
       );
+
+  /// Which of the eight tracks play alone, and where what they record goes.
+  void listen({
+    Set<int> solo = const {},
+    Map<int, MonitorThrough> through = const {},
+  }) => say(
+    StateKeys.listen,
+    ListenInfo([
+      for (var channel = 0; channel < 8; channel++)
+        TrackListen(
+          solo: solo.contains(channel),
+          through: through[channel] ?? MonitorThrough.off,
+        ),
+    ]),
+  );
 
   void transport({
     bool playing = true,
