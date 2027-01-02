@@ -128,10 +128,73 @@ void main() {
               const SetClickMode(ClickMode.off),
               const SetClickMode(ClickMode.rec),
             ),
+            (
+              'sets how a stopped track starts again',
+              null,
+              (cubit) => cubit.setTrackStart(TrackStart.aligned),
+              const SetTrackStart(TrackStart.aligned),
+              const SetTrackStart(TrackStart.immediate),
+            ),
+            (
+              'sets when a stopped track falls silent',
+              null,
+              (cubit) => cubit.setTrackStop(TrackStop.fade),
+              const SetTrackStop(TrackStop.fade),
+              const SetTrackStop(TrackStop.now),
+            ),
+            (
+              'sets what STOP does in Tracks mode',
+              null,
+              (cubit) => cubit.setStopInTracks(StopInTracks.stop),
+              const SetStopInTracks(StopInTracks.stop),
+              const SetStopInTracks(StopInTracks.mute),
+            ),
+            (
+              'plays loops once',
+              null,
+              (cubit) => cubit.setOnce(once: true),
+              const SetPlaysOnce(once: true),
+              const SetPlaysOnce(once: false),
+            ),
+            (
+              'plays the loops of one track once',
+              2,
+              (cubit) => cubit.setOnce(once: true),
+              const SetPlaysOnce(channel: 2, once: true),
+              const SetPlaysOnce(channel: 2, once: null),
+            ),
+            (
+              'keeps the speed of one track',
+              2,
+              (cubit) => cubit.setFollows(follows: false),
+              const SetFollowsTempo(channel: 2, follows: false),
+              const SetFollowsTempo(channel: 2, follows: null),
+            ),
+            (
+              'lets the pitch follow the speed',
+              null,
+              (cubit) => cubit.setPitch(PitchMode.followsSpeed),
+              const SetPitchMode(pitch: PitchMode.followsSpeed),
+              const SetPitchMode(pitch: PitchMode.unchanged),
+            ),
+            (
+              'moves notes as far as before',
+              2,
+              (cubit) => cubit.setQuantizeNote(LoopQuantizeNote.eighth),
+              const SetQuantize(
+                channel: 2,
+                quantize: LoopQuantize(LoopQuantizeNote.eighth, amount: 60),
+              ),
+              const SetQuantize(channel: 2, quantize: null),
+            ),
           ]) {
         blocTest(
           '$name, with a step back',
-          setUp: () => console.recording(countIn: 2),
+          setUp: () => console
+            ..recording(countIn: 2)
+            ..playback(
+              quantize: const LoopQuantize(LoopQuantizeNote.off, amount: 60),
+            ),
           build: build,
           act: on(channel, act),
           verify: (_) => expect(console.edited, [(to, back)]),
@@ -149,7 +212,14 @@ void main() {
             ..setCountIn(0)
             ..setOverdubs(overdubs: false)
             ..setHasLength(hasLength: false)
-            ..setClickMode(ClickMode.rec),
+            ..setClickMode(ClickMode.rec)
+            ..setTrackStart(TrackStart.immediate)
+            ..setTrackStop(TrackStop.now)
+            ..setStopInTracks(StopInTracks.mute)
+            ..setOnce(once: false)
+            ..setFollows(follows: true)
+            ..setPitch(PitchMode.unchanged)
+            ..setQuantizeNote(LoopQuantizeNote.off),
         ),
         verify: (_) => expect(console.edited, isEmpty),
       );
@@ -165,6 +235,39 @@ void main() {
         ),
       );
     });
+
+    blocTest(
+      'the pitch stays as it is while loops keep their speed',
+      setUp: () => console.playback(
+        pitch: PitchMode.followsSpeed,
+        ownFollows: {3: false},
+      ),
+      build: build,
+      act: on(3, (cubit) => cubit.setPitch(PitchMode.followsSpeed)),
+      verify: (cubit) {
+        expect(cubit.state.pitch, PitchMode.unchanged);
+        expect(console.edited, isEmpty);
+      },
+    );
+
+    blocTest(
+      'moves no notes while there is no beat for them',
+      setUp: () => console.playback(
+        quantize: const LoopQuantize(LoopQuantizeNote.eighth),
+        missingBeat: MissingBeat.song,
+      ),
+      build: build,
+      act: on(
+        null,
+        (cubit) => cubit
+          ..setQuantizeNote(LoopQuantizeNote.quarter)
+          ..turnQuantize(50),
+      ),
+      verify: (_) {
+        expect(console.edited, isEmpty);
+        expect(console.holds, isEmpty);
+      },
+    );
 
     group('the length', () {
       blocTest(
@@ -304,14 +407,41 @@ void main() {
           SetLayerFade(channel: 3, percent: null),
           SetLayerFade(channel: 3, percent: 50),
         ),
+        (
+          LoopSetting.once,
+          SetPlaysOnce(channel: 3, once: null),
+          SetPlaysOnce(channel: 3, once: true),
+        ),
+        (
+          LoopSetting.tempo,
+          SetFollowsTempo(channel: 3, follows: null),
+          SetFollowsTempo(channel: 3, follows: true),
+        ),
+        (
+          LoopSetting.pitch,
+          SetPitchMode(channel: 3, pitch: null),
+          SetPitchMode(channel: 3, pitch: PitchMode.unchanged),
+        ),
+        (
+          LoopSetting.quantize,
+          SetQuantize(channel: 3, quantize: null),
+          SetQuantize(channel: 3, quantize: LoopQuantize.off),
+        ),
       ]) {
         blocTest(
           'takes away what the track has of its own: $setting',
-          setUp: () => console.recording(
-            ownTimings: {3: RecordTiming.quarter},
-            ownBars: {3: 8},
-            ownFades: {3: 50},
-          ),
+          setUp: () => console
+            ..recording(
+              ownTimings: {3: RecordTiming.quarter},
+              ownBars: {3: 8},
+              ownFades: {3: 50},
+            )
+            ..playback(
+              ownOnce: {3: true},
+              ownFollows: {3: true},
+              ownPitches: {3: PitchMode.unchanged},
+              ownQuantizes: {3: LoopQuantize.off},
+            ),
           build: build,
           act: on(3, (cubit) => cubit.useDefault(setting)),
           verify: (_) => expect(console.edited, [(to, back)]),
@@ -328,8 +458,11 @@ void main() {
 
     group('the finger', () {
       blocTest(
-        'turns the layers, the level and the pan of the click, each as one '
-        'step to undo',
+        'turns the layers, the level and the pan of the click, and how far '
+        'notes move, each as one step to undo',
+        setUp: () => console.playback(
+          quantize: const LoopQuantize(LoopQuantizeNote.eighth),
+        ),
         build: build,
         act: on(
           3,
@@ -338,10 +471,11 @@ void main() {
             ..turnFade(10)
             ..turnClickLevel(.5)
             ..turnClickPan(-1)
+            ..turnQuantize(50)
             ..released(),
         ),
         verify: (_) {
-          final [fade, level, pan] = console.holds;
+          final [fade, level, pan, quantize] = console.holds;
           expect(fade.back, const SetLayerFade(channel: 3, percent: null));
           expect(fade.turned, const [
             SetLayerFade(channel: 3, percent: 5),
@@ -351,6 +485,13 @@ void main() {
           expect(level.turned, const [SetClickLevel(.5)]);
           expect(pan.back, const SetClickPan(0));
           expect(pan.turned, const [SetClickPan(-1)]);
+          expect(quantize.back, const SetQuantize(channel: 3, quantize: null));
+          expect(quantize.turned, const [
+            SetQuantize(
+              channel: 3,
+              quantize: LoopQuantize(LoopQuantizeNote.eighth, amount: 50),
+            ),
+          ]);
           expect(console.holds.every((hold) => hold.released), isTrue);
         },
       );
@@ -400,7 +541,13 @@ void main() {
           ..turnFade(5)
           ..turnClickLevel(1)
           ..turnClickPan(0)
-          ..setClickMode(ClickMode.off),
+          ..setClickMode(ClickMode.off)
+          ..setTrackStart(TrackStart.aligned)
+          ..setOnce(once: true)
+          ..setFollows(follows: false)
+          ..setPitch(PitchMode.followsSpeed)
+          ..setQuantizeNote(LoopQuantizeNote.eighth)
+          ..turnQuantize(50),
       ),
       verify: (cubit) {
         expect(cubit.state, const LoopState());

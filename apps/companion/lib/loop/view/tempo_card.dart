@@ -7,6 +7,8 @@ import 'package:companion/common/level_text.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/loop/cubit/loop_cubit.dart';
 import 'package:companion/loop/view/loop_card.dart';
+import 'package:companion/loop/view/loop_choice.dart';
+import 'package:companion/loop/view/loop_outputs.dart';
 import 'package:companion/loop/view/tempo_dialog.dart';
 import 'package:companion/outputs/outputs.dart';
 import 'package:companion/playing/playing.dart';
@@ -200,8 +202,8 @@ class const _Click() extends StatelessWidget {
     return LoopField(
       title: l10n.loopHearClick,
       children: [
-        CompanionSegmented<ClickMode>(
-          segments: {
+        LoopChoice<ClickMode>(
+          choices: {
             for (final mode in const [
               ClickMode.off,
               ClickMode.recFirst,
@@ -210,11 +212,8 @@ class const _Click() extends StatelessWidget {
             ])
               mode: mode.text(l10n),
           },
-          selected: mode,
-          onSelected: context.read<LoopCubit>().setClickMode,
-          expanded: true,
-          even: false,
-          onCard: true,
+          chosen: mode,
+          onChosen: context.read<LoopCubit>().setClickMode,
         ),
         if (mode != ClickMode.off) ...[
           Row(
@@ -280,52 +279,33 @@ class const _ClickPan() extends StatelessWidget {
 
 /// The outputs that the click plays on.
 class const _ClickOutputs() extends StatelessWidget {
-  static const PlaySource _click = PlaySource.click();
-
   @override
-  Widget build(BuildContext context) => BlocBuilder<OutputsCubit, OutputsState>(
-    buildWhen: (previous, current) =>
-        previous.outputs != current.outputs ||
-        previous.find(_click) != current.find(_click),
-    builder: (context, state) => state.hasOutputs
-        ? Semantics(
-            container: true,
-            explicitChildNodes: true,
-            label: context.l10n.loopPlaysOn,
-            child: Row(
-              spacing: context.spacing.gap,
-              children: [
-                ExcludeSemantics(
-                  child: Text(
-                    context.l10n.loopPlaysOn,
-                    style: context.type.label.copyWith(
-                      fontSize: context.scale(15),
-                      color: context.colors.sub,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: CompanionChoices<OutputInfo>(
-                    choices: {
-                      for (final output in state.outputs) output: output.name,
-                    },
-                    chosen: {
-                      for (final output in state.outputs)
-                        if (state.find(_click)?.plays.contains(output.id) ??
-                            false)
-                          output,
-                    },
-                    areToggles: true,
-                    onTap: (output) => unawaited(
-                      context.read<OutputsCubit>().switchPlays(_click, output),
-                    ),
-                  ),
-                ),
-              ],
+  Widget build(BuildContext context) {
+    final hasOutputs = context.select<OutputsCubit, bool>(
+      (cubit) => cubit.state.hasOutputs,
+    );
+    if (!hasOutputs) return const SizedBox.shrink();
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: context.l10n.loopPlaysOn,
+      child: Row(
+        spacing: context.spacing.gap,
+        children: [
+          ExcludeSemantics(
+            child: Text(
+              context.l10n.loopPlaysOn,
+              style: context.type.label.copyWith(
+                fontSize: context.scale(15),
+                color: context.colors.sub,
+              ),
             ),
-          )
-        : const SizedBox.shrink(),
-  );
+          ),
+          const Expanded(child: LoopOutputs(source: PlaySource.click())),
+        ],
+      ),
+    );
+  }
 }
 
 /// The bars that are counted before a recording.
@@ -343,16 +323,13 @@ class const _CountIn() extends StatelessWidget {
       title: l10n.loopCountIn,
       help: onSound ? l10n.loopCountInHelp : null,
       children: [
-        CompanionSegmented<int>(
-          segments: {
+        LoopChoice<int>(
+          choices: {
             0: l10n.loopCountInOff,
             for (final bars in const [1, 2, 4]) bars: l10n.barCount(bars),
           },
-          selected: countIn,
-          onSelected: context.read<LoopCubit>().setCountIn,
-          expanded: true,
-          even: false,
-          onCard: true,
+          chosen: countIn,
+          onChosen: context.read<LoopCubit>().setCountIn,
         ),
       ],
     );

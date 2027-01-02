@@ -240,37 +240,44 @@ void main() {
       expect(taps, [2]);
     });
 
-    testWidgets('share the whole width equally, or by their words', (
-      tester,
-    ) async {
-      Future<List<double>> widths({required bool even}) async {
-        await tester.pumpLook(
-          Center(
-            child: SizedBox(
-              width: 400,
-              child: CompanionSegmented<int>(
-                segments: const {0: 'Never', 1: 'While recording'},
-                selected: 0,
-                expanded: true,
-                even: even,
-                onSelected: (_) {},
+    testWidgets(
+      'share the whole width equally, or only what their words leave',
+      (tester) async {
+        Future<List<double>> widths({
+          required bool even,
+          double width = 400,
+        }) async {
+          await tester.pumpLook(
+            Center(
+              child: SizedBox(
+                width: width,
+                child: CompanionSegmented<int>(
+                  segments: const {0: 'Never', 1: 'While recording'},
+                  selected: 0,
+                  expanded: true,
+                  even: even,
+                  onSelected: (_) {},
+                ),
               ),
             ),
-          ),
-        );
-        return [
-          for (final word in ['Never', 'While recording'])
-            tester.getSize(find.widgetWithText(CompanionTap, word)).width,
-        ];
-      }
+          );
+          return [
+            for (final word in ['Never', 'While recording'])
+              tester.getSize(find.widgetWithText(CompanionTap, word)).width,
+          ];
+        }
 
-      final [never, recording] = await widths(even: true);
-      expect(never, recording);
+        final [never, recording] = await widths(even: true);
+        expect(never, recording);
 
-      final [short, long] = await widths(even: false);
-      expect(long, greaterThan(short * 1.5));
-      expect(short + long, closeTo(never + recording, .1));
-    });
+        final [short, long] = await widths(even: false);
+        expect(long, greaterThan(short));
+        expect(short + long, closeTo(never + recording, .1));
+        final [wideShort, wideLong] = await widths(even: false, width: 600);
+        expect(wideShort - short, closeTo(100, 1));
+        expect(wideLong - long, closeTo(100, 1));
+      },
+    );
 
     testWidgets('say whether they are on, chosen or out of use', (
       tester,

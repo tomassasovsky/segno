@@ -8,8 +8,8 @@ import 'package:equatable/equatable.dart';
 
 part 'loop_state.dart';
 
-/// Sets how loops record, for all tracks or for one, and the click that they
-/// are recorded to.
+/// Sets how loops record and play, for all tracks or for one, and the click
+/// that they are recorded to.
 class LoopCubit extends Cubit<LoopState> {
   new({required this._console}) : super(const LoopState()) {
     _hear(_console.watchValue<RigInfo>(StateKeys.rig), (rig) {
@@ -20,6 +20,10 @@ class LoopCubit extends Cubit<LoopState> {
     _hear(
       _console.watchValue<RecordingInfo>(StateKeys.recording),
       (recording) => _recording = recording,
+    );
+    _hear(
+      _console.watchValue<PlaybackInfo>(StateKeys.playback),
+      (playback) => _playback = playback,
     );
     _hear(
       _console.watchValue<ClickInfo>(StateKeys.click),
@@ -48,6 +52,7 @@ class LoopCubit extends Cubit<LoopState> {
   List<int> _inputIds = const [];
   final Map<int, String> _inputs = {};
   RecordingInfo? _recording;
+  PlaybackInfo? _playback;
   ClickInfo? _click;
   double? _clickPan;
 
@@ -114,6 +119,7 @@ class LoopCubit extends Cubit<LoopState> {
         },
         inputs: {for (final id in _inputIds) id: ?_inputs[id]},
         recording: _recording,
+        playback: _playback,
         click: _click,
         clickPan: _clickPan,
         setBars: _setBars[channel] ?? _setBars[null] ?? LoopState.firstBars,
@@ -228,9 +234,91 @@ class LoopCubit extends Cubit<LoopState> {
     );
   }
 
+  /// Sets how a stopped track starts again.
+  void setTrackStart(TrackStart start) =>
+      _choose(start, now: _playback?.start, SetTrackStart.new);
+
+  /// Sets when a track that is stopped falls silent.
+  void setTrackStop(TrackStop stop) =>
+      _choose(stop, now: _playback?.stop, SetTrackStop.new);
+
+  /// Sets what STOP does to the selected track in Tracks mode.
+  void setStopInTracks(StopInTracks stop) =>
+      _choose(stop, now: _playback?.stopInTracks, SetStopInTracks.new);
+
+  void _choose<T>(T to, Command Function(T value) command, {required T? now}) {
+    if (now == null || now == to) return;
+    _edit(command(to), back: command(now));
+  }
+
+  /// Lets loops play once to their end, or again and again.
+  void setOnce({required bool once}) => _chooseFor(
+    once,
+    now: state.once,
+    own: _playback?.ownOnce,
+    (channel, once) => SetPlaysOnce(channel: channel, once: once),
+  );
+
+  /// Lets loops follow the tempo when it changes, or keep their speed.
+  void setFollows({required bool follows}) => _chooseFor(
+    follows,
+    now: state.follows,
+    own: _playback?.ownFollows,
+    (channel, follows) => SetFollowsTempo(channel: channel, follows: follows),
+  );
+
+  /// Sets what the pitch does of loops that follow the tempo.
+  void setPitch(PitchMode pitch) {
+    if (!(state.follows ?? false)) return;
+    _chooseFor(
+      pitch,
+      now: state.pitch,
+      own: _playback?.ownPitches,
+      (channel, pitch) => SetPitchMode(channel: channel, pitch: pitch),
+    );
+  }
+
+  /// Moves the notes of loops to the nearest [note].
+  void setQuantizeNote(LoopQuantizeNote note) {
+    final now = state.quantize;
+    if (now == null || _playback?.missingBeat != null) return;
+    _chooseFor(
+      LoopQuantize(note, amount: now.amount),
+      now: now,
+      own: _playback?.ownQuantizes,
+      _quantize,
+    );
+  }
+
+  /// The finger turns how far those notes move to [amount], in percent.
+  void turnQuantize(int amount) {
+    final now = state.quantize;
+    if (now == null || _playback?.missingBeat != null) return;
+    final channel = state.channel;
+    _turn(
+      _quantize(channel, LoopQuantize(now.note, amount: amount)),
+      back: _quantize(channel, _ownOr(_playback?.ownQuantizes, now)),
+    );
+  }
+
+  static Command _quantize(int? channel, LoopQuantize? quantize) =>
+      SetQuantize(channel: channel, quantize: quantize);
+
+  /// Sets what all tracks or the chosen one have [now] to the value [to].
+  void _chooseFor<T extends Object>(
+    T to,
+    Command Function(int? channel, T? value) command, {
+    required T? now,
+    required Map<int, T>? own,
+  }) {
+    if (now == null || now == to) return;
+    final channel = state.channel;
+    _edit(command(channel, to), back: command(channel, _ownOr(own, now)));
+  }
+
   /// Lets the chosen track do as all tracks do.
   void useDefault(LoopSetting setting) {
-    final LoopState(:channel, :recording) = state;
+    final LoopState(:channel, :recording, :playback) = state;
     if (channel == null || !state.hasOwn(setting, channel)) return;
     switch (setting) {
       case LoopSetting.timing:
@@ -256,6 +344,35 @@ class LoopCubit extends Cubit<LoopState> {
             channel: channel,
             percent: recording?.ownFades[channel],
           ),
+        );
+      case LoopSetting.once:
+        _edit(
+          SetPlaysOnce(channel: channel, once: null),
+          back: SetPlaysOnce(
+            channel: channel,
+            once: playback?.ownOnce[channel],
+          ),
+        );
+      case LoopSetting.tempo:
+        _edit(
+          SetFollowsTempo(channel: channel, follows: null),
+          back: SetFollowsTempo(
+            channel: channel,
+            follows: playback?.ownFollows[channel],
+          ),
+        );
+      case LoopSetting.pitch:
+        _edit(
+          SetPitchMode(channel: channel, pitch: null),
+          back: SetPitchMode(
+            channel: channel,
+            pitch: playback?.ownPitches[channel],
+          ),
+        );
+      case LoopSetting.quantize:
+        _edit(
+          _quantize(channel, null),
+          back: _quantize(channel, playback?.ownQuantizes[channel]),
         );
     }
   }

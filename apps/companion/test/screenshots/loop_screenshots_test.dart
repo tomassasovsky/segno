@@ -76,6 +76,16 @@ void main() {
     const Offset(0, -3000),
   );
 
+  Future<void> toMiddle(WidgetTester tester) => tester.drag(
+    find
+        .descendant(
+          of: find.byType(LoopView),
+          matching: find.byType(SingleChildScrollView),
+        )
+        .first,
+    const Offset(0, -430),
+  );
+
   // What the drawing has set.
   Future<void> asDrawn(WidgetTester tester, TestConsole _) async {
     cubit(tester)
@@ -114,6 +124,30 @@ void main() {
       cubit(tester).setHasLength(hasLength: true);
     },
   );
+  for (final locale in const [null, 'es']) {
+    final language = locale == null ? '' : '-$locale';
+    shows(
+      'all-middle$language',
+      locale: locale,
+      act: (tester, console) async {
+        await asDrawn(tester, console);
+        await toMiddle(tester);
+      },
+    );
+    shows(
+      'track-end$language',
+      locale: locale,
+      act: (tester, console) async {
+        cubit(tester)
+          ..choose(3)
+          ..setOnce(once: true)
+          ..setFollows(follows: false)
+          ..setQuantizeNote(LoopQuantizeNote.eighthTriplet);
+        await tester.pumpASecond();
+        await toEnd(tester);
+      },
+    );
+  }
   shows(
     'other-states',
     act: (tester, _) async {

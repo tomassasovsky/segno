@@ -1637,6 +1637,127 @@
             }
         }
     },
+    "loopStarting": "Starting and stopping",
+    "@loopStarting": {
+        "description": "Title of the card with how tracks start and stop"
+    },
+    "loopTrackStart": "Track start",
+    "@loopTrackStart": {
+        "description": "How a stopped track starts again: loopTrackStartNow or loopTrackStartAligned"
+    },
+    "loopTrackStartNow": "Immediate",
+    "@loopTrackStartNow": {
+        "description": "Choice of loopTrackStart"
+    },
+    "loopTrackStartAligned": "Aligned",
+    "@loopTrackStartAligned": {
+        "description": "Choice of loopTrackStart: on the next start of the loop"
+    },
+    "loopTrackStop": "Track stop",
+    "@loopTrackStop": {
+        "description": "When a track that is stopped falls silent"
+    },
+    "loopTrackStopNow": "Now",
+    "@loopTrackStopNow": {
+        "description": "Choice of loopTrackStop"
+    },
+    "loopTrackStopEnd": "End",
+    "@loopTrackStopEnd": {
+        "description": "Choice of loopTrackStop: at the end of the track"
+    },
+    "loopTrackStopFade": "Fade",
+    "@loopTrackStopFade": {
+        "description": "Choice of loopTrackStop: after its fade time"
+    },
+    "loopStopInTracks": "Stop in Tracks mode",
+    "@loopStopInTracks": {
+        "description": "What the STOP footswitch does to the selected track in Tracks mode"
+    },
+    "loopStopInTracksMutes": "Mutes",
+    "@loopStopInTracksMutes": {
+        "description": "Choice of loopStopInTracks"
+    },
+    "loopStopInTracksStops": "Stops",
+    "@loopStopInTracksStops": {
+        "description": "Choice of loopStopInTracks"
+    },
+    "loopPlaying": "Playing",
+    "@loopPlaying": {
+        "description": "Title of the card with how loops play"
+    },
+    "loopPlays": "Loops play",
+    "@loopPlays": {
+        "description": "Whether loops play loopPlaysAgain or loopPlaysOnce"
+    },
+    "loopPlaysAgain": "Again and again",
+    "@loopPlaysAgain": {
+        "description": "Choice of loopPlays"
+    },
+    "loopPlaysOnce": "Once",
+    "@loopPlaysOnce": {
+        "description": "Choice of loopPlays"
+    },
+    "loopTempoChanges": "When the tempo changes",
+    "@loopTempoChanges": {
+        "description": "What loops do then: loopTempoFollows or loopTempoKeeps"
+    },
+    "loopTempoFollows": "Loops follow it",
+    "@loopTempoFollows": {
+        "description": "Choice of loopTempoChanges"
+    },
+    "loopTempoKeeps": "Loops keep their speed",
+    "@loopTempoKeeps": {
+        "description": "Choice of loopTempoChanges"
+    },
+    "loopPitch": "Pitch",
+    "@loopPitch": {
+        "description": "What the pitch of loops does when they follow the tempo"
+    },
+    "loopPitchUnchanged": "Unchanged",
+    "@loopPitchUnchanged": {
+        "description": "Choice of loopPitch"
+    },
+    "loopPitchFollows": "Follows speed",
+    "@loopPitchFollows": {
+        "description": "Choice of loopPitch"
+    },
+    "loopQuantize": "Quantize",
+    "@loopQuantize": {
+        "description": "The note value that the notes of a loop move to"
+    },
+    "loopQuantizeOff": "Off",
+    "@loopQuantizeOff": {
+        "description": "Choice of loopQuantize: loops play as recorded"
+    },
+    "loopQuantizeAmount": "Amount",
+    "@loopQuantizeAmount": {
+        "description": "How far the notes of a loop move, in percent"
+    },
+    "loopQuantizeNoBeat": "{mode} mode has no shared beat to snap to. Choose Multi, Sync or Band to use it.",
+    "@loopQuantizeNoBeat": {
+        "description": "Why loopQuantize cannot be set in loopModeSong or loopModeFree",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopQuantizeNoSync": "Tempo sync is off in this session, so its loops have no beat to snap to.",
+    "@loopQuantizeNoSync": {
+        "description": "Why loopQuantize cannot be set"
+    },
+    "loopModeSong": "Song",
+    "@loopModeSong": {
+        "description": "Name of a loop mode"
+    },
+    "loopModeFree": "Free",
+    "@loopModeFree": {
+        "description": "Name of a loop mode"
+    },
+    "loopPlaysIn": "Plays in",
+    "@loopPlaysIn": {
+        "description": "Beside the outputs that a track plays in"
+    },
     "@@words": "Words",
     "wordsStart": "Start",
     "@wordsStart": {

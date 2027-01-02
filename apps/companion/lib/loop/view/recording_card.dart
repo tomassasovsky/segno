@@ -1,6 +1,7 @@
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/loop/cubit/loop_cubit.dart';
 import 'package:companion/loop/view/loop_card.dart';
+import 'package:companion/loop/view/loop_choice.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/foundation.dart';
@@ -54,13 +55,10 @@ class const _Takes() extends StatelessWidget {
             RecordTiming.sixteenth: l10n.loopTakesNote('1/16'),
           },
         ])
-          CompanionSegmented<RecordTiming>(
-            segments: choices,
-            selected: timing,
-            onSelected: context.read<LoopCubit>().setTiming,
-            expanded: true,
-            even: false,
-            onCard: true,
+          LoopChoice<RecordTiming>(
+            choices: choices,
+            chosen: timing,
+            onChosen: context.read<LoopCubit>().setTiming,
           ),
       ],
     );
@@ -78,14 +76,11 @@ class const _Starts() extends StatelessWidget {
     return LoopField(
       title: l10n.loopStarts,
       children: [
-        CompanionSegmented<bool>(
-          segments: {false: l10n.loopStartsPedal, true: l10n.loopStartsSound},
-          selected: onSound,
-          onSelected: (onSound) =>
+        LoopChoice<bool>(
+          choices: {false: l10n.loopStartsPedal, true: l10n.loopStartsSound},
+          chosen: onSound,
+          onChosen: (onSound) =>
               context.read<LoopCubit>().setOnSound(onSound: onSound),
-          expanded: true,
-          even: false,
-          onCard: true,
         ),
       ],
     );
@@ -103,17 +98,11 @@ class const _SecondPress() extends StatelessWidget {
     return LoopField(
       title: l10n.loopSecondPress,
       children: [
-        CompanionSegmented<bool>(
-          segments: {
-            false: l10n.loopSecondPlays,
-            true: l10n.loopSecondOverdubs,
-          },
-          selected: overdubs,
-          onSelected: (overdubs) =>
+        LoopChoice<bool>(
+          choices: {false: l10n.loopSecondPlays, true: l10n.loopSecondOverdubs},
+          chosen: overdubs,
+          onChosen: (overdubs) =>
               context.read<LoopCubit>().setOverdubs(overdubs: overdubs),
-          expanded: true,
-          even: false,
-          onCard: true,
         ),
       ],
     );
@@ -156,18 +145,12 @@ class const _Length() extends StatelessWidget {
           spacing: context.spacing.gap,
           children: [
             Expanded(
-              child: CompanionSegmented<bool>(
-                segments: {
-                  false: l10n.loopLengthAuto,
-                  true: l10n.loopLengthSet,
-                },
-                selected: hasLength,
-                onSelected: isShared
+              child: LoopChoice<bool>(
+                choices: {false: l10n.loopLengthAuto, true: l10n.loopLengthSet},
+                chosen: hasLength,
+                onChosen: isShared
                     ? null
                     : (hasLength) => cubit.setHasLength(hasLength: hasLength),
-                expanded: true,
-                even: false,
-                onCard: true,
               ),
             ),
             DecoratedBox(

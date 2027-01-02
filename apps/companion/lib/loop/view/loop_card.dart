@@ -10,6 +10,9 @@ class const LoopCard({
   required final List<Widget> children,
   super.key,
 }) extends StatelessWidget {
+  /// What is between two settings.
+  static const double between = 18 - LoopField.above;
+
   @override
   Widget build(BuildContext context) {
     final scale = context.scale;
@@ -24,7 +27,7 @@ class const LoopCard({
             : EdgeInsets.all(scale(16)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: scale(18 - LoopField.above),
+          spacing: scale(between),
           children: [
             Semantics(
               header: true,
