@@ -140,7 +140,8 @@ class LibraryAudioSearch extends StatelessWidget {
 }
 
 /// `Performances`, `Session exports`, `Saved audio`, `Imported` once it holds a
-/// file or a drive is in, and `USB` while a drive is in.
+/// file or a drive is in, and `USB` while a drive is in. Large text can need
+/// more than the width, so they scroll.
 class LibraryAudioChips extends StatelessWidget {
   /// Creates the chips.
   const new({super.key});
@@ -158,25 +159,33 @@ class LibraryAudioChips extends StatelessWidget {
       (c) => c.state.imported.isNotEmpty,
     );
     final cubit = context.read<LibraryAudioCubit>();
-    return Row(
-      spacing: 10,
-      children: [
-        for (final (value, label) in [
-          (LibraryAudioFolder.performances, l10n.libraryAudioPerformances),
-          (LibraryAudioFolder.sessions, l10n.libraryAudioSessionExports),
-          (LibraryAudioFolder.saved, l10n.librarySavedAudio),
-          // An open list keeps its chip.
-          if (hasImported || hasDrive || folder == LibraryAudioFolder.imported)
-            (LibraryAudioFolder.imported, l10n.libraryImported),
-          if (hasDrive) (LibraryAudioFolder.drive, l10n.libraryAudioUsb),
-        ])
-          LibraryChip(
-            key: Key('library_audio_folder_${value.name}'),
-            label: label,
-            selected: value == folder,
-            onTap: () => cubit.openFolder(value),
-          ),
-      ],
+    return SizedBox(
+      height: LibraryChip.height,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          spacing: 10,
+          children: [
+            for (final (value, label) in [
+              (LibraryAudioFolder.performances, l10n.libraryAudioPerformances),
+              (LibraryAudioFolder.sessions, l10n.libraryAudioSessionExports),
+              (LibraryAudioFolder.saved, l10n.librarySavedAudio),
+              // An open list keeps its chip.
+              if (hasImported ||
+                  hasDrive ||
+                  folder == LibraryAudioFolder.imported)
+                (LibraryAudioFolder.imported, l10n.libraryImported),
+              if (hasDrive) (LibraryAudioFolder.drive, l10n.libraryAudioUsb),
+            ])
+              LibraryChip(
+                key: Key('library_audio_folder_${value.name}'),
+                label: label,
+                selected: value == folder,
+                onTap: () => cubit.openFolder(value),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

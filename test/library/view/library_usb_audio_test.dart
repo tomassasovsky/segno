@@ -96,6 +96,23 @@ void main() {
       expect(find.text(l10n.useInLoopLoaded('BOOM')), findsOneWidget);
     });
 
+    testWidgets('large text leaves every list within reach', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await loop().pumpOnUsb(tester, drive: drive);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(l10n.libraryAudioColumnType), findsOneWidget);
+      await tester.drag(
+        find.byKey(const Key('library_audio_folder_drive')),
+        const Offset(400, 0),
+      );
+      await tester.pumpAndSettle();
+      await pressKey(tester, 'library_audio_folder_performances');
+      expect(find.text(l10n.libraryAudioColumnRecorded), findsOneWidget);
+    });
+
     testWidgets('a file that was used is in Imported, also once the drive is '
         'out', (tester) async {
       final rig = loop();

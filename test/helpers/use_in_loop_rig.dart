@@ -238,6 +238,10 @@ class UseInLoopRig {
       await files.keep(staged.path, name: name, importedAt: at);
     }
     await pump(tester, storage: drive, locale: locale);
+    await tester.ensureVisible(
+      find.byKey(const Key('library_audio_folder_drive')),
+    );
+    await tester.pumpAndSettle();
     await pressKey(tester, 'library_audio_folder_drive');
   }
 
