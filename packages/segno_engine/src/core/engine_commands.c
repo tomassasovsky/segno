@@ -1514,8 +1514,9 @@ static int le_pass_runs(le_track* t) {
 
 /* Whether nothing writes [ch]'s loop, or begins to without another press: no
  * pass, none that started and ended in presses the callback has still to take,
- * no take about to start, and no tail of the effects to be added. */
-static int le_stage_calm(le_engine* e, int32_t ch) {
+ * no take about to start, and no tail of the effects to be added. A Record that
+ * waits is not looked at. */
+static int le_stage_calm_but_armed(le_engine* e, int32_t ch) {
   le_track* t = &e->tracks[ch];
   /* First: what the callback did by then shows in the rest. */
   if (t->record_command > atomic_load_explicit(&e->a_commands_published,
@@ -1524,11 +1525,14 @@ static int le_stage_calm(le_engine* e, int32_t ch) {
   }
   const int32_t st = le_effective_state(t);
   return st != LE_TRACK_RECORDING && st != LE_TRACK_OVERDUBBING &&
-         !e->armed[ch] && !load_i32(&t->a_pending) &&
-         !load_i32(&t->a_pending_launch) &&
+         !load_i32(&t->a_pending) && !load_i32(&t->a_pending_launch) &&
          !atomic_load_explicit(&t->a_layer_in_flight, memory_order_acquire) &&
          !atomic_load_explicit(&t->a_image_writing, memory_order_acquire) &&
          atomic_load_explicit(&e->heard_tail[ch], memory_order_acquire) == NULL;
+}
+
+static int le_stage_calm(le_engine* e, int32_t ch) {
+  return !e->armed[ch] && le_stage_calm_but_armed(e, ch);
 }
 
 /* Retired-layer persistence (part 5, D-LAYER): has an image written to the
@@ -3009,7 +3013,10 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
   const int32_t st = le_effective_state(t);
   if (st != LE_TRACK_RECORDING && st != LE_TRACK_OVERDUBBING) {
     e->capture_seq[channel] = ++e->capture_seq_next; /* le_keep_standbys */
-    const int calm = st != LE_TRACK_EMPTY && le_stage_calm(e, channel);
+    /* An ARM is marked before it is posted: that mark is this press. */
+    const int calm = st != LE_TRACK_EMPTY &&
+                     (action == LE_CMD_ARM ? le_stage_calm_but_armed(e, channel)
+                                           : le_stage_calm(e, channel));
     le_keep_played(e, channel, calm);
     if (st != LE_TRACK_EMPTY) le_image_before_pass(e, channel, calm);
   }
