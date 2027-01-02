@@ -27,6 +27,7 @@ Future<void> useInLoop(BuildContext context, LibraryAudioItem item) async {
   final audio = context.read<LibraryAudioCubit>();
   final loop = context.read<LibraryLoopCubit>();
   final trackNames = context.read<TracksCubit>().state.names;
+  audio.dismissListenRefusal();
   final choice = await Navigator.of(context).push(
     LibrarySheetRoute<UseInLoopChoice>(
       barrierLabel: context.l10n.cancel,
@@ -72,69 +73,84 @@ class UseInLoopSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final state = context.watch<UseInLoopCubit>().state;
-    return LibraryAudioSheet(
-      key: const Key('use_in_loop_sheet'),
-      width: 1560,
-      title: l10n.useInLoop,
-      subtitle: l10n.useInLoopFile(item.name, audioClock(item.duration), 'WAV'),
-      foot: [
-        SetupButton(
-          key: const Key('use_in_loop_cancel'),
-          label: l10n.cancel,
-          onTap: () => Navigator.of(context).pop(),
+    return BlocListener<UseInLoopCubit, UseInLoopState>(
+      // A choice is the next thing after a Listen that did not start: its line
+      // gives way to what Load waits for.
+      listenWhen: (before, now) =>
+          before.track != now.track ||
+          before.timing != now.timing ||
+          before.bars != now.bars ||
+          before.confirmed != now.confirmed,
+      listener: (context, _) =>
+          context.read<LibraryAudioCubit>().dismissListenRefusal(),
+      child: LibraryAudioSheet(
+        key: const Key('use_in_loop_sheet'),
+        width: 1560,
+        title: l10n.useInLoop,
+        subtitle: l10n.useInLoopFile(
+          item.name,
+          audioClock(item.duration),
+          'WAV',
         ),
-        const SizedBox(width: 28),
-        const Expanded(child: UseInLoopLine()),
-        const SizedBox(width: 28),
-        SetupMorphButton(
-          key: const Key('use_in_loop_load'),
-          primary: true,
-          anchor: SetupMorphAnchor.end,
-          label: switch (state.track) {
-            final track? => l10n.useInLoopLoad(
-              l10n.trackName(trackNames, track),
-            ),
-            null => l10n.useInLoopLoadAny,
-          },
-          onTap: state.ready
-              ? () => Navigator.of(context).pop<UseInLoopChoice>((
-                  track: state.track!,
-                  timing: state.importTiming,
-                ))
-              : null,
-        ),
-      ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 28,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 40,
-            children: [
-              SizedBox(
-                width: 600,
-                child: UseInLoopSection(
-                  title: l10n.useInLoopTracks,
-                  line: state.rigFull
-                      ? l10n.useInLoopTracksFull
-                      : state.rigEmpty
-                      ? l10n.useInLoopTracksEmpty
-                      : l10n.useInLoopTracksKept,
-                  child: UseInLoopTracks(trackNames: trackNames),
-                ),
-              ),
-              Expanded(
-                child: UseInLoopSection(
-                  title: l10n.useInLoopTiming,
-                  line: _rigLine(l10n, state),
-                  child: const UseInLoopTimings(),
-                ),
-              ),
-            ],
+        foot: [
+          SetupButton(
+            key: const Key('use_in_loop_cancel'),
+            label: l10n.cancel,
+            onTap: () => Navigator.of(context).pop(),
           ),
-          const UseInLoopBars(),
+          const SizedBox(width: 28),
+          const Expanded(child: UseInLoopLine()),
+          const SizedBox(width: 28),
+          SetupMorphButton(
+            key: const Key('use_in_loop_load'),
+            primary: true,
+            anchor: SetupMorphAnchor.end,
+            label: switch (state.track) {
+              final track? => l10n.useInLoopLoad(
+                l10n.trackName(trackNames, track),
+              ),
+              null => l10n.useInLoopLoadAny,
+            },
+            onTap: state.ready
+                ? () => Navigator.of(context).pop<UseInLoopChoice>((
+                    track: state.track!,
+                    timing: state.importTiming,
+                  ))
+                : null,
+          ),
         ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 28,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 40,
+              children: [
+                SizedBox(
+                  width: 600,
+                  child: UseInLoopSection(
+                    title: l10n.useInLoopTracks,
+                    line: state.rigFull
+                        ? l10n.useInLoopTracksFull
+                        : state.rigEmpty
+                        ? l10n.useInLoopTracksEmpty
+                        : l10n.useInLoopTracksKept,
+                    child: UseInLoopTracks(trackNames: trackNames),
+                  ),
+                ),
+                Expanded(
+                  child: UseInLoopSection(
+                    title: l10n.useInLoopTiming,
+                    line: _rigLine(l10n, state),
+                    child: const UseInLoopTimings(),
+                  ),
+                ),
+              ],
+            ),
+            const UseInLoopBars(),
+          ],
+        ),
       ),
     );
   }
