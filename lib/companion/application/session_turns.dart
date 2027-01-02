@@ -8,18 +8,21 @@ class SessionTurns {
   new(this._looper);
 
   final LooperRepository _looper;
-  Future<void> _last = Future.value();
+  final _last = <Object, Future<void>>{};
 
-  /// Runs [change] when it has its turn. It is refused when another session
-  /// was opened until then.
-  Future<CommandAnswer> run(Future<CommandAnswer> Function() change) {
+  /// Runs [change] after those of the same [thing] before it. It is refused
+  /// when another session was opened until then.
+  Future<CommandAnswer> run(
+    Object thing,
+    Future<CommandAnswer> Function() change,
+  ) {
     final revision = _looper.sessionRevision;
-    final done = _last.then(
+    final done = (_last[thing] ?? Future<void>.value()).then(
       (_) async => revision == _looper.sessionRevision
           ? await change()
           : const CommandAnswer.refused(CommandReason.sessionBusy),
     );
-    _last = done.then((_) {}, onError: (_) {});
+    _last[thing] = done.then((_) {}, onError: (_) {});
     return done;
   }
 }

@@ -49,14 +49,21 @@ class NamesArea extends BridgeArea {
     final place = BoardPlace.tryParse(command.spot);
     // What is there now: another interface may be open once it has its turn.
     final name = place == null ? null : _nameOf(place);
+    // The instruments are saved together, so their names share the turns.
+    final thing = (place?.index ?? 0) >= kInstrumentSourceBase
+        ? BoardStage.input
+        : command.spot;
     return _turns.run(
-      () => _rename(name, command.name.trim(), deviceId: deviceId),
+      thing,
+      () =>
+          _rename(name, command.name.trim(), thing: thing, deviceId: deviceId),
     );
   }
 
   Future<CommandAnswer> _rename(
     _Name? name,
     String after, {
+    required Object thing,
     required String deviceId,
   }) async {
     final before = name?.read();
@@ -80,6 +87,7 @@ class NamesArea extends BridgeArea {
           revision: revision,
           stands: () => name.read() == after,
           back: () => _turns.run(
+            thing,
             () async => name.read() == after
                 ? await name.write(before)
                 : const CommandAnswer.refused(CommandReason.notFound),

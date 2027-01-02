@@ -93,7 +93,7 @@ class PlayingArea extends BridgeArea {
 
   /// Turns a track around, unless it plays that way already.
   Future<CommandAnswer> setReversed(SetTrackReversed command) =>
-      _turns.run(() => _turn(command));
+      _turns.run(command.channel, () => _turn(command));
 
   Future<CommandAnswer> _turn(SetTrackReversed command) async {
     final SetTrackReversed(:channel, :reversed) = command;

@@ -950,6 +950,29 @@ void main() {
         expect(trails(rig)['track:0'], Trails.mixed);
       });
 
+      test('are never mixed while they are set for the whole board', () async {
+        final rig = await CompanionRig.boot();
+        await rig.add('Delay');
+        await rig.record(0);
+        await rig.add('Reverb', chain: 'track:0');
+        await rig.run(const SetTrails(spot: 'track:0', on: false));
+        final seen = <Trails?>{};
+        final states = rig.looper.looperState.listen(
+          (_) => seen.add(trails(rig)['track:0']),
+        );
+        addTearDown(states.cancel);
+
+        expect(
+          await rig.run(const SetTrails(spot: 'track:0', on: true)),
+          _isDone,
+        );
+        await rig.until(
+          () => seen.contains(Trails.on),
+          what: 'the trails that are on',
+        );
+        expect(seen, isNot(contains(Trails.mixed)));
+      });
+
       test(
         'stay on the whole board when one chain does not take them',
         () async {

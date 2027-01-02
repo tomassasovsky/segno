@@ -93,6 +93,23 @@ void main() {
         expect(rig.nameOf(spot), 'Solo');
       });
 
+      test(
+        'of $spot is not taken back over one that waits before it',
+        () async {
+          final rig = await CompanionRig.boot(outputs: 4);
+          final given = await rig.rename(spot, 'Lead');
+
+          final (next, back) = await (
+            rig.rename(spot, 'Solo'),
+            rig.run(UndoEdit(given.undo!)),
+          ).wait;
+
+          expect(next, _done);
+          expect(back, _refused(CommandReason.notFound));
+          expect(rig.nameOf(spot), 'Solo');
+        },
+      );
+
       test('of $spot stays what it was on a full disk', () async {
         final disk = FullDisk();
         final rig = await CompanionRig.boot(store: disk, outputs: 4);
