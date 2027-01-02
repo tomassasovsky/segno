@@ -9,6 +9,7 @@ import 'package:segno/companion/application/command_answers.dart';
 import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/effect_boards.dart';
 import 'package:segno/companion/application/effect_sounds.dart';
+import 'package:segno/companion/application/session_turns.dart';
 import 'package:segno/control/application/footswitch_edits.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/l10n/gen/app_localizations_en.dart';
@@ -32,6 +33,7 @@ class FxArea extends BridgeArea {
     required this._fxPersistence,
     required this._fxEdits,
     required this._footswitches,
+    required this._footswitchTurns,
     required FxCatalogueRepository fxCatalogue,
     required this._undo,
     required this._shutsDown,
@@ -46,6 +48,9 @@ class FxArea extends BridgeArea {
   final FxChainPersistence _fxPersistence;
   final FxEdits _fxEdits;
   final FootswitchEdits _footswitches;
+
+  /// Those of every change to [_footswitches] that an app asks for.
+  final SessionTurns _footswitchTurns;
   final EffectSounds _sounds;
   final EditUndo _undo;
   final bool Function() _shutsDown;
@@ -247,21 +252,29 @@ class FxArea extends BridgeArea {
         }
         return _ofOne(address, result);
       },
-      afterBack: () => _footswitches.repoint(swapped!, old),
+      afterBack: () => _repoint(swapped!, old),
       deviceId: deviceId,
     );
     final undo = answer.undo;
     if (undo == null) return answer;
-    final followed = await _footswitches.repoint(old, swapped!);
-    if (followed == FootswitchResult.done) return answer;
+    final followed = await _repoint(old, swapped!);
+    if (followed.status == ResultStatus.ok) return answer;
     // Nobody was told of the swap yet.
     final step = _undo.find(deviceId, undo);
     _undo.drop(deviceId, undo);
     if (step != null && step.revision == _looper.sessionRevision) {
       await step.back();
     }
-    return answerOfFootswitch(followed);
+    return followed;
   });
+
+  /// Has the footswitches of [from] turn [to], after the changes to them that
+  /// came before.
+  Future<CommandAnswer> _repoint(FxSlotTarget from, FxSlotTarget to) =>
+      _footswitchTurns.run(
+        _footswitches,
+        () async => answerOfFootswitch(await _footswitches.repoint(from, to)),
+      );
 
   /// Puts a copy of a pedal at the end of a chain, of any board.
   Future<CommandAnswer> copyPedal(
@@ -345,7 +358,9 @@ class FxArea extends BridgeArea {
               deviceId,
               {chain.address: _boards.chainAt(chain.address)},
               () async => write({
-                for (final index in to.keys) index: entry.params[index],
+                for (final MapEntry(key: param, :value) in to.entries)
+                  for (final index in fxEntryWrites(entry, param, value).keys)
+                    index: entry.params[index],
               }),
             ),
           )
@@ -538,14 +553,14 @@ class FxArea extends BridgeArea {
   Future<CommandAnswer> _edited(
     Future<FxBoardResult> Function() edit, {
     required String deviceId,
-    Future<FootswitchResult> Function()? afterBack,
+    Future<CommandAnswer> Function()? afterBack,
   }) async {
     final session = _looper.sessionRevision;
     final (:status, :changes) = await edit();
     Future<FxEditStatus> back() async {
       final status = (await _fxEdits.restoreChains(changes)).status;
       if (!_isDone(status) || afterBack == null) return status;
-      return await afterBack() == FootswitchResult.done
+      return (await afterBack()).status == ResultStatus.ok
           ? status
           : FxEditStatus.unsaved;
     }

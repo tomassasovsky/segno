@@ -246,6 +246,51 @@ void main() {
         expect(rig.knobs(_voice), turned);
       });
 
+      test('also where one control sets another', () async {
+        // Mid Freq of the Dub Rack's EQ (15) sets its Mid Gain (7).
+        final rig = await boot();
+        const eq = TrackEffectType.eq;
+        List<double> params() =>
+            (rig.looper.monitorEffects(0).single as BuiltInEffect).params;
+        rig.looper.setMonitorEffects(
+          input: 0,
+          effects: [
+            BuiltInEffect(
+              type: eq,
+              slotId: 'eq',
+              module: 'Parametric EQ',
+              variant: 'Dub Rack',
+            ),
+          ],
+        );
+        final fresh = params();
+        for (final turns in [
+          [(15, 0.1), (7, 0.9)],
+          // The gain is where it comes, and the other one is not.
+          [(15, 0.1), (7, fresh[7])],
+        ]) {
+          for (final (index, setting) in turns) {
+            await rig.run(
+              SetKnob(
+                chain: _voice,
+                slot: 'eq',
+                index: index,
+                setting: setting,
+              ),
+            );
+          }
+          final turned = params();
+
+          final answer = await rig.run(
+            const ResetPedal(chain: _voice, slot: 'eq'),
+          );
+          expect(params(), fresh);
+
+          await rig.undo(answer);
+          expect(params(), turned);
+        }
+      });
+
       test('with nothing to take back when it is as it comes', () async {
         final rig = await boot();
         final pedal = await rig.add('Reverb');

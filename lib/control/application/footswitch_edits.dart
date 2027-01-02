@@ -65,7 +65,6 @@ class FootswitchEdits {
     FxBindingTarget from,
     FxBindingTarget to,
   ) async {
-    if (now.of(from).isEmpty) return FootswitchResult.done;
     final result = await _write(
       (now) => now.repointed(from, to),
       jacksFirst: false,

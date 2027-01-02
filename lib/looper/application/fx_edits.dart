@@ -1450,8 +1450,9 @@ class FxEdits {
       setParameters(address, slotId, fxEntryResets);
 
   /// Writes what [settings] gives for the pedal at [slotId], by parameter and
-  /// in its order. It is weighed once, as a whole, so it lands whole or not at
-  /// all.
+  /// in its order, but for one that another control sets too ([fxEntryWrites]):
+  /// it comes last, so that it keeps its own. It is weighed once, as a whole,
+  /// so it lands whole or not at all.
   FxEditResult setParameters(
     FxAddress address,
     String slotId,
@@ -1475,7 +1476,14 @@ class FxEdits {
     ])) {
       return const FxEditResult(FxEditStatus.overBudget);
     }
-    for (final MapEntry(key: param, :value) in written.entries) {
+    final tied = {
+      for (final param in written.keys)
+        ...fxEntryWrites(effect, param, 0).keys.where((each) => each != param),
+    };
+    for (final MapEntry(key: param, :value) in <MapEntry<int, double>>[
+      ...written.entries.where((each) => !tied.contains(each.key)),
+      ...written.entries.where((each) => tied.contains(each.key)),
+    ]) {
       final result = _writeParameter(address, index, param, value);
       if (result.status != FxEditStatus.applied) return result;
     }
