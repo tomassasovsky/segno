@@ -54,9 +54,6 @@ const char* __tsan_default_suppressions(void) {
       /* The same: a block of the live image that the callback wrote into while
        * it was copied is refused, and read again. */
       "race:le_engine_hold_read\n"
-      /* And the same: what a track played, copied as a Record waits to be
-       * taken. The copy is dropped when the overdub began meanwhile. */
-      "race:le_image_copy_played\n"
       /* Two takes cancelled within one block: control may take the first
        * one's report for the second's. */
       "race:le_fold_finish_held\n"
@@ -172,6 +169,22 @@ static void next_performance(le_engine* e, int arm) {
   CHECK(le_perf_arm(e, &target) == LE_OK);
 }
 
+/* Lets the writer catch up. The presses come faster than a disk takes the files,
+ * and a step whose file is still to be written is not given up. Not for ever: an
+ * overdub of a loop of a few frames brings an image every lap, faster than they
+ * are written, and only the next press ends it. */
+static void wait_images(le_engine* e, int most) {
+  const long until =
+      atomic_load_explicit(&g_blocks, memory_order_relaxed) + 50000;
+  while (atomic_load_explicit(&g_blocks, memory_order_relaxed) < until) {
+    int n = 0;
+    for (const le_staged_layer* y = e->perf.images; y != NULL; y = y->next) ++n;
+    if (n <= most) return;
+    sched_yield();
+    le_engine_drain_events(e);
+  }
+}
+
 int main(void) {
   /* SEGNO_MEMORY_SEED runs another set of presses. */
   const char* seed = getenv("SEGNO_MEMORY_SEED");
@@ -197,6 +210,8 @@ int main(void) {
       images += e->perf.next_image_id;
       next_performance(e, 1);
     }
+    /* Every second performance the writer falls as far behind as it will. */
+    if (op / (OPS / 8) % 2 == 0) wait_images(e, 8);
     const int32_t ch = (int32_t)(next_rand() % TRACKS);
     /* From less than nothing to room for a few steps. */
     g_left = ((int64_t)(next_rand() % 8u) - 1) * step;

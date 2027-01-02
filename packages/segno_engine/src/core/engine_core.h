@@ -113,6 +113,12 @@ static inline int32_t le_dub_write_index(int32_t seg_base, int32_t pos,
 
 /* A track's active lane count, clamped to a usable range (a track always has at
  * least one lane). */
+/* What the writer of a performance's images knows of posted shadow [slot]. */
+static inline le_dub_saved* le_dub_saved_of(le_track* t, int32_t slot) {
+  return &t->dub_saves[atomic_load_explicit(&t->a_dub_save_of[slot],
+                                            memory_order_relaxed)];
+}
+
 static inline int32_t le_lanes_active(const le_track* t) {
   int32_t n = atomic_load_explicit(&t->lane_count, memory_order_acquire);
   if (n < 1) n = 1;
@@ -636,6 +642,7 @@ static inline void le_publish_live_image(le_engine* e, le_track* t, int32_t slot
   const int32_t old = load_i32(&t->lanes[0].a_live);
   atomic_store_explicit(&e->perf.slot_image[t - e->tracks][slot], id,
                         memory_order_relaxed);
+  t->image_cover = 0;
   le_track_publish_live(t, slot, reuse_key);
   /* The block that runs now may still play the old one. */
   if (old != slot) le_slot_released(e, (int32_t)(t - e->tracks), old);

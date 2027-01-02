@@ -11700,17 +11700,21 @@ static int32_t perf_arm_dir(le_engine* e, const char* dir) {
  * [frames] frames of [level]. Returns 0 when the ring is full. */
 static int perf_stage_image(le_engine* e, le_staged_layer entry, float level) {
   le_staged_layer* y = calloc(1, sizeof(*y));
-  CHECK(y != NULL);
-  if (y == NULL) return 0;
+  le_image_source* s = calloc(1, sizeof(*s) + sizeof(s->part[0]));
+  CHECK(y != NULL && s != NULL);
+  if (y == NULL || s == NULL) return 0;
   *y = entry;
   y->lane_count = 1;
+  y->first_saved = &e->tracks[entry.channel].a_first_saved;
+  s->parts = 1;
+  y->source = s;
   for (int b = 0; b < (entry.heard_mask != 0u ? LE_IMAGE_BUFFERS : 1); ++b) {
     float* pcm = le_rt_alloc((size_t)entry.frame_count * sizeof(float));
     CHECK(pcm != NULL);
     for (int i = 0; pcm != NULL && i < entry.frame_count; ++i) pcm[i] = level;
-    y->buf[0][b] = pcm;
-    y->ours[0] |= (uint8_t)(1u << b);
-    y->apart[0] |= (uint8_t)(1u << b);
+    s->part[0].buf[0][b] = pcm;
+    s->part[0].ours[0] |= (uint8_t)(1u << b);
+    s->part[0].apart[0] |= (uint8_t)(1u << b);
   }
   y->next = e->perf.images;
   e->perf.images = y;
@@ -22089,8 +22093,8 @@ static void launch_empty_hook(le_engine* e, int stage) {
   g_launch_empty_rc = capture_guard_press(e, 0);
   CHECK(ln->pool[live] != g_launch_empty_held); /* replaced, not zeroed */
   int retired = 0;
-  for (int i = 0; i < e->retired_count; ++i)
-    if (e->retired_buf[i] == g_launch_empty_held) retired = 1;
+  for (float* b = e->retired; b != NULL; b = le_rt_note_of(b)->next)
+    if (b == g_launch_empty_held) retired = 1;
   CHECK(retired);
 }
 
@@ -43296,14 +43300,25 @@ int main(void) {
   SHARD(test_image_outlives_the_converted_copy);
   SHARD(test_images_do_not_hold_the_take_back);
   SHARD(test_images_outnumber_the_slots);
-  SHARD(test_image_is_copied_before_the_callback_writes);
+  SHARD(test_image_is_read_through_an_overdub);
+  SHARD(test_record_copies_no_image);
+  SHARD(test_record_after_clear_copies_no_image);
+  SHARD(test_layer_an_image_reads_is_shrunk);
+  SHARD(test_retired_buffer_keeps_its_sound);
+  SHARD(test_image_is_copied_before_a_tail);
   SHARD(test_image_under_a_record_on_its_way);
   SHARD(test_image_write_failure_ends_the_take);
   SHARD(test_image_failed_sync_ends_the_take);
-  SHARD(test_record_after_clear_copies_no_image);
   SHARD(test_image_survives_the_engine);
+  SHARD(test_image_survives_what_takes_its_slot);
   SHARD(test_image_keeps_its_slot_from_an_import);
-  SHARD(test_played_image_has_no_overdub_in_it);
+  SHARD(test_freed_buffer_waits_for_the_writer_only);
+  SHARD(test_read_image_needs_no_memory);
+  SHARD(test_image_takes_no_heard_buffers_it_has_not);
+  SHARD(test_short_take_copies_no_long_image);
+  SHARD(test_image_reads_no_shadow_of_another_loop);
+  SHARD(test_image_reads_no_later_pass_over_its_loop);
+  SHARD(test_first_shadow_is_not_given_out);
   SHARD(test_sound_waits_for_an_image);
   SHARD(run_own_copy_tests);
   SHARD(test_own_copies_play_and_edit);

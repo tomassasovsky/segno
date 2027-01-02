@@ -2150,14 +2150,19 @@ static void le_lanes_fade_out_to(le_engine* e, le_track* t, int32_t slot,
 }
 
 /* Takes pool slot [slot] for the layer of the pass that writes next (the undo
- * layers of an overdub, below). It holds nothing yet. */
+ * layers of an overdub, below). It holds nothing yet. Cleared here and not by
+ * control: after a Clear the callback marks chunks until it takes the command,
+ * and control may have given the map to another shadow by then. */
 static void le_dub_arm(le_track* t, int32_t slot) {
   t->dub_slot = slot;
   t->dub_held = 0;
   t->dub_ended = 0;
   t->dub_played = 0;
   t->dub_fold = 0;
-  memset(t->dub_map, 0, le_dub_map_words(t->dub_len) * sizeof(uint32_t));
+  for (int heard = 0; heard < 2; ++heard) {
+    le_dub_map_fill(le_dub_saved_of(t, slot)->map[heard], t->dub_len, 0u);
+  }
+  t->dub_map = le_dub_saved_of(t, slot)->map[0];
 }
 
 /* ---- the Sync fold (SEG-200) ----
@@ -2219,8 +2224,8 @@ static void le_fold_run(le_track* t, const le_fold* f, int32_t q,
  * them from *[q] on. The chunks [made] holds were made ahead of the walk
  * (le_fold_chunk), and it steps over them. Returns how many, 0 when none are
  * left. */
-static int32_t le_fold_next(le_fold* f, const uint32_t* made, int32_t budget,
-                            int32_t* q) {
+static int32_t le_fold_next(le_fold* f, const _Atomic uint32_t* made,
+                            int32_t budget, int32_t* q) {
   while (f->left > 0) {
     const int32_t at = f->q;
     const int skip = le_dub_map_has(made, at >> LE_DUB_CHUNK_SHIFT);
@@ -2291,7 +2296,7 @@ static void le_fold_step(le_engine* e, le_track* t, int32_t budget) {
     if (t->dub_fold > 0) le_dub_arm(t, t->dub_slot); /* its layer with it */
     return;
   }
-  const uint32_t* const made = e->fold_map[t - e->tracks];
+  const _Atomic uint32_t* const made = e->fold_map[t - e->tracks];
   int32_t q;
   int32_t run;
   while (budget > 0 && (run = le_fold_next(f, made, budget, &q)) > 0) {
@@ -2309,7 +2314,7 @@ static void le_fold_step(le_engine* e, le_track* t, int32_t budget) {
  * acknowledgement on, and it has no deadline there. */
 static void le_fold_hold(le_engine* e, le_track* t) {
   const int32_t ch = (int32_t)(t - e->tracks);
-  uint32_t* const made = e->fold_map[ch];
+  _Atomic uint32_t* const made = e->fold_map[ch];
   e->fold_map[ch] = e->held_fold_map[ch];
   e->held_fold_map[ch] = made;
   t->held_fold = t->fold;
@@ -2409,7 +2414,7 @@ static void le_fold_plan(le_engine* e, le_track* t, int32_t len, int32_t off,
    * take moves in order from its own end. */
   int64_t q = ((int64_t)t->record_pos + (wrap > 0 ? 0 : cut) - off) % len;
   if (q < 0) q += len;
-  memset(e->fold_map[t - e->tracks], 0,
+  memset((void*)e->fold_map[t - e->tracks], 0,
          le_dub_map_words(len) * sizeof(uint32_t));
   t->fold = (le_fold){.left = len,
                       .q = (int32_t)q,
@@ -2628,12 +2633,12 @@ static void le_dub_copy(le_engine* e, le_track* t, int32_t from, int32_t to,
 
 /* Copies chunk [c] of the loop from live to the layer in pool slot [slot],
  * whose map is [map]. */
-static void le_dub_save(le_engine* e, le_track* t, int32_t slot, uint32_t* map,
-                        int32_t c) {
+static void le_dub_save(le_engine* e, le_track* t, int32_t slot,
+                        _Atomic uint32_t* map, int32_t c) {
   const int32_t at = c << LE_DUB_CHUNK_SHIFT;
   const int32_t left = t->dub_len - at;
   le_dub_copy(e, t, -1, slot, at, left < LE_DUB_CHUNK ? left : LE_DUB_CHUNK);
-  le_dub_map_add(map, c);
+  le_dub_map_saved(map, c, c + 1);
 }
 
 /* Chunk [c] of live is about to change: the fold makes it first, and the layer
@@ -3494,12 +3499,10 @@ static int le_dub_close(le_engine* e, le_track* t) {
   }
   const int32_t chunks = le_dub_chunks(t->dub_len);
   if (t->dub_fold > 0) { /* the fold filled it */
-    memset(t->dub_map, 0xff, le_dub_map_words(t->dub_len) * sizeof(uint32_t));
+    le_dub_map_fill(t->dub_map, t->dub_len, UINT32_MAX);
     t->dub_held = chunks;
   }
-  uint32_t* const map = t->dub_map;
-  t->dub_map = t->dub_retire_map;
-  t->dub_retire_map = map;
+  t->dub_retire_map = t->dub_map;
   t->dub_retire_slot = t->dub_slot;
   t->dub_retire_fade = !t->dub_played && t->dub_fold <= 0;
   t->dub_retire_at = t->dub_held >= chunks ? chunks : 0;
@@ -3517,10 +3520,11 @@ static int le_dub_close(le_engine* e, le_track* t) {
  * it and never less than a chunk. Returns whether the layer is whole. */
 static int le_dub_fill(le_engine* e, le_track* t, int32_t* budget) {
   const int32_t chunks = le_dub_chunks(t->dub_len);
-  uint32_t* const map = t->dub_retire_map;
+  _Atomic uint32_t* const map = t->dub_retire_map;
   int32_t c = t->dub_retire_at;
   while (c < chunks) {
-    if (map[c >> 5] == UINT32_MAX) {
+    if (atomic_load_explicit(&map[c >> 5], memory_order_relaxed) ==
+        UINT32_MAX) {
       c = (c | 31) + 1;
     } else if (le_dub_map_has(map, c)) {
       ++c;
@@ -3528,12 +3532,13 @@ static int le_dub_fill(le_engine* e, le_track* t, int32_t* budget) {
       /* As many chunks in a row as it misses and the budget has. */
       const int32_t first = c;
       do {
-        le_dub_map_add(map, c++);
+        ++c;
         *budget -= LE_DUB_CHUNK;
       } while (*budget > 0 && c < chunks && !le_dub_map_has(map, c));
       const int32_t at = first << LE_DUB_CHUNK_SHIFT;
       const int32_t end = c < chunks ? c << LE_DUB_CHUNK_SHIFT : t->dub_len;
       le_dub_copy(e, t, -1, t->dub_retire_slot, at, end - at);
+      le_dub_map_saved(map, first, c);
     } else {
       t->dub_retire_at = c;
       return 0;
@@ -3714,7 +3719,8 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
  * live, but for the [keep] frames of the loop from [from] on (a reopen; device
  * closed). */
 static void le_dub_revert(le_engine* e, le_track* t, int32_t slot,
-                          const uint32_t* map, int32_t from, int32_t keep) {
+                          const _Atomic uint32_t* map, int32_t from,
+                          int32_t keep) {
   const int32_t len = t->dub_len;
   for (int32_t c = 0; c < le_dub_chunks(len); ++c) {
     if (!le_dub_map_has(map, c)) continue;
@@ -11593,12 +11599,25 @@ static inline int le_track_print_run_matches(
 #define LE_BRIDGE_NOINLINE __attribute__((noinline, cold))
 #endif
 
+/* The pass writes its first chunk: says which loop its shadow holds, and that
+ * it does, if it is the first (le_track.a_first_saved). */
+static void le_dub_first_save(le_track* t) {
+  le_dub_saved* const saved = le_dub_saved_of(t, t->dub_slot);
+  le_lane* ln = &t->lanes[0];
+  atomic_store_explicit(&saved->from, ln->pool[load_i32(&ln->a_live)],
+                        memory_order_release);
+  if (atomic_load_explicit(&t->a_first_saved, memory_order_relaxed) == NULL) {
+    atomic_store_explicit(&t->a_first_saved, saved, memory_order_release);
+  }
+}
+
 /* An overdub is about to write chunk [c] of [t]'s loop, and a layer in flight
  * does not hold it yet, or the fold has not made it. */
 static LE_BRIDGE_NOINLINE void le_dub_keep_chunk(le_engine* e, le_track* t,
                                                  int32_t c) {
   le_dub_settle_chunk(e, t, c);
   if (t->dub_slot < 0 || le_dub_map_has(t->dub_map, c)) return;
+  if (t->dub_held == 0) le_dub_first_save(t);
   if (t->dub_fold > 0) {
     le_dub_map_add(t->dub_map, c); /* the fold puts the take there itself */
   } else {

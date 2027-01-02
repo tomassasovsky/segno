@@ -136,6 +136,7 @@ int le_heard_match(le_engine* e, int32_t ch, int32_t l, int32_t slot, int want,
 #ifdef LE_NATIVE_TESTS
 int le_test_heard_force = 0;
 void (*le_test_heard_check)(le_engine*) = NULL;
+void (*le_test_heard_post_hook)(le_engine*) = NULL;
 #endif
 
 int le_heard_prepare_capture(le_engine* e, int32_t ch, uint32_t mask,
@@ -804,6 +805,16 @@ static void le_heard_apply(le_engine* e, int32_t ch, const le_heard_rec* r,
   for (int32_t l = 0; l < n; ++l) {
     if (le_heard_any(e, ch, l)) le_heard_apply_lane(e, ch, l, r, fold);
   }
+  /* A layer's: its images have these chunks now (le_dub_saved). */
+  if (r->kind != LE_HEARD_REC_COPY || r->slot < 0 || r->slot2 < 0) return;
+  le_track* t = &e->tracks[ch];
+  le_dub_saved* saved = le_dub_saved_of(t, r->slot2);
+  if (atomic_load_explicit(&saved->slot, memory_order_relaxed) == r->slot2 &&
+      atomic_load_explicit(&saved->from, memory_order_relaxed) ==
+          t->lanes[0].pool[r->slot]) {
+    le_dub_map_saved(saved->map[1], r->a >> LE_DUB_CHUNK_SHIFT,
+                     le_dub_chunks(r->a + r->b));
+  }
 }
 
 void le_heard_fold_held(le_engine* e, int32_t ch, const le_fold* fold,
@@ -904,6 +915,9 @@ static void le_heard_input(const le_engine* e, const le_fx_par* par,
 void le_heard_post(le_engine* e, const le_fx_par* par, uint32_t b0,
                    const float* in, int ch_in, const float* in_trim,
                    uint32_t excluded) {
+#ifdef LE_NATIVE_TESTS
+  if (le_test_heard_post_hook != NULL) le_test_heard_post_hook(e);
+#endif
   const float step = le_heard_pre_step(par->sr);
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     if (!(e->heard_trk & (1u << t))) continue;

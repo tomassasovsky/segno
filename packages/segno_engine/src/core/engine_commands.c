@@ -234,6 +234,7 @@ static int track_select_slot(le_engine* engine, int32_t ch, int undo_count,
     for (int k = 0; k < outstanding_count && !used; ++k) {
       if (t->outstanding_slots[k] == i) used = 1;
     }
+    if (le_image_pinned(t, i)) used = 1;
     if (used || !le_block_over(engine, ticket[i])) continue;
     if (t->held[i] == 0) return i;
     if (only_held < 0 && !le_hold_keeps(engine, ch, i)) only_held = i;
@@ -310,7 +311,8 @@ static int32_t le_track_settled_len(le_track* t) {
 }
 
 /* Counts every shadow as returned to the pool: the callback drops them. */
-static void le_dub_reclaim(le_track* t) {
+static void le_dub_reclaim(le_engine* e, le_track* t) {
+  le_image_shadows_back(e, (int32_t)(t - e->tracks));
   t->outstanding_count = 0;
   t->ahead_slot = 0;
 }
@@ -980,6 +982,7 @@ static void le_post_dub_shadows(le_engine* engine, int32_t channel,
     le_prefault_shadow(engine, channel, slot, immediate,
                        running && t->outstanding_count == 0, standby_mask,
                        heard_standby);
+    le_image_shadow(engine, channel, slot);
     if (le_push_cmd(engine, (le_command){.code = LE_CMD_DUB_SHADOW,
                                          .lanei = {channel, 0, slot}}) !=
         LE_OK) {
@@ -1049,19 +1052,26 @@ static int le_redo_push(le_track* t, le_hist_entry e) {
  * Capture provenance (#1143): the target slot is staged as an immutable image
  * BEFORE it is published, so the callback can name exactly the PCM that became
  * audible at the frame it first mixes it. Staging refusal never refuses the
- * swap (D5); the stem then fails truthfully (323/0). */
+ * swap (D5); the stem then fails truthfully (323/0).
+ *
+ * Returns 0, with nothing changed, when a Record that the callback had still to
+ * take began its pass meanwhile: a swap under it would leave half of each loop in
+ * its layer. */
+static int le_pass_runs(le_track* t);
 static void le_stage_played_image(le_engine* engine, int32_t channel);
 static uint32_t le_stage_source_image(le_engine* engine, int32_t channel,
                                       int32_t slot, int32_t len);
 static int32_t le_effective_len(le_track* t);
 
-static void le_undo_swap(le_engine* engine, le_track* t) {
-  const le_hist_entry top = t->undo_stack[--t->undo_count];
+static int le_undo_swap(le_engine* engine, le_track* t) {
+  const le_hist_entry top = t->undo_stack[t->undo_count - 1];
   const int32_t live = load_i32(&t->lanes[0].a_live);
   /* Behind a restore still in the ring the published length is 0. */
   const int32_t len = le_effective_len(t);
   const uint32_t id = le_stage_source_image(
       engine, (int32_t)(t - engine->tracks), top.slot, len);
+  if (le_pass_runs(t)) return 0;
+  t->undo_count--;
   if (top.kind == LE_HIST_PEEL) {
     /* Undo of a Peel (#1164): the image Peel removed comes back live, and the
      * LAYER it consumed is re-inserted `skipped` entries below the PEEL's
@@ -1085,6 +1095,7 @@ static void le_undo_swap(le_engine* engine, le_track* t) {
   le_publish_live_image(engine, t, top.slot, id, 1); /* [R1] undo swap */
   le_publish_undo_depth(t);
   store_i32(&t->a_redo_depth, t->redo_count);
+  return 1;
 }
 
 /* The Peel motion (#1164), shared by le_engine_peel and the redo of a PEEL
@@ -1095,8 +1106,8 @@ static void le_undo_swap(le_engine* engine, le_track* t) {
  * Never allocates or writes PCM: Peel only moves between images that already
  * exist. The target is staged before it is published (#1143) so a running
  * capture replays the swap exactly. Depths and the redo branch are the
- * callers' to settle. */
-static void le_peel_apply(le_engine* engine, le_track* t, int idx,
+ * callers' to settle. Returns 0 where le_undo_swap does. */
+static int le_peel_apply(le_engine* engine, le_track* t, int idx,
                           int32_t skipped) {
   const int32_t target = t->undo_stack[idx].slot;
   const int32_t layer_seq = t->undo_stack[idx].seq;
@@ -1104,6 +1115,7 @@ static void le_peel_apply(le_engine* engine, le_track* t, int idx,
   const uint32_t id = le_stage_source_image(
       engine, (int32_t)(t - engine->tracks), target,
       load_i32(&t->lanes[0].a_len));
+  if (le_pass_runs(t)) return 0;
   for (int k = idx + 1; k < t->undo_count; ++k) {
     t->undo_stack[k - 1] = t->undo_stack[k];
   }
@@ -1112,6 +1124,7 @@ static void le_peel_apply(le_engine* engine, le_track* t, int idx,
   t->undo_stack[t->undo_count - 1].layer_seq = layer_seq;
   le_prefault_image(engine, t, target, load_i32(&t->lanes[0].a_len));
   le_publish_live_image(engine, t, target, id, 1); /* [R1] peel swap */
+  return 1;
 }
 
 /* #595: drops every lane's recoverable flag once NOTHING on this track can
@@ -1479,7 +1492,10 @@ static void le_apply_queued_undo(le_engine* engine, int32_t channel) {
         }
         break;
       }
-      le_undo_swap(engine, t);
+      if (!le_undo_swap(engine, t)) {
+        t->queued_undo++; /* for the layer of the pass that runs now */
+        return;
+      }
       continue;
     }
     (void)le_undo_to_empty(engine, channel);
@@ -1489,6 +1505,12 @@ static void le_apply_queued_undo(le_engine* engine, int32_t channel) {
 }
 
 static int le_live_image_settled(le_track* t);
+
+/* Whether an overdub goes over [t]'s loop, or its layer is not back yet. */
+static int le_pass_runs(le_track* t) {
+  return le_effective_state(t) == LE_TRACK_OVERDUBBING ||
+         atomic_load_explicit(&t->a_layer_in_flight, memory_order_acquire);
+}
 
 /* Whether nothing writes [ch]'s loop, or begins to without another press: no
  * pass, none that started and ended in presses the callback has still to take,
@@ -1546,6 +1568,7 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
   const uint32_t rev =
       atomic_load_explicit(&t->a_audio_rev, memory_order_acquire);
   const int calm = kind == 0 || le_stage_calm(engine, channel);
+  if (calm && kind != 0) le_image_settle(engine, channel);
   le_staged_layer* y = le_image_new(engine, channel, slot, frame_count);
   if (y == NULL) {
     atomic_fetch_add_explicit(&engine->a_perf_layer_overruns, 1u,
@@ -1556,7 +1579,6 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
   y->restore_id = restore_id;
   y->generation = generation;
   y->frame = frame;
-  if (!calm && kind == 2) le_image_copy_played(engine, y);
   if (!calm) le_image_before_write(engine, channel, slot);
 
   /* A played image is in the slot the callback may write to: a pass that began
@@ -1595,24 +1617,80 @@ static int le_live_image_settled(le_track* t) {
          !atomic_load_explicit(&t->a_image_writing, memory_order_acquire);
 }
 
-/* Stages what [channel] plays before an operation replaces it (SEG-50): the
- * last pass's result, or a take never overdubbed, is otherwise only in the
- * disarm snapshot, which no longer holds it by then. Nothing to do while the
- * bundle has the image already: the live slot is a staged one, or its content
- * is the arm snapshot's or the last one staged here. A track still being
- * written has no finished image to copy; the renderer fails the stem if it
- * needs one. */
-static void le_stage_played_image(le_engine* engine, int32_t channel) {
-  if (engine->perf.drain == NULL) return;
+/* Whether the bundle has what [channel] plays already: the live slot is a staged
+ * one, or its content is the arm snapshot's or the last one staged here. */
+static int le_played_has_file(const le_engine* engine, int32_t channel,
+                              int32_t live, uint32_t rev) {
+  return atomic_load_explicit(&engine->perf.slot_image[channel][live],
+                              memory_order_acquire) != 0 ||
+         (engine->perf.played_slot[channel] == live &&
+          engine->perf.played_rev[channel] == rev);
+}
+
+/* A Record that may overdub [channel] is about to be posted. The undo layer of
+ * that pass brings what the track plays to the bundle. Not if the track is
+ * replaced before the layer is back: from the press on, the callback may write
+ * the loop at any moment, so the image to stage then is started here. It costs
+ * no copy, as the writer would read it with what the layer has (engine_image.h).
+ * [calm] is le_stage_calm's. */
+static void le_keep_played(le_engine* engine, int32_t channel, int calm) {
+  if (engine->perf.kept[channel] != NULL) {
+    le_image_drop(engine, engine->perf.kept[channel]);
+  }
+  if (!calm || engine->perf.drain == NULL) return;
   le_track* t = &engine->tracks[channel];
   const uint32_t rev =
       atomic_load_explicit(&t->a_audio_rev, memory_order_acquire);
   const int32_t live = load_i32(&t->lanes[0].a_live);
-  if (atomic_load_explicit(&engine->perf.slot_image[channel][live],
-                           memory_order_acquire) != 0 ||
-      (engine->perf.played_slot[channel] == live &&
-       engine->perf.played_rev[channel] == rev) ||
-      !le_live_image_settled(t)) {
+  const int32_t len = load_i32(&t->lanes[0].a_len);
+  if (len <= 0 || le_played_has_file(engine, channel, live, rev)) return;
+  le_staged_layer* y = le_image_new(engine, channel, live, len);
+  if (y == NULL) return;
+  y->kind = 2;
+  y->generation = atomic_load_explicit(&engine->perf.a_results[channel],
+                                       memory_order_acquire);
+  engine->perf.kept[channel] = y;
+  engine->perf.kept_rev[channel] = rev;
+}
+
+/* Stages the image that le_keep_played started. Returns 0 when there is none of
+ * what the track played last. */
+static int le_stage_kept(le_engine* engine, int32_t channel, int32_t live) {
+  le_staged_layer* y = engine->perf.kept[channel];
+  if (y == NULL || y->slot != live || y->lost ||
+      y->generation != atomic_load_explicit(&engine->perf.a_results[channel],
+                                            memory_order_acquire)) {
+    return 0;
+  }
+  y->frame = le_perf_now(engine);
+  engine->perf.kept[channel] = NULL;
+  if (!le_layer_staging_ring_push(&engine->perf.layer_staging_ring, y)) {
+    le_image_drop(engine, y);
+    atomic_fetch_add_explicit(&engine->a_perf_layer_overruns, 1u,
+                              memory_order_relaxed);
+    return 1;
+  }
+  engine->perf.played_slot[channel] = live;
+  engine->perf.played_rev[channel] = engine->perf.kept_rev[channel];
+  return 1;
+}
+
+/* Stages what [channel] plays before an operation replaces it (SEG-50): the
+ * last pass's result, or a take never overdubbed, is otherwise only in the
+ * disarm snapshot, which no longer holds it by then. Nothing to do while the
+ * bundle has the image already. While a first pass goes over it, it is the image
+ * from before that pass (le_keep_played). Any other track still being written has
+ * no finished image to copy; the renderer fails the stem if it needs one. */
+static void le_stage_played_image(le_engine* engine, int32_t channel) {
+  if (engine->perf.drain == NULL || le_perf_drain_ended(engine->perf.drain)) {
+    return;
+  }
+  le_track* t = &engine->tracks[channel];
+  const uint32_t rev =
+      atomic_load_explicit(&t->a_audio_rev, memory_order_acquire);
+  const int32_t live = load_i32(&t->lanes[0].a_live);
+  if (le_played_has_file(engine, channel, live, rev) ||
+      le_stage_kept(engine, channel, live) || !le_live_image_settled(t)) {
     return;
   }
   if (le_stage_layer(engine, channel, 2, live,
@@ -1675,6 +1753,7 @@ static void le_handle_retired(le_engine* engine, const le_command* evt,
   const int32_t ch = evt->evt.channel;
   if (ch < 0 || ch >= engine->track_count) return;
   le_track* t = &engine->tracks[ch];
+  le_image_layer_whole(engine, ch, evt->evt.slot);
   const int frozen_predecessor = t->clear_restore_pending &&
       t->dub_generation == t->clear_restore_generation &&
       evt->evt.generation + 1u == t->clear_restore_generation;
@@ -2052,7 +2131,7 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
      * to the pool, an undo tap queued behind the in-flight layer is dropped
      * with the pass it waited on, and the punch-out latch has nothing left
      * to guard. */
-    le_dub_reclaim(t);
+    le_dub_reclaim(engine, t);
     t->queued_undo = 0;
     t->dub_punch_out_posted = 0;
     t->depth_republish = 0;
@@ -2324,7 +2403,7 @@ static void le_begin_empty_capture(le_engine* engine, int32_t channel,
     if (!defer_mix) le_push_cmd(engine, (le_command){.code = LE_CMD_SET_LANE_MUTE,
                                      .lanef = {channel, l, 0.0f}});
   }
-  le_dub_reclaim(t); /* reclaim; audio drops its armed slots at start */
+  le_dub_reclaim(engine, t); /* reclaim; audio drops its armed slots at start */
 }
 
 /* How many shadows a punch-in on [t] posts on the press: the armed one, and
@@ -2528,6 +2607,7 @@ static int32_t le_prepare_image_punch_in(le_engine* e, int32_t channel) {
   unsigned char used[LE_POOL_SLOTS] = {0};
   for (int i = 0; i < LE_POOL_SLOTS; ++i) {
     if (t->held[i] != 0) used[i] = le_hold_keeps(e, channel, i) ? 2 : 3;
+    if (le_image_pinned(t, i)) used[i] = 2;
     /* This block may still play it: not free yet, as in track_select_slot. */
     if (!le_block_over(e, e->slot_ticket[channel][i])) used[i] = 2;
   }
@@ -2606,6 +2686,7 @@ static int32_t le_prepare_image_punch_in(le_engine* e, int32_t channel) {
      * mutation. Shadows precede capture, even if the callback drains now. */
     le_prefault_shadow(e, channel, slot, immediate, 0, standby_mask,
                        heard_standby);
+    le_image_shadow(e, channel, slot);
     le_dub_posted(t, slot, 0);
     /* Handed out for new PCM: no key names it any more (a_src_key). */
     atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
@@ -2897,7 +2978,7 @@ static void le_finish_clear(le_engine* engine, int32_t channel, int freeze,
    * CLEAR applies, and any later re-post travels the command ring behind that
    * CLEAR, so a reclaimed slot can never be armed twice. The generation bump
    * makes any still-in-ring retire event from before the clear stale. */
-  le_dub_reclaim(t);
+  le_dub_reclaim(engine, t);
   t->dub_generation++;
   le_mark_empty_cmd(engine, t);
   t->clear_cmd_ack = t->state_cmds_posted;
@@ -2925,7 +3006,9 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
   const int32_t st = le_effective_state(t);
   if (st != LE_TRACK_RECORDING && st != LE_TRACK_OVERDUBBING) {
     e->capture_seq[channel] = ++e->capture_seq_next; /* le_keep_standbys */
-    if (st != LE_TRACK_EMPTY) le_image_before_write(e, channel, -1);
+    const int calm = st != LE_TRACK_EMPTY && le_stage_calm(e, channel);
+    le_keep_played(e, channel, calm);
+    if (st != LE_TRACK_EMPTY) le_image_before_pass(e, channel, calm);
   }
   if (st == LE_TRACK_EMPTY) {
     /* The take's heard image (#1713): zeroed planes beside every clean live
@@ -2988,6 +3071,7 @@ static int32_t le_post_record_image(le_engine* e, int32_t channel,
     if (fresh_shadow >= 0) {
       e->ring.buffer[(tail + count++) & e->ring.mask] = (le_command){
           .code = LE_CMD_DUB_SHADOW, .lanei = {channel, 0, fresh_shadow}};
+      le_image_shadow(e, channel, fresh_shadow);
       le_dub_posted(t, fresh_shadow, 1);
       atomic_store_explicit(&t->a_slot_key[fresh_shadow], 0u,
                             memory_order_relaxed);
@@ -4060,7 +4144,7 @@ static int32_t le_restore_clear(le_engine* engine, int32_t channel) {
    * drops them when the command applies (same reclaim rule as redo-from-empty:
    * an EMPTY track has no layer in flight, so no retire event can be
    * mis-attributed). */
-  le_dub_reclaim(t);
+  le_dub_reclaim(engine, t);
   le_mark_state_cmd(t, e.state);
   t->pending_len = e.len; /* what the restore will publish */
   le_mark_restore_anchor(t, e.anchor);
@@ -4183,7 +4267,8 @@ int32_t le_engine_undo(le_engine* engine, int32_t channel) {
     return le_length_history(engine, channel, 0);
   }
   if (t->undo_count > 0) {
-    le_undo_swap(engine, t);
+    /* The tap is for the pass that has begun. */
+    if (!le_undo_swap(engine, t)) return le_engine_undo(engine, channel);
     le_plog_push_ctrl(engine,
                       (le_command){.code = LE_PLOG_UNDO, .arg_i = channel});
     return LE_OK;
@@ -4318,7 +4403,7 @@ int32_t le_engine_redo(le_engine* engine, int32_t channel) {
     /* Leftover armed shadows may be sized for a different loop; the audio
      * thread drops them when the command applies. Same no-in-flight argument
      * as the record-from-empty reclaim. */
-    le_dub_reclaim(t);
+    le_dub_reclaim(engine, t);
     le_mark_state_cmd(t, LE_TRACK_PLAYING);
     t->pending_len = len;
     t->pending_master_len = loop;
@@ -4337,8 +4422,8 @@ int32_t le_engine_redo(le_engine* engine, int32_t channel) {
     int32_t skipped;
     const int idx = le_peel_target(t, &skipped);
     if (idx < 0) return LE_ERR_INVALID;
+    if (!le_peel_apply(engine, t, idx, skipped)) return LE_ERR_INVALID;
     t->redo_count--;
-    le_peel_apply(engine, t, idx, skipped);
     le_publish_undo_depth(t);
     store_i32(&t->a_redo_depth, t->redo_count);
     le_plog_push_ctrl(engine,
@@ -4405,7 +4490,7 @@ int32_t le_engine_peel(le_engine* engine, int32_t channel) {
   fact.peel_log.slot = t->undo_stack[idx].slot;
   fact.peel_log.previous = load_i32(&t->lanes[0].a_live);
   fact.peel_log.generation = t->dub_generation;
-  le_peel_apply(engine, t, idx, skipped);
+  if (!le_peel_apply(engine, t, idx, skipped)) return LE_ERR_NOT_READY;
   le_clear_redo(t); /* Peel is an edit: the redo branch dies (§2.10) */
   le_publish_undo_depth(t);
   le_plog_push_ctrl(engine, fact);
@@ -5172,7 +5257,7 @@ static void le_length_collect(le_engine* e, le_track* t) {
     }
     return;
   }
-  le_dub_reclaim(t);
+  le_dub_reclaim(e, t);
   const le_hist_entry f = t->length_file;
   le_slot_released(e, (int32_t)(t - e->tracks), f.slot); /* SEG-300 */
   le_shrink_layer(e, (int32_t)(t - e->tracks), f.slot, f.len);
@@ -7977,8 +8062,8 @@ static void le_bounce_file_undo(le_track* t, le_hist_entry e) {
 
 /* Moves one track's history across a Bounce that has landed: [e] is the side
  * the motion left. `emptied`: it ran the Clear body on the track. */
-static void le_bounce_file(le_track* t, int32_t op, le_hist_entry e,
-                           int emptied) {
+static void le_bounce_file(le_engine* engine, le_track* t, int32_t op,
+                           le_hist_entry e, int emptied) {
   if (op == LE_BOUNCE_UNDO) {
     t->undo_count--;
     (void)le_redo_push(t, e);
@@ -7998,7 +8083,7 @@ static void le_bounce_file(le_track* t, int32_t op, le_hist_entry e,
    * arrive with the next dub session's replenish. Until the result is filed
    * they stay outstanding, so nothing reuses a slot the callback may still
    * hold. */
-  le_dub_reclaim(t);
+  le_dub_reclaim(engine, t);
   le_publish_undo_depth(t);
   store_i32(&t->a_redo_depth, t->redo_count);
 }
@@ -8036,11 +8121,11 @@ void le_bounce_collect(le_engine* engine) {
       for (int32_t c = 0; b->plan.defines && c < engine->track_count; ++c) {
         le_drop_clear_history(&engine->tracks[c]);
       }
-      le_bounce_file(&engine->tracks[ch], b->op, prev,
+      le_bounce_file(engine, &engine->tracks[ch], b->op, prev,
                      b->target.state == LE_TRACK_EMPTY);
       for (int32_t c = 0; c < engine->track_count; ++c) {
         if (!(b->target.members & (1u << c))) continue;
-        le_bounce_file(&engine->tracks[c], b->op, b->member[c],
+        le_bounce_file(engine, &engine->tracks[c], b->op, b->member[c],
                        b->op != LE_BOUNCE_UNDO);
       }
     }
