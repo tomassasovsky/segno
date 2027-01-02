@@ -23,10 +23,11 @@ class FootswitchesArea extends BridgeArea {
     required this._fxPersistence,
     required this._control,
     required this._pedal,
+    required this._edits,
+    required this._turns,
     required this._undo,
     required this._has,
-  }) : _edits = FootswitchEdits(_control),
-       _turns = SessionTurns(_looper);
+  });
 
   final LooperRepository _looper;
   final FxChainPersistence _fxPersistence;

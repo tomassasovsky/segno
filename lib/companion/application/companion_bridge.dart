@@ -23,6 +23,7 @@ import 'package:segno/companion/application/names_area.dart';
 import 'package:segno/companion/application/output_mix_area.dart';
 import 'package:segno/companion/application/playing_area.dart';
 import 'package:segno/companion/application/routing_area.dart';
+import 'package:segno/companion/application/session_turns.dart';
 import 'package:segno/companion/application/sessions_area.dart';
 import 'package:segno/companion/application/takes_area.dart';
 import 'package:segno/control/application/footswitch_edits.dart';
@@ -78,12 +79,15 @@ class CompanionBridge implements CompanionConsole {
        _performance = performance,
        _consoleShutsDown = shutsDown,
        _log = log {
+    final footswitches = FootswitchEdits(control);
+    final footswitchTurns = SessionTurns(looper);
     _fx = FxArea(
       looper: looper,
       settings: settings,
       fxPersistence: fxPersistence,
       fxEdits: fxEdits,
-      footswitches: FootswitchEdits(control),
+      footswitches: footswitches,
+      footswitchTurns: footswitchTurns,
       fxCatalogue: fxCatalogue,
       undo: _undo,
       shutsDown: _shutsDown,
@@ -162,6 +166,8 @@ class CompanionBridge implements CompanionConsole {
       fxPersistence: fxPersistence,
       control: control,
       pedal: pedal,
+      edits: footswitches,
+      turns: footswitchTurns,
       undo: _undo,
       has: _fx.has,
     );

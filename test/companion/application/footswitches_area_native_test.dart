@@ -1,6 +1,8 @@
 @Tags(['fuzz'])
 library;
 
+import 'dart:async';
+
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_storage_client/testing.dart';
@@ -11,6 +13,7 @@ import 'package:segno/control/application/footswitch_edits.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/binding/fx_footswitches.dart';
+import 'package:segno/control/binding/pedal_binding.dart';
 
 import '../helpers/companion_rig.dart';
 import '../helpers/full_disk.dart';
@@ -22,13 +25,19 @@ final Matcher _isDone = isA<CommandAnswer>()
 
 Matcher _refused(CommandReason reason) => equals(CommandAnswer.refused(reason));
 
-/// A drive that takes everything but the footswitches once it is [full].
+/// A drive that takes everything but the footswitches once it is [full], those
+/// of the console or those on the CTRL jacks. It takes them once it is [ready].
 class _NoBindings extends FakeKeyValueStore {
+  new({this._key = 'pedal.bindings'});
+
+  final String _key;
   bool full = false;
+  Future<void> ready = Future.value();
 
   @override
   Future<void> setString(String key, String value) async {
-    if (full && key == 'pedal.bindings') throw StateError('no space');
+    if (full && key == _key) throw StateError('no space');
+    if (key == _key) await ready;
     await super.setString(key, value);
   }
 }
@@ -249,6 +258,57 @@ void main() {
         expect(answer, const CommandAnswer.failed(CommandReason.notSaved));
         expect(slot, old);
         expect(rig.turning('input:0', slot: old), ['3']);
+      });
+
+      test('stays on all its footswitches when one of them cannot be '
+          'saved', () async {
+        final disk = _NoBindings(key: 'pedal.setup');
+        final rig = await CompanionRig.boot(store: disk);
+        await rig.plugIn();
+        final old = await rig.addPedal();
+        final target = FxSlotTarget(
+          address: const FxAddress(stage: FxStage.input),
+          slotId: old,
+        );
+        // The app gives a pedal one; the console's own pages give it more.
+        await rig.put('input:0', 'ctrl1:0', slot: old);
+        await rig.runtime.control.changeGlobalBindings(
+          (bindings) => bindings.withBinding(
+            PedalBinding(
+              key: ConsoleFootswitch.all[2].key,
+              target: target.canonicalString(),
+            ),
+          ),
+        );
+        final before = rig.turning('input:0', slot: old);
+        expect(before, ['3', 'CTRL 1']);
+
+        disk.full = true;
+        final (slot, answer) = await swap(rig, old);
+
+        expect(answer, const CommandAnswer.failed(CommandReason.notSaved));
+        expect(slot, old);
+        expect(rig.turning('input:0', slot: old), before);
+      });
+
+      test('hands on the footswitch that is still being saved', () async {
+        final disk = _NoBindings();
+        final rig = await CompanionRig.boot(store: disk);
+        final old = await rig.addPedal();
+        final saved = Completer<void>();
+        disk.ready = saved.future;
+
+        final chosen = rig.put('input:0', 'console:2', slot: old);
+        await pumpEventQueue();
+        final swapping = swap(rig, old);
+        await pumpEventQueue();
+        saved.complete();
+        final (slot, answer) = await swapping;
+
+        expect(await chosen, _isDone);
+        expect(answer, _isDone);
+        expect(rig.turning('input:0', slot: slot), ['3']);
+        expect(rig.turning('input:0', slot: old), isEmpty);
       });
     });
 
