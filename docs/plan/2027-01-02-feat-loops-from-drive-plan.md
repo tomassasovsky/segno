@@ -26,7 +26,8 @@ as it is stable. Every other session stays in memory, as today.
 - **When I open a session that is too big for the memory, it opens and plays.**
   No message, and nothing to choose.
 - **When I press Play, Stop, Restart, Reverse or Speed, it reacts as in any
-  session.** Undo and Redo change the sound within a twentieth of a second.
+  session.** Undo and Redo change the sound within about a twentieth of a
+  second. Should one take longer, what plays goes on until then.
 - **When I overdub or record, it works as in any session.** What I saved stays
   as it was until I save again.
 - **When such a session is on a USB drive, it is first copied to the console,**
@@ -56,12 +57,25 @@ until 8 GB were free. The drive reached 63 °C and warns at 84 °C.
 The test stood in for the engine. It read past the system's file cache, with
 four threads, always what is heard first. The engine has to read the same way.
 
-**Not measured yet:**
+A second measurement (Part 0) followed, with 8 seconds kept in memory and a
+performance being recorded and another saved. At 8 times the speed every loop
+is read 8 times as fast: 393 MB/s for 128 buffers. (Recording is refused then,
+so the clean takes are not needed.)
 
-- **Speed.** At 8 times the speed every loop is read 8 times as fast: 393 MB/s
-  for 128 buffers. (Recording is refused then, so the clean takes are not
-  needed.) Part 0 measures this.
-- What the longest waits are, all at one moment 16 s into both runs.
+| | Limit | Result |
+|---|---|---|
+| Speed at 8 times, 10 min: longest wait | 250 ms | 110 ms |
+| The same, everything restarts, 17 times: latest piece before it is heard | 50 ms | 101 ms |
+| Undo of everything, 17 times: until all first pieces are there | 50 ms | 37 ms |
+
+All 192 loops asked at the same moment, and the last was served after 33 ms.
+That is the drive's own speed with four readers, about 580 MB/s. It explains the
+usual longest wait.
+
+**Not known:**
+
+- Why both ten-minute runs had their longest wait 16 s after the start. It did
+  not come back in four short runs.
 - Files written long ago, and any other drive.
 
 ## How it works
@@ -98,11 +112,27 @@ counted as `ahead_late`.
 **Files are read with `pread`, not mapped.** A failed read is then an error that
 ends as silence. A failed read of a mapped file ends the app.
 
-### Undo and Redo
+### Presses that land in the middle of a loop
 
-The step's audio is on the drive and is needed in the middle of the loop. The
-loop that plays goes on until the first quarter second of the step is there,
-then the two are faded over. One track's was there within 32 ms in the hard run.
+Nothing in the middle of a loop is in memory unless it is about to play. After a
+jump there, one track's first pieces took up to 32 ms. So no press may depend on
+it:
+
+- **Play on a stopped track** joins the running loop in phase, or starts from its
+  top. The top is in memory. A stopped track's loop is also read along at the
+  place where Play would join. That is no more reading than was measured, which
+  was every track playing.
+- **Undo and Redo** need another version of the loop at the same place. The one
+  that plays goes on until the first quarter second of the other is there, then
+  the two are faded over. So a slow drive makes the change late, never silent.
+  Undo of a Clear has nothing to go on with: the loop comes back that much later,
+  in time.
+- **Reverse** turns into what was just played, which is in memory.
+- **Double and Half** make a new loop in memory, and it plays from there first.
+- **A restart** starts at the top.
+
+Part 2 goes through every place where the callback sets a play position, and
+each falls under one of these.
 
 ### What is recorded
 
@@ -147,17 +177,13 @@ Transpose make is a new loop, and goes to the drive like a take.
 Each is a PR that leaves `master` working. Until Part 5 no session uses any of
 it.
 
-0. **Measure the rest on the console.** The limits were fixed before the test
-   was written. At 8 times the speed the longest wait may be 250 ms, a quarter
-   of what is in memory. When everything restarts at that speed, every piece is
-   there 50 ms before it is heard. At normal speed, the first pieces of all 192
-   buffers after an Undo of everything at once may take 50 ms. Over one of the
-   first two, nothing is built until there is another answer for Speed. Over the
-   third, the next Undo step has to stay in memory.
+0. **Measure the rest on the console.** Done, see "What was measured". The limits
+   were fixed before the test was written.
 1. **An image on the drive, outside the callback.** Everything that reads a loop
    in blocks gives the same samples as from memory.
-2. **It plays.** Start, Stop, Restart, Reverse, Speed, a changed tempo, the
-   pitch grains, Undo and Redo. A late piece is silent and faded.
+2. **It plays.** Start, Stop, Restart, Reverse, Speed, a changed tempo and the
+   pitch grains. A late piece is silent and faded. Then, in a PR of its own, the
+   presses that land in the middle of a loop, with Undo and Redo.
 3. **Takes and overdubs** move to the drive when they are over.
 4. **What makes a new loop:** Bounce, Transpose and length edits.
 5. **Open chooses the drive** when the loops do not fit, and copies from USB
@@ -171,6 +197,7 @@ it.
   compared sample by sample.
 - **A late piece on purpose.** A test holds a read back: only that loop is
   silent, without a step in the signal, and it comes back at the right frame.
+  The same for an Undo: the loop before it plays on without a gap.
 - **A session that fits is unchanged.** No engine test changes its expected
   result. A recorded run of sessions that fit gives the same samples before and
   after each part. On the console, one that fits has no drive thread, and its
@@ -179,8 +206,8 @@ it.
   address checkers.
 - **On the console, before Part 5 merges:** a session of 22 GB at 96 kHz plays
   for two hours with overdubs, Undo, Reverse, Speed at every step, a performance
-  recording and a save. Zero dropouts and zero late pieces. Then again with the
-  drive almost full.
+  recording and a save. Zero dropouts and zero late pieces. The longest time
+  from an Undo to its sound is logged. Then again with the drive almost full.
 
 Two failures end the plan: the check on the console fails, or a part cannot keep
 sessions that fit unchanged.
@@ -205,5 +232,4 @@ sessions that fit unchanged.
 - **A swap partition.** The system would choose what goes to the drive, and the
   callback would wait for it.
 - **Keeping the next Undo step in memory too.** It doubles the reading, to save
-  a few hundredths of a second. It comes back if Part 0 shows that an Undo of
-  everything takes longer.
+  a few hundredths of a second.
