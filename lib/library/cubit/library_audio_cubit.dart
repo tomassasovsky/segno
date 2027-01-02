@@ -400,6 +400,11 @@ class LibraryAudioCubit({
     _endPreview();
   }
 
+  /// Drops why Listen did not start, once the player went on to something else.
+  void dismissListenRefusal() {
+    if (state.previewRefusal != null) emit(state.copyWith(clearRefusal: true));
+  }
+
   void _endPreview() {
     _previewTimer?.cancel();
     _previewTimer = null;
