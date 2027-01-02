@@ -63,4 +63,14 @@ void main() {
       expect(Command.fromJson(command.toJson()), command);
     });
   });
+
+  for (final command in const [
+    SaveSound(spot: 'track:0', name: 'My voice'),
+    RenameSound(spot: 'track:0', sound: 'mine-1', name: 'My voice'),
+  ]) {
+    test('${command.runtimeType} can replace nothing', () {
+      expect(command.toJson(), isNot(contains('replacing')));
+      expect(Command.fromJson(command.toJson()), command);
+    });
+  }
 }

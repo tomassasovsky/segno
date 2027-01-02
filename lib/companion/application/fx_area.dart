@@ -15,13 +15,13 @@ import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/l10n/gen/app_localizations_en.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/fx_edits.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/model/board_control.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/model/shelf_pedal.dart';
 import 'package:segno/looper/model/sound_board.dart' show BoardTrails;
 import 'package:segno/looper/model/tempo_step.dart';
-import 'package:settings_repository/settings_repository.dart';
 
 /// The effect pedals, for the companion app: boards, knobs, the shelf and the
 /// commands on them.
@@ -29,9 +29,9 @@ class FxArea extends BridgeArea {
   /// Creates a [FxArea].
   new({
     required this._looper,
-    required SettingsRepository settings,
     required this._fxPersistence,
     required this._fxEdits,
+    required this._presets,
     required this._footswitches,
     required this._footswitchTurns,
     required FxCatalogueRepository fxCatalogue,
@@ -39,7 +39,7 @@ class FxArea extends BridgeArea {
     required this._shutsDown,
     required LogSink log,
   }) : _sounds = EffectSounds(
-         settings: settings,
+         presets: _presets,
          catalogue: fxCatalogue,
          log: log,
        );
@@ -47,6 +47,7 @@ class FxArea extends BridgeArea {
   final LooperRepository _looper;
   final FxChainPersistence _fxPersistence;
   final FxEdits _fxEdits;
+  final FxPresetsCubit _presets;
   final FootswitchEdits _footswitches;
 
   /// Those of every change to [_footswitches] that an app asks for.
@@ -401,6 +402,112 @@ class FxArea extends BridgeArea {
         deviceId: deviceId,
       ),
     );
+  }
+
+  /// Saves what a board plays as the player's own sound, and calls the board
+  /// so.
+  Future<CommandAnswer> saveSound(SaveSound command) =>
+      _onSpot(BoardPlace.tryParse(command.spot), (cables) async {
+        final home = EffectBoards.soundHomeOf(cables);
+        if (home.entries.isEmpty || command.name.trim().isEmpty) {
+          return const CommandAnswer.refused(CommandReason.invalid);
+        }
+        return await _saved(
+          () => _presets.save(
+            name: command.name,
+            entries: home.entries,
+            art: fxSoleRack(home.entries)?.art,
+            replacing: command.replacing,
+          ),
+          // Under the name as it is written there.
+          then: _naming(
+            home,
+            () => fxPresetNamed(_presets.state, command.name)?.name,
+          ),
+        );
+      });
+
+  /// Renames a sound that the player saved. The board it was renamed on still
+  /// has it then.
+  Future<CommandAnswer> renameSound(RenameSound command) =>
+      _onSpot(BoardPlace.tryParse(command.spot), (cables) async {
+        final RenameSound(sound: id, :name, :replacing) = command;
+        final sound = await _sounds.saved(id);
+        if (sound == null) {
+          return const CommandAnswer.refused(CommandReason.notFound);
+        }
+        if (name.trim().isEmpty) {
+          return const CommandAnswer.refused(CommandReason.invalid);
+        }
+        final home = EffectBoards.soundHomeOf(cables);
+        return await _saved(
+          () => _presets.rename(id, name, replacing: replacing),
+          then: _sounds.nameOf(home.entries).saved?.id == id
+              ? _naming(home, name.trim)
+              : null,
+        );
+      });
+
+  /// Deletes a sound that the player saved.
+  Future<CommandAnswer> deleteSound(
+    DeleteSound command, {
+    required String deviceId,
+  }) async {
+    final sound = await _sounds.saved(command.sound);
+    if (sound == null) {
+      return const CommandAnswer.refused(CommandReason.notFound);
+    }
+    final at = _presets.state.indexOf(sound);
+    final answer = await _saved(() => _presets.remove(sound.id));
+    if (answer.status != ResultStatus.ok) return answer;
+    return CommandAnswer.ok(
+      undo: _undo.keep(
+        deviceId,
+        EditStep(
+          revision: _looper.sessionRevision,
+          stands: () => fxPresetNamed(_presets.state, sound.name) == null,
+          back: () => _saved(() => _presets.restore(sound, at: at)),
+        ),
+      ),
+    );
+  }
+
+  /// Runs [change] on the saved sounds, and [then] once it is saved.
+  static Future<CommandAnswer> _saved(
+    Future<void> Function() change, {
+    Future<void> Function()? then,
+  }) async {
+    try {
+      await change();
+    } on FxPresetNameTaken {
+      return const CommandAnswer.refused(CommandReason.invalid);
+    } on Object {
+      return const CommandAnswer.failed(CommandReason.notSaved);
+    }
+    await then?.call();
+    return const CommandAnswer.ok();
+  }
+
+  /// What calls [home] by [name] once that is saved, unless another session
+  /// or another sound took the place of its pedals since.
+  Future<void> Function() _naming(BoardChain home, String? Function() name) {
+    final revision = _looper.sessionRevision;
+    return () async {
+      final sound = name();
+      if (sound == null ||
+          revision != _looper.sessionRevision ||
+          _fxPersistence.sessionTransitionActive) {
+        return;
+      }
+      final now = _boards.chainAt(home.address).entries;
+      final slots = {for (final entry in now) entry.slotId};
+      if (!home.entries.every((entry) => slots.contains(entry.slotId))) return;
+      await _fxEdits.nameSound(
+        home.address,
+        sound,
+        art: fxSoleRack(home.entries)?.art,
+      );
+    };
   }
 
   /// Switches every pedal of a board.

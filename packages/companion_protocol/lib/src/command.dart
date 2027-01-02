@@ -59,6 +59,9 @@ sealed class Command extends WireValue {
         'pedalReset' => ResetPedal.fromJson(json),
         'pedalOnBeat' => SetPedalOnBeat.fromJson(json),
         'soundLoad' => LoadSound.fromJson(json),
+        'soundSave' => SaveSound.fromJson(json),
+        'soundRename' => RenameSound.fromJson(json),
+        'soundDelete' => DeleteSound.fromJson(json),
         'effectsOn' => SetEffectsOn.fromJson(json),
         'undoEdit' => UndoEdit.fromJson(json),
         'sessionOpen' => OpenSession.fromJson(json),
@@ -1461,6 +1464,124 @@ final class LoadSound extends Command {
 
   @override
   List<Object?> get props => [spot, sound];
+}
+
+/// Saves what a board plays as a sound of the player's own. It is refused when
+/// another sound than [replacing] has the name.
+final class SaveSound extends Command {
+  /// Creates a [SaveSound].
+  const new({required this.spot, required this.name, this.replacing});
+
+  /// Reads a [SaveSound].
+  factory fromJson(Map<String, Object?> json) => SaveSound(
+    spot: json.read('spot'),
+    name: json.read('name'),
+    replacing: json.readOrNull('replacing'),
+  );
+
+  /// Whose board it is, a `BoardPlace.text`.
+  final String spot;
+
+  /// What it is called.
+  final String name;
+
+  /// The id of the saved sound with that name that the player agreed to
+  /// replace, or null.
+  final String? replacing;
+
+  @override
+  String get kind => 'soundSave';
+
+  @override
+  Object get control => (kind, spot, name);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'spot': spot,
+    'name': name,
+    'replacing': ?replacing,
+  };
+
+  @override
+  List<Object?> get props => [spot, name, replacing];
+}
+
+/// Renames a sound that the player saved, and the board of [spot] when it has
+/// that sound. It is refused when another sound than [replacing] has the name.
+final class RenameSound extends Command {
+  /// Creates a [RenameSound].
+  const new({
+    required this.spot,
+    required this.sound,
+    required this.name,
+    this.replacing,
+  });
+
+  /// Reads a [RenameSound].
+  factory fromJson(Map<String, Object?> json) => RenameSound(
+    spot: json.read('spot'),
+    sound: json.read('sound'),
+    name: json.read('name'),
+    replacing: json.readOrNull('replacing'),
+  );
+
+  /// The board that shows it, a `BoardPlace.text`.
+  final String spot;
+
+  /// The id of the sound.
+  final String sound;
+
+  /// What it is called from now on.
+  final String name;
+
+  /// The id of the saved sound with that name that the player agreed to
+  /// replace, or null.
+  final String? replacing;
+
+  @override
+  String get kind => 'soundRename';
+
+  @override
+  Object get control => (kind, sound);
+
+  @override
+  Map<String, Object?> toJson() => {
+    ...super.toJson(),
+    'spot': spot,
+    'sound': sound,
+    'name': name,
+    'replacing': ?replacing,
+  };
+
+  @override
+  List<Object?> get props => [spot, sound, name, replacing];
+}
+
+/// Deletes a sound that the player saved. The boards that have it keep their
+/// pedals.
+final class DeleteSound extends Command {
+  /// Creates a [DeleteSound].
+  const new(this.sound);
+
+  /// Reads a [DeleteSound].
+  factory fromJson(Map<String, Object?> json) =>
+      DeleteSound(json.read('sound'));
+
+  /// The id of the sound.
+  final String sound;
+
+  @override
+  String get kind => 'soundDelete';
+
+  @override
+  Object get control => (kind, sound);
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'sound': sound};
+
+  @override
+  List<Object?> get props => [sound];
 }
 
 /// Switches every pedal of a track or an input.

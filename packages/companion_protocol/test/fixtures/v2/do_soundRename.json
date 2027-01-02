@@ -1,0 +1,11 @@
+{
+  "kind": "soundRename",
+  "spot": "track:0",
+  "sound": "mine-1",
+  "name": "Big voice",
+  "replacing": "mine-2",
+  "t": "do",
+  "id": 12,
+  "rev": 3,
+  "at": 81200344
+}
