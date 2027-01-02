@@ -34,7 +34,7 @@ class MixConsole extends ScriptedConsole {
   }
 
   @override
-  ControlHold hold({required Command back}) {
+  ControlHold hold({required Command back, bool isTaps = false}) {
     final hold = _MirroredHold(this, back);
     holds.add(hold);
     return hold;

@@ -209,6 +209,7 @@ class LoopCubit extends Cubit<LoopState> {
         channel: channel,
         bars: _ownOr(_recording?.ownBars, old),
       ),
+      isTaps: true,
     );
     _rest = Timer(_stepsRest, released);
   }
@@ -298,11 +299,11 @@ class LoopCubit extends Cubit<LoopState> {
     unawaited(_console.edit(command, back: back));
   }
 
-  void _turn(Command to, {required Command back}) {
+  void _turn(Command to, {required Command back, bool isTaps = false}) {
     if (_held != to.control) released();
     _rest?.cancel();
     _held = to.control;
-    (_hold ??= _console.hold(back: back)).turn(to);
+    (_hold ??= _console.hold(back: back, isTaps: isTaps)).turn(to);
   }
 
   /// The finger leaves what it turned.

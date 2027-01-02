@@ -170,8 +170,10 @@ class ConsoleRepository {
   }
 
   /// A finger touches a control: one step to [undo], for which [back] puts the
-  /// old value back.
-  ControlHold hold({required Command back}) => _commands.hold(back: back);
+  /// old value back. It [isTaps] when the finger is up between its turns, as
+  /// for steps of the tempo: [undo] then ends it, and takes it back.
+  ControlHold hold({required Command back, bool isTaps = false}) =>
+      _commands.hold(back: back, isTaps: isTaps);
 
   /// Why the console did not do what the player asked, once for each gesture,
   /// by whichever page: what one place in the app tells the player. It is

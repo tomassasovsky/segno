@@ -106,6 +106,7 @@ void main() {
         wait: const Duration(milliseconds: 350),
         verify: (_) {
           final hold = console.holds.single;
+          expect(hold.isTaps, isTrue);
           expect(hold.back, const SetTempo(96));
           expect(hold.turned, const [SetTempo(97), SetTempo(98)]);
           expect(hold.released, isTrue);

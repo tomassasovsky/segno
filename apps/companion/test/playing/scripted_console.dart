@@ -74,8 +74,8 @@ class ScriptedConsole extends Mock implements ConsoleRepository {
   }
 
   @override
-  ControlHold hold({required Command back}) {
-    final hold = ScriptedHold(back);
+  ControlHold hold({required Command back, bool isTaps = false}) {
+    final hold = ScriptedHold(back, isTaps: isTaps);
     holds.add(hold);
     return hold;
   }
@@ -196,9 +196,12 @@ SessionItem session(String id, String name) => SessionItem(
 );
 
 class ScriptedHold implements ControlHold {
-  new(this.back);
+  new(this.back, {this.isTaps = false});
 
   final Command back;
+
+  /// Whether Undo ends it, and takes it back.
+  final bool isTaps;
   final List<Command> turned = [];
   bool released = false;
 

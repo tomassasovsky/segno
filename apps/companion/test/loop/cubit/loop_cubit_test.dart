@@ -195,6 +195,7 @@ void main() {
         wait: const Duration(milliseconds: 350),
         verify: (_) {
           final hold = console.holds.single;
+          expect(hold.isTaps, isTrue);
           expect(hold.back, const SetLoopLength(bars: 4));
           expect(hold.turned, const [
             SetLoopLength(bars: 5),

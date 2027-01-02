@@ -110,7 +110,7 @@ class TransportCubit extends Cubit<TransportState> {
       bpm.clamp(TransportState.minTempo, TransportState.maxTempo),
     );
     if (_hold?.ended ?? false) unawaited(_endHold());
-    (_hold ??= _console.hold(back: SetTempo(old))).turn(to);
+    (_hold ??= _console.hold(back: SetTempo(old), isTaps: true)).turn(to);
   }
 
   /// Sets the tempo that the player typed.

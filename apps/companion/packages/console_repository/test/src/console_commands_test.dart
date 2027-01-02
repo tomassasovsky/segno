@@ -520,31 +520,43 @@ void main() {
       });
     });
 
-    test('takes back what a control was just turned to, before its hold is '
-        'released', () {
+    test('takes back what was just tapped, while more taps could follow', () {
+      inFakeTime((rig) {
+        rig.link();
+        unawaited(rig.app.edit(_level(0.5), back: _level(1)));
+        obey(rig, trackOf(gain: 0.5));
+        final hold = rig.app.hold(back: const SetTempo(100), isTaps: true)
+          ..turn(const SetTempo(101));
+
+        unawaited(rig.app.undo());
+        rig.async.flushMicrotasks();
+        // Its answer is still on the way, and the next tap is another go.
+        expect(rig.console.commands.last.command, const SetTempo(101));
+        expect(hold.ended, isTrue);
+        obey(rig, transportOf(bpm: 101), key: StateKeys.transport);
+
+        expect(rig.console.commands.last.command, const SetTempo(100));
+        expect(depth(rig), 1);
+      });
+    });
+
+    test('leaves a control alone that a finger is on', () {
       inFakeTime((rig) {
         rig.link();
         unawaited(rig.app.edit(const SetTempo(120), back: const SetTempo(100)));
         obey(rig, transportOf(bpm: 120), key: StateKeys.transport);
         final hold = rig.app.hold(back: _level(1))..turn(_level(0.5));
+        obey(rig, trackOf(gain: 0.5));
 
         unawaited(rig.app.undo());
         rig.async.flushMicrotasks();
-        // Its answer is still on the way.
-        expect(rig.console.commands.last.command, _level(0.5));
-        obey(rig, trackOf(gain: 0.5));
+        expect(rig.console.commands.last.command, const SetTempo(100));
+        expect(hold.ended, isFalse);
 
-        expect(rig.console.commands.last.command, _level(1));
-        expect(hold.ended, isTrue);
-        obey(rig, trackOf());
-        expect(depth(rig), 1);
-
-        // The same finger turns nothing more.
-        hold.turn(_level(0.3));
-        unawaited(hold.release());
         rig.wait(40);
-        expect(rig.console.commands.last.command, _level(1));
-        expect(depth(rig), 1);
+        hold.turn(_level(0.3));
+        expect(rig.console.commands.last.command, _level(0.3));
+        unawaited(hold.release());
       });
     });
 
