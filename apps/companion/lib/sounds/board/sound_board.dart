@@ -7,17 +7,19 @@ import 'package:companion/pedals/board/main_knob.dart';
 import 'package:companion/pedals/board/pedal_board.dart';
 import 'package:companion/pedals/board/pedal_look.dart';
 import 'package:companion/pedals/board/pedal_picture.dart';
+import 'package:companion/sounds/board/own_outputs_note.dart';
 import 'package:companion/sounds/board/records_to.dart';
 import 'package:companion/sounds/board/spot_look.dart';
 import 'package:companion/sounds/board/spot_sound.dart';
+import 'package:companion/sounds/board/stereo_or_mono.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The pedals of the chosen track or input, on the cable from where it comes
-/// from to the speaker. It scrolls sideways when they need more room.
+/// The pedals of the chosen one, on the cable from where it comes from to the
+/// speaker. It scrolls sideways when they need more room.
 class const SoundBoard({
   /// Adds a pedal at the end. The button is not there without it.
   final VoidCallback? onAdd,
@@ -85,25 +87,50 @@ class const _Board({
     final hasOutputs = context.select<OutputsCubit, bool>(
       (cubit) => cubit.state.hasOutputs,
     );
+    final outputsHeight = hasOutputs
+        ? OutputsPill.heightOf(context) + _overOutputs
+        : 0.0;
+    final spot = state.spot!;
     final sizes = SpeakerSizes.of(
       context,
       boardHeight: size.height,
-      below:
-          (hasOutputs ? PlaysInButton.heightOf(context) + _overOutputs : 0) +
-          (state.input == null
-              ? 0
-              : RecordsTo.heightOf(context, tracks: state.tracks.length)),
+      hasControls: spot.stage != BoardStage.allTracks,
+      below: switch (spot.stage) {
+        BoardStage.input =>
+          outputsHeight +
+              RecordsTo.heightOf(context, tracks: state.tracks.length),
+        BoardStage.track || BoardStage.loop => outputsHeight,
+        BoardStage.allTracks => OwnOutputsNote.heightOf(context),
+        BoardStage.output => outputsHeight + StereoOrMono.heightOf(context),
+      },
     );
     final shown = state.inputs[state.shownInput];
+    final l10n = context.l10n;
     return PedalBoard(
       size: size,
       pedals: state.cable.pedals,
-      sourceIcon: shown?.source.icon ?? CompanionIcons.loop,
-      sourceName: shown?.name ?? context.l10n.soundsLoop,
+      sourceIcon:
+          shown?.source.icon ??
+          switch (spot.stage) {
+            BoardStage.allTracks ||
+            BoardStage.output => CompanionIcons.allTracks,
+            BoardStage.input ||
+            BoardStage.track ||
+            BoardStage.loop => CompanionIcons.loop,
+          },
+      sourceName:
+          shown?.name ??
+          switch (spot.stage) {
+            BoardStage.allTracks => l10n.soundsAllTracks,
+            BoardStage.output => l10n.soundsEverything,
+            BoardStage.input ||
+            BoardStage.track ||
+            BoardStage.loop => l10n.soundsLoop,
+          },
       speaker: _Speaker(
         sizes: sizes,
         color: color,
-        spot: state.spot!,
+        spot: spot,
         hasOutputs: hasOutputs,
       ),
       speakerSizes: sizes,
@@ -121,7 +148,8 @@ class const _Board({
 }
 
 /// The speaker of the chosen one, with the outputs it plays in and the tracks
-/// that an input records to.
+/// that an input records to. An output has what plays in it, and all tracks
+/// have nothing to turn.
 class const _Speaker({
   required final SpeakerSizes sizes,
   required final Color color,
@@ -130,10 +158,22 @@ class const _Speaker({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final isInput = spot.stage == BoardStage.input;
+    final BoardPlace(:stage, :index) = spot;
+    if (stage == BoardStage.allTracks) {
+      return StillSpeaker(
+        sizes: sizes,
+        color: color,
+        below: const OwnOutputsNote(),
+      );
+    }
     return BoardSpeaker(
       sizes: sizes,
-      level: _Level(sizes: sizes, color: color, isInput: isInput),
+      level: _Level(
+        sizes: sizes,
+        color: color,
+        // A track goes over 0 dB, and the others up to it.
+        hasBoost: stage == BoardStage.track,
+      ),
       pan: _Pan(color: color),
       below: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -141,11 +181,19 @@ class const _Speaker({
           if (hasOutputs) ...[
             const SizedBox(height: _Board._overOutputs),
             SizedBox(
-              height: PlaysInButton.heightOf(context),
-              child: PlaysInButton(source: spot.source),
+              height: OutputsPill.heightOf(context),
+              child: switch (stage) {
+                BoardStage.output => PlaysHereButton(output: index),
+                BoardStage.input => PlaysInButton(
+                  source: PlaySource.input(index),
+                ),
+                _ => PlaysInButton(source: PlaySource.track(index)),
+              },
             ),
           ],
-          if (isInput) Expanded(child: RecordsTo(color: color)),
+          if (stage == BoardStage.input)
+            Expanded(child: RecordsTo(color: color)),
+          if (stage == BoardStage.output) const Expanded(child: StereoOrMono()),
         ],
       ),
     );
@@ -155,22 +203,23 @@ class const _Speaker({
 class const _Level({
   required final SpeakerSizes sizes,
   required final Color color,
-  required final bool isInput,
+
+  /// Whether it goes over 0 dB.
+  required final bool hasBoost,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<SoundsCubit>();
-    final (name, gain) = context.select<SoundsCubit, (String?, double?)>(
-      (cubit) => (cubit.state.name, cubit.state.gain),
+    final (name, gain) = context.select<SoundsCubit, (String, double?)>(
+      (cubit) => (cubit.state.nameIn(context.l10n), cubit.state.gain),
     );
     return SpotSound(
       builder: (context, sound) => SpeakerLevel(
         sizes: sizes,
         color: color,
-        name: name ?? '',
+        name: name,
         gain: gain,
-        // An input goes to 0 dB, and a track over it.
-        hasBoost: !isInput,
+        hasBoost: hasBoost,
         sound: sound,
         onChanged: cubit.turnLevel,
         onEnd: cubit.releaseLevel,
@@ -183,13 +232,13 @@ class const _Pan({required final Color color}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<SoundsCubit>();
-    final (name, pan) = context.select<SoundsCubit, (String?, double?)>(
-      (cubit) => (cubit.state.name, cubit.state.pan),
+    final (name, pan) = context.select<SoundsCubit, (String, double?)>(
+      (cubit) => (cubit.state.nameIn(context.l10n), cubit.state.pan),
     );
     return SpotSound(
       builder: (context, sound) => SpeakerPan(
         color: color,
-        name: name ?? '',
+        name: name,
         pan: pan,
         sound: sound,
         onChanged: cubit.turnPan,

@@ -7,11 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/view/standing_notices.dart';
+import 'package:segno/control/application/footswitch_edits.dart';
 import 'package:segno/control/binding/binding_labels.dart';
 import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/binding/fx_footswitches.dart';
-import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/external_pedals/plugged_pedal.dart';
@@ -41,38 +41,12 @@ Rect boardWholeFootswitchMenuPlace(double at) =>
     Rect.fromLTWH((at - 380).clamp(24, 1136), 122, 760, 388);
 
 /// What the footswitches turn on and off, as the page follows it.
-FxFootswitches watchFootswitches(BuildContext context) =>
-    context.select<ControlCubit, FxFootswitches>((cubit) => _read(cubit.state));
-
-FxFootswitches _read(ControlState state) =>
-    FxFootswitches(state.globalBindings, state.pedalSetup.external);
+FxFootswitches watchFootswitches(BuildContext context) => context
+    .select<ControlCubit, FxFootswitches>((cubit) => cubit.state.footswitches);
 
 /// What a footswitch turns when it turns [pedal].
 FxBindingTarget boardFootswitchTarget(BoardPedal pedal) =>
     FxSlotTarget(address: pedal.home.address!, slotId: pedal.id);
-
-/// What [on] is called: Track 1, Clear, CTRL 1 or, [short]ly, 1.
-String footswitchName(
-  AppLocalizations l10n,
-  FxFootswitch on, {
-  required FxFootswitches among,
-  bool short = false,
-}) => switch (on) {
-  ConsoleFootswitch(:final key) => switch (pedalTrackChannel(
-    key.button,
-    key.bank ?? 0,
-  )) {
-    final channel? when short => '${channel + 1}',
-    final channel? => l10n.controlTrackSwitchName(channel + 1),
-    null => l10n.footPedalClear,
-  },
-  JackFootswitch(:final jack, :final index) => externalSwitchName(
-    l10n,
-    jack,
-    among.external.forJack(jack).type,
-    index,
-  ),
-};
 
 /// What the footswitches [on] are called together, or null for none.
 String? footswitchNames(
@@ -94,60 +68,32 @@ Future<void> setBoardFootswitch(
   FxFootswitch? to, {
   required BoardEdits edits,
 }) async {
-  final cubit = context.read<ControlCubit>();
-  final before = _read(cubit.state);
-  if (before.moved(target, to) == before) return;
+  final (:result, :back) = await FootswitchEdits(context.read<ControlCubit>())
+      .move(target, to);
+  if (context.mounted) _showRefusal(context, result);
+  if (back == null) return;
+  edits.keepStep(() async {
+    final result = await back();
+    if (context.mounted) _showRefusal(context, result);
+    return result == FootswitchResult.done;
+  });
+}
 
-  Future<bool> write(
-    FxFootswitches Function(FxFootswitches now) change, {
-    required bool jacksFirst,
-  }) async {
-    Future<void> console() =>
-        cubit.setGlobalBindings(change(_read(cubit.state)).bindings);
-    Future<void> jacks() async {
-      final now = _read(cubit.state);
-      if (change(now).external == now.external) return;
-      await cubit.changePedalSetup(
-        (current) => current.copyWith(
-          external: change(FxFootswitches(now.bindings, current.external))
-              .external,
+void _showRefusal(BuildContext context, FootswitchResult result) {
+  switch (result) {
+    case FootswitchResult.done:
+      break;
+    case FootswitchResult.overBudget:
+      context.read<NoticesCubit>().show(
+        Notice(
+          id: AppNoticeId.fxBindOverBudget,
+          tone: NoticeTone.warning,
+          title: (l10n) => l10n.fxBindOverBudget,
         ),
       );
-    }
-
-    try {
-      // Where it goes first: refused there, it stays where it was.
-      for (final save in jacksFirst ? [jacks, console] : [console, jacks]) {
-        await save();
-      }
-      return true;
-    } on FxReachOverBudget {
-      if (context.mounted) {
-        context.read<NoticesCubit>().show(
-          Notice(
-            id: AppNoticeId.fxBindOverBudget,
-            tone: NoticeTone.warning,
-            title: (l10n) => l10n.fxBindOverBudget,
-          ),
-        );
-      }
-    } on Object {
-      if (context.mounted) showStorageFailed(context, AppNoticeId.fx);
-    }
-    return false;
+    case FootswitchResult.notSaved:
+      showStorageFailed(context, AppNoticeId.fx);
   }
-
-  final done = await write(
-    (now) => now.moved(target, to),
-    jacksFirst: to is JackFootswitch,
-  );
-  if (!done) return;
-  edits.keepStep(
-    () => write(
-      (now) => now.movedBack(before, target, to),
-      jacksFirst: before.of(target).any((on) => on is JackFootswitch),
-    ),
-  );
 }
 
 /// The menu of the footswitch of a pedal, or of a whole board: every one there

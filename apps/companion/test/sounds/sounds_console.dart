@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:companion_protocol/companion_protocol.dart';
 
 import '../mix/mix_console.dart' show MixClock;
+import '../outputs/routing.dart';
 import '../playing/scripted_console.dart';
 
 /// A [ScriptedConsole] with two inputs, eight tracks and their boards.
@@ -137,6 +138,10 @@ class SoundsConsole extends ScriptedConsole {
   /// What was sent with a way back.
   final List<({Command to, Command back})> edits = [];
 
+  /// The answers to [edits], for a test to give. Each is there at once when
+  /// this is null.
+  List<Completer<CommandAnswer>>? answers;
+
   @override
   Stream<List<int>> get inputs => Stream.multi((listener) {
     listener
@@ -153,7 +158,10 @@ class SoundsConsole extends ScriptedConsole {
   @override
   Future<CommandAnswer> edit(Command command, {required Command back}) async {
     edits.add((to: command, back: back));
-    return const CommandAnswer.ok();
+    final waiting = answers;
+    if (waiting == null) return const CommandAnswer.ok();
+    waiting.add(Completer());
+    return await waiting.last.future;
   }
 
   /// Plugs in exactly the inputs [ids].
@@ -207,6 +215,60 @@ class SoundsConsole extends ScriptedConsole {
       looks: const [],
     ),
   );
+
+  /// Main and Monitor, the boards of both, and that of all tracks.
+  void sharedBoards() {
+    route();
+    [0, 1].forEach(output);
+    say(
+      StateKeys.sharedBoards,
+      const SharedBoardsInfo({
+        'allTracks': [LookInfo(look: 'Reverb', on: true)],
+        'output:0': [],
+        'output:1': [],
+      }),
+    );
+    for (final spot in ['allTracks', 'output:0', 'output:1']) {
+      board(spot, [
+        BoardRun(chains: [spot], pedals: const []),
+      ]);
+      knobs(spot, on: {});
+    }
+  }
+
+  void output(
+    int id, {
+    double gain = 1,
+    double pan = 0,
+    bool muted = false,
+    bool mono = false,
+  }) => say(
+    StateKeys.output(id),
+    OutputMixInfo(gain: gain, pan: pan, muted: muted, mono: mono),
+  );
+
+  /// What the dialog with more sets. The tracks [empty] hold no loop.
+  void spotSettings({
+    FadeUnit unit = FadeUnit.loops,
+    double time = 1,
+    Map<int, double> own = const {},
+    Set<int> reversed = const {},
+    Set<int> empty = const {},
+    Map<String, Trails> trails = const {},
+  }) {
+    say(StateKeys.fade, FadeInfo(unit: unit, time: time, own: own));
+    say(
+      StateKeys.directions,
+      DirectionsInfo([
+        for (var channel = 0; channel < 8; channel++)
+          TrackDirection(
+            reversed: reversed.contains(channel),
+            canTurn: !empty.contains(channel),
+          ),
+      ]),
+    );
+    say(StateKeys.trails, TrailsInfo(trails));
+  }
 
   void shelf([ShelfInfo info = shelfInfo]) => say(StateKeys.shelf, info);
 

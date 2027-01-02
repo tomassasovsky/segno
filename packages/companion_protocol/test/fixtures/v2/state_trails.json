@@ -1,0 +1,9 @@
+{
+  "key": "trails",
+  "value": {
+    "spots": {
+      "input:0": "off",
+      "track:0": "mixed"
+    }
+  }
+}
