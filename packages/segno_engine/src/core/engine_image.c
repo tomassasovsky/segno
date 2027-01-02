@@ -705,7 +705,13 @@ void le_image_collect(le_engine* e, int all) {
   le_staged_layer** at = &e->perf.images;
   while (*at != NULL) {
     le_staged_layer* y = *at;
-    if (!all && !atomic_load_explicit(&y->done, memory_order_acquire)) {
+    /* The layer of the pass it was kept for has its file. */
+    const int over = y == e->perf.kept[y->channel] &&
+                     y->generation !=
+                         atomic_load_explicit(&e->perf.a_results[y->channel],
+                                              memory_order_acquire);
+    if (!all && !over &&
+        !atomic_load_explicit(&y->done, memory_order_acquire)) {
       if (atomic_load_explicit(&y->covered, memory_order_relaxed)) {
         covered |= 1u << y->channel;
       }
