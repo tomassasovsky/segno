@@ -11,9 +11,11 @@ import 'package:segno/app/track_mute.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/companion/application/command_answers.dart';
+import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/peak_levels.dart';
 import 'package:segno/companion/application/playhead_anchors.dart';
 import 'package:segno/companion/application/rig_shows.dart';
+import 'package:segno/companion/application/session_turns.dart';
 import 'package:segno/companion/application/waiting_edits.dart';
 import 'package:segno/control/control_projection.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
@@ -24,6 +26,7 @@ import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/input_kind.dart';
+import 'package:segno/looper/model/loop_bars_scaling.dart';
 import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/model/tempo_state.dart';
@@ -49,6 +52,7 @@ class MixArea extends BridgeArea {
     required this._looksOf,
     required this._now,
     required this._log,
+    required this._undo,
   }) : _edits = WaitingEdits(
          mix: _mix,
          looper: _looper,
@@ -73,8 +77,10 @@ class MixArea extends BridgeArea {
   final List<LookInfo> Function(BoardPlace place) _looksOf;
   final int Function() _now;
   final LogSink _log;
+  final EditUndo _undo;
 
   final WaitingEdits _edits;
+  late final _scalings = SessionTurns(_looper);
   final _peaks = PeakLevels();
   final _anchors = PlayheadAnchors();
   final _subscriptions = <StreamSubscription<void>>[];
@@ -146,6 +152,7 @@ class MixArea extends BridgeArea {
 
   TransportInfo _transport(LooperState state) {
     final playing = _playing(state);
+    final scaling = loopBarsScaling(state);
     return TransportInfo(
       playing: playing,
       // The lock reads the engine, so it is asked last.
@@ -160,6 +167,8 @@ class MixArea extends BridgeArea {
       tempoLocked: tempoLocked(state),
       externalClock: clockOwnsTempo(state),
       signatureLocked: signatureLocked(state),
+      canHalve: scaling.halve,
+      canDouble: scaling.double,
     );
   }
 
@@ -446,7 +455,8 @@ class MixArea extends BridgeArea {
             ? CommandReason.sessionBusy
             : clockOwnsTempo(state)
             ? CommandReason.externalClock
-            : tempoLocked(state)
+            // A new tempo takes the loops along. They cannot do without one.
+            : tempoLocked(state) || (bpm == 0 && signatureLocked(state))
             ? CommandReason.locked
             // Stopped audio takes a tempo and cannot clear it, so the first
             // one could not be undone.
@@ -467,6 +477,64 @@ class MixArea extends BridgeArea {
     }
     await rigShows(_looper, (state) => (liveTempoOf(state) - bpm).abs() < .01);
     return CommandAnswer.ok(reason: unsaved);
+  }
+
+  /// Reads the loop as twice its bars, or as half of them. Each goes by the
+  /// bars that the one before it left.
+  Future<CommandAnswer> scaleLoopBars(
+    ScaleLoopBars command, {
+    required String deviceId,
+  }) => _scalings.run(ScaleLoopBars, () async {
+    final twice = command.twice;
+    final revision = _looper.sessionRevision;
+    final answer = await _scaleLoopBars(twice: twice);
+    if (answer.status != ResultStatus.ok) return answer;
+    final left = _sharedLoop;
+    bool stands() => _sharedLoop == left;
+    return CommandAnswer.ok(
+      undo: _undo.keep(
+        deviceId,
+        EditStep(
+          revision: revision,
+          stands: stands,
+          // Another change may have had its turn first.
+          back: () => _scalings.run(
+            ScaleLoopBars,
+            () async => stands()
+                ? await _scaleLoopBars(twice: !twice)
+                : const CommandAnswer.refused(CommandReason.notFound),
+          ),
+        ),
+      ),
+    );
+  });
+
+  /// The loop that the tracks share: its bars, and how long it is.
+  (int, int) get _sharedLoop {
+    final transport = _looper.state.transport;
+    return (transport.loopBars, transport.masterLengthFrames);
+  }
+
+  Future<CommandAnswer> _scaleLoopBars({required bool twice}) async {
+    final state = _looper.state;
+    final can = loopBarsScaling(state);
+    final refused = _fxPersistence.sessionTransitionActive
+        ? CommandReason.sessionBusy
+        : clockOwnsTempo(state)
+        ? CommandReason.externalClock
+        : (twice ? can.double : can.halve)
+        ? null
+        : CommandReason.notReady;
+    if (refused != null) return CommandAnswer.refused(refused);
+    final result = _tempo.scaleLoopBars(double: twice);
+    if (!result.isOk) return answerOf(result);
+    final bars = state.transport.loopBars;
+    return await rigShows(
+          _looper,
+          (state) => state.transport.loopBars == (twice ? bars * 2 : bars ~/ 2),
+        )
+        ? const CommandAnswer.ok()
+        : const CommandAnswer.refused(CommandReason.notReady);
   }
 
   /// Starts what the console's own Play would.

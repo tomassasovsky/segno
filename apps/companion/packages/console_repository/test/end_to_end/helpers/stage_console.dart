@@ -247,6 +247,13 @@ class StageConsole implements CompanionConsole {
         put(StateKeys.transport, {'bpm': bpm});
       case SetSignature(:final numerator, :final denominator):
         put(StateKeys.transport, {'num': numerator, 'den': denominator});
+      case ScaleLoopBars(:final twice):
+        final TransportInfo(:bpm, :loopBars) =
+            state[StateKeys.transport]! as TransportInfo;
+        return _undoably(StateKeys.transport, {
+          'bpm': twice ? bpm * 2 : bpm / 2,
+          'loopBars': twice ? loopBars * 2 : loopBars ~/ 2,
+        });
       case SetClickMode(:final mode):
         put(StateKeys.click, {'mode': mode.name});
       case SetClickLevel(:final gain):

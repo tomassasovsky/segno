@@ -41,6 +41,7 @@ sealed class Command extends WireValue {
         'footswitch' => SetFootswitch.fromJson(json),
         'tempo' => SetTempo.fromJson(json),
         'signature' => SetSignature.fromJson(json),
+        'loopBars' => ScaleLoopBars.fromJson(json),
         'clickMode' => SetClickMode.fromJson(json),
         'clickLevel' => SetClickLevel.fromJson(json),
         'recordTiming' => SetRecordTiming.fromJson(json),
@@ -892,6 +893,29 @@ final class SetSignature extends Command {
 
   @override
   List<Object?> get props => [numerator, denominator];
+}
+
+/// Reads the loop as twice its bars, or as half of them. The tempo goes along
+/// with them, and the loop sounds the same.
+final class ScaleLoopBars extends Command {
+  /// Creates a [ScaleLoopBars].
+  const new({required this.twice});
+
+  /// Reads a [ScaleLoopBars].
+  factory fromJson(Map<String, Object?> json) =>
+      ScaleLoopBars(twice: json.read('twice'));
+
+  /// Whether it is twice the bars, and not half of them.
+  final bool twice;
+
+  @override
+  String get kind => 'loopBars';
+
+  @override
+  Map<String, Object?> toJson() => {...super.toJson(), 'twice': twice};
+
+  @override
+  List<Object?> get props => [twice];
 }
 
 /// Sets when the click is heard.

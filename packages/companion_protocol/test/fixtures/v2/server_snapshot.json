@@ -22,7 +22,9 @@
       "countingIn": false,
       "tempoLocked": true,
       "externalClock": false,
-      "signatureLocked": true
+      "signatureLocked": true,
+      "canHalve": true,
+      "canDouble": true
     },
     "click": {
       "mode": "rec",
