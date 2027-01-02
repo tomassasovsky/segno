@@ -6,9 +6,11 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/library/application/audio_export.dart';
+import 'package:segno/library/application/keep_drive_audio.dart';
 import 'package:segno/library/application/library_audio_file.dart';
 import 'package:segno/library/model/library_audio_item.dart';
 import 'package:session_repository/session_repository.dart';
+import 'package:storage_repository/storage_repository.dart';
 
 part 'library_backing_state.dart';
 
@@ -22,6 +24,8 @@ class LibraryBackingCubit({
   required final BackingPlayer _player,
   required final PerformanceRepository _performance,
   required final SessionRepository _sessions,
+  required final StorageRepository _storage,
+  required final BackingAssetStore _files,
   required final GuardRegistry _guards,
 }) extends Cubit<LibraryBackingState> {
   /// Creates a [LibraryBackingCubit].
@@ -78,13 +82,32 @@ class LibraryBackingCubit({
         GuardScope.internal(item: held),
         purpose: 'adding to Backing',
       );
-      final asset = await _player.importFile(
-        path,
-        name: '${driveSafeName(item.name)}.wav',
-      );
-      end = await _load(item.key, asset, replacing: replacing);
+      final asset = item is LibraryDriveAudio
+          ? await keepDriveAudio(
+              item,
+              storage: _storage,
+              files: _files,
+              cancelled: () => isClosed,
+            )
+          : await _player.importFile(
+              path,
+              name: '${driveSafeName(item.name)}.wav',
+            );
+      end = asset == null
+          ? const LibraryBackingIdle()
+          : await _load(item.key, asset, replacing: replacing);
     } on GuardRefused {
       end = LibraryBackingFailed(item.key, BackingFailureReason.busy);
+    } on StorageFailure catch (failure) {
+      end = LibraryBackingFailed(
+        item.key,
+        failure is StorageBusy
+            ? BackingFailureReason.busy
+            : BackingFailureReason.storage,
+        lostDrive: failure is StorageVolumeLost && item is LibraryDriveAudio
+            ? item.drive
+            : null,
+      );
     } on BackingFailure catch (failure) {
       end = LibraryBackingFailed(item.key, failure.reason);
     } on Object {
@@ -123,12 +146,16 @@ class LibraryBackingCubit({
 
   /// Drops how the last one ended when it was [key]'s, as the selection
   /// leaves that file. One that ended while another was selected stays to be
-  /// read.
+  /// read, except one that lost its drive, which was said there: any
+  /// [key], or none, drops that.
   void dismiss(String? key) {
     final ended = switch (state) {
       LibraryBackingDone(:final key) || LibraryBackingFailed(:final key) => key,
       _ => null,
     };
-    if (ended != null && ended == key) emit(const LibraryBackingIdle());
+    if (ended == null) return;
+    if (ended == key || state.lostDrive != null) {
+      emit(const LibraryBackingIdle());
+    }
   }
 }

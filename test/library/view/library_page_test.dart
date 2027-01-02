@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
@@ -251,6 +252,9 @@ void main() {
             value: FxCatalogueRepository(
               source: AssetBundleFxCatalogueSource(assets ?? TestAssetBundle()),
             ),
+          ),
+          RepositoryProvider<BackingRepository>(
+            create: (_) => testBackingRepository(),
           ),
           RepositoryProvider<StorageRepository>.value(
             value: volumes ?? NoDrive(),

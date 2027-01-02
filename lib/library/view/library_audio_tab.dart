@@ -164,7 +164,8 @@ class LibraryAudioHeadings extends StatelessWidget {
           switch (folder) {
             LibraryAudioFolder.performances => l10n.libraryAudioColumnRecorded,
             LibraryAudioFolder.sessions ||
-            LibraryAudioFolder.saved => l10n.libraryColumnSaved,
+            LibraryAudioFolder.saved ||
+            LibraryAudioFolder.drive => l10n.libraryColumnSaved,
           },
         ),
       ],
@@ -335,6 +336,7 @@ class LibraryAudioRow extends StatelessWidget {
       ),
       LibraryMixdown(:final session) => (false, session.modifiedAt),
       LibrarySavedAudio(:final file) => (false, file.savedAt),
+      LibraryDriveAudio() => (false, null),
     };
     final tag = recovered ? context.l10n.libraryAudioRecovered : null;
     final length = audioClock(item.duration);
@@ -389,7 +391,7 @@ class LibraryAudioSide extends StatelessWidget {
               LibraryRecordingOnDrive() => l10n.libraryRecordingDriveGone,
               LibraryRecordingGone() => l10n.libraryRecordingGone,
               null when saved => l10n.librarySavedAudioNoSelection,
-              null => l10n.libraryAudioNoSelection,
+              LibraryDriveGone() || null => l10n.libraryAudioNoSelection,
             }, textKey: const Key('library_audio_no_selection'))
           // One file's foot does not turn into another's.
           : LibraryAudioDetail(key: ValueKey(item.key), item: item),
@@ -435,7 +437,8 @@ class LibraryAudioDetail extends StatelessWidget {
         AppText(switch (item) {
           LibraryRecording() => l10n.libraryAudioRecordingKept,
           LibraryMixdown() => l10n.libraryAudioSessionKept,
-          LibrarySavedAudio() => l10n.librarySavedAudioKept,
+          LibrarySavedAudio() ||
+          LibraryDriveAudio() => l10n.librarySavedAudioKept,
         }, style: _line(context)),
         const LibraryAudioListenLine(),
         const Spacer(),
@@ -926,6 +929,7 @@ class LibraryAudioFoot extends StatelessWidget {
                           context,
                           LibraryAudioExportKind.savedAudio,
                         ),
+                        LibraryDriveAudio() => null,
                       },
               ),
             },
@@ -1245,6 +1249,7 @@ class LibraryAudioSideActions extends StatelessWidget {
           delete,
         ],
         LibrarySavedAudio() => [const Spacer(), delete],
+        LibraryDriveAudio() => const [],
         LibraryMixdown() => [
           SetupButton(
             key: const Key('library_audio_export_stems'),
