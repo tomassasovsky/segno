@@ -54,6 +54,25 @@ Object? settingOf(Command command, StateValue value) =>
       (SetLayerFade(:final channel?), RecordingInfo(:final ownFades)) => (
         ownFades[channel],
       ),
+      (SetTrackStart(), PlaybackInfo(:final start)) => start,
+      (SetTrackStop(), PlaybackInfo(:final stop)) => stop,
+      (SetStopInTracks(), PlaybackInfo(:final stopInTracks)) => stopInTracks,
+      (SetPlaysOnce(channel: null), PlaybackInfo(:final once)) => once,
+      (SetPlaysOnce(:final channel?), PlaybackInfo(:final ownOnce)) => (
+        ownOnce[channel],
+      ),
+      (SetFollowsTempo(channel: null), PlaybackInfo(:final follows)) => follows,
+      (SetFollowsTempo(:final channel?), PlaybackInfo(:final ownFollows)) => (
+        ownFollows[channel],
+      ),
+      (SetPitchMode(channel: null), PlaybackInfo(:final pitch)) => pitch,
+      (SetPitchMode(:final channel?), PlaybackInfo(:final ownPitches)) => (
+        ownPitches[channel],
+      ),
+      (SetQuantize(channel: null), PlaybackInfo(:final quantize)) => quantize,
+      (SetQuantize(:final channel?), PlaybackInfo(:final ownQuantizes)) => (
+        ownQuantizes[channel],
+      ),
       (SetKitSound(:final kit), InstrumentsInfo(:final kits)) => [
         for (final KitInfo(:id, :sound) in kits)
           if (id == kit) sound,

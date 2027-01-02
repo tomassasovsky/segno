@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart' show TrackStop;
+import 'package:looper_repository/looper_repository.dart'
+    show StopInTracks, TrackStart, TrackStop;
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/settings/view/setup_kit.dart';

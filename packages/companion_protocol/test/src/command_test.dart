@@ -70,6 +70,14 @@ void main() {
     SetLoopLength(bars: 8),
     SetLayerFade(channel: 1, percent: null),
     SetLayerFade(percent: 30),
+    SetPlaysOnce(channel: 1, once: null),
+    SetPlaysOnce(once: true),
+    SetFollowsTempo(channel: 1, follows: null),
+    SetFollowsTempo(follows: false),
+    SetPitchMode(channel: 1, pitch: null),
+    SetPitchMode(pitch: PitchMode.followsSpeed),
+    SetQuantize(channel: 1, quantize: null),
+    SetQuantize(quantize: LoopQuantize(LoopQuantizeNote.quarter)),
   ]) {
     test('${command.runtimeType} leaves out what it does not have', () {
       expect(command.toJson().values, isNot(contains(null)));

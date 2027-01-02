@@ -372,6 +372,32 @@ RecordingInfo recordingOf({
   ownFades: ownFades,
 );
 
+PlaybackInfo playbackOf({
+  TrackStart start = TrackStart.immediate,
+  TrackStop stop = TrackStop.now,
+  StopInTracks stopInTracks = StopInTracks.mute,
+  bool once = false,
+  Map<int, bool> ownOnce = const {},
+  bool follows = true,
+  Map<int, bool> ownFollows = const {},
+  PitchMode pitch = PitchMode.unchanged,
+  Map<int, PitchMode> ownPitches = const {},
+  LoopQuantize quantize = LoopQuantize.off,
+  Map<int, LoopQuantize> ownQuantizes = const {},
+}) => PlaybackInfo(
+  start: start,
+  stop: stop,
+  stopInTracks: stopInTracks,
+  once: once,
+  ownOnce: ownOnce,
+  follows: follows,
+  ownFollows: ownFollows,
+  pitch: pitch,
+  ownPitches: ownPitches,
+  quantize: quantize,
+  ownQuantizes: ownQuantizes,
+);
+
 InstrumentsInfo kitsOf(String sound) => InstrumentsInfo(
   kits: [
     KitInfo(id: 'kit-1', input: 32, name: 'Kit', sound: sound, pads: const []),

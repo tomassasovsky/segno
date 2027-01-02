@@ -13,15 +13,19 @@ export 'package:audio_values/audio_values.dart'
         LoopQuantize,
         LoopQuantizeNote,
         LooperMode,
+        MissingBeat,
         MonitorThrough,
         PitchMode,
         RecordTiming,
         RecordedAudio,
         RecordedSamples,
         SpeedFactor,
+        StopInTracks,
         TempoSource,
         TrackHistory,
-        TrackState;
+        TrackStart,
+        TrackState,
+        TrackStop;
 
 // Domain audio-config models replace the engine's raw config/device types in
 // the UI. The engine-typed boundary mappers stay package-internal (not shown).
