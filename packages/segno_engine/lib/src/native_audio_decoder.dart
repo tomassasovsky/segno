@@ -14,7 +14,7 @@ typedef DecodeRunner = Future<R> Function<R>(R Function() work);
 
 /// The [AudioDecoder] backed by the native engine library
 /// (`le_backing_decode_watched`, `le_backing_probe_file`,
-/// `le_backing_buffer_adapt`).
+/// `le_backing_measure_file`, `le_backing_buffer_adapt`).
 ///
 /// Each call works in a background isolate, so the calling isolate never
 /// decodes. The decoded samples are a
@@ -124,9 +124,18 @@ class NativeAudioDecoder implements AudioDecoder {
       () => work(job);
 
   @override
-  Future<AudioProbe> probe(String path, {int buckets = 512}) async {
-    final r = await _runner(() => _probeHere(path, buckets));
+  Future<AudioProbe> probe(
+    String path, {
+    int buckets = 512,
+    bool Function()? cancelled,
+  }) async {
+    final r = await _watched(
+      (job) => _probeHere(path, buckets, job),
+      cancelled: cancelled,
+      onProgress: null,
+    );
     final result = EngineResult.fromCode(r.code);
+    if (result == EngineResult.notReady) throw const AudioLoadCancelled();
     if (!result.isOk) throw EngineException(result, 'probe $path');
     return AudioProbe(
       info: AudioFileInfo(
@@ -135,6 +144,18 @@ class NativeAudioDecoder implements AudioDecoder {
         sourceFrames: r.sourceFrames,
       ),
       peaks: r.peaks,
+    );
+  }
+
+  @override
+  Future<AudioFileInfo> measure(String path) async {
+    final r = await _runner(() => _measureHere(path));
+    final result = EngineResult.fromCode(r.code);
+    if (!result.isOk) throw EngineException(result, 'measure $path');
+    return AudioFileInfo(
+      sourceRate: r.sourceRate,
+      sourceChannels: r.sourceChannels,
+      sourceFrames: r.sourceFrames,
     );
   }
 }
@@ -206,13 +227,19 @@ _Decoded _decodeHere(String path, int rate, int start, int max, int job) {
 }
 
 /// The probe, in whatever isolate calls it.
-_Probed _probeHere(String path, int buckets) {
+_Probed _probeHere(String path, int buckets, int job) {
   final pathPtr = path.toNativeUtf8();
   final info = calloc<le_backing_decode_info>();
   final n = buckets < 0 ? 0 : buckets;
   final peaks = calloc<Float>(n == 0 ? 1 : n);
   try {
-    final code = le_backing_probe_file(pathPtr.cast(), info, peaks, n);
+    final code = le_backing_probe_file(
+      pathPtr.cast(),
+      info,
+      peaks,
+      n,
+      Pointer<le_load_job>.fromAddress(job),
+    );
     return (
       code: code,
       sourceRate: info.ref.source_rate,
@@ -224,6 +251,26 @@ _Probed _probeHere(String path, int buckets) {
     calloc
       ..free(peaks)
       ..free(info);
+    malloc.free(pathPtr);
+  }
+}
+
+/// The measure, in whatever isolate calls it.
+({int code, int sourceRate, int sourceChannels, int sourceFrames}) _measureHere(
+  String path,
+) {
+  final pathPtr = path.toNativeUtf8();
+  final info = calloc<le_backing_decode_info>();
+  try {
+    final code = le_backing_measure_file(pathPtr.cast(), info);
+    return (
+      code: code,
+      sourceRate: info.ref.source_rate,
+      sourceChannels: info.ref.source_channels,
+      sourceFrames: info.ref.source_frames,
+    );
+  } finally {
+    calloc.free(info);
     malloc.free(pathPtr);
   }
 }

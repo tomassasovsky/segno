@@ -995,7 +995,7 @@ static void test_backing_decode_refusals(void) {
   le_test_mem_available_hook = test_mem_unknown;
   CHECK(b == NULL);
   le_backing_decode_info info;
-  CHECK(le_backing_probe_file(bk_path("long.wav"), &info, NULL, 0) ==
+  CHECK(le_backing_probe_file(bk_path("long.wav"), &info, NULL, 0, NULL) ==
         LE_ERR_TOO_LONG);
   /* A header stating 901 s over 64 frames states more than the file could
    * hold, and is refused as damaged before it sizes anything. */
@@ -1056,16 +1056,47 @@ static void test_backing_probe(void) {
   bk_write_wav(bk_path("probe.wav"), 1, 16, 2, 44100, s16, N, 0);
   le_backing_decode_info info;
   float peaks[2];
-  CHECK(le_backing_probe_file(bk_path("probe.wav"), &info, peaks, 2) == LE_OK);
+  CHECK(le_backing_probe_file(bk_path("probe.wav"), &info, peaks, 2, NULL) == LE_OK);
   CHECK(info.source_rate == 44100 && info.source_channels == 2);
   CHECK(info.source_frames == N);
   CHECK(peaks[0] == 3000.0f / 32768.0f && peaks[1] == 2000.0f / 32768.0f);
-  CHECK(le_backing_probe_file(bk_path("probe.wav"), &info, NULL, 0) == LE_OK);
+  CHECK(le_backing_probe_file(bk_path("probe.wav"), &info, NULL, 0, NULL) == LE_OK);
   CHECK(le_backing_probe_file("src/test/fixtures/backing/sine1k_44k1_stereo.mp3",
-                              &info, peaks, 2) == LE_OK);
+                              &info, peaks, 2, NULL) == LE_OK);
   CHECK(info.source_frames == 47232);
-  CHECK(le_backing_probe_file(bk_path("absent.wav"), &info, peaks, 2) ==
+  CHECK(le_backing_probe_file(bk_path("absent.wav"), &info, peaks, 2, NULL) ==
         LE_ERR_INVALID);
+}
+
+/* The measure takes a WAV's length from its header and reads an MP3 through;
+ * the probe stops when its job is cancelled (SEG-225). */
+static void test_backing_measure(void) {
+  printf("test_backing_measure\n");
+  int16_t s16[64] = {0};
+  bk_write_wav(bk_path("measure.wav"), 1, 16, 1, 44100, s16, 64, 0);
+  le_backing_decode_info info;
+  CHECK(le_backing_measure_file(bk_path("measure.wav"), &info) == LE_OK);
+  CHECK(info.source_rate == 44100 && info.source_channels == 1);
+  CHECK(info.source_frames == 64);
+  CHECK(le_backing_measure_file(
+            "src/test/fixtures/backing/sine1k_44k1_stereo.mp3", &info) ==
+        LE_OK);
+  CHECK(info.source_frames == 47232);
+  bk_write_long_wav();
+  CHECK(le_backing_measure_file(bk_path("long.wav"), &info) ==
+        LE_ERR_TOO_LONG);
+  CHECK(le_backing_measure_file(bk_path("absent.wav"), &info) ==
+        LE_ERR_INVALID);
+  CHECK(le_backing_measure_file(bk_path("measure.wav"), NULL) ==
+        LE_ERR_INVALID);
+
+  le_load_job* job = le_load_job_create();
+  CHECK(le_backing_probe_file(bk_path("measure.wav"), &info, NULL, 0, job) ==
+        LE_OK);
+  le_load_job_cancel(job);
+  CHECK(le_backing_probe_file(bk_path("measure.wav"), &info, NULL, 0, job) ==
+        LE_ERR_NOT_READY);
+  le_load_job_free(job);
 }
 
 static int64_t bk_mem_bytes;
@@ -1130,13 +1161,13 @@ static void test_backing_decode_header_checks(void) {
   bk_write_wav(bk_path("fast.wav"), 1, 16, 1, 384000, s16, 64, 0);
   CHECK(le_backing_decode_file(bk_path("fast.wav"), 48000, 0, 0, &b, &info) ==
         LE_ERR_UNSUPPORTED);
-  CHECK(le_backing_probe_file(bk_path("fast.wav"), &info, NULL, 0) ==
+  CHECK(le_backing_probe_file(bk_path("fast.wav"), &info, NULL, 0, NULL) ==
         LE_ERR_UNSUPPORTED);
   /* States 1000 frames, holds 64. */
   bk_write_wav(bk_path("short.wav"), 1, 16, 1, 48000, s16, 64, 2000);
   CHECK(le_backing_decode_file(bk_path("short.wav"), 48000, 0, 0, &b, &info) ==
         LE_ERR_INVALID);
-  CHECK(le_backing_probe_file(bk_path("short.wav"), &info, NULL, 0) ==
+  CHECK(le_backing_probe_file(bk_path("short.wav"), &info, NULL, 0, NULL) ==
         LE_ERR_INVALID);
   CHECK(b == NULL);
   /* An engine rate out of range is a bad argument. */
@@ -1154,7 +1185,7 @@ static void test_backing_decode_header_checks(void) {
 static void bk_expect(const char* path, int32_t want) {
   le_backing_decode_info info;
   le_backing_buffer* b = NULL;
-  const int32_t probe = le_backing_probe_file(path, &info, NULL, 0);
+  const int32_t probe = le_backing_probe_file(path, &info, NULL, 0, NULL);
   const int32_t decode = le_backing_decode_file(path, 48000, 0, 0, &b, &info);
   if (probe != want || decode != want) {
     printf("  %s: probe %d decode %d, want %d\n", path, probe, decode, want);
@@ -1297,7 +1328,7 @@ static void test_backing_decode_whitelist(void) {
   bk_expect(bk_path("align.wav"), LE_ERR_INVALID);
   /* Not a regular file. */
   le_backing_decode_info info;
-  CHECK(le_backing_probe_file(perf_test_dir(), &info, NULL, 0) ==
+  CHECK(le_backing_probe_file(perf_test_dir(), &info, NULL, 0, NULL) ==
         LE_ERR_INVALID);
 }
 
@@ -1418,7 +1449,7 @@ static void test_backing_decode_work_bound(void) {
   CHECK(le_backing_decode_file(bk_path("budget.wav"), 48000, 0, 0, &b, NULL) ==
         LE_ERR_INVALID);
   le_backing_decode_info info;
-  CHECK(le_backing_probe_file(bk_path("budget.wav"), &info, NULL, 0) ==
+  CHECK(le_backing_probe_file(bk_path("budget.wav"), &info, NULL, 0, NULL) ==
         LE_ERR_INVALID);
   le_test_decode_budget = 0;
   CHECK(le_backing_decode_file(bk_path("budget.wav"), 48000, 0, 0, &b, NULL) ==
@@ -1617,6 +1648,7 @@ static void run_backing_decode_tests(void) {
   test_backing_decode_refusals();
   test_backing_decode_bounded();
   test_backing_probe();
+  test_backing_measure();
   test_backing_decode_memory_guard();
   test_backing_decode_header_checks();
   test_backing_decode_whitelist();

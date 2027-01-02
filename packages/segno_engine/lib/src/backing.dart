@@ -410,5 +410,15 @@ abstract interface class AudioDecoder {
 
   /// Decodes all of [path] in small chunks, keeping no samples, to prove it
   /// plays and to measure it: what an import runs before it keeps a file.
-  Future<AudioProbe> probe(String path, {int buckets = 512});
+  /// [cancelled] is as for [decode].
+  Future<AudioProbe> probe(
+    String path, {
+    int buckets = 512,
+    bool Function()? cancelled,
+  });
+
+  /// How long [path] is, for a list of files: from the header of a WAV, and
+  /// by reading an MP3 through, as an MP3 states no length. The same refusals
+  /// as [probe], except that damage past the header is not seen.
+  Future<AudioFileInfo> measure(String path);
 }

@@ -662,10 +662,35 @@ static int32_t le_decode_count(le_decode_src* s, float* chunk, int64_t cap,
   return LE_OK;
 }
 
+/* ---- the measure: how long the file says it is ---- */
+
+int32_t le_backing_measure_file(const char* path,
+                                le_backing_decode_info* info) {
+  if (info == NULL) return LE_ERR_INVALID;
+  memset(info, 0, sizeof(*info));
+  le_decode_src s;
+  int32_t rc = le_decode_open(path, &s);
+  if (rc != LE_OK) return rc;
+  const int64_t cap = (int64_t)LE_BACKING_MAX_SECONDS * s.rate;
+  if (s.stated > cap) {
+    rc = LE_ERR_TOO_LONG;
+  } else if (s.stated == 0) {
+    float* chunk = (float*)malloc(sizeof(float) * LE_DECODE_CHUNK * 2);
+    rc = chunk == NULL ? LE_ERR_CAPACITY : le_decode_count(&s, chunk, cap, NULL);
+    free(chunk);
+  }
+  info->source_rate = s.rate;
+  info->source_channels = s.channels;
+  if (rc == LE_OK) info->source_frames = s.stated;
+  le_decode_close(&s);
+  return rc;
+}
+
 /* ---- the probe: validate the whole file and peak it, retaining no PCM ---- */
 
 int32_t le_backing_probe_file(const char* path, le_backing_decode_info* info,
-                              float* peaks, int32_t buckets) {
+                              float* peaks, int32_t buckets,
+                              le_load_job* job) {
   if (info == NULL || (peaks == NULL && buckets != 0) || buckets < 0) {
     return LE_ERR_INVALID;
   }
@@ -680,13 +705,17 @@ int32_t le_backing_probe_file(const char* path, le_backing_decode_info* info,
   } else if (s.stated > cap) {
     rc = LE_ERR_TOO_LONG;
   } else if (s.stated == 0) {
-    rc = le_decode_count(&s, chunk, cap, NULL);
+    rc = le_decode_count(&s, chunk, cap, job);
   }
   const int64_t total = s.stated;
   if (rc == LE_OK) {
     for (int32_t k = 0; k < buckets; ++k) peaks[k] = 0.0f;
     int64_t at = 0;
     for (;;) {
+      if (!le_load_job_at(job, total > 0 ? (double)at / (double)total : 0.0)) {
+        rc = LE_ERR_NOT_READY;
+        break;
+      }
       const int64_t n = le_decode_read(&s, chunk, LE_DECODE_CHUNK);
       if (n < 0) { rc = (int32_t)n; break; }
       for (int64_t f = 0; f < n && buckets > 0 && total > 0; ++f) {

@@ -5,6 +5,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
         AudioDecoder,
+        AudioFileInfo,
         AudioProbe,
         BounceGroup,
         ClockSyncSnapshot,
@@ -108,8 +109,14 @@ class _SlowDecoder implements AudioDecoder {
   );
 
   @override
-  Future<AudioProbe> probe(String path, {int buckets = 512}) =>
-      inner.probe(path, buckets: buckets);
+  Future<AudioProbe> probe(
+    String path, {
+    int buckets = 512,
+    bool Function()? cancelled,
+  }) => inner.probe(path, buckets: buckets, cancelled: cancelled);
+
+  @override
+  Future<AudioFileInfo> measure(String path) => inner.measure(path);
 }
 
 /// A decoder that reads every file and has no memory left to stretch one.
