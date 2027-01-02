@@ -268,6 +268,20 @@ void main() {
     expect(decoder.mock.live, 1);
   });
 
+  test('says what the loaded and the staged file take', () async {
+    final a = await asset('a.wav');
+    final b = await asset('b.wav');
+    expect(repo.heldBytes, 0);
+    await repo.load(a.digest);
+    final one = repo.heldBytes;
+    expect(one, repo.state.frames * 2 * 4);
+    expect(one, isPositive);
+    await repo.stageNext(b.digest);
+    expect(repo.heldBytes, greaterThan(one));
+    repo.clear();
+    expect(repo.heldBytes, 0);
+  });
+
   test('transport, seek, mix and clear reach the engine', () async {
     final a = await asset('a.wav', frames: 48000);
     await repo.load(a.digest);

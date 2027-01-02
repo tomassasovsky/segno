@@ -637,6 +637,33 @@ void main() {
       expect(find.byKey(const Key('library_open_refused')), findsNothing);
     });
 
+    testWidgets('a session whose loops do not fit in memory says that it did '
+        'not open', (tester) async {
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await openLibrary(tester, states: states.stream);
+      await tester.tap(row('s-gig'));
+      await tester.pumpAndSettle();
+      states.add(
+        SessionState(
+          status: SessionStatus.failure,
+          error: SessionError.notEnoughMemory,
+          failedSessionId: 's-gig',
+          currentSessionId: 's-cur',
+          sessions: _catalog,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      final name = _catalog.firstWhere((s) => s.id == 's-gig').name;
+      final line = tester.widget<LibraryRefusalLine>(
+        find.byKey(const Key('library_open_refused')),
+      );
+      expect(line.message, l10n.sessionOpenFailed(name));
+      expect(line.failed, isTrue);
+    });
+
     testWidgets('an Open stopped by missing audio asks for copies of it, and '
         'Cancel leaves its reason on that session (SEG-58)', (tester) async {
       final states = StreamController<SessionState>();
