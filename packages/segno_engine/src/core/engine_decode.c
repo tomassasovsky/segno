@@ -170,11 +170,16 @@ void le_load_job_cancel(le_load_job* job) {
   }
 }
 
+static int le_load_job_cancelled(const le_load_job* job) {
+  return job != NULL &&
+         atomic_load_explicit(&job->cancelled, memory_order_relaxed);
+}
+
 /* Notes that [job] is at [fraction]; returns 0 when it was cancelled. */
 static int le_load_job_at(le_load_job* job, double fraction) {
   if (job == NULL) return 1;
   atomic_store_explicit(&job->fraction, (float)fraction, memory_order_relaxed);
-  return !atomic_load_explicit(&job->cancelled, memory_order_relaxed);
+  return !le_load_job_cancelled(job);
 }
 
 /* Between two looks at the job: about a second of audio. */
@@ -285,6 +290,7 @@ typedef struct le_io {
   int64_t pos;    /* position relative to base */
   int64_t work;   /* bytes read plus a fixed cost per seek */
   int64_t budget; /* work allowed before every read and seek fails */
+  const le_load_job* opening; /* stops the reads of an open; then NULL */
 } le_io;
 
 typedef struct le_decode_src {
@@ -498,6 +504,7 @@ static ma_result le_io_read(ma_decoder* d, void* out, size_t n, size_t* got) {
   if ((int64_t)n > left) n = (size_t)left;
   io->work += (int64_t)n;
   if (io->work > io->budget) return MA_IO_ERROR;
+  if (le_load_job_cancelled(io->opening)) return MA_IO_ERROR;
   const size_t r = fread(out, 1, n, io->f);
   io->pos += (int64_t)r;
   if (got != NULL) *got = r;
@@ -543,8 +550,11 @@ static void le_decode_close(le_decode_src* s) {
 }
 
 /* Opens [path]: our own header check first, then miniaudio on exactly that
- * backend through the bounded callbacks. */
-static int32_t le_decode_open(const char* path, le_decode_src* s) {
+ * backend through the bounded callbacks. Asked for an MP3's length, miniaudio
+ * reads the whole file through, so a cancelled [job] (may be NULL) stops the
+ * open of one: LE_ERR_NOT_READY. */
+static int32_t le_decode_open(const char* path, const le_load_job* job,
+                              le_decode_src* s) {
   memset(s, 0, sizeof(*s));
   if (path == NULL || path[0] == '\0') return LE_ERR_INVALID;
   const int64_t bytes = le_file_bytes(path);
@@ -579,13 +589,15 @@ static int32_t le_decode_open(const char* path, le_decode_src* s) {
     le_decode_close(s);
     return LE_ERR_INVALID;
   }
+  const le_load_job* scan = s->kind == LE_FILE_MP3 ? job : NULL;
+  s->io.opening = scan;
   ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 0, 0);
   cfg.encodingFormat =
       s->kind == LE_FILE_WAV ? ma_encoding_format_wav : ma_encoding_format_mp3;
   if (ma_decoder_init(le_io_read, le_io_seek, &s->io, &cfg, &s->dec) !=
       MA_SUCCESS) {
     le_decode_close(s);
-    return LE_ERR_INVALID;
+    return le_load_job_cancelled(scan) ? LE_ERR_NOT_READY : LE_ERR_INVALID;
   }
   s->dec_open = 1;
   s->rate = (int32_t)s->dec.outputSampleRate;
@@ -593,6 +605,12 @@ static int32_t le_decode_open(const char* path, le_decode_src* s) {
   ma_uint64 stated = 0;
   if (ma_decoder_get_length_in_pcm_frames(&s->dec, &stated) != MA_SUCCESS) {
     stated = 0;
+  }
+  s->io.opening = NULL;
+  /* A stopped scan counted a part of the file. */
+  if (le_load_job_cancelled(scan)) {
+    le_decode_close(s);
+    return LE_ERR_NOT_READY;
   }
   s->stated = stated > (ma_uint64)INT64_MAX ? INT64_MAX : (int64_t)stated;
   /* What miniaudio reports must agree with the header check (a WAV), and be
@@ -662,16 +680,41 @@ static int32_t le_decode_count(le_decode_src* s, float* chunk, int64_t cap,
   return LE_OK;
 }
 
+/* ---- the measure: how long the file says it is ---- */
+
+int32_t le_backing_measure_file(const char* path, le_backing_decode_info* info,
+                                le_load_job* job) {
+  if (info == NULL) return LE_ERR_INVALID;
+  memset(info, 0, sizeof(*info));
+  le_decode_src s;
+  int32_t rc = le_decode_open(path, job, &s);
+  if (rc != LE_OK) return rc;
+  const int64_t cap = (int64_t)LE_BACKING_MAX_SECONDS * s.rate;
+  if (s.stated > cap) {
+    rc = LE_ERR_TOO_LONG;
+  } else if (s.stated == 0) {
+    float* chunk = (float*)malloc(sizeof(float) * LE_DECODE_CHUNK * 2);
+    rc = chunk == NULL ? LE_ERR_CAPACITY : le_decode_count(&s, chunk, cap, job);
+    free(chunk);
+  }
+  info->source_rate = s.rate;
+  info->source_channels = s.channels;
+  if (rc == LE_OK) info->source_frames = s.stated;
+  le_decode_close(&s);
+  return rc;
+}
+
 /* ---- the probe: validate the whole file and peak it, retaining no PCM ---- */
 
 int32_t le_backing_probe_file(const char* path, le_backing_decode_info* info,
-                              float* peaks, int32_t buckets) {
+                              float* peaks, int32_t buckets,
+                              le_load_job* job) {
   if (info == NULL || (peaks == NULL && buckets != 0) || buckets < 0) {
     return LE_ERR_INVALID;
   }
   memset(info, 0, sizeof(*info));
   le_decode_src s;
-  int32_t rc = le_decode_open(path, &s);
+  int32_t rc = le_decode_open(path, job, &s);
   if (rc != LE_OK) return rc;
   const int64_t cap = (int64_t)LE_BACKING_MAX_SECONDS * s.rate;
   float* chunk = (float*)malloc(sizeof(float) * LE_DECODE_CHUNK * 2);
@@ -680,13 +723,17 @@ int32_t le_backing_probe_file(const char* path, le_backing_decode_info* info,
   } else if (s.stated > cap) {
     rc = LE_ERR_TOO_LONG;
   } else if (s.stated == 0) {
-    rc = le_decode_count(&s, chunk, cap, NULL);
+    rc = le_decode_count(&s, chunk, cap, job);
   }
   const int64_t total = s.stated;
   if (rc == LE_OK) {
     for (int32_t k = 0; k < buckets; ++k) peaks[k] = 0.0f;
     int64_t at = 0;
     for (;;) {
+      if (!le_load_job_at(job, total > 0 ? (double)at / (double)total : 0.0)) {
+        rc = LE_ERR_NOT_READY;
+        break;
+      }
       const int64_t n = le_decode_read(&s, chunk, LE_DECODE_CHUNK);
       if (n < 0) { rc = (int32_t)n; break; }
       for (int64_t f = 0; f < n && buckets > 0 && total > 0; ++f) {
@@ -764,7 +811,7 @@ int32_t le_backing_decode_watched(const char* path, int32_t sample_rate,
     return LE_ERR_INVALID;
   }
   le_decode_src s;
-  int32_t rc = le_decode_open(path, &s);
+  int32_t rc = le_decode_open(path, job, &s);
   if (rc != LE_OK) return rc;
   if (info != NULL) {
     info->source_rate = s.rate;

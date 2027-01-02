@@ -133,6 +133,21 @@ class PedalBindingSet extends Equatable {
     ]);
   }
 
+  /// Returns a copy in which whatever does [from] does [to], a press or a
+  /// hold, in the same way.
+  PedalBindingSet repointed(FxBindingTarget from, FxBindingTarget to) =>
+      PedalBindingSet([
+        for (final binding in _byKey.values)
+          binding.copyWith(
+            target: binding.decodeTarget() == from
+                ? to.canonicalString()
+                : null,
+            holdTarget: binding.decodeHoldTarget() == from
+                ? to.canonicalString()
+                : null,
+          ),
+      ]);
+
   /// The canonical encoding — a JSON array of [PedalBinding.toJson] maps in
   /// [bindings] order. Byte-stable for equal sets, so a save→load round-trip
   /// preserves the blob exactly and an unchanged set never looks dirty.

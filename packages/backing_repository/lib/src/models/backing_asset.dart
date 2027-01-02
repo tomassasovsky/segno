@@ -18,6 +18,7 @@ class BackingAsset extends Equatable {
     this.sourceChannels = 0,
     this.sourceFrames = 0,
     this.peaks = const [],
+    this.importedAt,
     this.problem,
   });
 
@@ -41,6 +42,10 @@ class BackingAsset extends Equatable {
 
   /// Peaks for the waveform, from the import's probe.
   final List<double> peaks;
+
+  /// When the player brought it in from a drive, last; null for a copy of a
+  /// file that is on the console itself.
+  final DateTime? importedAt;
 
   /// Why the asset is unavailable, or null.
   final BackingFailureReason? problem;
@@ -73,6 +78,7 @@ class BackingAsset extends Equatable {
     sourceChannels,
     sourceFrames,
     peaks,
+    importedAt,
     problem,
   ];
 }

@@ -1150,10 +1150,68 @@ class StorageRepository implements ActiveOperationSource {
     required String stagingDirectory,
     bool Function()? cancelled,
   }) async {
-    final source = acquire(
-      StorageDestination.removable(generation),
-      WritePurpose.update,
-    );
+    final name = sourcePath.substring(sourcePath.lastIndexOf('/') + 1);
+    try {
+      return await _copyOff(
+        generation,
+        WritePurpose.update,
+        sourcePath,
+        stagingDirectory,
+        partName: name,
+        cancelled: cancelled,
+        finish: (part) {
+          final written = '$stagingDirectory/$name';
+          part.renameSync(written);
+          _storageIo.syncDirectory(stagingDirectory);
+          return written;
+        },
+      );
+    } on DriveExportCancelled {
+      throw const StorageFailure.io('cancelled');
+    }
+  }
+
+  /// Copies the audio file at [sourcePath], on removable volume [generation],
+  /// into [stagingDirectory] on Internal, for the caller to move into its
+  /// place or delete, and returns the path written (SEG-225).
+  ///
+  /// The same holds and failures as [copyUpdatePackage], the drive's hold
+  /// being [WritePurpose.audioImport]. The file returned keeps a part's name,
+  /// so one that a crash leaves before the caller has moved it is swept like a
+  /// part. [onProgress] hears the share copied, 0 to 1. When [cancelled] turns
+  /// true the copy stops at its next write, deletes its part and throws
+  /// [DriveExportCancelled].
+  Future<String> copyAudioFile({
+    required int generation,
+    required String sourcePath,
+    required String stagingDirectory,
+    void Function(double fraction)? onProgress,
+    bool Function()? cancelled,
+  }) => _copyOff(
+    generation,
+    WritePurpose.audioImport,
+    sourcePath,
+    stagingDirectory,
+    partName: 'audio',
+    onProgress: onProgress,
+    cancelled: cancelled,
+    finish: (part) => part.path,
+  );
+
+  /// Copies [sourcePath] off volume [generation], held for [purpose], into a
+  /// part in [stagingDirectory] on Internal; [finish] puts the whole part in
+  /// its place. See [copyUpdatePackage].
+  Future<String> _copyOff(
+    int generation,
+    WritePurpose purpose,
+    String sourcePath,
+    String stagingDirectory, {
+    required String partName,
+    required String Function(File part) finish,
+    void Function(double fraction)? onProgress,
+    bool Function()? cancelled,
+  }) async {
+    final source = acquire(StorageDestination.removable(generation), purpose);
     try {
       final target = acquire(
         const StorageDestination.internal(),
@@ -1161,22 +1219,28 @@ class StorageRepository implements ActiveOperationSource {
         item: stagingDirectory,
       );
       try {
-        final name = sourcePath.substring(sourcePath.lastIndexOf('/') + 1);
         final directory = Directory(stagingDirectory);
-        final part = File('${directory.path}/.$name.${_partId()}.part');
+        final part = File('$stagingDirectory/.$partName.${_partId()}.part');
+        final bytes = onProgress == null ? 0 : _lengthOf(sourcePath);
         _liveParts.add(part.path);
         try {
           directory.createSync(recursive: true);
           _sweepStaleParts(directory);
-          bool stop() => source.isLost || (cancelled?.call() ?? false);
+          // Polled before every write, when the part holds what was written.
+          bool stop() {
+            if (source.isLost || (cancelled?.call() ?? false)) return true;
+            if (bytes > 0) onProgress!(_lengthOf(part.path) / bytes);
+            return false;
+          }
+
           await _copyBytes(File(sourcePath), part, stop);
           if (source.isLost) throw StorageFailure.volumeLost(generation);
-          if (stop()) throw const StorageFailure.io('cancelled');
-          final written = '${directory.path}/$name';
-          part.renameSync(written);
-          _storageIo.syncDirectory(directory.path);
-          return written;
+          if (stop()) throw const DriveExportCancelled();
+          return finish(part);
         } on StorageFailure {
+          _discard(part);
+          rethrow;
+        } on DriveExportCancelled {
           _discard(part);
           rethrow;
         } on SourceReadFailure catch (e) {
@@ -1190,9 +1254,7 @@ class StorageRepository implements ActiveOperationSource {
         } on FileSystemException catch (e) {
           _discard(part);
           if (source.isLost) throw StorageFailure.volumeLost(generation);
-          if (cancelled?.call() ?? false) {
-            throw const StorageFailure.io('cancelled');
-          }
+          if (cancelled?.call() ?? false) throw const DriveExportCancelled();
           throw await _classify(e, const StorageDestination.internal(), target);
         } finally {
           _liveParts.remove(part.path);

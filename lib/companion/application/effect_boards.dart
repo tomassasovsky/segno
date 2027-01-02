@@ -203,7 +203,7 @@ class EffectBoards {
   }
 
   wire.BoardSound _soundOf(List<BoardCable> cables) {
-    final sound = _sounds.nameOf(_soundHomeOf(cables).entries);
+    final sound = _sounds.nameOf(soundHomeOf(cables).entries);
     return wire.BoardSound(
       id: sound.saved?.id ?? sound.preset?.id,
       // One of the ready-made ones ends in a space.
@@ -214,7 +214,7 @@ class EffectBoards {
 
   /// The chain whose sound names the board: the last one, unless every pedal
   /// is in what a lone input recorded.
-  static BoardChain _soundHomeOf(List<BoardCable> cables) {
+  static BoardChain soundHomeOf(List<BoardCable> cables) {
     final chains = cables.last.chains;
     return cables.length == 1 && chains.last.entries.isEmpty
         ? chains.first

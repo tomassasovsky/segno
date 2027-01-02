@@ -21,6 +21,7 @@ import 'package:segno/looper/model/sound_board.dart' show PedalKind;
 import '../../helpers/test_asset_bundle.dart';
 import '../../helpers/test_fx_catalogue.dart';
 import '../helpers/companion_rig.dart';
+import '../helpers/full_disk.dart';
 
 const _ok = CommandAnswer.ok();
 const _voice = 'input:0';
@@ -80,18 +81,28 @@ extension on CompanionRig {
     return view()[StateKeys.shelf]! as ShelfInfo;
   }
 
-  Future<void> saveSounds(List<FxUserPreset> sounds) =>
-      settings.saveFxUserPresets(FxUserPreset.encodeAll(sounds));
+  /// Has [sounds] saved, and no others.
+  Future<void> saveSounds(List<FxUserPreset> sounds) async {
+    final presets = runtime.fxPresets;
+    for (final FxUserPreset(:id) in [...presets.state]) {
+      await presets.remove(id);
+    }
+    for (final (at, sound) in sounds.indexed) {
+      await presets.restore(sound, at: at);
+    }
+  }
 }
 
-/// Holds the next save of a track's pedals until [gate].
+/// Holds the next save of a track's pedals, or of the player's sounds, until
+/// [gate].
 class _SlowStore extends FakeKeyValueStore {
   Completer<void>? gate;
   bool waits = false;
 
   @override
   Future<void> setString(String key, String value) async {
-    if (gate != null && key.startsWith('track_fx_chain')) {
+    if (gate != null &&
+        (key.startsWith('track_fx_chain') || key == 'fx_user_presets')) {
       waits = true;
       await gate!.future;
     }
@@ -132,6 +143,318 @@ void main() {
       CompanionRig.boot(catalogue: TestFxCatalogue(loaded: readyMade));
 
   group('$FxArea, over the native engine', () {
+    group('swaps a pedal', () {
+      test('for another in its place, one step to take back', () async {
+        final rig = await boot();
+        await rig.add('Overdrive');
+        final wah = await rig.add('Wah');
+        await rig.add('Reverb');
+
+        final answer = await rig.run(
+          SwapPedal(chain: _voice, slot: wah.slot, look: 'Delay'),
+        );
+        expect(answer, _isDone);
+        List<String> looks() => [
+          for (final pedal in rig.pedals(_voice)) pedal.look,
+        ];
+        expect(looks(), ['Overdrive', 'Delay', 'Reverb']);
+
+        await rig.undo(answer);
+        expect(looks(), ['Overdrive', 'Wah', 'Reverb']);
+        expect(rig.pedals(_voice)[1].slot, wah.slot);
+      });
+
+      test('that is not on the shelf or the board: not at all', () async {
+        final rig = await boot();
+        final wah = await rig.add('Wah');
+        for (final (slot, look) in [(wah.slot, 'Piano'), ('gone', 'Delay')]) {
+          expect(
+            await rig.run(SwapPedal(chain: _voice, slot: slot, look: look)),
+            _refused(CommandReason.notFound),
+          );
+        }
+        expect(rig.pedals(_voice).single.slot, wah.slot);
+      });
+    });
+
+    group('copies a pedal', () {
+      test('as it is set, to the end of every kind of board', () async {
+        final rig = await boot();
+        final delay = await rig.add('Delay');
+        final knob = delay.controls[1].index;
+        await rig.run(
+          SetKnob(chain: _voice, slot: delay.slot, index: knob, setting: 0.8),
+        );
+        await rig.run(SetPedalOn(chain: _voice, slot: delay.slot, on: false));
+
+        for (final to in ['input:1', 'track:0', 'allTracks', 'output:0']) {
+          await rig.add('Wah', chain: to);
+
+          final answer = await rig.run(
+            CopyPedal(chain: _voice, slot: delay.slot, to: to),
+          );
+          expect(answer, _isDone, reason: to);
+          expect(
+            [for (final pedal in rig.pedals(to)) pedal.look],
+            ['Wah', 'Delay'],
+            reason: to,
+          );
+          final copy = rig.pedals(to).last.slot;
+          expect(copy, isNot(delay.slot));
+          expect(rig.knobs(to)[copy]!.on, isFalse);
+          expect(
+            rig.knobs(to)[copy]!.values,
+            rig.knobs(_voice)[delay.slot]!.values,
+          );
+
+          await rig.undo(answer);
+          expect(rig.pedals(to).single.look, 'Wah', reason: to);
+        }
+        expect(rig.pedals(_voice).single.slot, delay.slot);
+      });
+
+      test('to a track whose echoes end with Stop, where its own do '
+          'too', () async {
+        final rig = await boot();
+        final delay = await rig.add('Delay');
+        await rig.record(0);
+        await rig.run(const SetTrails(spot: 'track:0', on: false));
+
+        final answer = await rig.run(
+          CopyPedal(chain: _voice, slot: delay.slot, to: 'track:0'),
+        );
+
+        expect(answer, _isDone);
+        expect(
+          rig.shown<TrailsInfo>(StateKeys.trails).spots['track:0'],
+          Trails.off,
+        );
+      });
+
+      test('not to a board that is not there, nor to a full one', () async {
+        final rig = await boot();
+        final wah = await rig.add('Wah');
+        // Off, so that only their number counts.
+        await rig.run(SetPedalOn(chain: _voice, slot: wah.slot, on: false));
+        Future<CommandAnswer> copy(String to) =>
+            rig.run(CopyPedal(chain: _voice, slot: wah.slot, to: to));
+
+        expect(await copy('input:99'), _refused(CommandReason.notFound));
+        for (var i = 0; i < kTrackEffectMax; i++) {
+          expect(await copy('output:0'), _isDone);
+        }
+        expect(await copy('output:0'), _refused(CommandReason.noRoom));
+      });
+    });
+
+    group('puts a pedal back to how it comes', () {
+      test('every control at once, one step to take back', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Reverb');
+        final fresh = rig.knobs(_voice);
+        for (final control in pedal.controls.take(3)) {
+          await rig.run(
+            SetKnob(
+              chain: _voice,
+              slot: pedal.slot,
+              index: control.index,
+              setting: control.rest > 0.5 ? 0 : 1,
+            ),
+          );
+        }
+        final turned = rig.knobs(_voice);
+        expect(turned, isNot(fresh));
+
+        final answer = await rig.run(
+          ResetPedal(chain: _voice, slot: pedal.slot),
+        );
+        expect(answer, _isDone);
+        expect(rig.knobs(_voice), fresh);
+
+        await rig.undo(answer);
+        expect(rig.knobs(_voice), turned);
+      });
+
+      test('also where one control sets another', () async {
+        // Mid Freq of the Dub Rack's EQ (15) sets its Mid Gain (7).
+        final rig = await boot();
+        const eq = TrackEffectType.eq;
+        List<double> params() =>
+            (rig.looper.monitorEffects(0).single as BuiltInEffect).params;
+        rig.looper.setMonitorEffects(
+          input: 0,
+          effects: [
+            BuiltInEffect(
+              type: eq,
+              slotId: 'eq',
+              module: 'Parametric EQ',
+              variant: 'Dub Rack',
+            ),
+          ],
+        );
+        final fresh = params();
+        for (final turns in [
+          [(15, 0.1), (7, 0.9)],
+          // The gain is where it comes, and the other one is not.
+          [(15, 0.1), (7, fresh[7])],
+        ]) {
+          for (final (index, setting) in turns) {
+            await rig.run(
+              SetKnob(
+                chain: _voice,
+                slot: 'eq',
+                index: index,
+                setting: setting,
+              ),
+            );
+          }
+          final turned = params();
+
+          final answer = await rig.run(
+            const ResetPedal(chain: _voice, slot: 'eq'),
+          );
+          expect(params(), fresh);
+
+          await rig.undo(answer);
+          expect(params(), turned);
+        }
+      });
+
+      test('with nothing to take back when it is as it comes', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Reverb');
+        expect(await rig.run(ResetPedal(chain: _voice, slot: pedal.slot)), _ok);
+      });
+
+      test('and not back over a knob turned since', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Reverb');
+        SetKnob turn(double setting) => SetKnob(
+          chain: _voice,
+          slot: pedal.slot,
+          index: pedal.controls.first.index,
+          setting: setting,
+        );
+        await rig.run(turn(0.9));
+        final answer = await rig.run(
+          ResetPedal(chain: _voice, slot: pedal.slot),
+        );
+        await rig.run(turn(0.1));
+
+        expect(
+          await rig.run(UndoEdit(answer.undo!)),
+          _refused(CommandReason.notFound),
+        );
+      });
+    });
+
+    group('has a pedal follow the beat', () {
+      test('or run free for as long as its note was, and back', () async {
+        final rig = await boot();
+        // The Delay comes with the time of its note at 120.
+        await rig.run(const SetTempo(90));
+        final pedal = await rig.add('Delay');
+        PedalSettings now() => rig.knobs(_voice)[pedal.slot]!;
+        PedalControl time() => rig.pedals(_voice).single.controls.first;
+        final note = now();
+        final noteAt = time();
+        expect(note.onBeat, isTrue);
+        expect(noteAt.choices, isNotNull);
+
+        final free = await rig.run(
+          SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: false),
+        );
+        expect(free, _isDone);
+        expect(now().onBeat, isFalse);
+        expect(time().choices, isNull);
+        final entry = rig.looper.monitorEffects(0).single as BuiltInEffect;
+        final way = fxNoteTimes(entry.type).single;
+        expect(
+          entry.params[way.time],
+          closeTo(
+            way.settingOfNote(entry, bpm: 90, tsNum: 4, tsDen: 4),
+            0.0005,
+          ),
+        );
+
+        final beat = await rig.run(
+          SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: true),
+        );
+        expect(beat, _isDone);
+        expect((now(), time()), (note, noteAt));
+
+        await rig.undo(beat);
+        expect(now().onBeat, isFalse);
+        await rig.undo(free);
+        expect((now(), time()), (note, noteAt));
+      });
+
+      test('by the tempo of the loop that plays', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Delay');
+        await rig.record(0);
+        await rig.until(
+          () => rig.looper.lastState.loopBpm != null,
+          what: 'the tempo of the loop',
+        );
+        final bpm = rig.looper.lastState.loopBpm!;
+        expect(bpm, isNot(closeTo(rig.transport.bpm, 1)));
+
+        await rig.run(
+          SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: false),
+        );
+
+        final entry = rig.looper.monitorEffects(0).single as BuiltInEffect;
+        final way = fxNoteTimes(entry.type).single;
+        expect(
+          entry.params[way.time],
+          closeTo(
+            way.settingOfNote(entry, bpm: bpm, tsNum: 4, tsDen: 4),
+            0.0005,
+          ),
+        );
+      });
+
+      test('with both its times when it has two', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Harmonizer');
+        final answer = await rig.run(
+          SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: false),
+        );
+        expect(answer, _isDone);
+        final entry = rig.looper.monitorEffects(0).single as BuiltInEffect;
+        expect(fxNoteTimes(entry.type).map((time) => time.onTime(entry)), [
+          true,
+          true,
+        ]);
+        await rig.undo(answer);
+        expect(rig.knobs(_voice)[pedal.slot]!.onBeat, isTrue);
+      });
+
+      test('with nothing to do when it does already', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Delay');
+        expect(
+          await rig.run(
+            SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: true),
+          ),
+          _ok,
+        );
+      });
+
+      test('only when it has a time', () async {
+        final rig = await boot();
+        final pedal = await rig.add('Overdrive');
+        expect(rig.knobs(_voice)[pedal.slot]!.onBeat, isNull);
+        expect(
+          await rig.run(
+            SetPedalOnBeat(chain: _voice, slot: pedal.slot, onBeat: true),
+          ),
+          _refused(CommandReason.invalid),
+        );
+      });
+    });
+
     test('shows a pedal, its names in the language of the link', () async {
       final rig = await boot();
       expect(rig.board(_voice).runs.single.pedals, isEmpty);
@@ -1089,7 +1412,7 @@ void main() {
       );
       expect(rig.board(_voice).sound.changed, isTrue);
 
-      // Saved a moment ago: it loads, and the shelf has it soon.
+      // Saved a moment ago: it loads, and the shelf has it.
       await rig.saveSounds([_mine('mine-2', 'My guitar')]);
       expect(
         await rig.run(const LoadSound(spot: _voice, sound: 'mine-2')),
@@ -1099,17 +1422,325 @@ void main() {
         await rig.run(const LoadSound(spot: _voice, sound: 'mine-1')),
         _refused(CommandReason.notFound),
       );
-      await rig.saveSounds([_mine('mine-3', 'My keys')]);
-      var shelf = await rig.shelf();
-      expect(shelf.saved.single.name, 'My guitar');
-      final watch = rig.bridge.changes.listen((_) async {
-        shelf = await rig.shelf();
-      });
+      expect((await rig.shelf()).saved.single.name, 'My guitar');
+      var wakes = 0;
+      final watch = rig.bridge.changes.listen((_) => wakes++);
       addTearDown(watch.cancel);
-      await rig.until(
-        () => shelf.saved.single.name == 'My keys',
-        what: 'keys on the shelf',
+      await rig.saveSounds([_mine('mine-3', 'My keys')]);
+      await rig.until(() => wakes > 0, what: 'word of the new sound');
+      expect((await rig.shelf()).saved.single.name, 'My keys');
+    });
+
+    group('saves a sound', () {
+      Future<CommandAnswer> save(
+        CompanionRig rig,
+        String name, {
+        String spot = _voice,
+        String? replacing,
+      }) => rig.run(SaveSound(spot: spot, name: name, replacing: replacing));
+
+      test('under a name, which the board has from then on', () async {
+        final rig = await boot();
+        await rig.add('Overdrive');
+        await rig.add('Echo');
+
+        expect(await save(rig, ' My voice '), _ok);
+
+        final saved = rig.runtime.fxPresets.state.single;
+        expect(saved.name, 'My voice');
+        expect(
+          (await rig.shelf()).saved.single,
+          SoundInfo(
+            id: saved.id,
+            name: 'My voice',
+            looks: const [
+              LookInfo(look: 'Overdrive', on: true),
+              LookInfo(look: 'Echo', on: true),
+            ],
+          ),
+        );
+        expect(
+          rig.board(_voice).sound,
+          BoardSound(id: saved.id, name: 'My voice', changed: false),
+        );
+      });
+
+      test('over one of that name only when the player agreed', () async {
+        final rig = await boot();
+        await rig.saveSounds([_mine('mine-1', 'My voice')]);
+        await rig.add('Reverb');
+
+        expect(await save(rig, 'my voice'), _refused(CommandReason.invalid));
+        expect(rig.runtime.fxPresets.state, [_mine('mine-1', 'My voice')]);
+
+        expect(await save(rig, 'my voice', replacing: 'mine-1'), _ok);
+        final saved = rig.runtime.fxPresets.state.single;
+        expect(saved.id, 'mine-1');
+        expect(saved.entries, hasLength(1));
+        // By the name it has in the list.
+        expect(
+          rig.board(_voice).sound,
+          const BoardSound(id: 'mine-1', name: 'My voice', changed: false),
+        );
+      });
+
+      test('with the picture of the ready-made one it was', () async {
+        final rig = await boot();
+        await rig.run(
+          LoadSound(spot: _voice, sound: readyMade.presets.first.id),
+        );
+        final art = fxSoleRack(rig.looper.monitorEffects(0))!.art;
+        expect(art, isNotNull);
+
+        expect(await save(rig, 'My voice'), _ok);
+
+        expect(rig.runtime.fxPresets.state.single.art, art);
+      });
+
+      test('and a pedal added before it can still be taken back', () async {
+        final rig = await boot();
+        final added = await rig.run(
+          const AddPedal(chain: _voice, index: 0, look: 'Overdrive'),
+        );
+        await save(rig, 'My voice');
+
+        await rig.undo(added);
+
+        expect(rig.pedals(_voice), isEmpty);
+        expect(rig.runtime.fxPresets.state, hasLength(1));
+      });
+
+      test('but does not call another one so that came meanwhile', () async {
+        final disk = _SlowStore();
+        final rig = await CompanionRig.boot(
+          store: disk,
+          catalogue: TestFxCatalogue(loaded: readyMade),
+        );
+        await rig.saveSounds([_mine('mine-1', 'My voice')]);
+        await rig.add('Reverb');
+        final saved = disk.gate = Completer<void>();
+
+        final saving = save(rig, 'Hall');
+        await rig.until(() => disk.waits, what: 'the save');
+        await rig.run(const LoadSound(spot: _voice, sound: 'mine-1'));
+        saved.complete();
+
+        expect(await saving, _ok);
+        expect(rig.board(_voice).sound.name, 'My voice');
+      });
+
+      test('not without pedals, a name or a place', () async {
+        final rig = await boot();
+        expect(await save(rig, 'Empty'), _refused(CommandReason.invalid));
+        await rig.add('Reverb');
+        expect(await save(rig, ' '), _refused(CommandReason.invalid));
+        expect(
+          await save(rig, 'Lost', spot: 'input:9'),
+          _refused(CommandReason.notFound),
+        );
+        expect(rig.runtime.fxPresets.state, isEmpty);
+      });
+
+      test('and says so when the disk is full', () async {
+        final disk = FullDisk();
+        final rig = await CompanionRig.boot(
+          store: disk,
+          catalogue: TestFxCatalogue(loaded: readyMade),
+        );
+        await rig.saveSounds([_mine('mine-1', 'My voice')]);
+        await rig.add('Reverb');
+        disk.full = true;
+
+        const failed = CommandAnswer.failed(CommandReason.notSaved);
+        expect(await save(rig, 'Hall'), failed);
+        expect(
+          await rig.run(
+            const RenameSound(spot: _voice, sound: 'mine-1', name: 'Hall'),
+          ),
+          failed,
+        );
+        expect(await rig.run(const DeleteSound('mine-1')), failed);
+
+        expect(rig.runtime.fxPresets.state.single.name, 'My voice');
+        expect(rig.board(_voice).sound.name, isNull);
+      });
+    });
+
+    group('renames a sound', () {
+      const rename = RenameSound(
+        spot: _voice,
+        sound: 'mine-1',
+        name: 'Big voice',
       );
+
+      test('and the board that has it', () async {
+        final rig = await boot();
+        await rig.saveSounds([_mine('mine-1', 'My voice')]);
+        await rig.run(const LoadSound(spot: _voice, sound: 'mine-1'));
+
+        expect(await rig.run(rename), _ok);
+
+        expect(rig.runtime.fxPresets.state.single.name, 'Big voice');
+        expect(
+          rig.board(_voice).sound,
+          const BoardSound(id: 'mine-1', name: 'Big voice', changed: false),
+        );
+      });
+
+      test('and leaves a board that has another one', () async {
+        final rig = await boot();
+        await rig.saveSounds([_mine('mine-1', 'My voice'), _mine('m2', 'Two')]);
+        await rig.run(const LoadSound(spot: _voice, sound: 'm2'));
+
+        expect(await rig.run(rename), _ok);
+
+        expect(rig.board(_voice).sound.name, 'Two');
+      });
+
+      test('over another one only when the player agreed', () async {
+        final rig = await boot();
+        await rig.saveSounds([
+          _mine('mine-1', 'My voice'),
+          _mine('mine-2', 'Big voice'),
+        ]);
+
+        expect(await rig.run(rename), _refused(CommandReason.invalid));
+        expect(rig.runtime.fxPresets.state, hasLength(2));
+
+        expect(
+          await rig.run(
+            const RenameSound(
+              spot: _voice,
+              sound: 'mine-1',
+              name: 'Big voice',
+              replacing: 'mine-2',
+            ),
+          ),
+          _ok,
+        );
+        expect(rig.runtime.fxPresets.state.single.id, 'mine-1');
+      });
+
+      test('only when it is there and gets a name', () async {
+        final rig = await boot();
+        expect(await rig.run(rename), _refused(CommandReason.notFound));
+        await rig.saveSounds([_mine('mine-1', 'My voice')]);
+        expect(
+          await rig.run(
+            const RenameSound(spot: _voice, sound: 'mine-1', name: ' '),
+          ),
+          _refused(CommandReason.invalid),
+        );
+      });
+    });
+
+    group('deletes a sound', () {
+      test('and its board keeps the pedals, until it is back', () async {
+        final rig = await boot();
+        final sounds = [_mine('mine-1', 'My voice'), _mine('m2', 'Two')];
+        await rig.saveSounds(sounds);
+        await rig.run(const LoadSound(spot: _voice, sound: 'mine-1'));
+        final loaded = rig.board(_voice);
+
+        final deleted = await rig.run(const DeleteSound('mine-1'));
+
+        expect(deleted, _isDone);
+        expect(rig.runtime.fxPresets.state, [sounds.last]);
+        expect(rig.board(_voice).sound.id, isNull);
+        expect(rig.pedals(_voice), hasLength(2));
+
+        await rig.undo(deleted);
+        expect(rig.runtime.fxPresets.state, sounds);
+        expect(rig.board(_voice), loaded);
+      });
+
+      test('and has it back in its place among the others', () async {
+        final rig = await boot();
+        final sounds = [
+          _mine('m1', 'One'),
+          _mine('m2', 'Two'),
+          _mine('m3', 'Three'),
+        ];
+        await rig.saveSounds(sounds);
+
+        await rig.undo(await rig.run(const DeleteSound('m2')));
+
+        expect(rig.runtime.fxPresets.state, sounds);
+      });
+
+      test('and says so when it cannot be put back, until it can', () async {
+        final disk = FullDisk();
+        final rig = await CompanionRig.boot(
+          store: disk,
+          catalogue: TestFxCatalogue(loaded: readyMade),
+        );
+        await rig.saveSounds([_mine('mine-1', 'My voice')]);
+        final deleted = await rig.run(const DeleteSound('mine-1'));
+
+        disk.full = true;
+        expect(
+          await rig.run(UndoEdit(deleted.undo!)),
+          const CommandAnswer.failed(CommandReason.notSaved),
+        );
+        expect(rig.runtime.fxPresets.state, isEmpty);
+
+        disk.full = false;
+        await rig.undo(deleted);
+        expect(rig.runtime.fxPresets.state.single.id, 'mine-1');
+      });
+
+      test(
+        'and a rename that waited for it finds none, and loses no other',
+        () async {
+          final disk = _SlowStore();
+          final rig = await CompanionRig.boot(
+            store: disk,
+            catalogue: TestFxCatalogue(loaded: readyMade),
+          );
+          final other = _mine('m2', 'Two');
+          await rig.saveSounds([_mine('mine-1', 'My voice'), other]);
+          await rig.run(const LoadSound(spot: _voice, sound: 'mine-1'));
+          final gate = disk.gate = Completer<void>();
+          final deleting = rig.run(const DeleteSound('mine-1'));
+          await rig.until(() => disk.waits, what: 'the delete');
+          final renaming = rig.run(
+            const RenameSound(
+              spot: _voice,
+              sound: 'mine-1',
+              name: 'Two',
+              replacing: 'm2',
+            ),
+          );
+          gate.complete();
+          expect((await deleting).status, ResultStatus.ok);
+          expect(
+            await renaming,
+            const CommandAnswer.refused(CommandReason.notFound),
+          );
+          expect(rig.runtime.fxPresets.state, [other]);
+          expect(rig.board(_voice).sound.name, 'My voice');
+        },
+      );
+
+      test('for good once another one has its name', () async {
+        final rig = await boot();
+        await rig.saveSounds([_mine('mine-1', 'My voice')]);
+        final deleted = await rig.run(const DeleteSound('mine-1'));
+        await rig.saveSounds([_mine('mine-2', 'My voice')]);
+
+        expect(
+          await rig.run(UndoEdit(deleted.undo!)),
+          _refused(CommandReason.notFound),
+        );
+      });
+
+      test('only when it is there', () async {
+        final rig = await boot();
+        expect(
+          await rig.run(const DeleteSound('mine-1')),
+          _refused(CommandReason.notFound),
+        );
+      });
     });
 
     test('loads no sound once the console shuts down', () async {
@@ -1254,6 +1885,10 @@ void main() {
         const AddPedal(chain: _voice, index: 0, look: 'Wah'),
         RemovePedal(chain: _voice, slot: slot),
         MovePedal(chain: _voice, slot: slot, to: _voice, index: 0),
+        SwapPedal(chain: _voice, slot: slot, look: 'Wah'),
+        CopyPedal(chain: _voice, slot: slot, to: 'track:0'),
+        ResetPedal(chain: _voice, slot: slot),
+        SetPedalOnBeat(chain: _voice, slot: slot, onBeat: true),
         const LoadSound(spot: _voice, sound: null),
         const SetEffectsOn(spot: _voice, on: false),
         UndoEdit(off.undo!),

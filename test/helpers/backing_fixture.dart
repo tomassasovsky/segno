@@ -87,9 +87,19 @@ class ContentAudioDecoder implements AudioDecoder {
   );
 
   @override
-  Future<AudioProbe> probe(String path, {int buckets = 512}) {
+  Future<AudioProbe> probe(
+    String path, {
+    int buckets = 512,
+    bool Function()? cancelled,
+  }) {
     _learn(path);
-    return mock.probe(path, buckets: buckets);
+    return mock.probe(path, buckets: buckets, cancelled: cancelled);
+  }
+
+  @override
+  Future<AudioFileInfo> measure(String path, {bool Function()? cancelled}) {
+    _learn(path);
+    return mock.measure(path, cancelled: cancelled);
   }
 }
 

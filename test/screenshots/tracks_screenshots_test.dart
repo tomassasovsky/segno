@@ -27,6 +27,7 @@ import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/output_fault_notice.dart';
+import 'package:segno/app/view/use_in_loop_notices.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
@@ -4618,6 +4619,11 @@ void main() {
       bool animations = false,
       bool largeText = false,
       Locale? locale,
+      Track boom = const Track(
+        channel: 1,
+        state: TrackState.playing,
+        lengthFrames: 96000,
+      ),
     }) async {
       const names = ['GUITAR', 'BOOM', 'RC-20', 'VOX'];
       for (var i = 0; i < names.length; i++) {
@@ -4634,8 +4640,8 @@ void main() {
         ),
       );
       seed(
-        const LooperState(
-          status: EngineStatus(
+        LooperState(
+          status: const EngineStatus(
             isConnected: true,
             devicePresent: true,
             deviceName: 'Segno',
@@ -4644,10 +4650,14 @@ void main() {
             outputChannels: 2,
           ),
           tracks: [
-            Track(state: TrackState.playing, lengthFrames: 96000),
-            Track(channel: 1, state: TrackState.playing, lengthFrames: 96000),
-            Track(channel: 2, state: TrackState.playing, lengthFrames: 96000),
-            Track(channel: 3),
+            const Track(state: TrackState.playing, lengthFrames: 96000),
+            boom,
+            const Track(
+              channel: 2,
+              state: TrackState.playing,
+              lengthFrames: 96000,
+            ),
+            const Track(channel: 3),
           ],
         ),
       );
@@ -5322,6 +5332,46 @@ void main() {
         );
         await shoot(tester, 'track_${view.name}');
       }, skip: !rendersScreenshots);
+    }
+
+    // SEG-225: a file's load into BOOM ended after the Library closed
+    // (`NoticeLoaded`, `NoticeLoadFailed`).
+    for (final locale in AppLocalizations.supportedLocales) {
+      for (final view in TrackView.values) {
+        for (final (name, boom, notice) in [
+          (
+            'loaded',
+            const Track(
+              channel: 1,
+              state: TrackState.stopped,
+              lengthFrames: 96000,
+            ),
+            UseInLoopNotices.loaded,
+          ),
+          (
+            'failed',
+            const Track(channel: 1),
+            UseInLoopNotices.failed(trackTaken: false),
+          ),
+          (
+            'taken',
+            const Track(
+              channel: 1,
+              state: TrackState.stopped,
+              lengthFrames: 96000,
+            ),
+            UseInLoopNotices.failed(trackTaken: true),
+          ),
+        ]) {
+          final file =
+              'use_in_loop_${name}_${view.name}_${locale.languageCode}';
+          testWidgets(file, (tester) async {
+            await stage(tester, view: view, locale: locale, boom: boom);
+            notices.showOnTrack(1, notice);
+            await shoot(tester, file);
+          }, skip: !rendersScreenshots);
+        }
+      }
     }
 
     // SEG-300: the loops fill the memory.

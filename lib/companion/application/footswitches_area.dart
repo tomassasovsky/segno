@@ -5,6 +5,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/companion/application/board_infos.dart';
 import 'package:segno/companion/application/bridge_area.dart';
+import 'package:segno/companion/application/command_answers.dart';
 import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/session_turns.dart';
 import 'package:segno/control/application/footswitch_edits.dart';
@@ -22,10 +23,11 @@ class FootswitchesArea extends BridgeArea {
     required this._fxPersistence,
     required this._control,
     required this._pedal,
+    required this._edits,
+    required this._turns,
     required this._undo,
     required this._has,
-  }) : _edits = FootswitchEdits(_control),
-       _turns = SessionTurns(_looper);
+  });
 
   final LooperRepository _looper;
   final FxChainPersistence _fxPersistence;
@@ -161,7 +163,7 @@ class FootswitchesArea extends BridgeArea {
     final left = standing();
     bool stands() => listEquals(standing(), left);
     return switch (back) {
-      null => _answerOf(result),
+      null => answerOfFootswitch(result),
       final back => CommandAnswer.ok(
         undo: _undo.keep(
           deviceId,
@@ -172,7 +174,7 @@ class FootswitchesArea extends BridgeArea {
             back: () => _turns.run(
               _edits,
               () async => stands()
-                  ? _answerOf(await back())
+                  ? answerOfFootswitch(await back())
                   : const CommandAnswer.refused(CommandReason.notFound),
             ),
           ),
@@ -180,16 +182,6 @@ class FootswitchesArea extends BridgeArea {
       ),
     };
   }
-
-  static CommandAnswer _answerOf(FootswitchResult result) => switch (result) {
-    FootswitchResult.done => const CommandAnswer.ok(),
-    FootswitchResult.overBudget => const CommandAnswer.refused(
-      CommandReason.noRoom,
-    ),
-    FootswitchResult.notSaved => const CommandAnswer.failed(
-      CommandReason.notSaved,
-    ),
-  };
 
   /// What [chain], or the pedal at [slot] in it, is to a footswitch, or null
   /// when the rig lacks it. Only the board of one input, track or output is

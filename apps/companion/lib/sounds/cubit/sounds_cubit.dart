@@ -45,6 +45,8 @@ class SoundsCubit extends Cubit<SoundsState> {
       _console.watchValue<ListenInfo>(StateKeys.listen),
       (listen) => _listen = listen,
     );
+    // Each change of the player is another step to undo.
+    _hear(_hearing, _console.undoDepth, (_) => _done = null);
     // Read as a whole when it shows, but for the session of the moves.
     _hear(
       _hearing,
@@ -82,6 +84,11 @@ class SoundsCubit extends Cubit<SoundsState> {
 
   /// The moves that the console did not answer yet, in order.
   final List<MovePedal> _moves = [];
+
+  /// The swaps whose new pedal is not on the board yet.
+  final List<SwapPedal> _swaps = [];
+  Map<String, String> _swapped = const {};
+  SoundsDone? _done;
   KnobsInfo? _knobs;
   int? _pickedInput;
   bool _isPlaying = false;
@@ -203,6 +210,8 @@ class SoundsCubit extends Cubit<SoundsState> {
         picture: channel == null ? null : clock.picture(channel),
         shelf: _shelf,
         listen: _listen,
+        swapped: _swapped,
+        done: _done,
       ),
     );
   }
@@ -210,8 +219,7 @@ class SoundsCubit extends Cubit<SoundsState> {
   /// [board] as it is once [move] is done, or as it is when it cannot be.
   static BoardInfo? _moved(BoardInfo? board, MovePedal move) {
     final MovePedal(:chain, :slot, :to, :index) = move;
-    final pedal = board?.runs
-        .expand((run) => run.pedals)
+    final pedal = board.pedals
         .where((pedal) => pedal.slot == slot && pedal.chain == chain)
         .firstOrNull;
     if (board == null ||
@@ -248,6 +256,8 @@ class SoundsCubit extends Cubit<SoundsState> {
     _stop(_hearingBoard);
     _spot = spot;
     _pickedInput = null;
+    _swaps.clear();
+    _swapped = const {};
     _board = null;
     _knobs = null;
     _console.showBoard(spot?.text);
@@ -258,13 +268,35 @@ class SoundsCubit extends Cubit<SoundsState> {
     _hear(
       _hearingBoard,
       _console.watchValue<BoardInfo>(StateKeys.board(spot.text)),
-      (board) => _board = board,
+      _hearBoard,
     );
     _hear(
       _hearingBoard,
       _console.watchValue<KnobsInfo>(StateKeys.knobs(spot.text)),
       (knobs) => _knobs = knobs,
     );
+  }
+
+  void _hearBoard(BoardInfo? board) {
+    final before = {for (final pedal in _board.pedals) pedal.slot};
+    final now = {for (final pedal in board.pedals) pedal.slot};
+    // One that is back stands for itself.
+    _swapped = {
+      for (final MapEntry(key: old, value: slot) in _swapped.entries)
+        if (!now.contains(old)) old: slot,
+    };
+    for (final swap in [..._swaps]) {
+      final SwapPedal(:chain, :slot) = swap;
+      if (now.contains(slot)) continue;
+      final pedal = board.pedals
+          .where((pedal) => pedal.chain == chain)
+          .where((pedal) => !before.contains(pedal.slot))
+          .firstOrNull;
+      if (pedal == null) continue;
+      _swaps.remove(swap);
+      _swapped = {..._swapped, slot: pedal.slot};
+    }
+    _board = board;
   }
 
   /// Shows the board of [spot].
@@ -382,6 +414,48 @@ class SoundsCubit extends Cubit<SoundsState> {
     _console.send(RemovePedal(chain: pedal.chain, slot: pedal.slot)),
   );
 
+  /// Puts a new pedal where [pedal] is, and on its footswitches. [look] is that
+  /// of its choice.
+  Future<void> swapPedal(PedalInfo pedal, String look) async {
+    final swap = SwapPedal(chain: pedal.chain, slot: pedal.slot, look: look);
+    _swaps.add(swap);
+    final answer = await _console.send(swap);
+    if (answer.status != ResultStatus.ok) _swaps.remove(swap);
+  }
+
+  /// Puts a copy of [pedal], set as it is, at the end of the board of [to].
+  Future<void> copyPedal(PedalInfo pedal, BoardPlace to) => _do(
+    CopyPedal(chain: pedal.chain, slot: pedal.slot, to: to.text),
+    (canUndo) => PedalCopied(pedal: pedal.name, to: to, canUndo: canUndo),
+  );
+
+  /// Puts every control of [pedal] back to how it comes.
+  Future<void> resetPedal(PedalInfo pedal) => _do(
+    ResetPedal(chain: pedal.chain, slot: pedal.slot),
+    (canUndo) => PedalReset(canUndo: canUndo),
+  );
+
+  Future<void> _do(
+    Command command,
+    SoundsDone Function(bool canUndo) doneOf,
+  ) async {
+    final answer = await _console.send(command);
+    if (answer.status != ResultStatus.ok) return;
+    _done = doneOf(answer.undo != null);
+    _show();
+  }
+
+  /// Takes the last change back.
+  void undo() => unawaited(_console.undo());
+
+  /// Lets the time of [pedal] follow the beat, or run free and as long as it is
+  /// now.
+  void setOnBeat(PedalInfo pedal, {required bool onBeat}) => unawaited(
+    _console.send(
+      SetPedalOnBeat(chain: pedal.chain, slot: pedal.slot, onBeat: onBeat),
+    ),
+  );
+
   /// Moves [pedal] along the cable that shows, so that [to] of its other pedals
   /// stand before it. It is there at once, until the console answers.
   Future<void> movePedal(PedalInfo pedal, int to) async {
@@ -414,6 +488,41 @@ class SoundsCubit extends Cubit<SoundsState> {
     if (spot == null) return;
     unawaited(_console.send(LoadSound(spot: spot.text, sound: sound)));
   }
+
+  /// Saves what the board plays under [name], over the saved sound [replacing]
+  /// when that has it.
+  Future<void> saveSound(String name, {SoundInfo? replacing}) async {
+    final spot = _spot;
+    if (spot == null) return;
+    await _do(
+      SaveSound(spot: spot.text, name: name, replacing: replacing?.id),
+      // A replaced one keeps its name.
+      (canUndo) => SoundSaved(name: replacing?.name ?? name, canUndo: canUndo),
+    );
+  }
+
+  /// Calls the saved sound with the id [sound], which the board has, [name].
+  /// The one with the id [replacing], which has that name, goes.
+  void renameSound(String sound, String name, {String? replacing}) {
+    final spot = _spot;
+    if (spot == null) return;
+    unawaited(
+      _console.send(
+        RenameSound(
+          spot: spot.text,
+          sound: sound,
+          name: name,
+          replacing: replacing,
+        ),
+      ),
+    );
+  }
+
+  /// Deletes the saved [sound]. The board keeps its pedals.
+  Future<void> deleteSound(SoundInfo sound) => _do(
+    DeleteSound(sound.id),
+    (canUndo) => SoundDeleted(name: sound.name, canUndo: canUndo),
+  );
 
   /// Switches every pedal of the board off, or on again when none is on.
   void switchEffects() {

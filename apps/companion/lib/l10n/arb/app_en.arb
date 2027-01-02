@@ -883,9 +883,52 @@
             }
         }
     },
-    "soundsSaved": "Mine",
+    "soundsSave": "Save this sound",
+    "@soundsSave": {
+        "description": "Button and title: saves the pedals of the board as a sound of the player"
+    },
+    "soundsSaved": "{name} is saved",
     "@soundsSaved": {
-        "description": "Beside the families of ready sounds: those that the player saved on Segno"
+        "description": "Toast after a sound was saved",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsRename": "Rename",
+    "@soundsRename": {
+        "description": "Button and title: another name for a saved sound"
+    },
+    "soundsDelete": "Delete",
+    "@soundsDelete": {
+        "description": "Button: deletes a saved sound"
+    },
+    "soundsDeleted": "{name} deleted",
+    "@soundsDeleted": {
+        "description": "Toast after a saved sound was deleted",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsReplaceTitle": "Replace {name}?",
+    "@soundsReplaceTitle": {
+        "description": "Title of the question when another saved sound has the name",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsReplaceText": "You already have a sound with that name.",
+    "@soundsReplaceText": {
+        "description": "The question when another saved sound has the name"
+    },
+    "soundsReplace": "Replace",
+    "@soundsReplace": {
+        "description": "Button: the sound takes the place of the saved one"
     },
     "soundsAllTracks": "All tracks",
     "@soundsAllTracks": {
@@ -910,6 +953,76 @@
     "soundsMono": "Mono",
     "@soundsMono": {
         "description": "Choice under the speaker of an output: both sides play the same"
+    },
+    "soundsTime": "Time",
+    "@soundsTime": {
+        "description": "Title beside the choice of whether the time of a pedal follows the beat"
+    },
+    "soundsTimeFree": "Free",
+    "@soundsTimeFree": {
+        "description": "Choice: the time of a pedal stands where its knob does"
+    },
+    "soundsTimeOnBeat": "Follows the beat",
+    "@soundsTimeOnBeat": {
+        "description": "Choice: the time of a pedal changes with the tempo"
+    },
+    "soundsMove": "Move",
+    "@soundsMove": {
+        "description": "Before the two buttons that move a pedal along the cable"
+    },
+    "soundsMoveEarlier": "Move earlier",
+    "@soundsMoveEarlier": {
+        "description": "Button, for a screen reader: the pedal goes before the one that is before it"
+    },
+    "soundsMoveLater": "Move later",
+    "@soundsMoveLater": {
+        "description": "Button, for a screen reader: the pedal goes after the one that is after it"
+    },
+    "soundsSwap": "Swap",
+    "@soundsSwap": {
+        "description": "Button: put another pedal in the place of this one"
+    },
+    "soundsSwapPedal": "Swap {pedal} for",
+    "@soundsSwapPedal": {
+        "description": "Title over the pedals to put in the place of this one",
+        "placeholders": {
+            "pedal": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsCopyTo": "Copy to",
+    "@soundsCopyTo": {
+        "description": "Button: put a copy of this pedal on another board"
+    },
+    "soundsCopyPedal": "Copy {pedal} to",
+    "@soundsCopyPedal": {
+        "description": "Title over the inputs, tracks and outputs that a pedal can be copied to",
+        "placeholders": {
+            "pedal": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsCopied": "{pedal} copied to {name}",
+    "@soundsCopied": {
+        "description": "Toast after a pedal was copied to an input, a track or an output",
+        "placeholders": {
+            "pedal": {
+                "type": "String"
+            },
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsReset": "Reset",
+    "@soundsReset": {
+        "description": "Button: put every knob of this pedal back to how it comes"
+    },
+    "soundsWasReset": "Back to how it came",
+    "@soundsWasReset": {
+        "description": "Toast after a pedal was reset"
     },
     "@@more": "More for one input, track or output",
     "more": "More for {name}",
@@ -1019,6 +1132,14 @@
     "moreTrailsOff": "Echoes stop too",
     "@moreTrailsOff": {
         "description": "Choice of moreTrails"
+    },
+    "footswitchTitle": "Footswitch in FX mode",
+    "@footswitchTitle": {
+        "description": "Beside which footswitch of the console turns a pedal or a whole board on and off while the footswitches are in FX mode"
+    },
+    "footswitchNone": "None",
+    "@footswitchNone": {
+        "description": "Choice of footswitchTitle: no footswitch"
     },
     "@@outputs": "Outputs",
     "outputsButton": "Outputs",

@@ -221,7 +221,7 @@ final class KnobsInfo extends StateValue {
 /// How one pedal is set.
 class PedalSettings extends WireValue {
   /// Creates a [PedalSettings].
-  const new({required this.on, required this.values});
+  const new({required this.on, required this.values, this.onBeat});
 
   /// Reads a [PedalSettings].
   factory fromJson(Map<String, Object?> json) => PedalSettings(
@@ -231,6 +231,7 @@ class PedalSettings extends WireValue {
           in json.readNumbered<List<Object?>>('values').entries)
         index: KnobValue.fromJson(value),
     },
+    onBeat: json.readOrNull('onBeat'),
   );
 
   /// Whether it is heard: its own switch, its rack's and its chain's.
@@ -239,6 +240,9 @@ class PedalSettings extends WireValue {
   /// Where each control stands, by `PedalControl.index`.
   final Map<int, KnobValue> values;
 
+  /// Whether its times follow the beat, or null when it has none that can.
+  final bool? onBeat;
+
   @override
   Map<String, Object?> toJson() => {
     'on': on,
@@ -246,10 +250,11 @@ class PedalSettings extends WireValue {
       for (final MapEntry(key: index, :value) in values.entries)
         index: value.toJson(),
     }),
+    'onBeat': ?onBeat,
   };
 
   @override
-  List<Object?> get props => [on, values];
+  List<Object?> get props => [on, values, onBeat];
 }
 
 /// Where a control stands, and what that is called.
