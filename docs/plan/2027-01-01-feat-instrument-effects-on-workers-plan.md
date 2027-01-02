@@ -145,7 +145,7 @@ Spectral Time do their work in every second or fourth period.
 **The special cases**
 
 - **Racks inside a pad** belong to the pad's job, with their own returns.
-- **A rack with one chain that holds the others** (Depth Pressure) is opened: the jobs are the
+- **A rack with one chain that holds the others** (Depth Pressure) is one job until part 3 opens it: the jobs are the
   chains of the first rack, from the top, with two or more. What is above runs after the join.
 - **Returns and the slot's effects** need the sum, so they stay on the callback.
 - **Only chains that are awake** are jobs, the dearest of the last period first, so the cores end
@@ -153,7 +153,8 @@ Spectral Time do their work in every second or fourth period.
 - **A chain with an arpeggiator or another note effect that keeps time:** it starts notes while it
   renders, and a note takes its number from a counter all instruments share. Its voices stay on
   the callback; only its effects are the job.
-- **Sets that leave** (5 ms after a knob changed a rack) stay on the callback, as today.
+- **Sets that leave** (5 ms after a knob changed a rack) are jobs of the same round, and their
+  voices count until they have faded. In part 1 they stay on the callback.
 
 ## 3. How the time is shared and measured
 
@@ -187,9 +188,37 @@ assumes the worst order instead. For Crisp Kit that would add about 15 µs that 
 
 - The rack says which chains a key plays, so each of those jobs grows. Four pads on four chains
   then count as spread over the cores.
-- For a sound not yet measured, all of it counts on the largest job: its full time, as today.
+- A voice of a chain not yet measured counts as the average of the chains that were, on its own
+  job. With none measured it counts as the guess of today.
 
-Which note fades, which waits and the 10 ms limit stay as they are.
+Which note waits and the 10 ms limit stay as they are.
+
+**Who owns a cost.** A chain does. Its identity is a hash of everything it plays: the instrument,
+the effects and the note effects with their values, the samples and tables (where they play, their
+length, channels and rate), and for a rack inside it the chains it holds. Its place in the kit is
+not part of it. When the callback takes a new set, a chain with the identity of one in the set
+before gets that one's costs, and any other is unknown until three blocks have measured it. So a
+knob, a pad that is added, removed or moved, and another kit need no rules of their own.
+
+**When a set is taken.** Once, as the block begins, before the notes, the count and the plan. All
+of them then see the same voices.
+
+**What a note takes to start** is what the block took beyond the voices at their own chains'
+costs, and is learned only in a block where all of those are known.
+
+**When a worker comes late,** or does other work, the round keeps the callback longer than the
+layout says. The rack learns by how many µs (the third largest of the last 16 periods, like every
+cost), and plans with it. It is forgotten with time, to a third in half a second, also while nothing
+is played that could measure it. A round is never planned dearer than the plain sum: where it would
+be, the callback plays the chains one after another. A worker that only starts late can hide behind a
+longer job, so the first periods with more pads may be over the room until it shows.
+
+**Which note gives way** is the oldest on the cores that end last: one let go first, then one that
+is held. A pad on another core beside a longer one stays. Where two cores end together, one note
+alone wins nothing, so the next one follows, until the block fits or one note is left. Where the
+cores that end last have no note that may go, for example the newest one beside effects that ring
+out, it is the oldest of all. Each step ends one voice and none starts, so there are at most as many
+steps as voices.
 
 ## 4. Other sizes
 
@@ -208,7 +237,7 @@ Which note fades, which waits and the 10 ms limit stay as they are.
 | What is written | By whom, when | Why it is safe |
 |---|---|---|
 | Notes, pedals, expression | the callback, before the round | the round starts with a release, a claim acquires |
-| A new set (any knob in a rack) | the app's thread hands it over; the callback takes it before the round | workers see one set for the whole round |
+| A new set (any knob in a rack) | the app's thread hands it over; the callback takes it as the block begins | workers see one set for the whole round |
 | A set that is no longer used | handed back by the callback after the join | no worker can hold it |
 | New samples and tables | atomics in each device; the one job that runs the device takes them | one reader at a time, and the round orders them |
 | The counter for note numbers | only when a note starts | the callback starts all notes; chains that start their own do not move |
@@ -243,6 +272,12 @@ bit, for a kit, nested racks, returns, chokes, an arpeggiator, a knob turned whi
 32 to 512 frames. Each is broken once on purpose to see it fail. Part 2 uses the limiter's test
 clock, which counts work and not time.
 
+**Random kits in part 2.** Scenes with pads of different costs, strikes, holds, knobs
+turned without a note, kits changed while others load, pads added and moved, and late workers. What
+must hold in every block: the plan fits the room unless one note is left; the real block does too,
+but for three measured blocks and 15 ms after something new, and while a fade runs beside a note
+that has waited its 10 ms; no note fades while everything fits; no chain has the cost of another.
+
 **If the console says otherwise**
 
 - The callback falls by less than half of what is calculated: stop after part 1 and look at the
@@ -261,6 +296,10 @@ clock, which counts work and not time.
 - **One long row of effects.** Only cheaper or more evenly spread effects help there. Hybrid
   Reverb and Spectral Time first; that is separate work.
 - **A note that is dear to start.** What is built when it starts stays on the callback.
+- **A worker held up after it took a job.** The callback waits for it, and nothing limits how long.
+  The longest wait in a run of 17 s was 267 µs (measured on 2027-01-02, Crisp Kit without a limit),
+  so a period with 106 µs of room could take about 370 (calculated). The limiter does not prevent
+  it; it only learns from the third such period. The round of effects has the same wait.
 
 **Decided**
 

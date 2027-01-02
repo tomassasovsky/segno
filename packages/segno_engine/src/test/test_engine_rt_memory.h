@@ -605,6 +605,7 @@ static void test_audio_thread_takes_no_page_faults_with_rack_jobs(void) {
   CHECK(le_engine_begin_instrument_rack(e, 0) == LE_OK);
   for (int32_t i = 0; i < RKE_CHAINS; ++i) rke_every(e, 0, i);
   CHECK(le_engine_commit_instrument_rack(e, 0) == LE_OK);
+  CHECK(le_engine_set_notes_room(e, 5000) == LE_OK);
   CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
   rt_audio_thread a;
   CHECK(rt_audio_start(&a, e));

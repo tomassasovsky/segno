@@ -74,16 +74,24 @@ typedef struct le_voice_timer {
   uint64_t (*now)(void* ctx);
   void* ctx;
   uint64_t ns; /* the voices' time so far */
-  int64_t apart; /* what all of it is charged beyond the time that went by on
-                  * this thread: other threads played a part, or this one
-                  * waited */
+  int64_t apart; /* of `ns`, the voices that played as jobs, less how long this
+                  * thread was busy with the jobs, its wait for the others
+                  * included */
   const void* timed;
   int32_t frames;
 } le_voice_timer;
 
+#ifdef LE_NATIVE_TESTS
+/* The timer this thread read last, for a test's clock. */
+extern _Thread_local const le_voice_timer* le_test_timer;
+#endif
+
 static inline uint64_t le_timer_read(le_voice_timer* t, const void* timed, int32_t frames) {
   t->timed = timed;
   t->frames = frames;
+#ifdef LE_NATIVE_TESTS
+  le_test_timer = t;
+#endif
   return t->now(t->ctx);
 }
 

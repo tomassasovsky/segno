@@ -4,8 +4,10 @@
  *
  * The app sets the time all notes together may take, in nanoseconds a frame
  * (le_engine_set_notes_room). The engine measures what each instrument's
- * voices and effects take, on the audio thread's own processor clock, and
- * predicts what the next block will. A new note goes into a line; one leaves
+ * voices and effects take, on the processor clock of the thread that plays
+ * them, and predicts what the next block will. What counts is how long the
+ * audio thread is busy: the chains of a rack that the effects workers help with
+ * count as the thread that ends last (le_rack_round_ns). A new note goes into a line; one leaves
  * it for each LE_BUDGET_START_FRAMES frames. If the note does not fit, the
  * oldest notes fade, and it starts once their fades are over. Without a room
  * nothing here runs: every note starts at once.
@@ -19,6 +21,7 @@
 
 #include <stdint.h>
 
+#include "instrument_cost.h"
 #include "instrument_devices.h"
 #include "segno_engine_api.h"
 
@@ -28,7 +31,6 @@ extern "C" {
 
 #define LE_BUDGET_LINE 512
 #define LE_BUDGET_KEYS 1024
-#define LE_BUDGET_WINDOW 16
 /* One note leaves the line for each this many frames... */
 #define LE_BUDGET_START_FRAMES 32
 /* ...and none waits longer than this and its turn. */
@@ -42,23 +44,14 @@ extern "C" {
 /* The most a voice not known yet is taken to cost: 20 us in 32 frames. */
 #define LE_BUDGET_UNMEASURED_NS 625.0f
 
-/* A cost, measured once a block. It counts as the third largest of the last
- * LE_BUDGET_WINDOW: two odd blocks change nothing, and a device that works in
- * steps of 1 ms and does nothing in some blocks counts as in the others. With
- * fewer than three it is not known, so one odd block at the start fades no
- * note either. */
-typedef struct le_budget_cost {
-  float last[LE_BUDGET_WINDOW];
-  int32_t n, at;
-  float ns; /* 0: not known yet */
-} le_budget_cost;
-
 /* One instrument slot, or all patch voices together: one synth renders them. */
 typedef struct le_budget_load {
-  le_budget_cost voice;   /* one voice, ns a frame */
+  le_cost voice;          /* one voice, ns a frame; where chains play apart, what
+                           * le_rack_count says */
   float seen;             /* the least one took in a block since the sound came */
-  le_budget_cost effects; /* everything but the voices, ns a frame */
-  le_budget_cost start;   /* what starting one note adds, ns */
+  le_cost effects;        /* everything but the voices, and but the chains of a
+                           * rack that play apart, ns a frame */
+  le_cost start;          /* what starting one note adds, ns */
   int32_t each;           /* the voices its last note added */
   int32_t started;        /* the notes that start in this block */
   int32_t kept, fading;   /* its voices now */
@@ -120,7 +113,8 @@ int le_budget_held(const le_engine* e, int32_t slot, uint32_t origin);
 /* Drops from the line what was pressed on `slot` (-1: any) by an origin that,
  * masked by `mask`, is `value`. */
 void le_budget_forget(le_engine* e, int32_t slot, uint32_t mask, uint32_t value);
-/* `slot` plays another sound: its line empties and its costs are unknown. */
+/* `slot` plays another sound: its line empties and its costs are unknown. The
+ * chains of a rack keep theirs (le_rack_plays). */
 void le_budget_new_sound(le_engine* e, int32_t slot);
 
 /* Before a block of `frames` is rendered: fades what no longer fits and

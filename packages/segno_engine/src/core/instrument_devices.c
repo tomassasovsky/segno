@@ -19,6 +19,10 @@
 #include "wavetable_voice.h"
 #include "segno_engine_api.h"
 
+#ifdef LE_NATIVE_TESTS
+_Thread_local const le_voice_timer* le_test_timer;
+#endif
+
 /* The table's functions for device type T with prefix P: each casts the
  * instance and calls P's own. */
 #define LE_DEVICE_FUNCTIONS(T, P)                                                    \

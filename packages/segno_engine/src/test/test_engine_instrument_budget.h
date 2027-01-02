@@ -10,6 +10,8 @@ typedef struct bud_voices {
   const le_inst_device* dv;
   const void* d;
   float ns; /* one voice, a frame */
+  float start; /* a voice as it starts, ns */
+  int32_t had; /* the voices it had when it was timed last */
 } bud_voices;
 
 typedef struct bud {
@@ -19,27 +21,42 @@ typedef struct bud {
   float times;    /* an odd block: this many times the work */
   float patch;    /* a patch voice, ns a frame */
   float block;    /* the notes' work in this block, ns */
-  bud_voices of[16];
+  bud_voices of[64];
   int32_t n;
   int32_t frames; /* the block bud_run plays */
+  int32_t ends;   /* whether a voice costs the same in the block it ends in, not nothing */
+  uint64_t effects; /* of a chain that plays apart, in each block it is awake, ns */
+  const le_voice_timer* chain; /* the one that reads the clock, NULL for the engine */
+  int32_t reads;               /* and how often it has */
 } bud;
 
 static uint64_t bud_now(void* ctx) {
   bud* b = (bud*)ctx;
-  const le_voice_timer* t = &b->e->inst_budget->timer;
+  const le_voice_timer* t = le_test_timer;
   b->t += b->read;
-  if (t->timed == NULL) return b->t;
-  float ns = 0.0f;
+  const le_voice_timer* chain = t != &b->e->inst_budget->timer ? t : NULL;
+  b->reads = chain == b->chain ? b->reads + 1 : 1;
+  b->chain = chain;
+  /* after the first, with which its job began */
+  if (chain != NULL && b->reads == 2) b->t += b->effects;
+  if (t->timed == NULL) {
+    return b->t;
+  }
+  float ns = 0.0f, starts = 0.0f;
   if (t->timed == b->e->synth) {
     const le_synth* s = b->e->synth;
     ns = b->patch * (float)(le_synth_active(s, -1) + le_synth_fading(s));
   }
   for (int32_t i = 0; i < b->n; ++i) {
-    const bud_voices* v = &b->of[i];
-    if (v->d == t->timed) ns += v->ns * (float)(v->dv->voices_kept(v->d) + v->dv->fading(v->d));
+    bud_voices* v = &b->of[i];
+    if (v->d != t->timed) continue;
+    const int32_t n = v->dv->voices_kept(v->d) + v->dv->fading(v->d);
+    ns += v->ns * (float)(b->ends && v->had > n ? v->had : n);
+    if (n > v->had) starts += v->start * (float)(n - v->had);
+    v->had = n;
   }
-  b->block += ns * (float)t->frames;
-  b->t += (uint64_t)(ns * b->times * (float)t->frames);
+  b->block += ns * (float)t->frames + starts;
+  b->t += (uint64_t)(ns * b->times * (float)t->frames + starts);
   return b->t;
 }
 

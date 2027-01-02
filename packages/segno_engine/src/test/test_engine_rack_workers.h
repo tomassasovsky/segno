@@ -194,13 +194,6 @@ typedef struct rkw_jobs {
   size_t deepest; /* the most of the other's stack that was used */
 } rkw_jobs;
 
-/* A clock of each thread's own: a tick a reading, and the wait for the jobs. */
-static _Thread_local uint64_t t_rkw_ticks;
-static uint64_t rkw_now(void* ctx) {
-  (void)ctx;
-  return ++t_rkw_ticks;
-}
-
 /* Plays the jobs that are left. */
 static void* rkw_thread(void* arg) {
   const rkw_jobs* w = (const rkw_jobs*)arg;
@@ -209,7 +202,7 @@ static void* rkw_thread(void* arg) {
 }
 
 /* Plays `here` jobs on this thread, the others on a thread with a worker's
- * stack, and then waits long. The stack is the test's own memory, painted from
+ * stack. The stack is the test's own memory, painted from
  * end to end before the thread has it: whatever lost its paint was used, by the
  * system's record of the thread at its top too. */
 static void rkw_elsewhere(void* ctx, void (*job)(void*, uint32_t), void* arg, uint32_t jobs) {
@@ -230,7 +223,6 @@ static void rkw_elsewhere(void* ctx, void (*job)(void*, uint32_t), void* arg, ui
   size_t unused = 0;
   while (unused < sizeof(stack) && stack[unused] == 0xA5) ++unused;
   if (sizeof(stack) - unused > w->deepest) w->deepest = sizeof(stack) - unused;
-  t_rkw_ticks += 1000000;
 }
 
 /* Every device and effect takes less than half of a worker's stack. */
@@ -243,47 +235,15 @@ static void test_rack_workers_stack_is_enough(void) {
   ins_pump(e, 32, 32, NULL);
   static float l[256], r[256];
   rkw_jobs w = {0};
-  le_rack_set_jobs(rkw_of(e), rkw_elsewhere, &w);
+  le_rack_set_jobs(rkw_of(e), rkw_elsewhere, &w, 2);
   for (int32_t i = 0; i < 400; ++i) le_rack_render(rkw_of(e), l, r, 256);
   printf("  %zu KB of %zu used\n", w.deepest >> 10, LE_FX_WORKER_STACK_BYTES >> 10);
   CHECK(w.deepest > 8192 && w.deepest < LE_FX_WORKER_STACK_BYTES / 2);
   le_engine_destroy(e);
 }
 
-/* The limiter hears what the chains take on every thread together and a
- * hand-over for each round, and not what this one waits. */
-static void test_rack_workers_limiter_counts_the_sum(void) {
-  printf("test_rack_workers_limiter_counts_the_sum\n");
-  static float l[256], r[256];
-  int64_t voices[2], all[2];
-  for (int32_t apart = 0; apart < 2; ++apart) {
-    le_engine* e = ins_engine(INS_SR);
-    rkw_rack(e, RKW_ARP);
-    CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
-    rkw_on(e, 1, 60, 100);
-    ins_pump(e, 32, 32, NULL);
-    rkw_jobs w = {.here = 2};
-    le_voice_timer t = {.now = rkw_now};
-    le_rack* rack = rkw_of(e);
-    le_rack_set_timer(rack, &t);
-    le_rack_set_jobs(rack, apart ? rkw_elsewhere : NULL, &w);
-    const uint64_t from = rkw_now(NULL);
-    for (int32_t i = 0; i < 20; ++i) le_rack_render(rack, l, r, 32);
-    all[apart] = (int64_t)(rkw_now(NULL) - from) + t.apart;
-    voices[apart] = (int64_t)t.ns;
-    le_rack_set_timer(rack, NULL);
-    le_engine_destroy(e);
-  }
-  CHECK(voices[0] > 0 && voices[1] == voices[0]);
-  /* beside it a reading for each of five jobs, and one for the round */
-  printf("  %lld ticks, apart %lld\n", (long long)all[0], (long long)all[1]);
-  const int64_t more = all[1] - all[0] - 20 * LE_RACK_HANDOFF_NS;
-  CHECK(more >= 0 && more <= 20 * (5 + 1));
-}
-
 static void run_rack_workers_tests(void) {
   test_rack_workers_sound_the_same();
   test_rack_workers_one_chain_is_no_round();
   test_rack_workers_stack_is_enough();
-  test_rack_workers_limiter_counts_the_sum();
 }
