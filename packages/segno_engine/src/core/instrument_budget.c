@@ -9,6 +9,7 @@
 
 #include "engine_private.h"
 #include "engine_telemetry.h" /* le_now_ns */
+#include "instrument_rack.h"  /* le_rack_ringing */
 #include "synth_voice.h"
 
 /* ---- measuring ---- */
@@ -62,7 +63,7 @@ static void recount(le_engine* e, int32_t load) {
     l->clean = 1;
     return;
   }
-  l->kept = l->fading = l->own = 0;
+  l->kept = l->fading = l->ringing = l->own = 0;
   int32_t sounds = 0;
   for (int32_t i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
     if (!e->inst_dev_used[load][i]) continue;
@@ -71,6 +72,7 @@ static void recount(le_engine* e, int32_t load) {
     const int32_t kept = dv->voices_kept(d), fading = dv->fading(d);
     l->kept += kept;
     l->fading += fading;
+    if (dv->id == LE_INST_DEVICE_RACK) l->ringing = le_rack_ringing(d);
     if (dv->id != e->inst_device[load]) continue;
     l->own = kept + fading;
     sounds = fading > 0 || dv->oldest(d, 0) != UINT64_MAX;
@@ -159,6 +161,15 @@ static int32_t all_fading(const le_budget* b) {
   int32_t n = 0;
   for (int32_t i = 0; i < LE_BUDGET_LOADS; ++i) n += b->load[i].fading;
   return n;
+}
+
+/* Whether a note of the dear loads still fades. What a rack's instruments ring
+ * on with is none: nothing ends it, so waiting would only make the note late. */
+static int dear_fades(const le_budget* b, const block* k) {
+  for (int32_t i = 0; i < LE_BUDGET_LOADS; ++i) {
+    if (b->load[i].fading > b->load[i].ringing && is_dear(k, &b->load[i])) return 1;
+  }
+  return 0;
 }
 
 /* Fades the oldest note of the dear loads, or of the others: one let go or
@@ -366,7 +377,7 @@ static int may_start(le_engine* e, const block* k, int32_t started) {
   if (is_dear(k, l)) {
     while (fade_oldest(e, k, 1, 0)) {
     }
-    return 1;
+    return late || !dear_fades(b, k);
   }
   const float cost = (float)n * voice_ns(l) * k->frames + k->start * (float)(1 + started);
   while (playing_ns(b, k, 0, 0) + cost > k->room && fade_oldest(e, k, 0, 0)) {
