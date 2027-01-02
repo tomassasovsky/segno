@@ -2,7 +2,7 @@ import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/widgets.dart';
 
 /// Some choices in rows of [columns], of which one is chosen.
-class const BeatChoices<T extends Object>({
+class const ChoiceGrid<T extends Object>({
   required final Map<T, String> choices,
   required final T? selected,
 

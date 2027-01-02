@@ -1,8 +1,7 @@
-import 'dart:math' as math;
-
 import 'package:companion/common/input_picture.dart';
 import 'package:companion/common/name_text.dart';
 import 'package:companion/common/small_pedals.dart';
+import 'package:companion/common/tile_strip.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/sounds/board/spot_look.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
@@ -46,6 +45,7 @@ class const SoundsStrip({super.key}) extends StatelessWidget {
       height: heightOf(context),
       child: BlocBuilder<SoundsCubit, SoundsState>(
         buildWhen: (previous, current) =>
+            previous.spot != current.spot ||
             !listEquals(previous.spots, current.spots),
         builder: (context, state) {
           final spots = state.spots;
@@ -55,22 +55,15 @@ class const SoundsStrip({super.key}) extends StatelessWidget {
             _ when _groupOf(spots[index]) != _groupOf(spots[index - 1]) => 18,
             _ => 6,
           };
-          final gaps = [
-            for (var index = 0; index < spots.length; index++) before(index),
-          ].fold<double>(0, (sum, gap) => sum + gap);
-          return LayoutBuilder(
-            builder: (context, constraints) =>
-                context.isWide &&
-                    constraints.maxWidth - gaps >= _leastTile * spots.length
-                ? Row(
-                    children: [
-                      for (final (index, spot) in spots.indexed) ...[
-                        SizedBox(width: before(index)),
-                        Expanded(child: _Tile(spot: spot)),
-                      ],
-                    ],
-                  )
-                : _ScrollingTiles(spots: spots, before: before),
+          return TileStrip(
+            count: spots.length,
+            chosen: switch (state.spot) {
+              null => null,
+              final spot => spots.indexOf(spot),
+            },
+            before: before,
+            leastTile: _leastTile,
+            tileAt: (context, index) => _Tile(spot: spots[index]),
           );
         },
       ),
@@ -82,68 +75,6 @@ class const SoundsStrip({super.key}) extends StatelessWidget {
     BoardStage.track || BoardStage.loop => 1,
     BoardStage.allTracks || BoardStage.output => 2,
   };
-}
-
-/// The tiles where there is no room for all, as on a phone. The chosen one is
-/// in sight, also when another page chose it.
-class const _ScrollingTiles({
-  required final List<BoardPlace> spots,
-
-  /// The room before a tile, by its index.
-  required final double Function(int index) before,
-}) extends StatefulWidget {
-  @override
-  State<_ScrollingTiles> createState() => _ScrollingTilesState();
-}
-
-class _ScrollingTilesState extends State<_ScrollingTiles> {
-  static const double _tile = 74;
-  static const double _edge = 12;
-
-  late final ScrollController _scroll = ScrollController(
-    onAttach: (_) => WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _show(context.read<SoundsCubit>().state.spot);
-    }),
-  );
-
-  void _show(BoardPlace? spot) {
-    final index = spot == null ? -1 : widget.spots.indexOf(spot);
-    if (index < 0 || !_scroll.hasClients) return;
-    var left = 0.0;
-    for (var i = 0; i <= index; i++) {
-      left += widget.before(i) + (i < index ? _tile : 0);
-    }
-    final position = _scroll.position;
-    // With the edge before it and after it.
-    final least = left + _tile + _edge * 2 - position.viewportDimension;
-    final to = clampDouble(position.pixels, math.min(least, left), left);
-    if (to != position.pixels) position.jumpTo(to);
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => BlocListener<SoundsCubit, SoundsState>(
-    listenWhen: (previous, current) => previous.spot != current.spot,
-    listener: (context, state) => _show(state.spot),
-    child: ListView.builder(
-      controller: _scroll,
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: _edge),
-      itemCount: widget.spots.length,
-      itemBuilder: (context, index) => Padding(
-        padding: EdgeInsets.only(left: widget.before(index)),
-        child: SizedBox(
-          width: _tile,
-          child: _Tile(spot: widget.spots[index]),
-        ),
-      ),
-    ),
-  );
 }
 
 /// What a tile shows. A level that turns is not in it, so it changes nothing.

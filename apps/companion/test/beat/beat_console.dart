@@ -51,15 +51,6 @@ class BeatConsole extends ScriptedConsole {
     input(33, gain: 1);
   }
 
-  /// What was changed with a step back, and the step.
-  final List<(Command, Command)> edited = [];
-
-  @override
-  Future<CommandAnswer> edit(Command command, {required Command back}) {
-    edited.add((command, back));
-    return Future.syncValue(answer(command));
-  }
-
   void signature({
     int beats = 4,
     int unit = 4,

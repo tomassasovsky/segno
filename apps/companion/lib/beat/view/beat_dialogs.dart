@@ -1,30 +1,14 @@
 import 'package:audio_values/audio_values.dart'
     show mixerGainAt, mixerTravelFor;
 import 'package:companion/beat/cubit/beat_cubit.dart';
-import 'package:companion/beat/view/beat_choices.dart';
+import 'package:companion/common/choice_grid.dart';
+import 'package:companion/common/click_mode_words.dart';
 import 'package:companion/common/level_text.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
-
-/// The time signatures that the console takes.
-final List<(int, int)> kSignatures = [
-  for (var beats = 2; beats <= 7; beats++) (beats, 4),
-  for (var beats = 5; beats <= 15; beats++) (beats, 8),
-];
-
-String signatureText((int, int) signature) => '${signature.$1}/${signature.$2}';
-
-extension ClickModeWords on ClickMode {
-  String text(AppLocalizations l10n) => switch (this) {
-    ClickMode.off => l10n.beatClickOff,
-    ClickMode.recFirst => l10n.beatClickFirst,
-    ClickMode.rec => l10n.beatClickRecording,
-    ClickMode.playRec => l10n.beatClickAlways,
-  };
-}
 
 extension RecordTimingWords on RecordTiming {
   String text(AppLocalizations l10n) => switch (this) {
@@ -70,7 +54,7 @@ class const KitDialog({super.key}) extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: context.scale(10),
         children: [
-          BeatChoices(
+          ChoiceGrid(
             choices: {for (final kit in state.kits) kit.id: kit.name},
             selected: state.kit?.id,
             onSelected: beat.chooseKit,
@@ -78,47 +62,13 @@ class const KitDialog({super.key}) extends StatelessWidget {
           ),
           if (state.sound case final sound?) ...[
             _Heading(l10n.beatSound),
-            BeatChoices(
+            ChoiceGrid(
               choices: {for (final sound in state.sounds) sound.id: sound.name},
               selected: sound.id,
               onSelected: beat.setSound,
               columns: columns,
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Chooses the beats in a bar.
-class const SignatureDialog({super.key}) extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final beat = context.read<BeatCubit>();
-    final (signature, isLocked) = context
-        .select<BeatCubit, ((int, int)?, bool)>(
-          (cubit) => (cubit.state.signature, cubit.state.signatureLocked),
-        );
-    return CompanionDialog(
-      title: l10n.beatSignature,
-      closeLabel: l10n.close,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: context.scale(10),
-        children: [
-          // A loop can be recorded while it is open.
-          if (isLocked) _Explanation(l10n.beatSignatureLoops),
-          BeatChoices(
-            choices: {
-              for (final signature in kSignatures)
-                signature: signatureText(signature),
-            },
-            selected: signature,
-            onSelected: isLocked ? null : beat.setSignature,
-            columns: context.isWide ? 6 : 4,
-          ),
         ],
       ),
     );
@@ -141,7 +91,7 @@ class const ClickDialog({super.key}) extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: context.scale(10),
         children: [
-          BeatChoices(
+          ChoiceGrid(
             choices: {
               for (final mode in const [
                 ClickMode.off,
@@ -188,7 +138,7 @@ class const TimingDialog({super.key}) extends StatelessWidget {
         spacing: context.scale(10),
         children: [
           _Explanation(l10n.beatTimingText),
-          BeatChoices(
+          ChoiceGrid(
             choices: {
               for (final timing in RecordTiming.values)
                 timing: timing.text(l10n),

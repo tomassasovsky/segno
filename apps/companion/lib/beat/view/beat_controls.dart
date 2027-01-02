@@ -4,8 +4,10 @@ import 'package:audio_values/audio_values.dart'
     show mixerGainAt, mixerTravelFor;
 import 'package:companion/beat/cubit/beat_cubit.dart';
 import 'package:companion/beat/view/beat_dialogs.dart';
+import 'package:companion/common/click_mode_words.dart';
 import 'package:companion/common/level_text.dart';
 import 'package:companion/l10n/l10n.dart';
+import 'package:companion/playing/playing.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -76,7 +78,7 @@ class const _KitTile() extends StatelessWidget {
     return _Tile(
       title: kit,
       caption: sound ?? context.l10n.beatKit,
-      dialog: const KitDialog(),
+      onOpen: () => unawaited(showBeatDialog(context, const KitDialog())),
     );
   }
 }
@@ -86,18 +88,18 @@ class const _SignatureTile() extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final (signature, isLocked) = context
-        .select<BeatCubit, ((int, int)?, bool)>(
+        .select<TransportCubit, ((int, int)?, bool)>(
           (cubit) => (cubit.state.signature, cubit.state.signatureLocked),
         );
     return _Tile(
       title: signature == null ? '–' : signatureText(signature),
-      caption: isLocked ? l10n.beatSignatureLoops : l10n.beatSignature,
+      caption: isLocked ? l10n.playingSignatureLoops : l10n.playingSignature,
       label: isLocked && signature != null
-          ? '${l10n.beatSignature} ${signatureText(signature)}. '
-                '${l10n.beatSignatureLoops}'
+          ? '${l10n.playingSignature} ${signatureText(signature)}. '
+                '${l10n.playingSignatureLoops}'
           : null,
       isLocked: isLocked,
-      dialog: const SignatureDialog(),
+      onOpen: () => unawaited(showSignatureDialog(context)),
     );
   }
 }
@@ -112,7 +114,7 @@ class const _ClickTile() extends StatelessWidget {
     return _Tile(
       title: mode?.text(l10n) ?? '–',
       caption: l10n.beatClick,
-      dialog: const ClickDialog(),
+      onOpen: () => unawaited(showBeatDialog(context, const ClickDialog())),
     );
   }
 }
@@ -127,17 +129,17 @@ class const _TimingTile() extends StatelessWidget {
     return _Tile(
       title: timing?.text(l10n) ?? '–',
       caption: l10n.beatTiming,
-      dialog: const TimingDialog(),
+      onOpen: () => unawaited(showBeatDialog(context, const TimingDialog())),
     );
   }
 }
 
-/// A setting that a [dialog] changes: what it is now, and under it what it is
-/// about, or why it cannot change.
+/// A setting that a dialog changes, which [onOpen] shows: what it is now, and
+/// under it what it is about, or why it cannot change.
 class const _Tile({
   required final String title,
   required final String caption,
-  required final Widget dialog,
+  required final VoidCallback onOpen,
   final String? label,
   final bool isLocked = false,
 }) extends StatelessWidget {
@@ -147,7 +149,7 @@ class const _Tile({
     final colors = context.colors;
     final wide = context.isWide;
     return CompanionTap(
-      onTap: isLocked ? null : () => unawaited(showBeatDialog(context, dialog)),
+      onTap: isLocked ? null : onOpen,
       label: label,
       radius: context.spacing.tileCorner,
       ground: colors.tile,

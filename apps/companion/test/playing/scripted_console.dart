@@ -26,6 +26,9 @@ class ScriptedConsole extends Mock implements ConsoleRepository {
   /// What was sent, and what the holds turned.
   final List<Command> sent = [];
   final List<ScriptedHold> holds = [];
+
+  /// What was changed with a step back, and the step.
+  final List<(Command, Command)> edited = [];
   int undos = 0;
 
   /// The tracks that were to mute, or to come in.
@@ -65,6 +68,12 @@ class ScriptedConsole extends Mock implements ConsoleRepository {
   Future<void> switchTrackMute(int channel) async => muteSwitches.add(channel);
 
   @override
+  Future<CommandAnswer> edit(Command command, {required Command back}) {
+    edited.add((command, back));
+    return Future.syncValue(answer(command));
+  }
+
+  @override
   ControlHold hold({required Command back}) {
     final hold = ScriptedHold(back);
     holds.add(hold);
@@ -99,18 +108,22 @@ class ScriptedConsole extends Mock implements ConsoleRepository {
     ),
   );
 
-  void rig({bool running = true, bool takeArmed = false, bool busy = false}) =>
-      say(
-        StateKeys.rig,
-        RigInfo(
-          running: running,
-          starting: false,
-          mode: LooperMode.multi,
-          takeArmed: takeArmed,
-          busy: busy,
-          trackCount: 8,
-        ),
-      );
+  void rig({
+    bool running = true,
+    bool takeArmed = false,
+    bool busy = false,
+    LooperMode mode = LooperMode.multi,
+  }) => say(
+    StateKeys.rig,
+    RigInfo(
+      running: running,
+      starting: false,
+      mode: mode,
+      takeArmed: takeArmed,
+      busy: busy,
+      trackCount: 8,
+    ),
+  );
 
   /// Which of the eight tracks play alone, and where what they record goes.
   void listen({
@@ -135,6 +148,9 @@ class ScriptedConsole extends Mock implements ConsoleRepository {
     int loopBars = 4,
     bool tempoLocked = false,
     bool externalClock = false,
+    bool signatureLocked = true,
+    bool canHalve = false,
+    bool canDouble = false,
   }) => say(
     StateKeys.transport,
     TransportInfo(
@@ -148,7 +164,9 @@ class ScriptedConsole extends Mock implements ConsoleRepository {
       countingIn: false,
       tempoLocked: tempoLocked,
       externalClock: externalClock,
-      signatureLocked: true,
+      signatureLocked: signatureLocked,
+      canHalve: canHalve,
+      canDouble: canDouble,
     ),
   );
 

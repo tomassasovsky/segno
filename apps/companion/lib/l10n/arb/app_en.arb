@@ -653,6 +653,14 @@
     "@playingAskOpen": {
         "description": "Button: opens the session all the same"
     },
+    "playingSignature": "Time signature",
+    "@playingSignature": {
+        "description": "Under the time signature, and the title of its dialog"
+    },
+    "playingSignatureLoops": "Set by the loops",
+    "@playingSignatureLoops": {
+        "description": "Why the time signature cannot change"
+    },
     "@@mix": "Mix",
     "mixRecordsHere": "{count, plural, =1{{inputs} records here} other{{inputs} record here}}",
     "@mixRecordsHere": {
@@ -1311,14 +1319,6 @@
     "beatNoInstruments": "This Segno has no instruments",
     "@beatNoInstruments": {
         "description": "Where the drum pads would be"
-    },
-    "beatSignature": "Time signature",
-    "@beatSignature": {
-        "description": "Under the time signature, and the title of its dialog"
-    },
-    "beatSignatureLoops": "Set by the loops",
-    "@beatSignatureLoops": {
-        "description": "Why the time signature cannot change"
     },
     "beatClick": "Click",
     "@beatClick": {
