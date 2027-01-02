@@ -149,6 +149,26 @@ void writeSealedPart(
   }
 }
 
+/// A `layers` entry, as `perf_drain.c` and `perf_checkpoint.c` write it.
+Map<String, dynamic> layerEntry(
+  String filename, {
+  int channel = 0,
+  int kind = 0,
+  int restoreId = 0,
+  int? heardMask,
+}) => {
+  'channel': channel,
+  'slot': 1,
+  'generation': 2,
+  'frame': 64,
+  'frame_count': 48,
+  'lane_count': 1,
+  'kind': kind,
+  'restore_id': restoreId,
+  'filename': filename,
+  'heard_mask': ?heardMask,
+};
+
 /// Writes one checkpoint slot (`checkpoint-a.json` for [slot] 0, `-b` for
 /// 1) in the shape `perf_checkpoint.c` writes, its checksum computed with
 /// [digest] over every byte before the `"checksum"` key.
@@ -164,7 +184,8 @@ void writeCheckpointSlot(
   int volumeGeneration = -1,
   int sampleRate = 48000,
   int eventsBytes = 0,
-  List<String> layers = const [],
+  int logOverruns = 0,
+  List<Map<String, dynamic>> layers = const [],
 }) {
   var frames = -1;
   for (final s in streams) {
@@ -176,13 +197,14 @@ void writeCheckpointSlot(
       {'stream': s.stream, 'channels': s.channels, 'parts': s.parts},
   ];
   final body = StringBuffer()
-    ..write('{\n  "version": 1,\n  "sequence": $sequence,\n')
+    ..write('{\n  "version": 2,\n  "sequence": $sequence,\n')
     ..write('  "take_id": "$takeId",\n  "boot_id": "$bootId",\n')
     ..write('  "volume_generation": $volumeGeneration,\n')
     ..write('  "sample_rate": $sampleRate,\n  "encoding": "f32",\n')
     ..write('  "frames": ${frames < 0 ? 0 : frames},\n  "overs": 0,\n')
     ..write('  "streams": ${jsonEncode(streamsJson)},\n')
     ..write('  "events_bytes": $eventsBytes,\n')
+    ..write('  "log_overruns": $logOverruns,\n')
     ..write('  "layers": ${jsonEncode(layers)},\n')
     ..write('  "written_at_ms": 1791244800000,\n  ');
   final covered = utf8.encode(body.toString());

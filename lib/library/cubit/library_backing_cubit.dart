@@ -6,7 +6,8 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/library/application/audio_export.dart';
-import 'package:segno/library/cubit/library_audio_cubit.dart';
+import 'package:segno/library/application/library_audio_file.dart';
+import 'package:segno/library/model/library_audio_item.dart';
 import 'package:session_repository/session_repository.dart';
 
 part 'library_backing_state.dart';
@@ -53,17 +54,13 @@ class LibraryBackingCubit({
     LibraryBackingState end;
     OperationGuard? guard;
     try {
-      // What is held, and the file in it; a saved file is both. A recording
-      // plays as it is listened to: the backing level is one for every file,
-      // and most of them are songs.
-      final (held, path) = switch (item) {
-        LibraryRecording(:final capture) => (
-          capture.path,
-          '${capture.path}/${_performance.listeningParts(capture).single.file}',
-        ),
-        LibraryMixdown(:final session) => await _mixdownOf(session.id),
-        LibrarySavedAudio(:final file) => (file.path, file.path),
-      };
+      // A recording plays as it is listened to: the backing level is one for
+      // every file, and most of them are songs.
+      final (:held, :path) = await libraryAudioFile(
+        item,
+        performance: _performance,
+        sessions: _sessions,
+      );
       // An opening session replaces the backing files.
       final opening = _guards.active.where(
         (o) => o.kind == GuardKind.sessionApply,
@@ -96,11 +93,6 @@ class LibraryBackingCubit({
       guard?.release();
     }
     if (!isClosed) emit(end);
-  }
-
-  Future<(String, String)> _mixdownOf(SessionId id) async {
-    final bundle = await _sessions.bundlePathOf(id);
-    return (bundle, '$bundle/${SessionRepository.mixdownName}');
   }
 
   Future<LibraryBackingState> _load(
