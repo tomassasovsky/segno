@@ -10,18 +10,26 @@
  *     and no step on it goes for memory, which would give nothing back yet;
  *   - a buffer that would be freed or replaced goes to the entry instead
  *     (le_image_take, from le_free_audio_buffer and le_retire_buffer);
- *   - before the callback may write a loop that is still being read, the part
- *     that is not written yet is copied (le_image_before_write). That is the
- *     one case that costs memory and time, and it is never more than the whole
- *     copy each image took before.
+ *   - an overdub may write a loop that is still being read. Its undo layer gets
+ *     each chunk before the pass writes it (le_dub_guard), so the writer reads a
+ *     chunk from the loop, looks whether the layer has it by then, and if so
+ *     reads it again there (le_dub_saved). Nothing is copied, and nobody waits;
+ *   - anything else that writes a loop keeps nothing of it, so the part that is
+ *     not written yet is copied before (le_image_before_write): a tail of the
+ *     effects, or an overdub without an undo layer.
+ *
+ * The control thread and the writer share no lock. The writer is a low-priority
+ * thread, and could lose its turn for long while it had one. Control puts a new
+ * source in place of the old, and the writer reads a chunk again when it finds
+ * that its source has changed.
  *
  * A save's hold (engine_hold.h) cannot do this: it follows the content of an
  * image, which a later pass's layer has no key for, it is lost when memory or a
  * slot runs short, and a Clear in the middle of an overdub drops what it
  * followed. Here the buffers themselves are kept.
  *
- * All of it runs on the control thread, but for le_image_read. The callback
- * knows nothing of it.
+ * All of it runs on the control thread, but for le_image_read. The callback only
+ * marks what its layers hold.
  */
 #ifndef SEGNO_ENGINE_IMAGE_H
 #define SEGNO_ENGINE_IMAGE_H
@@ -46,14 +54,43 @@ le_staged_layer* le_image_new(le_engine* e, int32_t ch, int32_t slot,
 /* Lets go of [y], which no other thread has. */
 void le_image_drop(le_engine* e, le_staged_layer* y);
 
-/* Something other than a layer's own pass may write [slot] of [ch] from here
- * on, or its live slot, with -1: copies what is still read of it, so that it
- * may. An image that cannot be copied is lost, and counted as a layer overrun. */
+/* Something that keeps nothing of it is about to write [slot] of [ch], or its
+ * live slot, with -1: copies what is still read of it. An image that cannot be
+ * copied is lost, and counted as a layer overrun. */
 void le_image_before_write(le_engine* e, int32_t ch, int32_t slot);
+
+/* An overdub of [ch] is about to be posted, its shadows are: from here on the
+ * images of the track's slots are read with what the first of them saves. With
+ * [calm] nothing writes the loop, or is about to. Copies only what no shadow can
+ * hold. */
+void le_image_before_pass(le_engine* e, int32_t ch, int calm);
+
+/* [slot] of [ch] is about to be posted as a shadow. */
+void le_image_shadow(le_engine* e, int32_t ch, int32_t slot);
+
+/* The layer in [slot] of [ch] is whole: what was saved there is read there. */
+void le_image_layer_whole(le_engine* e, int32_t ch, int32_t slot);
+
+/* The shadows posted for [ch] are about to count as control's again. The
+ * callback may have filled one in part, which a Clear does, and may go on until
+ * it takes the command. What an image may need stays pinned until the track is
+ * settled. */
+void le_image_shadows_back(le_engine* e, int32_t ch);
+
+/* Whether [slot] is pinned so: it must not be given out. */
+int le_image_pinned(const le_track* t, int32_t slot);
+
+/* Nothing writes the loop of [ch], or is about to: notes what the last passes
+ * saved of the images, and begins anew. */
+void le_image_settle(le_engine* e, int32_t ch);
 
 /* Offers a buffer that is about to be freed or retired to the entries that read
  * it. Returns 1 when one has it now: the caller lets go of it. */
 int le_image_take(le_engine* e, float* buf);
+
+/* Whether the writer is in the middle of a chunk of a source that its entry has
+ * no more: until it is past that, no buffer is freed. */
+int le_image_reading(const le_engine* e);
 
 /* The most frames that are still read of [slot] of [ch], 0 for none. */
 int32_t le_image_keeps(const le_engine* e, int32_t ch, int32_t slot);
@@ -75,6 +112,13 @@ void le_image_collect(le_engine* e, int all);
  * heard images of the lanes in `heard_mask` as (L, R) pairs (#1713). *width is
  * the samples per frame. */
 int32_t le_image_read(le_staged_layer* y, float* chunk, int32_t* width);
+
+#ifdef LE_NATIVE_TESTS
+/* Runs on the writer's thread once it knows where to read a chunk, and before
+ * it does. */
+extern void (*_Atomic le_test_image_hook)(void*);
+extern void* _Atomic le_test_image_ctx;
+#endif
 
 #ifdef __cplusplus
 }

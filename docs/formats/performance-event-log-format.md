@@ -406,9 +406,10 @@ Image files are named `restore-<channel>-<restore_id>.pcm` and
 lanes. IDs never repeat within a capture; exhaustion marks capture incomplete.
 Each admission writes `len × lanes × 4` bytes to disk (a 30 s stereo-lane loop
 is about 11.5 MB per press), on a thread of their own and from the engine's
-memory, which the image keeps until its file is complete (SEG-327). What is not
-written yet is copied only when the callback is about to write over it. An entry
-is listed once its file is complete.
+memory, which the image keeps until its file is complete (SEG-327). Where an
+overdub has written over the loop meanwhile, the audio comes from the undo layer
+that the overdub saved it to. What is not written yet is copied only before a
+change that saves no such layer. An entry is listed once its file is complete.
 The manifest is bounded (`LE_LAYER_STAGING_RING_CAPACITY` entries per capture).
 Once it is full the drain drops later images instead of writing them,
 reports the count as `"layers_dropped": N` (omitted while zero) and keeps

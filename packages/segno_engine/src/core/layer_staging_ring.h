@@ -28,17 +28,42 @@ extern "C" {
 #endif
 
 struct le_own_image; /* engine_own_rate.h */
+struct le_dub_saved; /* engine_private.h */
 
 /* A lane's buffers: its clean take, then the two sides of its heard image. */
 #define LE_IMAGE_BUFFERS 3
 
+/* Buffers of one pool slot, or a copy of them. */
+typedef struct le_image_bufs {
+  const float* buf[LE_MAX_LANES][LE_IMAGE_BUFFERS];
+  /* The chunks that are to be read here (two maps, le_dub_saved.map), NULL for
+   * all of them. */
+  uint32_t* chunks[2];
+  /* Control thread only. A bit per buffer that is the entry's to free, and per
+   * one the slot has let go of, to this entry or to another. */
+  uint8_t ours[LE_MAX_LANES];
+  uint8_t apart[LE_MAX_LANES];
+  int32_t slot;
+  int in_slot; /* it still reads some of `slot`'s own buffers */
+} le_image_bufs;
+
+/* Where an entry's audio is. A chunk is in the first part that has it, and the
+ * last part has all of them. The writer may be reading one of these while the
+ * control thread puts the next in its place, so they stay until the entry goes. */
+typedef struct le_image_source {
+  uint32_t* chunks; /* the maps that came with this source */
+  struct le_image_source* before;
+  int parts;
+  le_image_bufs part[];
+} le_image_source;
+
 /* One image to write. The control thread makes the entry and frees it once it
- * is `done`. Its audio is the first `frame_count` frames of `buf`: the pool's
- * own buffers, or a copy (engine_image.h).
+ * is `done`. Its audio is the first `frame_count` frames of `source`
+ * (engine_image.h).
  *
  * With `own` the image was recorded at a rate of its own (SEG-288) and is
  * converted as it is written, but for the pieces `own_map` marks
- * (le_own_slot.map as it was; NULL for none), which are in `buf`.
+ * (le_own_slot.map as it was; NULL for none), which are in `source`.
  *
  * `frame` is a control-thread snapshot of a_perf_frames: a best-effort anchor
  * for the filename and the manifest, NOT sample-accurate. For the exact frame
@@ -60,20 +85,20 @@ typedef struct le_staged_layer {
   struct le_own_image* own; /* the entry's reference, or NULL */
   _Atomic uint8_t* own_map;
 
-  /* Under `lock`, which is held for the copy of one chunk at most. */
-  _Atomic int lock;
-  const float* buf[LE_MAX_LANES][LE_IMAGE_BUFFERS];
-  int reading_heard; /* the clean takes are read, and the heard images follow */
-  int32_t at;        /* the next frame of those */
-  int lost;          /* its audio is gone: no file */
+  _Atomic(le_image_source*) source;
+  /* 1: a chunk that the track's first saved shadow has is read there
+   * (le_track.a_first_saved). */
+  _Atomic int covered;
+  struct le_dub_saved* _Atomic* first_saved;
+  _Atomic int lost; /* its audio is gone: no file */
 
-  _Atomic int done; /* the writer is through with it */
+  /* The writer's. */
+  _Atomic(le_image_source*) reading; /* NULL between two chunks */
+  _Atomic int64_t at; /* the next frame: the clean takes', then the heard
+                       * images' from frame_count on */
+  _Atomic int done;   /* it is through with the entry */
 
-  /* Control thread only. A bit per buffer that is the entry's to free, and
-   * per one the slot has let go of, to this entry or to another. */
-  uint8_t ours[LE_MAX_LANES];
-  uint8_t apart[LE_MAX_LANES];
-  int in_slot; /* it still reads some of `slot`'s own buffers */
+  /* Control thread only. */
   struct le_staged_layer* next;
 } le_staged_layer;
 

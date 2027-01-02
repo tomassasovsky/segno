@@ -11700,17 +11700,21 @@ static int32_t perf_arm_dir(le_engine* e, const char* dir) {
  * [frames] frames of [level]. Returns 0 when the ring is full. */
 static int perf_stage_image(le_engine* e, le_staged_layer entry, float level) {
   le_staged_layer* y = calloc(1, sizeof(*y));
-  CHECK(y != NULL);
-  if (y == NULL) return 0;
+  le_image_source* s = calloc(1, sizeof(*s) + sizeof(s->part[0]));
+  CHECK(y != NULL && s != NULL);
+  if (y == NULL || s == NULL) return 0;
   *y = entry;
   y->lane_count = 1;
+  y->first_saved = &e->tracks[entry.channel].a_first_saved;
+  s->parts = 1;
+  y->source = s;
   for (int b = 0; b < (entry.heard_mask != 0u ? LE_IMAGE_BUFFERS : 1); ++b) {
     float* pcm = le_rt_alloc((size_t)entry.frame_count * sizeof(float));
     CHECK(pcm != NULL);
     for (int i = 0; pcm != NULL && i < entry.frame_count; ++i) pcm[i] = level;
-    y->buf[0][b] = pcm;
-    y->ours[0] |= (uint8_t)(1u << b);
-    y->apart[0] |= (uint8_t)(1u << b);
+    s->part[0].buf[0][b] = pcm;
+    s->part[0].ours[0] |= (uint8_t)(1u << b);
+    s->part[0].apart[0] |= (uint8_t)(1u << b);
   }
   y->next = e->perf.images;
   e->perf.images = y;
@@ -43293,11 +43297,15 @@ int main(void) {
   SHARD(test_images_are_the_same_however_slow_the_writer);
   SHARD(test_images_do_not_hold_the_take_back);
   SHARD(test_images_outnumber_the_slots);
-  SHARD(test_image_is_copied_before_the_callback_writes);
+  SHARD(test_image_is_read_through_an_overdub);
+  SHARD(test_record_copies_no_image);
+  SHARD(test_record_after_clear_copies_no_image);
+  SHARD(test_layer_an_image_reads_is_shrunk);
+  SHARD(test_retired_buffer_keeps_its_sound);
+  SHARD(test_image_is_copied_before_a_tail);
   SHARD(test_image_under_a_record_on_its_way);
   SHARD(test_image_write_failure_ends_the_take);
   SHARD(test_image_failed_sync_ends_the_take);
-  SHARD(test_record_after_clear_copies_no_image);
   SHARD(test_image_survives_the_engine);
   SHARD(run_own_copy_tests);
   SHARD(test_own_copies_play_and_edit);

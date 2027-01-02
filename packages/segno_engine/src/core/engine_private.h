@@ -1631,12 +1631,45 @@ static inline int32_t le_dub_chunks(int32_t len) {
 static inline size_t le_dub_map_words(int32_t len) {
   return ((size_t)le_dub_chunks(len) + 31u) / 32u;
 }
-static inline int le_dub_map_has(const uint32_t* map, int32_t chunk) {
-  return (int)((map[chunk >> 5] >> (chunk & 31)) & 1u);
+static inline int le_dub_map_has(const _Atomic uint32_t* map, int32_t chunk) {
+  return (int)((atomic_load_explicit(&map[chunk >> 5], memory_order_relaxed) >>
+                (chunk & 31)) & 1u);
 }
-static inline void le_dub_map_add(uint32_t* map, int32_t chunk) {
-  map[chunk >> 5] |= 1u << (chunk & 31);
+/* The callback alone writes a map. */
+static inline void le_dub_map_add(_Atomic uint32_t* map, int32_t chunk) {
+  _Atomic uint32_t* const word = &map[chunk >> 5];
+  atomic_store_explicit(
+      word,
+      atomic_load_explicit(word, memory_order_relaxed) | 1u << (chunk & 31),
+      memory_order_release);
 }
+/* Marks the chunks from [first] up to [end], which the layer has now. A
+ * performance's image may be read from live meanwhile (engine_image.h): who
+ * sees what the pass writes there next sees the marks too. */
+static inline void le_dub_map_saved(_Atomic uint32_t* map, int32_t first,
+                                    int32_t end) {
+  for (; first < end; ++first) le_dub_map_add(map, first);
+  atomic_thread_fence(memory_order_seq_cst);
+}
+
+/* The shadows a track can have posted, and the ones besides that an image still
+ * needs (le_track.image_pins). */
+#define LE_DUB_POSTED_MAX 4
+#define LE_IMAGE_PINS 4
+#define LE_DUB_SAVES (LE_DUB_POSTED_MAX + LE_IMAGE_PINS)
+
+/* A posted shadow as the thread that writes a performance's images reads it
+ * (engine_image.h). */
+typedef struct le_dub_saved {
+  /* Callback: lane 0's buffer that the pass writes, and the chunks of it that
+   * the shadow holds: its clean takes, and its heard images, which the block's
+   * post-pass copies later. */
+  _Atomic(const float*) from;
+  _Atomic uint32_t* map[2];
+  /* Control, before it posts the shadow. */
+  _Atomic int32_t slot;
+  _Atomic(const float*) buf[LE_MAX_LANES][LE_IMAGE_BUFFERS];
+} le_dub_saved;
 
 /* The Sync fold (SEG-200): what is still to do to bring a take the
  * phase-locked head wrote past its length into that length, as a fixed
@@ -1799,8 +1832,14 @@ typedef struct le_track {
    * all it goes to the control thread, which stacks it as an undo step. A
    * Record that comes meanwhile starts a pass of its own on the spare. */
   int32_t dub_slot;         /* the running pass's shadow slot (-1 = none) */
-  uint32_t* dub_map;        /* the chunks dub_slot holds, one bit each */
-  uint32_t* dub_retire_map; /* the chunks dub_retire_slot holds */
+  /* The chunks dub_slot and dub_retire_slot hold, one bit each. */
+  _Atomic uint32_t* dub_map;
+  _Atomic uint32_t* dub_retire_map;
+  le_dub_saved dub_saves[LE_DUB_SAVES];
+  _Atomic uint8_t a_dub_save_of[LE_POOL_SLOTS]; /* a shadow's in dub_saves */
+  /* The first shadow that a pass saved into since control set it to NULL: of
+   * all that come after, it holds every chunk first. */
+  _Atomic(le_dub_saved*) a_first_saved;
   int32_t dub_spare; /* next shadow, pre-posted by control (-1 = none) */
   /* The one after it: both come during a pass that runs without a shadow, when
    * two passes ended between two polls (-1 = none). */
@@ -1850,7 +1889,7 @@ typedef struct le_track {
   _Atomic int32_t a_image_writing;
 
   /* ---- control-thread-owned undo bookkeeping ---- */
-  int32_t outstanding_slots[4]; /* shadow slots posted, not yet retired */
+  int32_t outstanding_slots[LE_DUB_POSTED_MAX]; /* shadow slots posted, not yet retired */
   /* The shadow slot, plus one, that the take was given ahead
    * (le_capture_may_overdub); 0 for none. */
   int32_t ahead_slot;
@@ -2106,6 +2145,12 @@ typedef struct le_track {
 
   /* Control-side: how many holds (engine_hold.h) read each slot. */
   uint16_t held[LE_POOL_SLOTS];
+  /* Control-side: shadows the callback gave back with a part of a loop that an
+   * image may need (engine_image.h), and whether the next pass's are kept for
+   * the images. */
+  int32_t image_pins[LE_IMAGE_PINS];
+  int32_t image_pin_count;
+  int image_cover;
 
   _Atomic int32_t a_state;
   _Atomic int32_t a_undo_depth; /* published PEELABLE layer count — see
@@ -4447,9 +4492,9 @@ struct le_engine {
    * about to write there (le_fold_chunk), and held_fold_map the same of the
    * fold control finishes (le_track.held_fold). At the end so no field the
    * mixer reads moves. */
-  uint32_t* chunk_maps;
-  uint32_t* fold_map[LE_MAX_TRACKS];
-  uint32_t* held_fold_map[LE_MAX_TRACKS];
+  _Atomic uint32_t* chunk_maps;
+  _Atomic uint32_t* fold_map[LE_MAX_TRACKS];
+  _Atomic uint32_t* held_fold_map[LE_MAX_TRACKS];
   /* Images kept at the rate they were recorded at (SEG-288,
    * engine_own_rate.h), at the end so no field the mixer reads moves.
    * own[t][slot]: what slot [slot] of track t's pool has of such an image, NULL

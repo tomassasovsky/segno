@@ -126,10 +126,16 @@ int le_lane_ensure_slot(le_engine* e, le_lane* ln, int32_t slot,
   return fresh != NULL ? LE_SLOT_FRESH : LE_SLOT_FAILED;
 }
 
+static void le_retire_listed(le_engine* e, float* buf);
+
 void le_free_audio_buffer(le_engine* e, float* buf) {
   if (buf == NULL) return;
   le_prefault_forget(e, buf);
   if (le_hold_take(e, buf) || le_image_take(e, buf)) return;
+  if (le_image_reading(e)) {
+    le_retire_listed(e, buf);
+    return;
+  }
   le_rt_free(buf);
 }
 
@@ -157,9 +163,10 @@ void le_lane_release_zero_spare(le_engine* e, le_lane_spares* sp) {
 void le_collect_retired(le_engine* e, int all) {
   const uint64_t published =
       atomic_load_explicit(&e->a_commands_published, memory_order_acquire);
+  const int reading = e->retired_count > 0 && le_image_reading(e);
   int32_t kept = 0;
   for (int32_t i = 0; i < e->retired_count; ++i) {
-    if (all || e->retired_ticket[i] <= published) {
+    if (!reading && (all || e->retired_ticket[i] <= published)) {
       le_rt_free(e->retired_buf[i]);
     } else {
       e->retired_buf[kept] = e->retired_buf[i];
@@ -171,10 +178,7 @@ void le_collect_retired(le_engine* e, int all) {
   le_own_collect(e, all);
 }
 
-void le_retire_buffer(le_engine* e, float* buf) {
-  if (buf == NULL) return;
-  le_prefault_forget(e, buf);
-  if (le_hold_take(e, buf) || le_image_take(e, buf)) return;
+static void le_retire_listed(le_engine* e, float* buf) {
   if (e->retired_count == LE_RETIRED_MAX) le_collect_retired(e, 0);
   if (e->retired_count == LE_RETIRED_MAX) {
     /* Nothing published since the table filled (no callback is running):
@@ -183,12 +187,20 @@ void le_retire_buffer(le_engine* e, float* buf) {
                                                 memory_order_acquire));
   }
   if (e->retired_count == LE_RETIRED_MAX) {
-    le_rt_free(buf); /* never reached with a callback that keeps up */
+    /* Never reached with a callback that keeps up. */
+    if (!le_image_reading(e)) le_rt_free(buf);
     return;
   }
   e->retired_buf[e->retired_count] = buf;
   e->retired_ticket[e->retired_count] = e->commands_posted + 1;
   ++e->retired_count;
+}
+
+void le_retire_buffer(le_engine* e, float* buf) {
+  if (buf == NULL) return;
+  le_prefault_forget(e, buf);
+  if (le_hold_take(e, buf) || le_image_take(e, buf)) return;
+  le_retire_listed(e, buf);
 }
 
 /* Shrinks an over-allocated slot to `frames`, PRESERVING the leading `frames`
@@ -526,6 +538,9 @@ static void le_engine_quiesce_workers(le_engine* engine) {
    * have glitched. */
 }
 
+/* A track's chunk maps: two of the fold's, and two of each shadow's. */
+#define LE_TRACK_MAPS (2 + 2 * LE_DUB_SAVES)
+
 /* Empties the engine of recorded MATERIAL: every lane's pool buffers, the
  * undo/redo history, each track's content state, multiple and take identity,
  * the Fade envelopes, the loop clock's length and the crown. Everything a
@@ -537,10 +552,10 @@ static int le_engine_reset_material(le_engine* engine,
                                     int32_t max_loop_frames) {
   /* The chunk maps, for the longest loop this session can hold. */
   const size_t map_words = le_dub_map_words(max_loop_frames);
-  uint32_t* const chunk_maps = (uint32_t*)le_rt_alloc_prefaulted(
-      LE_MAX_TRACKS * 4u * map_words * sizeof(uint32_t));
+  _Atomic uint32_t* const chunk_maps = (_Atomic uint32_t*)le_rt_alloc_prefaulted(
+      LE_MAX_TRACKS * (size_t)LE_TRACK_MAPS * map_words * sizeof(uint32_t));
   if (chunk_maps == NULL) return 0;
-  le_rt_free(engine->chunk_maps);
+  le_rt_free((void*)engine->chunk_maps);
   engine->chunk_maps = chunk_maps;
   /* Speed resets with the material (#1179, plan decision 9). */
   engine->speed_numer = 1;
@@ -570,11 +585,22 @@ static int le_engine_reset_material(le_engine* engine,
   store_i32(&engine->a_dormant_len, 0);
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     le_track* tr = &engine->tracks[t];
-    uint32_t* const maps = chunk_maps + (size_t)t * 4u * map_words;
-    tr->dub_map = maps;
-    tr->dub_retire_map = maps + map_words;
-    engine->fold_map[t] = maps + 2u * map_words;
-    engine->held_fold_map[t] = maps + 3u * map_words;
+    _Atomic uint32_t* maps =
+        chunk_maps + (size_t)t * (size_t)LE_TRACK_MAPS * map_words;
+    engine->fold_map[t] = maps;
+    engine->held_fold_map[t] = maps + map_words;
+    for (int i = 0; i < LE_DUB_SAVES; ++i) {
+      for (int heard = 0; heard < 2; ++heard) {
+        tr->dub_saves[i].map[heard] =
+            maps + (size_t)(2 + 2 * i + heard) * map_words;
+      }
+      atomic_store_explicit(&tr->dub_saves[i].slot, -1, memory_order_relaxed);
+    }
+    tr->dub_map = tr->dub_saves[0].map[0];
+    tr->dub_retire_map = tr->dub_map;
+    atomic_store_explicit(&tr->a_first_saved, NULL, memory_order_relaxed);
+    tr->image_pin_count = 0;
+    tr->image_cover = 0;
     /* Track transport: one lane active by default, empty, one base loop. */
     atomic_store_explicit(&tr->lane_count, 1, memory_order_release);
     tr->undo_count = 0;
@@ -1719,7 +1745,7 @@ void le_engine_destroy(le_engine* engine) {
   le_fx_free_kind_table(&engine->all_tracks.fx);
   le_rt_free(engine->lat_buf);
   le_rt_free(engine->snap_head);
-  le_rt_free(engine->chunk_maps);
+  le_rt_free((void*)engine->chunk_maps);
   le_instruments_destroy(engine); /* the synth and its buses (#1197) */
   le_own_shutdown(engine);
   /* Cancel+join any active render before this engine (and its perf_render
