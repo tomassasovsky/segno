@@ -7020,6 +7020,86 @@
     "@useInLoop": {
         "description": "Library > Audio: loads the selected file into an empty track. The button, and its sheet's title."
     },
+    "libraryAudioUsb": "USB",
+    "@libraryAudioUsb": {
+        "description": "Library Audio: the chip of the files on the USB drives that are in."
+    },
+    "libraryAudioColumnType": "Type",
+    "@libraryAudioColumnType": {
+        "description": "Library Audio: heading over WAV or MP3."
+    },
+    "libraryDriveAudioKept": "On {drive}. Segno keeps a copy in Imported when you use it.",
+    "@libraryDriveAudioKept": {
+        "description": "Under the waveform of a file on a USB drive.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryDriveAudioEmpty": "No WAV or MP3 files on {drive}.",
+    "@libraryDriveAudioEmpty": {
+        "description": "Library Audio: the USB drive holds no audio files.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryDriveAudioReading": "Reading {drive}…",
+    "@libraryDriveAudioReading": {
+        "description": "Library Audio: the USB drive is being looked through.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryDriveAudioGone": "{drive} is no longer available.",
+    "@libraryDriveAudioGone": {
+        "description": "Library Audio: the USB drive whose files showed was taken out or ejected.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryDriveAudioUnreadable": "This file cannot be read.",
+    "@libraryDriveAudioUnreadable": {
+        "description": "On the row of a damaged file."
+    },
+    "libraryDriveAudioFormat": "Segno reads WAV and MP3 files.",
+    "@libraryDriveAudioFormat": {
+        "description": "On the row of a file of another kind."
+    },
+    "libraryDriveAudioTooLong": "Segno reads files up to 15 minutes.",
+    "@libraryDriveAudioTooLong": {
+        "description": "On the row of a file that is too long."
+    },
+    "libraryDriveAudioCopying": "Copying from {drive}",
+    "@libraryDriveAudioCopying": {
+        "description": "While a file is copied from a USB drive into the console.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "useInLoopDriveFile": "{name} · {length} · {format} · Copies from USB into Internal.",
+    "@useInLoopDriveFile": {
+        "description": "Under the title of the Use in loop sheet: a file on a USB drive, as in Groove idea.mp3 · 0:08 · MP3.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            },
+            "format": {
+                "type": "String"
+            }
+        }
+    },
     "useInLoopFile": "{name} · {length} · {format}",
     "@useInLoopFile": {
         "description": "Under the title of the Use in loop sheet: the file, as in Groove idea · 0:08 · WAV.",

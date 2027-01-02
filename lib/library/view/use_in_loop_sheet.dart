@@ -87,11 +87,14 @@ class UseInLoopSheet extends StatelessWidget {
         key: const Key('use_in_loop_sheet'),
         width: 1560,
         title: l10n.useInLoop,
-        subtitle: l10n.useInLoopFile(
-          item.name,
-          audioClock(item.duration),
-          'WAV',
-        ),
+        subtitle:
+            (item is LibraryDriveAudio
+            ? l10n.useInLoopDriveFile
+            : l10n.useInLoopFile)(
+              item.name,
+              audioClock(item.duration),
+              item.format,
+            ),
         foot: [
           SetupButton(
             key: const Key('use_in_loop_cancel'),
