@@ -192,6 +192,46 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "8.13.1"
+  camera:
+    dependency: transitive
+    description:
+      name: camera
+      sha256: "4a0863bc142f6fbfdca19161205574fd8a8f00d4753b48d214c4dfbdcc534c51"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.12.2"
+  camera_android_camerax:
+    dependency: transitive
+    description:
+      name: camera_android_camerax
+      sha256: "1d45d09227a5e7eb07a488f13bee5870ccad2503773558427f4d1f70124cf638"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.7.6+5"
+  camera_avfoundation:
+    dependency: transitive
+    description:
+      name: camera_avfoundation
+      sha256: dd475917410d20d6042b2a9c25c8c90e2cfe83c5b3f5800a72bff93a4a59bf20
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.11.1+1"
+  camera_platform_interface:
+    dependency: transitive
+    description:
+      name: camera_platform_interface
+      sha256: c22b8403d7925c6cc6a37fc0cf01f645c1400bdfb0e765f81373a3ac080d93e3
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.15.1"
+  camera_web:
+    dependency: transitive
+    description:
+      name: camera_web
+      sha256: "54183db5a296cf29478dd150d7685b761f9e8eeb4a11114bcbc2792adea7cb3b"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.6"
   change_case:
     dependency: transitive
     description:
@@ -442,6 +482,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_plugin_android_lifecycle:
+    dependency: transitive
+    description:
+      name: flutter_plugin_android_lifecycle
+      sha256: "3854fe5e3bff0b113c658f260b90c95dea17c92db0f2addeac2e343dd9969785"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.0.35"
   flutter_secure_storage:
     dependency: transitive
     description:
@@ -508,6 +556,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_zxing:
+    dependency: "direct main"
+    description:
+      name: flutter_zxing
+      sha256: beafc62adf7ff801799fba9c3ea2dfb0eb3c768d90d4773b35ad81366b3a5a04
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.0.0-beta.2"
   frontend_server_client:
     dependency: transitive
     description:
@@ -580,6 +636,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.3"
+  image:
+    dependency: transitive
+    description:
+      name: image
+      sha256: c0bb9ab822fc3a664dcb267686f27b24012836400ac604657e18d056dbc793ff
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.15.0"
   intl:
     dependency: "direct main"
     description:
@@ -1366,6 +1430,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.1.4"
+  zx_camera:
+    dependency: "direct dev"
+    description:
+      name: zx_camera
+      sha256: "3d0b853d651bdc5ce910fa50010778858124203e9dcedcb1cc585fa2c8085d47"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.3"
 sdks:
   dart: ">=3.14.0 <4.0.0"
   flutter: ">=3.50.0 <4.0.0"

@@ -17,7 +17,9 @@ typedef RecordedLength = ({int frames, int rate});
 /// length edit can be a few frames off when one of them was undone there.
 ///
 /// A device limits its loops to a number of whole minutes. What kept to one
-/// keeps to it at the new rate. [recordedOf] tells how a layer was recorded.
+/// keeps to it at the new rate. Where a loop was halved from such a length, it
+/// can give way for that by up to a thousandth, and then comes back to its
+/// first rate that much shorter. [recordedOf] tells how a layer was recorded.
 Session sessionAtRate(
   Session session,
   int rate, {
@@ -101,14 +103,25 @@ Session sessionAtRate(
     }
 
     final clock = clockOf(track);
+    if (fits()) continue;
+    // The longest that fits. No step gets longer as the clock gets shorter.
     final whole = clock.unitAt;
-    while (!fits()) {
-      if (clock.unitAt == 1 || (whole - clock.unitAt) * 1000 > whole) {
-        clock.unitAt = whole;
-        break;
-      }
-      clock.unitAt--;
+    var fitting = math.max(1, whole - whole ~/ 1000 - 1);
+    clock.unitAt = fitting;
+    if (!fits()) {
+      clock.unitAt = whole;
+      continue;
     }
+    var tooLong = whole;
+    while (tooLong - fitting > 1) {
+      clock.unitAt = (fitting + tooLong) ~/ 2;
+      if (fits()) {
+        fitting = clock.unitAt;
+      } else {
+        tooLong = clock.unitAt;
+      }
+    }
+    clock.unitAt = fitting;
   }
 
   SessionLayer layerAt(SessionLayer layer, int length) => SessionLayer(

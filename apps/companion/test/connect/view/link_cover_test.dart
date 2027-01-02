@@ -110,8 +110,7 @@ void main() {
         await tester.settle();
         if (step == 'Pair again') {
           console.tokens.isBroken = false;
-          await tester.enterText(find.byType(EditableText), '123456');
-          await tester.settle();
+          await typeCode(tester, '123456');
         }
         expect(find.byType(MixPage), findsOneWidget);
         await console.close(tester);
