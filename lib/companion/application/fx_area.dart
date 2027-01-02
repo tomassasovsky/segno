@@ -445,10 +445,16 @@ class FxArea extends BridgeArea {
         final answer = await _saved(
           () => _presets.rename(id, name, replacing: replacing),
           then: _sounds.nameOf(home.entries).saved?.id == id
-              ? _naming(home, name.trim)
+              // Not when it was deleted while the rename waited for its turn.
+              ? _naming(
+                  home,
+                  () => _presets.state
+                      .where((preset) => preset.id == id)
+                      .firstOrNull
+                      ?.name,
+                )
               : null,
         );
-        // It was deleted while the rename waited for its turn.
         return answer.status == ResultStatus.ok &&
                 !_presets.state.any((preset) => preset.id == id)
             ? const CommandAnswer.refused(CommandReason.notFound)

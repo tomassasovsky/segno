@@ -1699,6 +1699,7 @@ void main() {
           );
           final other = _mine('m2', 'Two');
           await rig.saveSounds([_mine('mine-1', 'My voice'), other]);
+          await rig.run(const LoadSound(spot: _voice, sound: 'mine-1'));
           final gate = disk.gate = Completer<void>();
           final deleting = rig.run(const DeleteSound('mine-1'));
           await rig.until(() => disk.waits, what: 'the delete');
@@ -1717,8 +1718,21 @@ void main() {
             const CommandAnswer.refused(CommandReason.notFound),
           );
           expect(rig.runtime.fxPresets.state, [other]);
+          expect(rig.board(_voice).sound.name, 'My voice');
         },
       );
+
+      test('for good once another one has its name', () async {
+        final rig = await boot();
+        await rig.saveSounds([_mine('mine-1', 'My voice')]);
+        final deleted = await rig.run(const DeleteSound('mine-1'));
+        await rig.saveSounds([_mine('mine-2', 'My voice')]);
+
+        expect(
+          await rig.run(UndoEdit(deleted.undo!)),
+          _refused(CommandReason.notFound),
+        );
+      });
 
       test('only when it is there', () async {
         final rig = await boot();
