@@ -120,13 +120,17 @@ Both have to be on the same network.
 
 1. On the console, open **Setup**, **Network**, **Phones and tablets**.
 2. Turn on **Let phones and tablets connect**. It is off until you do.
-3. The page shows an address and a code of six digits. Leave it open: there is
-   a code only while the page is open, and it changes every two minutes.
-4. In the app, tap **Find my Segno**.
-5. Tap your console in the list. If it is not there, type the address the
-   console shows, or `segno.local`, and tap **Connect**. The app uses port
-   7346. You do not type it.
-6. Type the six digits. The console shows that the device connected.
+3. The page shows a QR code, and below it an address and six digits. Leave it
+   open: there is a code only while the page is open, and it changes every two
+   minutes.
+4. In the app, tap **Find my Segno**, then **Scan the code**. The first time,
+   allow the camera.
+5. Point the camera at the QR code. The app connects by itself, and the console
+   shows that the device connected.
+
+Without a camera, tap your console in the list and type the six digits. If it is
+not in the list, type the address the console shows, or `segno.local`, and tap
+**Connect**. The app uses port 7346. You do not type it.
 
 The device stays paired. Next time it connects by itself. Up to four devices
 can be connected at once.
@@ -152,6 +156,9 @@ app says "Not a real Segno" while this is on. **Leave the try-out** ends it.
 | The console is not in the list | Type its address. The console only announces itself once it runs a full image that includes the announcement. Some networks hide devices from each other. |
 | "Nothing answers there" | Check that the console is on and that both are on the same network. A guest network often keeps devices apart. |
 | "That Segno lets no phone in" | Turn on the switch from step 2 above. |
+| "That code is over" | Scan the code the console shows now. It changes every two minutes. |
+| "Another Segno answers there" | The address in the code belongs to another console now. Close and open Phones and tablets on yours, and scan again. |
+| "Segno may not use the camera" | Allow the camera in the device's settings, or type the six digits. |
 | "Segno shows no code now" | Open Phones and tablets on the console and leave it open. |
 | "Segno needs an update" or "This app needs an update" | The two are too far apart. Update the one it names. |
 | "Four devices are connected" | Close the app on one of them. |

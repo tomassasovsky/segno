@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/console_link_client.dart';
+import 'package:console_repository/src/another_console.dart';
 import 'package:console_repository/src/console_clock.dart';
 import 'package:console_repository/src/console_commands.dart';
 import 'package:console_repository/src/console_mirror.dart';
@@ -221,6 +222,42 @@ class ConsoleRepository {
   /// Throws: a [LinkException] when no console answers there.
   Future<FromConsole<HelloReply>> hello(ConsoleAddress address) =>
       _client.hello(address);
+
+  /// Finds the console that shows [link], at whichever of its addresses answers
+  /// first: this device may be on only one of its networks.
+  ///
+  /// Throws: a [NoConsole] when nobody answers, an [AnotherConsole] when only
+  /// others do.
+  Future<({ConsoleAddress address, HelloReply reply})> find(
+    PairingLink link,
+  ) async {
+    final found = Completer<({ConsoleAddress address, HelloReply reply})?>();
+    var isAnother = false;
+
+    Future<void> ask(ConsoleAddress address) async {
+      try {
+        final (:consoleId, :reply) = await _client.hello(address);
+        if (consoleId != link.consoleId) {
+          isAnother = true;
+        } else if (!found.isCompleted) {
+          found.complete((address: address, reply: reply));
+        }
+      } on LinkException {
+        // Not there.
+      }
+    }
+
+    unawaited(
+      Future.wait([
+        for (final (:host, :port) in link.addresses)
+          ask(ConsoleAddress(host, port)),
+      ]).then((_) {
+        if (!found.isCompleted) found.complete(null);
+      }),
+    );
+    return await found.future ??
+        (throw isAnother ? const AnotherConsole() : const NoConsole());
+  }
 
   /// Reads the consoles this device knows, and links with the one it used last.
   /// The app calls it once, at its start.
