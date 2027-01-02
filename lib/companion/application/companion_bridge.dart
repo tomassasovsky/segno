@@ -15,6 +15,7 @@ import 'package:segno/companion/application/beat_area.dart';
 import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/fx_area.dart';
+import 'package:segno/companion/application/listen_area.dart';
 import 'package:segno/companion/application/mix_area.dart';
 import 'package:segno/companion/application/output_mix_area.dart';
 import 'package:segno/companion/application/routing_area.dart';
@@ -118,6 +119,13 @@ class CompanionBridge implements CompanionConsole {
       shutsDown: _shutsDown,
       log: log,
     );
+    _listen = ListenArea(
+      looper: looper,
+      mix: mix,
+      fxEdits: fxEdits,
+      fxPersistence: fxPersistence,
+      shutsDown: _shutsDown,
+    );
     _outputMix = OutputMixArea(
       looper: looper,
       mix: mix,
@@ -156,6 +164,7 @@ class CompanionBridge implements CompanionConsole {
   late final FxArea _fx;
   late final BeatArea _beat;
   late final RoutingArea _routing;
+  late final ListenArea _listen;
   late final OutputMixArea _outputMix;
   late final SessionsArea _sessions;
   late final TakesArea _takes;
@@ -164,6 +173,7 @@ class CompanionBridge implements CompanionConsole {
     _fx,
     _beat,
     _routing,
+    _listen,
     _outputMix,
     _sessions,
     _takes,
@@ -275,6 +285,9 @@ class CompanionBridge implements CompanionConsole {
         SetInputPan() => _mix.setInputPan(command),
         SetInputMute() => _mix.setInputMute(command),
         SetInputRecords() => _mix.setInputRecords(command),
+        SetInputHeard() => _routing.setHeard(command, deviceId: deviceId),
+        SetMonitorThrough() => _listen.setMonitorThrough(command),
+        SetTrackSolo() => _listen.setSolo(command),
         SetPlaysIn() => _routing.setPlaysIn(command, deviceId: deviceId),
         SetOutputLevel() => _outputMix.setOutputLevel(command),
         SetOutputPan() => _outputMix.setOutputPan(command),

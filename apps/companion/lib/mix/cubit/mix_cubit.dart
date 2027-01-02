@@ -21,6 +21,7 @@ class MixCubit extends Cubit<MixState> {
         _hearInputs(ids);
         _show();
       }),
+      _console.watchValue<ListenInfo>(StateKeys.listen).listen((_) => _show()),
       _console.clock.changes.listen((_) => _show()),
     ]);
     _show();
@@ -65,28 +66,39 @@ class MixCubit extends Cubit<MixState> {
   // and all of them are there with the first.
   void _show() {
     if (isClosed) return;
+    final listen = _console.value<ListenInfo>(StateKeys.listen);
     emit(
       MixState(
         tracks: [
           for (var channel = 0; channel < _trackCount; channel++)
-            if (_track(channel) case final track?) _mixTrack(channel, track),
+            if (_track(channel) case final track?)
+              _mixTrack(
+                channel,
+                track,
+                isSilenced: listen?.silences(channel) ?? false,
+              ),
         ],
       ),
     );
   }
 
-  MixTrack _mixTrack(int channel, TrackInfo track) => MixTrack(
+  MixTrack _mixTrack(
+    int channel,
+    TrackInfo track, {
+    required bool isSilenced,
+  }) => MixTrack(
     name: track.name,
     status: switch (track.state) {
       TrackState.empty => MixTrackStatus.empty,
       TrackState.recording ||
       TrackState.overdubbing => MixTrackStatus.recording,
       TrackState.playing || TrackState.stopped =>
-        _isMutedByPlayer(track) ? MixTrackStatus.muted : MixTrackStatus.on,
+        track.isMutedByPlayer ? MixTrackStatus.muted : MixTrackStatus.on,
     },
     gain: track.gain,
     pan: track.pan,
-    isSilent: track.muted,
+    isSilent: track.muted || isSilenced,
+    isSilenced: isSilenced,
     inputs: [
       for (final id in track.inputs)
         // The right side of a pair has no value of its own.
@@ -96,9 +108,6 @@ class MixCubit extends Cubit<MixState> {
     loop: _console.clock.track(channel),
     picture: _console.clock.picture(channel),
   );
-
-  /// Stop silences the tracks too, and Play brings those back.
-  static bool _isMutedByPlayer(TrackInfo track) => track.muted && !track.parked;
 
   /// A finger touches the fader of the track at [channel].
   void holdLevel(int channel) {
@@ -134,22 +143,7 @@ class MixCubit extends Cubit<MixState> {
   void _release(ControlHold? hold) => unawaited(hold?.release());
 
   /// Mutes the track at [channel], or brings it in.
-  void toggleMute(int channel) {
-    final track = _track(channel);
-    if (track == null || !_mixTrack(channel, track).canToggle) return;
-    final muted = _isMutedByPlayer(track);
-    final to = SetTrackMute(channel: channel, muted: !muted);
-    unawaited(
-      track.parked
-          // Its mute was the one of Stop, which no command brings back, so it
-          // is no step to undo.
-          ? _console.send(to)
-          : _console.edit(
-              to,
-              back: SetTrackMute(channel: channel, muted: muted),
-            ),
-    );
-  }
+  void toggleMute(int channel) => unawaited(_console.switchTrackMute(channel));
 
   @override
   Future<void> close() async {

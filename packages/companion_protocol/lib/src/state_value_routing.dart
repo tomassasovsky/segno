@@ -142,3 +142,82 @@ final class ClickPanInfo extends StateValue {
   @override
   List<Object?> get props => [pan];
 }
+
+/// How each track is listened to, beside its level and its mute.
+final class ListenInfo extends StateValue {
+  /// Creates a [ListenInfo].
+  const new(this.tracks);
+
+  /// Reads a [ListenInfo].
+  factory fromJson(Map<String, Object?> json) =>
+      ListenInfo(json.readObjects('tracks', TrackListen.fromJson));
+
+  /// Every track, by its channel.
+  final List<TrackListen> tracks;
+
+  /// Whether the track at [channel] is silent because others play alone.
+  bool silences(int channel) =>
+      tracks.any((track) => track.solo) &&
+      !(tracks.elementAtOrNull(channel)?.solo ?? false);
+
+  @override
+  Map<String, Object?> toJson() => {'tracks': _jsonOf(tracks)};
+
+  @override
+  List<Object?> get props => [tracks];
+}
+
+/// How one track is listened to.
+final class TrackListen extends WireValue {
+  /// Creates a [TrackListen].
+  const new({required this.solo, required this.through});
+
+  /// Reads a [TrackListen].
+  factory fromJson(Map<String, Object?> json) => TrackListen(
+    solo: json.read('solo'),
+    through: json.readEnum('through', MonitorThrough.values),
+  );
+
+  /// Whether it plays alone. While any track does, the others are silent.
+  final bool solo;
+
+  /// When its pedals are heard on the inputs it records.
+  final MonitorThrough through;
+
+  @override
+  Map<String, Object?> toJson() => {'solo': solo, 'through': through.name};
+
+  @override
+  List<Object?> get props => [solo, through];
+}
+
+/// The boards that several sources run through: the one of all tracks and the
+/// one of each output.
+final class SharedBoardsInfo extends StateValue {
+  /// Creates a [SharedBoardsInfo].
+  const new(this.looks);
+
+  /// Reads a [SharedBoardsInfo].
+  factory fromJson(Map<String, Object?> json) {
+    final looks = json.read<Map<String, Object?>>('looks');
+    return SharedBoardsInfo({
+      for (final place in looks.keys)
+        place: looks.readObjects(place, LookInfo.fromJson),
+    });
+  }
+
+  /// The pedals of each, by its `BoardPlace.text`. One without pedals is here
+  /// too.
+  final Map<String, List<LookInfo>> looks;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'looks': {
+      for (final MapEntry(key: place, value: looks) in looks.entries)
+        place: _jsonOf(looks),
+    },
+  };
+
+  @override
+  List<Object?> get props => [looks];
+}

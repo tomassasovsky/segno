@@ -141,6 +141,52 @@ void main() {
       await tap(tester, where);
     },
   );
+  shows('where-input-es', locale: 'es', act: (tester, _) => tap(tester, where));
+  for (final locale in ['en', 'es']) {
+    shows(
+      'where-track-armed-$locale',
+      locale: locale,
+      act: (tester, console) async {
+        choose(tester, const BoardPlace.track(3));
+        console.repository
+            .send(const SetMonitorThrough(channel: 3, mode: .armed))
+            .ignore();
+        await tap(tester, where);
+      },
+    );
+    // Two tracks play alone, and the chosen one is one of them.
+    shows(
+      'solo-$locale',
+      sizes: _all,
+      locale: locale,
+      act: (tester, console) async {
+        for (final channel in [0, 2]) {
+          console.repository
+              .send(SetTrackSolo(channel: channel, solo: true))
+              .ignore();
+        }
+        choose(tester, const BoardPlace.track(0));
+      },
+    );
+  }
+  shows(
+    'solo-silenced',
+    act: (tester, console) async {
+      console.repository
+          .send(const SetTrackSolo(channel: 0, solo: true))
+          .ignore();
+      choose(tester, const BoardPlace.track(3));
+    },
+  );
+  shows(
+    'solo-mix',
+    tab: AppTab.mix,
+    act: (tester, console) async {
+      console.repository
+          .send(const SetTrackSolo(channel: 0, solo: true))
+          .ignore();
+    },
+  );
   shows(
     'nowhere',
     act: (tester, console) async {

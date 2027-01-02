@@ -369,7 +369,7 @@ void main() {
 
       await tester.tap(find.text('Track 1'));
 
-      expect(console.sent, const [SetTrackMute(channel: 0, muted: true)]);
+      expect(console.muteSwitches, [0]);
     });
 
     testWidgets(
@@ -550,7 +550,9 @@ void main() {
       console
         ..mixTrack(0, name: 'Bass')
         ..mixTrack(1, name: 'Keys', muted: true)
-        ..mixTrack(2, name: 'Voice', state: TrackState.empty);
+        ..mixTrack(2, name: 'Voice', state: TrackState.empty)
+        ..mixTrack(3, name: 'Lead')
+        ..listen(solo: {0});
       await pumpPage(tester);
 
       expect(
@@ -573,6 +575,11 @@ void main() {
       expect(
         tester.getSemantics(find.bySemanticsLabel('Keys: bring it in')),
         isSemantics(isButton: true, isToggled: false, hasTapAction: true),
+      );
+      // The solo of another silences it, and not its own mute.
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Lead: mute')),
+        isSemantics(isButton: true, isToggled: true, hasTapAction: true),
       );
       expect(
         tester.getSemantics(find.bySemanticsLabel('Voice\nEmpty')),
