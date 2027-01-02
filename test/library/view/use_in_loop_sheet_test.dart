@@ -125,6 +125,32 @@ void main() {
       expect(wanted(), isFalse);
     });
 
+    testWidgets('why Listen did not start gives way to the next choice', (
+      tester,
+    ) async {
+      final rig = loop();
+      when(
+        () => rig.performance.startAudition(
+          any(),
+          stillWanted: any(named: 'stillWanted'),
+        ),
+      ).thenAnswer(
+        (_) async => const AuditionStart(result: EngineResult.alreadyRunning),
+      );
+      await rig.pump(tester, storage: drive);
+      await pressKey(tester, 'library_audio_preview');
+      expect(find.text(l10n.libraryListenRecording), findsOneWidget);
+
+      await pressKey(tester, 'library_audio_use_in_loop');
+      expect(textOf(tester, 'use_in_loop_line'), l10n.useInLoopChooseTrack);
+
+      await pressKey(tester, 'use_in_loop_listen');
+      expect(textOf(tester, 'use_in_loop_line'), l10n.libraryListenRecording);
+
+      await pressKey(tester, 'use_in_loop_track_1');
+      expect(textOf(tester, 'use_in_loop_line'), l10n.useInLoopLoadsStopped);
+    });
+
     testWidgets('Cancel closes it and loads nothing', (tester) async {
       final rig = loop();
       await open(tester, rig);
@@ -205,6 +231,30 @@ void main() {
         textOf(tester, 'use_in_loop_line'),
         l10n.useInLoopBecomesLoop(4, '115.7'),
       );
+    });
+
+    testWidgets('an adapted file says how long it becomes', (tester) async {
+      await open(tester, loop());
+      await pressKey(tester, 'use_in_loop_track_1');
+      await pressKey(tester, 'use_in_loop_adapt');
+      await pressKey(tester, 'use_in_loop_confirm');
+
+      // 4 bars of 4 beats at 84 BPM.
+      expect(
+        textOf(tester, 'use_in_loop_line'),
+        l10n.useInLoopBecomes('0:11', 4, '84'),
+      );
+    });
+
+    testWidgets('under a MIDI clock the file adapts to it', (tester) async {
+      final rig = loop()
+        ..refuse = (timing) =>
+            timing is AdaptTiming ? null : TrackImportRefusal.externalClock;
+      await open(tester, rig);
+
+      expect(find.text(l10n.useInLoopRigClock), findsOneWidget);
+      expect(find.text(l10n.useInLoopAdaptClock('84')), findsOneWidget);
+      expect(find.text(l10n.useInLoopNotUnderClock), findsNWidgets(2));
     });
 
     testWidgets('a timing the rig refuses says why', (tester) async {
@@ -408,6 +458,21 @@ void main() {
           textOf(tester, 'library_loop_line'),
           l10n.useInLoopFailed('BOOM'),
         );
+      });
+
+      testWidgets('forgets how the load ended once another file is selected', (
+        tester,
+      ) async {
+        final rig = loop();
+        await load(tester, rig);
+        rig.import.complete(const TrackImportFailed(EngineResult.invalid));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('library_loop_line')), findsOneWidget);
+
+        await pressKey(tester, 'library_audio_row_${rig.other.path}');
+        await pressKey(tester, 'library_audio_row_${rig.take.path}');
+
+        expect(find.byKey(const Key('library_loop_line')), findsNothing);
       });
 
       testWidgets('says that the track got other audio first', (tester) async {
