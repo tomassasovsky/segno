@@ -68,6 +68,7 @@
 #define SEGNO_RT_ALLOC_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 /* 1 where the buffers come from the heap instead of their own mappings:
  * AddressSanitizer builds, so its redzones still guard every audio buffer,
@@ -124,6 +125,15 @@ void le_rt_free(void* p);
 /* Payload size of a live le_rt_alloc pointer, in bytes (0 for NULL or a
  * damaged header). */
 size_t le_rt_size(const void* p);
+
+/* A few bytes in front of the payload for whoever owns the buffer, so that a
+ * list of buffers needs no memory of its own. Zero at first; le_rt_shrink leaves
+ * them. Only one thread may use them. */
+typedef struct le_rt_note {
+  void* next;
+  uint64_t ticket;
+} le_rt_note;
+le_rt_note* le_rt_note_of(void* p);
 
 /* Shrinks a live le_rt_alloc buffer to its first `bytes` in place: the same
  * pointer, the content kept, the pages past the new end unmapped (so their

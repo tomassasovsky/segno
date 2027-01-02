@@ -163,36 +163,38 @@ void le_lane_release_zero_spare(le_engine* e, le_lane_spares* sp) {
 void le_collect_retired(le_engine* e, int all) {
   const uint64_t published =
       atomic_load_explicit(&e->a_commands_published, memory_order_acquire);
-  const int reading = e->retired_count > 0 && le_image_reading(e);
-  int32_t kept = 0;
-  for (int32_t i = 0; i < e->retired_count; ++i) {
-    if (!reading && (all || e->retired_ticket[i] <= published)) {
-      le_rt_free(e->retired_buf[i]);
-    } else {
-      e->retired_buf[kept] = e->retired_buf[i];
-      e->retired_ticket[kept] = e->retired_ticket[i];
-      ++kept;
+  float* buf = e->retired;
+  if (buf != NULL && !le_image_reading(e)) {
+    float* kept = NULL;
+    e->retired_count = 0;
+    while (buf != NULL) {
+      le_rt_note* const note = le_rt_note_of(buf);
+      float* const next = (float*)note->next;
+      if (all || note->ticket <= published) {
+        le_rt_free(buf);
+      } else {
+        note->next = kept;
+        kept = buf;
+        ++e->retired_count;
+      }
+      buf = next;
     }
+    e->retired = kept;
   }
-  e->retired_count = kept;
   le_own_collect(e, all);
 }
 
+/* However many wait already: while the writer stands still in a chunk none goes,
+ * and nobody waits for it. */
 static void le_retire_listed(le_engine* e, float* buf) {
-  if (e->retired_count == LE_RETIRED_MAX) le_collect_retired(e, 0);
-  if (e->retired_count == LE_RETIRED_MAX) {
-    /* Nothing published since the table filled (no callback is running):
-     * then nothing can be reading these either. */
+  if (e->retired_count >= LE_RETIRED_MANY) {
+    /* Nothing is published while no callback runs: then nothing can be reading
+     * these either. */
     le_collect_retired(e, !atomic_load_explicit(&e->a_running,
                                                 memory_order_acquire));
   }
-  if (e->retired_count == LE_RETIRED_MAX) {
-    /* Never reached with a callback that keeps up. */
-    if (!le_image_reading(e)) le_rt_free(buf);
-    return;
-  }
-  e->retired_buf[e->retired_count] = buf;
-  e->retired_ticket[e->retired_count] = e->commands_posted + 1;
+  *le_rt_note_of(buf) = (le_rt_note){e->retired, e->commands_posted + 1};
+  e->retired = buf;
   ++e->retired_count;
 }
 

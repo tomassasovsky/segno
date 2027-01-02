@@ -122,8 +122,9 @@ _Static_assert(LE_PERF_LOG_RING_CAPACITY >
  * (the app offers up to 10 minutes). It bounds what a take can lock (#900). */
 #define LE_MAX_LOOP_SECONDS 600
 
-/* Retired pool buffers waiting for the callback to let go of them. */
-#define LE_RETIRED_MAX 512
+/* From this many retired pool buffers on, each one that comes looks for some that
+ * can go. */
+#define LE_RETIRED_MANY 512
 
 /* Locked memory the standby shadows may hold across all tracks (#900): a
  * standby is kept for the most recently captured tracks while their sum fits,
@@ -4251,9 +4252,9 @@ struct le_engine {
   _Atomic int32_t a_tempo_settling;
   _Atomic int32_t a_ana_track; /* ana_track while ana_on, else -1 */
   /* Buffers the callback may still name, waiting to be freed until the
-   * command posted after them has published (le_retire_buffer). */
-  float* retired_buf[LE_RETIRED_MAX];
-  uint64_t retired_ticket[LE_RETIRED_MAX];
+   * command posted after them has published (le_retire_buffer). The newest, and
+   * from there on by le_rt_note_of. */
+  float* retired;
   int32_t retired_count;
   /* lane_growth_command as of the last pass that freed removed lanes'
    * buffers (le_release_removed_lanes). */

@@ -718,8 +718,8 @@ static void test_layer_an_image_reads_is_shrunk(void) {
 }
 
 static int img_retired(const le_engine* e, const float* buf) {
-  for (int32_t i = 0; i < e->retired_count; ++i) {
-    if (e->retired_buf[i] == buf) return 1;
+  for (float* b = e->retired; b != NULL; b = le_rt_note_of(b)->next) {
+    if (b == buf) return 1;
   }
   return 0;
 }
@@ -762,10 +762,20 @@ static void test_retired_buffer_keeps_its_sound(void) {
   CHECK(le_engine_set_master_gain(e, 1.0f) == LE_OK); /* a block later */
   img_run(e, 512);
   CHECK(img_retired(e, buf)); /* the writer is not past it */
+  /* Nor is any lost that comes now, however many there are. */
+  const int32_t before = e->retired_count;
+  float* const freed = (float*)le_rt_alloc(N * sizeof(float));
+  le_free_audio_buffer(e, freed);
+  for (int i = 1; i < 2 * LE_RETIRED_MANY; ++i) {
+    le_retire_buffer(e, (float*)le_rt_alloc(sizeof(float)));
+  }
+  CHECK(e->retired_count == before + 2 * LE_RETIRED_MANY);
+  CHECK(img_retired(e, buf) && img_retired(e, freed));
+  CHECK(le_engine_set_master_gain(e, 1.0f) == LE_OK);
   img_disarm(e, &gate);
   le_test_image_hook = NULL;
   img_run(e, 512);
-  CHECK(!img_retired(e, buf));
+  CHECK(e->retired_count == 0);
   le_engine_destroy(e);
 }
 

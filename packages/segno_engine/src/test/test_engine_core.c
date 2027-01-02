@@ -22093,8 +22093,8 @@ static void launch_empty_hook(le_engine* e, int stage) {
   g_launch_empty_rc = capture_guard_press(e, 0);
   CHECK(ln->pool[live] != g_launch_empty_held); /* replaced, not zeroed */
   int retired = 0;
-  for (int i = 0; i < e->retired_count; ++i)
-    if (e->retired_buf[i] == g_launch_empty_held) retired = 1;
+  for (float* b = e->retired; b != NULL; b = le_rt_note_of(b)->next)
+    if (b == g_launch_empty_held) retired = 1;
   CHECK(retired);
 }
 
