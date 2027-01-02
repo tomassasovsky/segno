@@ -5,6 +5,7 @@ import 'package:companion/app/app.dart';
 import 'package:companion/app/app_tab.dart';
 import 'package:companion/loop/loop.dart';
 import 'package:companion_protocol/companion_protocol.dart';
+import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -87,6 +88,25 @@ void main() {
     act: (tester, console) async {
       await asDrawn(tester, console);
       await tester.tap(find.bySemanticsLabel(RegExp('Type the tempo')));
+    },
+  );
+  // The message is above the keyboard.
+  shows(
+    'tempo-range',
+    act: (tester, console) async {
+      await asDrawn(tester, console);
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: tester.view.physicalSize.height * .4,
+      );
+      await tester.tap(find.bySemanticsLabel(RegExp('Type the tempo')));
+      await tester.pumpASecond();
+      await tester.enterText(find.byType(EditableText), '400');
+      await tester.tap(
+        find.descendant(
+          of: find.byType(CompanionDialog),
+          matching: find.text('Set'),
+        ),
+      );
     },
   );
 }
