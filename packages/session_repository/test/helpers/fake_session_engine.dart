@@ -508,6 +508,13 @@ class FakeSessionEngine
   @override
   EngineResult releaseLoops() => EngineResult.ok;
 
+  @override
+  int? sessionRoom({bool loops = false}) => null;
+
+  @override
+  int importBytes(int frames, {RecordedRate? recordedAt, bool heard = false}) =>
+      0;
+
   /// Each seeded image is its own content: the key is the PCM's identity.
   @override
   List<int> exportImageKeys(int channel) => [

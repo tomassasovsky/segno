@@ -22,7 +22,7 @@ extension _Import on LooperRepository {
 
   TrackImportCheck _checkImport(
     EngineSnapshot s,
-    TrackImportFile file,
+    TrackImportLength file,
     TrackImportTiming timing, {
     int? track,
   }) {

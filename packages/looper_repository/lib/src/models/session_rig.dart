@@ -125,6 +125,37 @@ class SessionRigTrack {
   /// The track's lanes, each with its own audio, routing, and mix. Lane 0 is
   /// first — it is the primary import that resets the track's undo state.
   final List<SessionRigLane> lanes;
+
+  /// The track with [history] and its images only: those from image [first] on.
+  SessionRigTrack withSteps(TrackHistory history, {required int first}) =>
+      SessionRigTrack(
+        channel: channel,
+        fadeAmount: fadeAmount,
+        reversed: reversed,
+        spanFrames: spanFrames,
+        anchorLap: anchorLap,
+        transposeSemitones: transposeSemitones,
+        lanes: [
+          for (final lane in lanes)
+            SessionRigLane(
+              lane: lane.lane,
+              layers: lane.layers.sublist(first, first + history.imageCount),
+              heard: [
+                if (lane.heard.isNotEmpty)
+                  for (var i = 0; i < history.imageCount; i++)
+                    lane.heardAt(first + i),
+              ],
+              volume: lane.volume,
+              muted: lane.muted,
+              outputMask: lane.outputMask,
+              inputChannel: lane.inputChannel,
+              pan: lane.pan,
+              balance: lane.balance,
+              recordedInput: lane.recordedInput,
+              history: history,
+            ),
+        ],
+      );
 }
 
 /// One hardware input's live-monitor configuration inside a [SessionRig] —

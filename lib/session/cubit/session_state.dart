@@ -145,6 +145,10 @@ enum SessionError {
   /// has gone since it was chosen (SEG-280). As for [templateDoesNotFit], the
   /// outgoing session is saved and no new session started.
   templateInputsChanged,
+
+  /// The loops of a session, from a computer that has more memory, do not fit
+  /// in this device's (SEG-300). The open session plays on.
+  notEnoughMemory,
 }
 
 /// State of the [SessionCubit].

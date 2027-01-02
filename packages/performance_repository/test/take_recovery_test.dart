@@ -88,7 +88,8 @@ void main() {
     int slot = 0,
     int sequence = 1,
     int eventsBytes = 0,
-    List<String> layers = const [],
+    int logOverruns = 0,
+    List<Map<String, dynamic>> layers = const [],
   }) => writeCheckpointSlot(
     dir,
     digest: fakeDigest,
@@ -98,6 +99,7 @@ void main() {
     slot: slot,
     sequence: sequence,
     eventsBytes: eventsBytes,
+    logOverruns: logOverruns,
     layers: layers,
   );
 
@@ -413,15 +415,15 @@ void main() {
         dir,
         captureFrames: 20,
         layers: [
-          {'channel': 0, 'filename': 'layer-0-1.pcm'},
-          {'channel': 1, 'filename': 'layer-1-2.pcm'},
+          layerEntry('layer-0-1.pcm'),
+          layerEntry('layer-1-2.pcm', channel: 1),
         ],
       );
       checkpoint(
         dir,
         master: [openEntry(1, 20)],
         eventsBytes: 40,
-        layers: const ['layer-0-1.pcm'],
+        layers: [layerEntry('layer-0-1.pcm')],
       );
       bootId = 'boot-b';
 
@@ -429,13 +431,126 @@ void main() {
 
       expect(File('$dir/events.log').lengthSync(), 40);
       final manifest = manifestOf(dir);
-      expect(
-        (manifest['layers'] as List<dynamic>).map(
-          (l) => (l as Map)['filename'],
-        ),
-        ['layer-0-1.pcm'],
-      );
+      expect(manifest['layers'], [layerEntry('layer-0-1.pcm')]);
       expect(manifest['layers_dropped'], 1);
+    });
+
+    test('describes every layer the checkpoint lists, and the log entries '
+        'lost, when the sidecar is older', () async {
+      final dir = seed('perf-older-sidecar');
+      writeOpenPart('$dir/master-001.wav', stereo(20));
+      writeNativeSidecar(
+        dir,
+        captureFrames: 10,
+        layers: [layerEntry('layer-0-1.pcm')],
+      );
+      final layers = [
+        layerEntry('layer-0-1.pcm'),
+        layerEntry('restore-0-1.pcm', kind: 1, restoreId: 1, heardMask: 1),
+        layerEntry('played-1-9-2.pcm', channel: 1, kind: 2),
+      ];
+      checkpoint(
+        dir,
+        master: [openEntry(1, 20)],
+        logOverruns: 3,
+        layers: layers,
+      );
+      bootId = 'boot-b';
+
+      await repo.recoverCapture(dir);
+
+      final manifest = manifestOf(dir);
+      expect(manifest['layers'], layers);
+      expect(manifest['log_overruns'], 3);
+      expect(manifest.containsKey('layers_dropped'), isFalse);
+    });
+
+    test('ends at the checkpoint when the app was killed in this boot and the '
+        'sidecar does not read', () async {
+      final dir = seed('perf-torn-sidecar');
+      writeOpenPart('$dir/master-001.wav', stereo(20));
+      File('$dir/events.log').writeAsBytesSync(List.filled(64, 7));
+      File('$dir/performance.json').writeAsStringSync('{"sample_rate": 48');
+      checkpoint(
+        dir,
+        master: [openEntry(1, 12)],
+        eventsBytes: 40,
+        logOverruns: 2,
+        layers: [layerEntry('layer-0-1.pcm')],
+      );
+
+      await repo.recoverCapture(dir);
+
+      final manifest = manifestOf(dir);
+      expect(manifest['capture_frames'], 12);
+      expect(payload('$dir/master-001.wav'), stereo(12));
+      expect(File('$dir/events.log').lengthSync(), 40);
+      expect(manifest['layers'], [layerEntry('layer-0-1.pcm')]);
+      expect(manifest['log_overruns'], 2);
+      final aside = '$dir/$afterCheckpointFolder';
+      expect(payload('$aside/master-001.wav'), stereo(8, from: 12));
+      expect(File('$aside/events.log').lengthSync(), 64);
+    });
+
+    test('does not report log entries lost after the checkpoint it ends at, '
+        'which the sidecar counted', () async {
+      final dir = seed('perf-later-overruns');
+      writeOpenPart('$dir/master-001.wav', stereo(20));
+      writeNativeSidecar(dir, captureFrames: 20);
+      final sidecar = manifestOf(dir)..['log_overruns'] = 3;
+      File('$dir/performance.json').writeAsStringSync(jsonEncode(sidecar));
+      checkpoint(dir, master: [openEntry(1, 12)]);
+      bootId = 'boot-b';
+
+      await repo.recoverCapture(dir);
+
+      expect(manifestOf(dir).containsKey('log_overruns'), isFalse);
+    });
+
+    group('a take an older build was recording', () {
+      // Its slots are version 1, with only the names of the layer files.
+      void oldSlot(String dir) {
+        const covered =
+            '{"version": 1, "sequence": 4, "layers": ["layer-0-1.pcm"], ';
+        final checksum = fakeDigest(utf8.encode(covered));
+        File('$dir/checkpoint-a.json')
+            .writeAsStringSync('$covered"checksum": "$checksum"}');
+      }
+
+      test('is recovered from its files and its sidecar', () async {
+        final dir = seed('perf-older-build');
+        writeOpenPart('$dir/master-001.wav', stereo(20));
+        File('$dir/layer-0-1.pcm').writeAsBytesSync(List.filled(192, 1));
+        writeNativeSidecar(
+          dir,
+          captureFrames: 20,
+          layers: [layerEntry('layer-0-1.pcm')],
+        );
+        oldSlot(dir);
+        bootId = 'boot-b';
+
+        await repo.recoverCapture(dir);
+
+        final manifest = manifestOf(dir);
+        expect(manifest['finalized'], isTrue);
+        expect(manifest['capture_frames'], 20);
+        expect(manifest['layers'], [layerEntry('layer-0-1.pcm')]);
+        expect(File('$dir/layer-0-1.pcm').existsSync(), isTrue);
+      });
+
+      test('is left as it is, whole, when its sidecar was lost too', () async {
+        final dir = seed('perf-older-build-bare');
+        writeOpenPart('$dir/master-001.wav', stereo(20));
+        oldSlot(dir);
+        final before = File('$dir/master-001.wav').readAsBytesSync();
+
+        await repo.recoverCapture(dir);
+
+        expect(File('$dir/performance.json').existsSync(), isFalse);
+        expect(File('$dir/checkpoint-a.json').existsSync(), isTrue);
+        expect(File('$dir/master-001.wav').readAsBytesSync(), before);
+        expect(logged.single, contains('not finalized'));
+      });
     });
 
     test('in the same boot keeps the event log and every layer', () async {
@@ -445,9 +560,7 @@ void main() {
       writeNativeSidecar(
         dir,
         captureFrames: 20,
-        layers: [
-          {'channel': 0, 'filename': 'layer-0-1.pcm'},
-        ],
+        layers: [layerEntry('layer-0-1.pcm')],
       );
       checkpoint(dir, master: [openEntry(1, 20)], eventsBytes: 40);
 
@@ -465,7 +578,7 @@ void main() {
       checkpoint(
         dir,
         master: [openEntry(1, 4)],
-        layers: const ['layer-0-1.pcm'],
+        layers: [layerEntry('layer-0-1.pcm')],
       );
       bootId = 'boot-b';
 
@@ -482,8 +595,8 @@ void main() {
       });
       expect(manifest['capture_frames'], 4);
       expect(manifest['take_id'], zeroTakeId);
-      expect(manifest['layers'], isEmpty);
-      expect(manifest['layers_dropped'], 1);
+      expect(manifest['layers'], [layerEntry('layer-0-1.pcm')]);
+      expect(manifest.containsKey('layers_dropped'), isFalse);
       expect(partsOf(dir).single.frames, 4);
     });
 

@@ -909,6 +909,26 @@ void main() {
         await settle(ticks);
       });
 
+      test('read while a session opens, is sent once it is open '
+          '(SEG-300)', () async {
+        final gate = Completer<void>();
+        final (player, ticks) = await start((place) async {
+          await gate.future;
+          return stereo;
+        });
+        player.apply(copyOf(reverb(['Samples/L.wav'])));
+        await settle(ticks);
+        player.holdSounds();
+        gate.complete();
+        await settle(ticks);
+        await settle(ticks);
+        expect(handed(), isNull);
+
+        player.releaseSounds();
+        await settle(ticks);
+        expect(handed()!.channels, 2);
+      });
+
       test('read too late, the effects asked for since stand', () async {
         final gate = Completer<void>();
         final (player, ticks) = await start((place) async {
@@ -1054,6 +1074,198 @@ void main() {
         expect(engine.simulatedSampleZones(2), hasLength(1));
       },
     );
+
+    group('while a session opens (SEG-300)', () {
+      InstrumentsWorkingCopy slots(Map<int, String> places) =>
+          InstrumentsWorkingCopy(
+            instruments: [
+              for (final MapEntry(key: slot, value: place) in places.entries)
+                Instrument(
+                  id: 'i$slot',
+                  name: 'I$slot',
+                  slot: slot,
+                  sound: sound([zone('Samples/$place.wav')]),
+                ),
+            ],
+          );
+
+      Future<LiveSample> read(String _) async =>
+          LiveSample(channels: 1, sampleRate: 44100, int16: Int16List(4));
+
+      int handed() => engine.instrumentCalls
+          .where((call) => call == 'setInstrumentSamples')
+          .length;
+
+      test('a slot lets a sound that goes go and is not given the next one '
+          'until the loops are in, and one that stays plays on', () async {
+        final (player, ticks) = await start(read);
+        player.apply(slots({0: 'Stays', 1: 'Goes'}));
+        await settle(ticks);
+        engine.instrumentCalls.clear();
+
+        player
+          ..holdSounds()
+          ..apply(slots({0: 'Stays', 1: 'Comes', 2: 'New'}));
+        for (var i = 0; i < 9; i++) {
+          await settle(ticks);
+        }
+        expect(engine.simulatedSampleZones(0), hasLength(1));
+        expect(engine.simulatedSampleZones(1), isEmpty);
+        expect(engine.simulatedSampleZones(2), isEmpty);
+        expect(handed(), 1); // slot 1, emptied
+
+        player.releaseSounds();
+        await settle(ticks);
+        expect(engine.simulatedSampleZones(1), hasLength(1));
+        expect(engine.simulatedSampleZones(2), hasLength(1));
+        expect(handed(), 3);
+        expect(engine.simulatedDevice(1), InstrumentDevice.sampler);
+      });
+
+      test('a sound that stays goes as well when the loops need its memory, '
+          'and comes back', () async {
+        final (player, ticks) = await start(read);
+        player.apply(slots({0: 'Stays'}));
+        await settle(ticks);
+        player.letSoundsGo(); // no session opens
+        await settle(ticks);
+        final held = engine.simulatedSampleZones(0);
+        expect(held, hasLength(1));
+        expect(player.soundBytes, held.single.int16!.lengthInBytes);
+
+        player
+          ..holdSounds()
+          ..letSoundsGo();
+        await settle(ticks);
+        expect(engine.simulatedSampleZones(0), isEmpty);
+        expect(player.soundBytes, 0);
+
+        player.releaseSounds();
+        await settle(ticks);
+        expect(engine.simulatedSampleZones(0), hasLength(1));
+
+        // The next Open keeps it again.
+        player.holdSounds();
+        await settle(ticks);
+        expect(engine.simulatedSampleZones(0), hasLength(1));
+      });
+
+      test('a sound that is still being read is sent afterwards', () async {
+        final gate = Completer<void>();
+        final (player, ticks) = await start((place) async {
+          await gate.future;
+          return await read(place);
+        });
+        player.apply(slots({0: 'Slow'}));
+        await settle(ticks);
+        player.holdSounds();
+        gate.complete();
+        await settle(ticks);
+        await settle(ticks);
+        expect(engine.simulatedSampleZones(0), isEmpty);
+
+        player.releaseSounds();
+        await settle(ticks);
+        expect(engine.simulatedSampleZones(0), hasLength(1));
+      });
+
+      group('samples that a slot still holds go', () {
+        late Completer<void> gate;
+        late bool held;
+        late InstrumentRepository player;
+        late StreamController<EngineSnapshot> ticks;
+
+        setUp(() async {
+          gate = Completer<void>();
+          held = false;
+          (player, ticks) = await start((place) async {
+            if (place.contains('Next')) await gate.future;
+            return place.contains('Missing') && !held
+                ? null
+                : await read(place);
+          });
+          player.apply(slots({0: 'Before'}));
+          await settle(ticks);
+        });
+
+        Future<void> readNext() async {
+          player.apply(slots({0: 'Next'}));
+          await settle(ticks);
+          player.holdSounds();
+          gate.complete();
+          await settle(ticks);
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), hasLength(1));
+        }
+
+        test('also after the next ones were read meanwhile', () async {
+          await readNext();
+          player.letSoundsGo();
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), isEmpty);
+          expect(player.soundBytes, 0);
+
+          player.releaseSounds();
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), hasLength(1));
+        });
+
+        test('also when the session has nothing for the slot', () async {
+          await readNext();
+          player
+            ..apply(const InstrumentsWorkingCopy())
+            ..releaseSounds();
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), isEmpty);
+          expect(player.soundBytes, 0);
+        });
+
+        test('also after a missing one turned up meanwhile', () async {
+          player.apply(
+            InstrumentsWorkingCopy(
+              instruments: [
+                Instrument(
+                  id: 'i0',
+                  name: 'I0',
+                  slot: 0,
+                  sound: sound([
+                    zone('Samples/Before.wav'),
+                    zone('Samples/Missing.wav'),
+                  ]),
+                ),
+              ],
+            ),
+          );
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), hasLength(1));
+          player.holdSounds();
+          held = true;
+          await player.retryMissingSamples();
+          player.letSoundsGo();
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), isEmpty);
+
+          player.releaseSounds();
+          await settle(ticks);
+          expect(engine.simulatedSampleZones(0), hasLength(2));
+        });
+      });
+
+      test('a sound that waits for room waits for the loops too', () async {
+        final (player, ticks) = await start(read);
+        engine.room = 0;
+        player.apply(slots({0: 'Waits'}));
+        await settle(ticks);
+        player.holdSounds();
+        engine.room = 1 << 40;
+        await seconds(ticks, 2);
+        expect(engine.simulatedSampleZones(0), isEmpty);
+
+        player.releaseSounds();
+        await seconds(ticks, 1);
+        expect(engine.simulatedSampleZones(0), hasLength(1));
+      });
+    });
 
     test('zones that play one file share its samples, also in a sound that is '
         'larger than the samples kept read (SEG-333)', () async {
@@ -1258,7 +1470,11 @@ void main() {
 
     final reads = <String>[];
 
+    /// What a read waits for, if anything.
+    Completer<void>? gate;
+
     setUp(() {
+      gate = null;
       held
         ..clear()
         ..addAll(['Samples/Kick.wav', 'Samples/Hall.wav']);
@@ -1271,6 +1487,7 @@ void main() {
         midiCaptures: OpenMidiCaptures(),
         samples: (place) async {
           reads.add(place);
+          await gate?.future;
           return sampleAt(place);
         },
         wavetables: (name) async => Float32List(kWavetableFrame),
@@ -1361,6 +1578,22 @@ void main() {
       ],
       effects: [effectOf('Reverb')],
     );
+
+    test('read while a session opens, is sent once it is open '
+        '(SEG-300)', () async {
+      final reading = gate = Completer<void>();
+      player.apply(copyOf(kit()));
+      await settle();
+      player.holdSounds();
+      reading.complete();
+      await settle();
+      await settle();
+      expect(engine.simulatedRack(2), isEmpty);
+
+      player.releaseSounds();
+      await settle();
+      expect(engine.simulatedRack(2), hasLength(5));
+    });
 
     test('is handed over with all it plays, once', () async {
       final sound = kit();
