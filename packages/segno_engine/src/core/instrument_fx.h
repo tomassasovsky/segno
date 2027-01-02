@@ -75,10 +75,10 @@ typedef struct le_inst_fx {
   /* The frames it can play nothing for before sound it keeps comes out, at
    * these clamped values; NULL where that is never ten seconds. */
   int32_t (*holds)(int32_t sample_rate, const float* values);
-  /* The frames of silence, in and out, after which it may stop until the next
-   * sound, at these clamped values, INT32_MAX for never. NULL is never for an
-   * effect with a `reset`, at once for the others. */
-  int32_t (*rests)(int32_t sample_rate, const float* values);
+  /* Whether it may stop now until the next sound, on the audio thread, once it
+   * has been silent, in and out, for a while. NULL is never for an effect with
+   * a `reset`, always for the others. */
+  int (*rests)(const void* d);
   /* the frames of silence it was stopped for, on the audio thread, at a fixed
    * cost; NULL where nothing it keeps is missed */
   void (*rest)(void* d, int32_t frames);
@@ -106,9 +106,10 @@ int64_t le_fx_strip_bytes(int32_t sample_rate, const int32_t* effects, int32_t c
  * out; 0 when none of its effects keeps any. */
 int32_t le_fx_strip_keeps(const le_fx_strip* s);
 
-/* The frames of silence, in and out, after which it need not run until the
- * next sound, if le_fx_strip_rest then hears for how long; INT32_MAX: never. */
-int32_t le_fx_strip_rests(const le_fx_strip* s);
+/* Audio thread. Whether it need not run until the next sound, once it has been
+ * silent, in and out, for a while, if le_fx_strip_rest then hears for how
+ * long. */
+int le_fx_strip_rests(const le_fx_strip* s);
 
 /* The frames it plays behind what it was handed, at the values it was built
  * with; NULL is none. */

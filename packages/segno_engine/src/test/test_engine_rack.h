@@ -209,11 +209,60 @@ static void test_rack_rested_effects_sound_the_same(void) {
   rck_rest_glue(&t, 1.0f, 3.0f);
   t.v[LE_IFX_GLU_EQ_ON] = 1.0f;
   CHECK(rck_rest_apart(t) < -90.0);
-  /* its detector's filter rings for seconds: it does not stop */
+  /* its detector's filter rings on: it stops once that is over */
   t.v[LE_IFX_GLU_EQ_MODE] = 4.0f;
   t.v[LE_IFX_GLU_EQ_FREQ] = 30.0f;
   t.v[LE_IFX_GLU_EQ_Q] = 12.0f;
   CHECK(rck_rest_apart(t) < -90.0);
+}
+
+/* A sound on an offset leaves the detector of a Glue Compressor full of it,
+ * which pulls the gain down again in the silence after it: the effect goes on
+ * for that long, and the next sound meets the same gain. */
+static void test_rack_glue_lets_an_offset_go(void) {
+  printf("test_rack_glue_lets_an_offset_go\n");
+  enum { BLOCK = 96, SOUND = RCK_SR / 2 };
+  static const int32_t silence[3] = {RCK_SR * 2 / 5, RCK_SR * 2, RCK_SR * 6};
+  const le_inst_beat beat = {.frame = 2.0 / RCK_SR, .bar = 4.0};
+  /* struck again while the offset still pulls, and when it is long gone; then
+   * at 2:1 without a range, which lets go of everything as the others do */
+  for (int k = 0; k < 3; ++k) {
+    rck_rest t;
+    rck_rest_glue(&t, k == 2 ? 0.0f : 1.0f, k == 2 ? 4.0f : 0.0f);
+    if (k == 2) t.v[LE_IFX_GLU_RANGE] = t.v[LE_IFX_GLU_ATTACK] = 0.0f;
+    le_fx_strip *on = rck_strip(&t), *rests = rck_strip(&t);
+    const int32_t again = SOUND + silence[k];
+    int32_t rested = 0, stopped = 0;
+    float peak = 0.0f, apart = 0.0f;
+    for (int32_t at = 0; at < again + SOUND; at += BLOCK) {
+      const int sounds = at < SOUND || at >= again;
+      float l[2][BLOCK], r[2][BLOCK];
+      for (int32_t i = 0; i < BLOCK; ++i) {
+        const float wave = sinf(6.2831853f * 110.0f * (float)(at + i) / RCK_SR);
+        const float x = (k == 2 ? 0.5f : 0.8f) + 0.5f * wave;
+        l[0][i] = l[1][i] = r[0][i] = r[1][i] = sounds ? x : 0.0f;
+      }
+      le_fx_strip_run(on, l[0], r[0], BLOCK, &beat);
+      if (!sounds && at >= SOUND + RCK_N && le_fx_strip_rests(rests)) {
+        rested += BLOCK;
+        stopped += BLOCK;
+        continue;
+      }
+      if (rested > 0 && sounds) {
+        le_fx_strip_rest(rests, rested);
+        rested = 0;
+      }
+      le_fx_strip_run(rests, l[1], r[1], BLOCK, &beat);
+      for (int32_t i = 0; i < BLOCK; ++i) {
+        peak = fmaxf(peak, fabsf(l[0][i]));
+        apart = fmaxf(apart, fabsf(l[0][i] - l[1][i]));
+      }
+    }
+    CHECK(peak > 0.1f && apart < 3e-5f * peak);
+    if (k > 0) CHECK(stopped > silence[k] / 4);
+    le_fx_strip_free(on);
+    le_fx_strip_free(rests);
+  }
 }
 
 /* A value turned while the chain is silent is what the next hit meets. */
@@ -1101,6 +1150,7 @@ static void run_instrument_rack_tests(void) {
   test_rack_waits_for_a_late_repeat();
   test_rack_silent_effects_stop();
   test_rack_rested_effects_sound_the_same();
+  test_rack_glue_lets_an_offset_go();
   test_rack_turned_while_silent();
   test_rack_late_effects_go_on();
   test_rack_effects_follow_the_song();

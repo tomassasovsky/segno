@@ -111,10 +111,9 @@ static inline int fx_song_starts(const fx_song* s, int32_t i, double beats, doub
 static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 /* `rests` of an effect that keeps nothing but what is heard ringing. */
-static inline int32_t fx_rests_at_once(int32_t sample_rate, const float* v) {
-  (void)sample_rate;
-  (void)v;
-  return 0;
+static inline int fx_rests_at_once(const void* d) {
+  (void)d;
+  return 1;
 }
 
 static inline float fx_switch(float v) { return v >= 0.5f ? 1.0f : 0.0f; }

@@ -67,7 +67,7 @@ typedef struct rack_chain {
   int32_t awake;
   int32_t quiet;     /* frames it has been quiet for */
   int32_t quiet_max; /* frames of quiet it sleeps after */
-  int32_t rest_from; /* and those its effects stop after, if it is silent */
+  int32_t rest_from; /* and those its effects may stop after */
   int32_t rested;    /* frames they have stopped for */
 } rack_chain;
 
@@ -166,7 +166,7 @@ int32_t le_rack_add_chain(le_rack* r, const le_inst_chain* chain, const float* v
   le_rack_set* s = r->building;
   if (s->count >= LE_INST_CHAINS_MAX || !chain_ok(s, chain)) return LE_ERR_INVALID;
   rack_chain c = {.is = *chain, .next = -1, .row = kNoRow};
-  c.quiet_max = (int32_t)(RACK_QUIET_PLAIN * (float)r->sample_rate);
+  c.quiet_max = c.rest_from = (int32_t)(RACK_QUIET_PLAIN * (float)r->sample_rate);
   c.rest[LE_SYNTH_MOD] = rest_of(s, chain, LE_SYNTH_MOD, chain->modulation);
   c.rest[LE_SYNTH_PRESSURE] = rest_of(s, chain, LE_SYNTH_PRESSURE, chain->pressure);
   c.rest[LE_SYNTH_SLIDE] = rest_of(s, chain, LE_SYNTH_SLIDE, chain->slide);
@@ -211,11 +211,8 @@ int32_t le_rack_set_effects(le_rack* r, int32_t chain, const int32_t* effects, i
   le_fx_strip_free(c->strip);
   c->strip = strip;
   c->latency = le_fx_strip_latency(strip);
-  const int32_t plain = (int32_t)(RACK_QUIET_PLAIN * (float)r->sample_rate);
   const int32_t keeps = le_fx_strip_keeps(strip);
-  c->quiet_max = keeps > plain ? keeps : plain;
-  const int32_t rests = le_fx_strip_rests(strip);
-  c->rest_from = rests > plain ? rests : plain;
+  c->quiet_max = keeps > c->rest_from ? keeps : c->rest_from;
   return LE_OK;
 }
 
@@ -771,7 +768,8 @@ static int silent(const float* l, const float* r, int32_t n) {
  * unless an effect of its counts on. */
 static void finish(rack_chain* c, float* l, float* r, int32_t n, const le_inst_beat* beat,
                    int busy) {
-  if (c->strip != NULL && !busy && c->quiet >= c->rest_from && silent(l, r, n)) {
+  if (c->strip != NULL && !busy && c->quiet >= c->rest_from && silent(l, r, n) &&
+      le_fx_strip_rests(c->strip)) {
     c->rested += n;
   } else if (c->strip != NULL) {
     if (c->rested > 0) le_fx_strip_rest(c->strip, c->rested);
