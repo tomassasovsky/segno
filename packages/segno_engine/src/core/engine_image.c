@@ -60,6 +60,13 @@ typedef struct le_image_place {
   const le_dub_saved* saved;
 } le_image_place;
 
+/* The shadow that [y] is read with while it is covered, or NULL. */
+static const le_dub_saved* le_image_shadow_of(const le_staged_layer* y) {
+  return atomic_load_explicit(
+      atomic_load_explicit(&y->first_saved, memory_order_relaxed),
+      memory_order_acquire);
+}
+
 /* Where chunk [c] of [y] is, of the clean takes or of the heard images. */
 static le_image_place le_image_find(const le_staged_layer* y,
                                     const le_image_source* s, int heard,
@@ -72,8 +79,7 @@ static le_image_place le_image_find(const le_staged_layer* y,
     }
   }
   if (atomic_load_explicit(&y->covered, memory_order_acquire)) {
-    const le_dub_saved* f =
-        atomic_load_explicit(y->first_saved, memory_order_acquire);
+    const le_dub_saved* f = le_image_shadow_of(y);
     /* Which loop first: the shadow may be given to a pass over this one between
      * the two, and its map holds nothing of the loop before by then. */
     const int same =
@@ -176,6 +182,7 @@ static void le_image_let_go(le_engine* e, int32_t ch, le_image_bufs* p) {
 
 static void le_image_free(le_engine* e, le_staged_layer* y) {
   if (e->perf.kept[y->channel] == y) e->perf.kept[y->channel] = NULL;
+  if (e->perf.cut[y->channel] == y) e->perf.cut[y->channel] = NULL;
   le_image_source* s = le_image_now(y);
   atomic_store_explicit(&y->source, NULL, memory_order_relaxed);
   for (int i = 0; s != NULL && i < s->parts; ++i) {
@@ -271,7 +278,8 @@ le_staged_layer* le_image_new(le_engine* e, int32_t ch, int32_t slot,
   y->slot = slot;
   y->frame_count = frames;
   y->lane_count = le_lanes_active(&e->tracks[ch]);
-  y->first_saved = &e->tracks[ch].a_first_saved;
+  atomic_store_explicit(&y->first_saved, &e->tracks[ch].a_first_saved,
+                        memory_order_relaxed);
   y->next = e->perf.images;
   e->perf.images = y;
   if (le_image_look(e, y)) return y;
@@ -299,9 +307,10 @@ static int32_t le_image_left(const le_staged_layer* y, int32_t l, int b) {
 
 /* Copies what [y] has still to read, and lets go of everything else. Without
  * the memory for it the image is lost, and counted as a layer overrun. One that
- * may never be written (perf.kept) is given up instead. */
+ * may never be written (perf.kept, perf.cut) is given up instead. */
 static void le_image_copy(le_engine* e, le_staged_layer* y) {
-  const int kept = e->perf.kept[y->channel] == y;
+  const int kept = e->perf.kept[y->channel] == y ||
+                   e->perf.cut[y->channel] == y;
   le_image_source* const s = le_image_now(y);
   le_image_source* const to = kept ? NULL : le_image_next(y, 0);
   const int32_t len = y->frame_count;
@@ -369,14 +378,20 @@ static int le_image_saved_by(const le_staged_layer* y, const le_dub_saved* f) {
              le_image_last(le_image_now(y))->buf[0][0];
 }
 
+/* Whether [y] is read with the one shadow that a Clear or a Stop found
+ * (le_track.a_cut_saved), whatever shadows follow it. */
+static int le_image_is_cut(const le_engine* e, const le_staged_layer* y) {
+  return atomic_load_explicit(&y->first_saved, memory_order_relaxed) ==
+         &e->tracks[y->channel].a_cut_saved;
+}
+
 /* Whether [y] reads anything in [slot] of its track, or in any slot with -1. */
 static int le_image_reads(const le_staged_layer* y, int32_t slot) {
   const le_image_source* s = le_image_now(y);
   for (int i = 0; i < s->parts; ++i) {
     if (s->part[i].in_slot && (slot < 0 || s->part[i].slot == slot)) return 1;
   }
-  const le_dub_saved* f =
-      atomic_load_explicit(y->first_saved, memory_order_acquire);
+  const le_dub_saved* f = le_image_shadow_of(y);
   return slot >= 0 && le_image_saved_by(y, f) &&
          atomic_load_explicit(&f->slot, memory_order_relaxed) == slot;
 }
@@ -390,10 +405,41 @@ void le_image_before_write(le_engine* e, int32_t ch, int32_t slot) {
   }
 }
 
+/* Shadow [f] was posted before anyone knew that [y] would be read with it
+ * (perf.cut), and may lack buffers that [y] has. A heard image that it does not
+ * hold is gone, and [y] goes on without it, as a layer that has none: counted,
+ * for the clean take alone is less than what was heard. Returns 0 when [y] is
+ * lost. */
+static int le_image_match_cut(le_engine* e, le_staged_layer* y,
+                              const le_dub_saved* f) {
+  const int32_t slot = atomic_load_explicit(&f->slot, memory_order_relaxed);
+  le_image_bufs* const p = le_image_last(le_image_now(y));
+  for (int32_t l = 0; l < y->lane_count; ++l) {
+    if (p->buf[l][0] == NULL) continue;
+    if (atomic_load_explicit(&f->buf[l][0], memory_order_relaxed) == NULL ||
+        e->tracks[y->channel].lanes[l].pool_cap[slot] < y->frame_count) {
+      atomic_store_explicit(&y->lost, 1, memory_order_seq_cst);
+      atomic_store_explicit(&y->covered, 0, memory_order_release);
+      return 0;
+    }
+    if (!((y->heard_mask >> l) & 1u) ||
+        (atomic_load_explicit(&f->buf[l][1], memory_order_relaxed) != NULL &&
+         e->heard[y->channel][l].cap[slot] >= y->frame_count)) {
+      continue;
+    }
+    y->heard_mask &= ~(1u << l);
+    for (int b = 1; b < LE_IMAGE_BUFFERS; ++b) p->buf[l][b] = NULL;
+    atomic_fetch_add_explicit(&e->a_perf_layer_overruns, 1u,
+                              memory_order_relaxed);
+  }
+  return 1;
+}
+
 /* Has [y] read what shadow [f] holds from that slot, whatever becomes of the
  * rest: [all] of it, or the chunks [f] has, which no pass adds to any more. */
 static void le_image_keep_saved(le_engine* e, le_staged_layer* y,
                                 const le_dub_saved* f, int all) {
+  if (e->perf.cut[y->channel] == y && !le_image_match_cut(e, y, f)) return;
   const int32_t chunks = le_dub_chunks(y->frame_count);
   const size_t words = le_dub_map_words(y->frame_count);
   const int heard = y->heard_mask != 0u;
@@ -441,16 +487,79 @@ static void le_image_keep_saved(le_engine* e, le_staged_layer* y,
   if (all) le_image_let_go(e, y->channel, le_image_last(was));
 }
 
-void le_image_layer_whole(le_engine* e, int32_t ch, int32_t slot) {
-  le_track* t = &e->tracks[ch];
-  const le_dub_saved* f =
-      atomic_load_explicit(&t->a_first_saved, memory_order_acquire);
-  if (f == NULL || f != le_dub_saved_of(t, slot) ||
-      atomic_load_explicit(&f->slot, memory_order_relaxed) != slot) {
-    return;
+void le_image_expect_cut(le_engine* e, le_staged_layer* y) {
+  atomic_store_explicit(&y->first_saved, &e->tracks[y->channel].a_cut_saved,
+                        memory_order_relaxed);
+  atomic_store_explicit(&y->covered, 1, memory_order_release);
+}
+
+/* The shadow of a loop at a rate of its own misses what the loop missed when it
+ * was saved (SEG-288): there [y] is read from the recorded take too. */
+static int le_image_cut_own(le_engine* e, le_staged_layer* y,
+                            const le_dub_saved* f) {
+  const int32_t chunks = le_dub_chunks(y->frame_count);
+  const struct le_own_slot* own = le_own_at(
+      e, y->channel, atomic_load_explicit(&f->slot, memory_order_relaxed));
+  struct le_own_image* img =
+      le_own_needs(own) != NULL ? le_own_image_of(own) : NULL;
+  if (y->own == NULL && img != NULL) { /* live misses nothing any more */
+    if (img->len < y->frame_count) return 0;
+    y->own_map = (_Atomic uint8_t*)malloc((size_t)chunks);
+    if (y->own_map == NULL) return 0;
+    for (int32_t c = 0; c < chunks; ++c) atomic_init(&y->own_map[c], UINT8_MAX);
+    y->own = le_own_retain(img);
   }
+  for (int32_t c = 0; y->own_map != NULL && c < chunks; ++c) {
+    if (!le_dub_map_has(f->map[0], c)) continue;
+    atomic_store_explicit(
+        &y->own_map[c],
+        img != NULL ? atomic_load_explicit(&own->map[c], memory_order_acquire)
+                    : UINT8_MAX,
+        memory_order_relaxed);
+  }
+  return 1;
+}
+
+int le_image_take_cut(le_engine* e, le_staged_layer* y, uint32_t cut) {
+  const le_track* const t = &e->tracks[y->channel];
+  const int runs = (cut & LE_CUT_RUNS) != 0u;
+  const int32_t len = atomic_load_explicit(&t->a_cut_len, memory_order_relaxed);
+  if (atomic_load_explicit(&y->lost, memory_order_relaxed) ||
+      atomic_load_explicit(&t->a_cut_slot, memory_order_relaxed) != y->slot ||
+      (len != y->frame_count && len != 0)) {
+    return 0;
+  }
+  const le_image_source* const s = le_image_now(y);
+  if (y->own != NULL && y->own_map == NULL) { /* the recorded take alone */
+    atomic_store_explicit(&y->covered, 0, memory_order_release);
+    return 1;
+  }
+  const int from_live = s->parts == 1 && s->part[0].slot == y->slot;
+  const le_dub_saved* f = le_image_shadow_of(y);
+  if (from_live && le_image_saved_by(y, f)) {
+    if (!le_image_cut_own(e, y, f)) return 0;
+    if (!runs) {
+      le_image_keep_saved(e, y, f, 0);
+    } else if (!le_image_match_cut(e, y, f)) {
+      return 0;
+    }
+  } else if (from_live && (cut & LE_CUT_SAVED)) {
+    return 0; /* the shadow is of another loop: some of this one is gone */
+  } else if (from_live && runs && f != NULL && !le_image_match_cut(e, y, f)) {
+    return 0; /* it has nothing yet, and will */
+  }
+  if (!runs || f == NULL) {
+    atomic_store_explicit(&y->covered, 0, memory_order_release);
+  }
+  return !atomic_load_explicit(&y->lost, memory_order_relaxed);
+}
+
+void le_image_layer_whole(le_engine* e, int32_t ch, int32_t slot) {
+  const le_dub_saved* whole = le_dub_saved_of(&e->tracks[ch], slot);
+  if (atomic_load_explicit(&whole->slot, memory_order_relaxed) != slot) return;
   for (le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
-    if (le_image_open(y, ch) && le_image_saved_by(y, f)) {
+    const le_dub_saved* f = le_image_shadow_of(y);
+    if (f == whole && le_image_open(y, ch) && le_image_saved_by(y, f)) {
       le_image_keep_saved(e, y, f, 1);
     }
   }
@@ -462,9 +571,8 @@ static void le_image_unpin(le_track* t) {
 
 void le_image_settle(le_engine* e, int32_t ch) {
   le_track* t = &e->tracks[ch];
-  const le_dub_saved* f =
-      atomic_load_explicit(&t->a_first_saved, memory_order_acquire);
   for (le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
+    const le_dub_saved* f = le_image_shadow_of(y);
     if (le_image_open(y, ch) && le_image_saved_by(y, f)) {
       le_image_keep_saved(e, y, f, 0);
     }
@@ -519,9 +627,11 @@ void le_image_before_pass(le_engine* e, int32_t ch, int calm) {
     if (!le_image_open(y, ch)) continue;
     const le_image_bufs* p = le_image_last(le_image_now(y));
     if (!p->in_slot) continue;
-    int kept = t->image_cover &&
+    int kept = (t->image_cover || le_image_is_cut(e, y)) &&
                atomic_load_explicit(&y->covered, memory_order_relaxed);
     if (calm) {
+      atomic_store_explicit(&y->first_saved, &t->a_first_saved,
+                            memory_order_relaxed);
       kept = t->outstanding_count > 0;
       for (int k = 0; kept && k < t->outstanding_count; ++k) {
         kept = le_image_fits(e, y,
@@ -572,7 +682,7 @@ void le_image_shadow(le_engine* e, int32_t ch, int32_t slot) {
     const le_image_bufs* const p = le_image_last(le_image_now(y));
     if (p->in_slot && p->slot == live &&
         atomic_load_explicit(&y->covered, memory_order_relaxed) &&
-        !le_image_fits(e, y, f)) {
+        !le_image_is_cut(e, y) && !le_image_fits(e, y, f)) {
       le_image_copy(e, y);
     }
   }
@@ -602,8 +712,7 @@ void le_image_shadows_back(le_engine* e, int32_t ch) {
  * there any more, and what it saved is a part of the images from here on. */
 static void le_image_take_saved(le_engine* e, const float* buf) {
   for (le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
-    const le_dub_saved* f =
-        atomic_load_explicit(y->first_saved, memory_order_acquire);
+    const le_dub_saved* f = le_image_shadow_of(y);
     if (!le_image_open(y, y->channel) || !le_image_saved_by(y, f)) continue;
     int has = 0;
     for (int32_t l = 0; l < y->lane_count; ++l) {

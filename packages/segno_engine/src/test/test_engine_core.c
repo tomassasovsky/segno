@@ -12369,15 +12369,9 @@ static void test_perf_arm_disarm_lifecycle(void) {
   le_engine_destroy(e);
 }
 
-/* Regression: a disarm that bails out on a stalled quiescent wait leaves the
- * OLD drain thread + rings alive even when a_perf_armed already reads 0 (the
- * audio thread can apply LE_CMD_PERF_DISARM promptly while the CONTROL
- * thread's own 2-boundary confirmation still times out — e.g. a huge buffer
- * size makes each boundary slow to reach even though the callback isn't
- * literally frozen; this harness has no real concurrent audio thread to
- * reproduce that exact race, so a_perf_armed is poked directly to reach the
- * same state le_perf_disarm's bailout leaves: armed cleared, drain thread
- * and rings untouched). A retry le_perf_arm must refuse — not silently
+/* Regression: the OLD drain thread and rings can be alive although a_perf_armed
+ * already reads 0, as when the callback dies while it ends the take. The flag
+ * is poked here to reach that state. le_perf_arm must refuse then, not silently
  * reallocate engine->perf.master_ring/monitor_ring in place while that old
  * thread is still popping from them. */
 static void test_perf_arm_refuses_when_drain_thread_still_live(void) {
@@ -12387,7 +12381,7 @@ static void test_perf_arm_refuses_when_drain_thread_still_live(void) {
   CHECK(perf_arm_dir(e, perf_test_dir()) == LE_OK);
   drain(e);
 
-  store_i32(&e->a_perf_armed, 0); /* the state a stalled-bailout disarm leaves */
+  store_i32(&e->a_perf_armed, 0); /* ended, and not taken down */
   CHECK(e->perf.drain != NULL); /* the old session's thread/rings are still live */
 
   /* A retry must refuse, not orphan the still-live old session. */
@@ -16250,8 +16244,9 @@ static void test_perf_layer_persists_through_redo_invalidation(void) {
    * the undo restored the track to exactly the same content the fresh
    * punch-in then dubbed over again. The undo itself staged what the track
    * played until then (kind 2, SEG-50) and its target as a kind-1 source
-   * image (#1143) between them, so the manifest lists four. */
-  CHECK(count_layer_entries_for_test(json) == 4);
+   * image (#1143) between them. The Stop comes while the last punch-out fades, so
+   * what that pass left is there as well (kind 2, SEG-389): five. */
+  CHECK(count_layer_entries_for_test(json) == 5);
   CHECK(strstr(json, "\"filename\": \"played-0-") != NULL);
   CHECK(strstr(json, "restore-0-1.pcm") != NULL);
 
@@ -16277,6 +16272,18 @@ static void test_perf_layer_persists_through_redo_invalidation(void) {
     CHECK(fread(pcm, sizeof(float), LOOP_N, f) == LOOP_N);
     fclose(f);
     for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(pcm[i] - 1.0f) < 1e-6f);
+  }
+
+  CHECK(nth_layer_filename_for_test(json, 4, filename, sizeof(filename)));
+  CHECK(strncmp(filename, "played-0-", 9) == 0);
+  snprintf(path, sizeof(path), "%s/%s", perf_test_dir(), filename);
+  f = fopen(path, "rb");
+  CHECK(f != NULL);
+  if (f != NULL) {
+    float pcm[LOOP_N];
+    CHECK(fread(pcm, sizeof(float), LOOP_N, f) == LOOP_N);
+    fclose(f);
+    for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(pcm[i] - 1.25f) < 1e-6f);
   }
 
   le_engine_destroy(e);
@@ -43320,6 +43327,8 @@ int main(void) {
   SHARD(test_short_take_copies_no_long_image);
   SHARD(test_image_reads_no_shadow_of_another_loop);
   SHARD(test_image_reads_no_later_pass_over_its_loop);
+  SHARD(test_cut_image_is_the_layer_it_would_be);
+  SHARD(test_cut_image_without_memory_for_heard);
   SHARD(test_first_shadow_is_not_given_out);
   SHARD(test_sound_waits_for_an_image);
   SHARD(run_own_copy_tests);

@@ -4904,10 +4904,10 @@ external int le_perf_arm(
 /// images that are not written yet follow, with the last sidecar and checkpoint:
 /// le_snapshot.perf_saving says when the take is whole. A device change and
 /// le_engine_destroy wait for it. Idempotent (a second call while already disarmed is a no-op success).
-/// Returns LE_OK, or LE_ERR_DEVICE if the callback could not be confirmed
-/// quiescent (a stalled device; the rings and drain thread are left
-/// retracted-but-running and are reclaimed by a later retry or at
-/// le_engine_destroy).
+/// Returns LE_OK, or LE_ERR_DEVICE if the callback did not come to it in time (a
+/// stalled device). Then nothing has stopped: the callback will not apply it
+/// later, the take goes on, and the next call is a Stop of its own, with loops
+/// exported anew.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_perf_disarm(ffi.Pointer<le_engine> engine);
 

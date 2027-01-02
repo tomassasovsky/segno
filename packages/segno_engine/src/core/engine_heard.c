@@ -89,7 +89,17 @@ static void le_heard_drop(le_engine* e, int32_t ch, int32_t l, int32_t slot,
 }
 
 /* Two fresh untouched mappings of [frames] frames, or neither. */
+#ifdef LE_NATIVE_TESTS
+int le_test_heard_no_memory = 0;
+#endif
+
 static int le_heard_alloc(int32_t frames, float** pl, float** pr) {
+#ifdef LE_NATIVE_TESTS
+  if (le_test_heard_no_memory) {
+    *pl = *pr = NULL;
+    return 0;
+  }
+#endif
   *pl = (float*)le_rt_alloc((size_t)frames * sizeof(float));
   *pr = *pl != NULL ? (float*)le_rt_alloc((size_t)frames * sizeof(float))
                     : NULL;

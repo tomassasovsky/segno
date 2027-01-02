@@ -293,6 +293,7 @@ void le_heard_attach_apply(le_engine* e, int32_t ch, int32_t l);
  * own sound unchanged); 2 plays it HEARD, so wherever a lane has no chain
  * the suite's sound checks also check the image's playback. */
 extern int le_test_heard_force;
+extern int le_test_heard_no_memory; /* every allocation of an image fails */
 extern void (*le_test_heard_check)(le_engine*);
 #endif
 

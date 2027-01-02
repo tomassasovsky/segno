@@ -1535,6 +1535,8 @@ static int le_stage_calm(le_engine* e, int32_t ch) {
   return !e->armed[ch] && le_stage_calm_but_armed(e, ch);
 }
 
+static void le_cut_collect(le_engine* engine);
+
 /* Retired-layer persistence (part 5, D-LAYER): has an image written to the
  * performance's folder. From here on the slot's audio stays readable until its
  * file is complete, whatever is done to the slot (engine_image.h). No-op when no
@@ -1572,7 +1574,10 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
   const uint32_t rev =
       atomic_load_explicit(&t->a_audio_rev, memory_order_acquire);
   const int calm = kind == 0 || le_stage_calm(engine, channel);
-  if (calm && kind != 0) le_image_settle(engine, channel);
+  if (calm && kind != 0) {
+    le_cut_collect(engine); /* a Clear applied since the last poll */
+    le_image_settle(engine, channel);
+  }
   le_staged_layer* y = le_image_new(engine, channel, slot, frame_count);
   if (y == NULL) {
     atomic_fetch_add_explicit(&engine->a_perf_layer_overruns, 1u,
@@ -1647,12 +1652,17 @@ static void le_keep_played(le_engine* engine, int32_t channel, int calm) {
       atomic_load_explicit(&t->a_audio_rev, memory_order_acquire);
   const int32_t live = load_i32(&t->lanes[0].a_live);
   const int32_t len = load_i32(&t->lanes[0].a_len);
-  if (len <= 0 || le_played_has_file(engine, channel, live, rev)) return;
+  const uint32_t results = atomic_load_explicit(
+      &engine->perf.a_results[channel], memory_order_acquire);
+  if (len <= 0) return;
+  if (le_played_has_file(engine, channel, live, rev)) {
+    engine->perf.played_results[channel] = results + 1;
+    return;
+  }
   le_staged_layer* y = le_image_new(engine, channel, live, len);
   if (y == NULL) return;
   y->kind = 2;
-  y->generation = atomic_load_explicit(&engine->perf.a_results[channel],
-                                       memory_order_acquire);
+  y->generation = results;
   engine->perf.kept[channel] = y;
   engine->perf.kept_rev[channel] = rev;
 }
@@ -1676,6 +1686,7 @@ static int le_stage_kept(le_engine* engine, int32_t channel, int32_t live) {
   }
   engine->perf.played_slot[channel] = live;
   engine->perf.played_rev[channel] = engine->perf.kept_rev[channel];
+  engine->perf.played_results[channel] = y->generation + 1;
   return 1;
 }
 
@@ -1697,13 +1708,110 @@ static void le_stage_played_image(le_engine* engine, int32_t channel) {
       le_stage_kept(engine, channel, live) || !le_live_image_settled(t)) {
     return;
   }
-  if (le_stage_layer(engine, channel, 2, live,
-                     atomic_load_explicit(&engine->perf.a_results[channel],
-                                          memory_order_acquire),
+  const uint32_t results = atomic_load_explicit(
+      &engine->perf.a_results[channel], memory_order_acquire);
+  if (le_stage_layer(engine, channel, 2, live, results,
                      load_i32(&t->lanes[0].a_len), 0,
                      le_perf_now(engine))) {
     engine->perf.played_slot[channel] = live;
     engine->perf.played_rev[channel] = rev;
+    engine->perf.played_results[channel] = results + 1;
+  }
+}
+
+static void le_cut_stage(le_engine* engine, le_staged_layer* y,
+                         uint32_t results) {
+  const int32_t c = y->channel;
+  y->generation = results;
+  y->frame = le_perf_now(engine);
+  engine->perf.played_results[c] = results + 1;
+  if (le_layer_staging_ring_push(&engine->perf.layer_staging_ring, y)) return;
+  le_image_drop(engine, y);
+  atomic_fetch_add_explicit(&engine->a_perf_layer_overruns, 1u,
+                            memory_order_relaxed);
+}
+
+/* A Clear of [channel], or the performance's Stop, is about to be posted, and an
+ * overdub may write the loop until the callback applies it. The layers so far
+ * have what the track played before each pass; what it played after the last one
+ * is in the loop and in the shadow of the pass that is cut short. Both are kept
+ * from here on, at the cost of no copy (le_cut_collect). Returns whether it
+ * started an image: a command that is not posted takes it back. */
+static int le_cut_expect(le_engine* engine, int32_t channel) {
+  le_track* t = &engine->tracks[channel];
+  const int32_t len = load_i32(&t->lanes[0].a_len);
+  if (engine->perf.drain == NULL || le_perf_drain_closed(engine->perf.drain) ||
+      engine->perf.cut[channel] != NULL || len <= 0 ||
+      le_effective_state(t) == LE_TRACK_RECORDING ||
+      le_stage_calm(engine, channel)) {
+    return 0;
+  }
+  le_staged_layer* y =
+      le_image_new(engine, channel, load_i32(&t->lanes[0].a_live), len);
+  if (y == NULL) return 0; /* the renderer finds it missing */
+  y->kind = 2;
+  y->generation = atomic_load_explicit(&engine->perf.a_results[channel],
+                                       memory_order_acquire);
+  atomic_store_explicit(&t->a_cut, 0u, memory_order_relaxed);
+  atomic_store_explicit(&t->a_cut_saved, NULL, memory_order_relaxed);
+  le_image_expect_cut(engine, y);
+  engine->perf.cut[channel] = y;
+  engine->perf.cut_command[channel] = engine->commands_posted + 1;
+  return 1;
+}
+
+/* The loop of [y] had no pass over it as the performance stopped. Whether it is
+ * still that one, and stays so for [y]: a waiting Record may begin by now. */
+static int le_cut_untouched(le_engine* engine, le_staged_layer* y) {
+  le_track* t = &engine->tracks[y->channel];
+  if (!le_stage_calm(engine, y->channel)) {
+    le_image_before_write(engine, y->channel, y->slot);
+  }
+  atomic_thread_fence(memory_order_acquire);
+  return !atomic_load_explicit(&y->lost, memory_order_relaxed) &&
+         le_live_image_settled(t) &&
+         atomic_load_explicit(&t->a_audio_rev, memory_order_acquire) ==
+             atomic_load_explicit(&t->a_cut_rev, memory_order_relaxed);
+}
+
+/* Hands the images that le_cut_expect started to the writer, once the callback
+ * has applied the command. */
+static void le_cut_collect(le_engine* engine) {
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_staged_layer* y = engine->perf.cut[c];
+    if (y == NULL) continue;
+    const int applied =
+        atomic_load_explicit(&engine->a_commands_published,
+                             memory_order_acquire) >=
+        engine->perf.cut_command[c];
+    const uint32_t cut =
+        atomic_load_explicit(&engine->tracks[c].a_cut, memory_order_acquire);
+    if (cut == 0u && !applied) continue;
+    const uint32_t results = cut >> LE_CUT_SHIFT;
+    const int pass = (cut & LE_CUT_PASS) != 0u;
+    /* Without a pass, and with no result since, the bundle has it. */
+    if (cut == 0u || engine->perf.played_results[c] == results + 1 ||
+        (!pass && results == y->generation)) {
+      engine->perf.cut[c] = NULL;
+      le_image_drop(engine, y);
+      continue;
+    }
+    /* What a loop at a rate of its own missed (SEG-288) was noted before the
+     * result. */
+    int whole = (!pass || (cut & LE_CUT_WHOLE)) &&
+                (y->own == NULL || results == y->generation) &&
+                le_image_take_cut(engine, y, cut);
+    engine->perf.cut[c] = NULL;
+    if (whole && !pass && (cut & LE_CUT_RUNS)) {
+      whole = le_cut_untouched(engine, y);
+    }
+    if (whole) {
+      le_cut_stage(engine, y, results);
+      continue;
+    }
+    le_image_drop(engine, y);
+    atomic_fetch_add_explicit(&engine->a_perf_layer_overruns, 1u,
+                              memory_order_relaxed);
   }
 }
 
@@ -1969,6 +2077,7 @@ void le_engine_drain_events(le_engine* engine) {
   if (engine->perf.saving && le_perf_drain_finished(engine->perf.drain)) {
     le_perf_finish(engine);
   }
+  le_cut_collect(engine);
   le_image_collect(engine, le_perf_drain_ended(engine->perf.drain));
   le_collect_retired(engine, 0);
   /* Before anything asks for memory. */
@@ -2091,6 +2200,14 @@ void le_engine_drain_events(le_engine* engine) {
 void le_perf_stage_ending(le_engine* engine) {
   if (engine->perf.drain == NULL) return;
   le_perf_stage_queued(engine, 0);
+  le_cut_collect(engine);
+  /* The take ends where the callback did, and a Clear that waited for it never
+   * applies: an overdub is cut short here. */
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    (void)le_cut_expect(engine, c);
+  }
+  le_perf_cut_ended(engine);
+  le_cut_collect(engine);
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_stage_played_image(engine, c);
   }
@@ -3884,8 +4001,12 @@ static int32_t le_clear_track(le_engine* engine, int32_t channel,
    * thread mirrors in handle_clear — one bump per applied CLEAR keeps the two
    * counters equal without sharing a variable). */
   le_stage_played_image(engine, channel);
+  const int cut = le_cut_expect(engine, channel);
   const int32_t rc = le_push(engine, LE_CMD_CLEAR, channel, freeze ? 1.0f : 0.0f);
-  if (rc != LE_OK) return rc;
+  if (rc != LE_OK) {
+    if (cut) le_image_drop(engine, engine->perf.cut[channel]);
+    return rc;
+  }
   le_prepare_clear(t, freeze);
 #ifdef LE_NATIVE_TESTS
   /* Deterministically schedule the audio consumer in the native regression.
@@ -7627,6 +7748,7 @@ int32_t le_perf_arm(le_engine* engine, const le_perf_target* target) {
      * (le_stage_played_image). */
     engine->perf.played_slot[c] = engine->perf.exported_slot[c];
     engine->perf.played_rev[c] = engine->perf.exported_rev[c];
+    engine->perf.played_results[c] = 0u;
     atomic_store_explicit(&engine->perf.a_results[c], 0u,
                           memory_order_relaxed);
   }
@@ -7688,7 +7810,7 @@ static void le_cbtel_format_window(const le_cb_window_snapshot* w, char* buf,
  * atomics.
  *
  * Emitted on BOTH disarm outcomes. `stalled=1` marks the path where the
- * quiescent handshake timed out and le_perf_disarm bails with LE_ERR_DEVICE —
+ * quiescent handshake timed out and the Stop is taken back (LE_ERR_DEVICE) —
  * i.e. the device callback has stopped coming back, which is precisely when
  * these numbers matter most and precisely when a summary printed only on the
  * happy path would be missing.
@@ -7734,6 +7856,7 @@ int32_t le_perf_disarm(le_engine* engine) {
   }
   /* A track whose last pass settled after the disarm snapshot deferred it was
    * not exported: its image is staged instead (SEG-50). */
+  uint32_t cut = 0u;
   if (atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire) &&
       engine->perf.drain != NULL) {
     le_engine_drain_events(engine);
@@ -7744,10 +7867,12 @@ int32_t le_perf_disarm(le_engine* engine) {
               atomic_load_explicit(&t->a_audio_rev, memory_order_acquire)) {
         le_stage_played_image(engine, c);
       }
+      if (le_cut_expect(engine, c)) cut |= 1u << c;
     }
   }
-  const int32_t rc = le_push(engine, LE_CMD_PERF_DISARM, 0, 0.0f);
-  if (rc != LE_OK) return rc; /* ring full: caller retries; still armed */
+  const int32_t stop = ++engine->perf.stops;
+  atomic_store_explicit(&engine->perf.a_stop, stop, memory_order_release);
+  const int32_t rc = le_push(engine, LE_CMD_PERF_DISARM, stop, 0.0f);
 
   /* Quiescent handshake (mirrors engine_plugin.c's clear_slot): wait for the
    * audio thread to cycle past two buffer boundaries after it pops the disarm
@@ -7755,7 +7880,7 @@ int32_t le_perf_disarm(le_engine* engine) {
    * meaningful while a device is actually driving the callback; a stopped or
    * never-started engine (the native test pump) has no concurrent writer, so
    * the queued commands are consumed synchronously before teardown. */
-  if (load_i32(&engine->a_running)) {
+  if (rc == LE_OK && load_i32(&engine->a_running)) {
     uint64_t last =
         atomic_load_explicit(&engine->a_frames, memory_order_acquire);
     int boundaries = 0;
@@ -7770,31 +7895,40 @@ int32_t le_perf_disarm(le_engine* engine) {
         last = now;
       }
     }
-    if (boundaries < LE_PERF_QUIESCE_BOUNDARIES ||
-        atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire) ||
-        !le_commands_applied(engine)) {
-      /* The callback is stalled — do NOT free (a possible in-flight push
-       * would be a use-after-free). Keep the rings and drain allocated: the
-       * queued disarm may not have applied yet. A later successful
-       * disarm (once the callback recovers) or le_engine_destroy reclaims
-       * them. */
-      /* Print the telemetry BEFORE bailing (#722). A stalled callback is the
-       * single most interesting thing this instrument can catch, and this is
-       * the one exit that would otherwise never reach the summary at the end
-       * of the function — the numbers would go missing exactly when they are
-       * worth the most. */
-      le_perf_log_callback_telemetry(engine, /*stalled=*/1);
-      return LE_ERR_DEVICE;
-    }
-  }
-
-  if (!load_i32(&engine->a_running)) {
-    /* Device-free pumps / a fully stopped device have no concurrent callback.
-     * Consume a queued ARM then DISARM before releasing their resources; an
-     * early return on a_perf_armed alone would leave a later orphan arm. */
+  } else if (rc == LE_OK) {
+    /* Consume a queued ARM then DISARM before releasing their resources. */
     le_engine_process(engine, NULL, NULL, 0);
-    if (atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire) ||
-        !le_commands_applied(engine)) return LE_ERR_DEVICE;
+  }
+  /* A STOP HAPPENS OR IT DOES NOT. The take ends in the block that applies the
+   * command, and then this call ends it. A command that the callback has not come
+   * to by now is taken back: it will do nothing, the take goes on as if Stop had
+   * not been pressed, and another Stop is a new one. So the loops that the caller
+   * exported for this call are the take's last ones or belong to no end, and a
+   * Clear, a Record or a device change after a failed Stop is one inside the take
+   * like any other. */
+  int32_t waiting = stop;
+  if (rc != LE_OK || /* ring full */
+      atomic_compare_exchange_strong_explicit(&engine->perf.a_stop, &waiting, 0,
+                                              memory_order_acq_rel,
+                                              memory_order_acquire)) {
+    atomic_store_explicit(&engine->perf.a_stop, 0, memory_order_relaxed);
+    for (int32_t c = 0; c < engine->track_count; ++c) {
+      if ((cut >> c) & 1u) le_image_drop(engine, engine->perf.cut[c]);
+      engine->perf.exported_slot[c] = -1; /* the next Stop says it again */
+    }
+    if (rc != LE_OK) return rc;
+    /* A stalled callback is what this instrument is for (#722). */
+    le_perf_log_callback_telemetry(engine, /*stalled=*/1);
+    return LE_ERR_DEVICE;
+  }
+  /* The callback is in the command or past it, and pushes nothing once it has
+   * published the end, a few instructions on. Should it die between the two, the
+   * next Stop finishes: nothing is freed before. */
+  for (int spins = 0;
+       atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire);
+       ++spins) {
+    if (spins == LE_PERF_QUIESCE_MAX_SPINS) return LE_ERR_DEVICE;
+    le_perf_sleep_ms(1);
   }
 
   /* The audio thread has confirmed quiescent (or there is no concurrent
@@ -7802,6 +7936,7 @@ int32_t le_perf_disarm(le_engine* engine) {
    * the last poll are staged first, so that the drain's final pass takes them
    * too. The images it has still to write keep nobody waiting: the poll ends
    * the capture once they are on the drive. */
+  le_cut_collect(engine);
   le_perf_stage_queued(engine, 1);
   le_perf_drain_close(engine->perf.drain);
   engine->perf.saving = 1;
