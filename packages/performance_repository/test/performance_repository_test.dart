@@ -1554,29 +1554,29 @@ void main() {
     );
   });
 
-  group('disarm', () {
-    Future<void> armAndSeedNative(
-      FakePerformanceEngine e,
-      PerformanceRepository r,
-    ) async {
-      await r.arm();
-      // Past the disarm double-press guard window (D-GUARD) — this helper's
-      // callers arm then disarm within the same test body, which a fixed
-      // fake clock would otherwise always land inside.
-      clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
-      writeNativeSidecar(r.armedDirectory!, capturedInputs: const [0]);
-      writeOpenPart(
-        '${r.armedDirectory!}/master-001.wav',
-        Float32List.fromList([0.1, 0.2, 0.3, 0.4]),
-        tornBytes: 4,
-      );
-      writeOpenPart(
-        '${r.armedDirectory!}/input-0-001.wav',
-        Float32List.fromList([0.5, 0.6, 0.7, 0.8]),
-        stream: 1,
-      );
-    }
+  Future<void> armAndSeedNative(
+    FakePerformanceEngine e,
+    PerformanceRepository r,
+  ) async {
+    await r.arm();
+    // Past the disarm double-press guard window (D-GUARD) — this helper's
+    // callers arm then disarm within the same test body, which a fixed
+    // fake clock would otherwise always land inside.
+    clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+    writeNativeSidecar(r.armedDirectory!, capturedInputs: const [0]);
+    writeOpenPart(
+      '${r.armedDirectory!}/master-001.wav',
+      Float32List.fromList([0.1, 0.2, 0.3, 0.4]),
+      tornBytes: 4,
+    );
+    writeOpenPart(
+      '${r.armedDirectory!}/input-0-001.wav',
+      Float32List.fromList([0.5, 0.6, 0.7, 0.8]),
+      stream: 1,
+    );
+  }
 
+  group('disarm', () {
     test('a disarm whose lane export or engine disarm throws reports the '
         'take armed again, never leaving it finalizing (#1639)', () async {
       final broken = _ThrowAfterArmEngine();
@@ -4830,6 +4830,46 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 500));
           expect(engine.lastRenderCaptureDir, dir);
         });
+
+        for (final discarded in [false, true]) {
+          test('waits for the loops of a take that was stopped, and for its '
+              'render${discarded ? ' until that is cancelled' : ''} '
+              '(SEG-327)', () async {
+            await retrying();
+            await armAndSeedNative(engine, owing);
+            final next = owing.armedDirectory!;
+            final begun = engine.renderBeginCalls;
+            engine.perfSaving = true;
+
+            final stop = owing.disarm();
+            await settle();
+            // A session opens and fails to, all while the loops are written.
+            owing.holdRender();
+            await settle();
+            owing.resumeRender();
+            await settle();
+            expect(engine.renderBeginCalls, begun);
+            expect(owing.armBusy, PerformanceArmBusy.finalizing);
+
+            engine.perfSaving = false;
+            expect(await stop, EngineResult.ok);
+            expect(engine.renderBeginCalls, begun + 1);
+            expect(engine.lastRenderCaptureDir, next);
+            await settle();
+            expect(engine.lastRenderCaptureDir, next);
+            expect(owing.armBusy, PerformanceArmBusy.rendering);
+
+            if (discarded) {
+              await owing.discardUnfinalized(next);
+            } else {
+              writeIndex('{"lanes":[]}', next);
+              engine.renderProgress = PerformanceRenderProgress.empty;
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+            expect(engine.lastRenderCaptureDir, dir);
+            expect(owing.armBusy, isNull);
+          });
+        }
 
         for (final held in [false, true]) {
           test('gives way to a render that is asked for'
