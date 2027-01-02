@@ -488,6 +488,9 @@ typedef struct le_fx_time {
  * period on the console (64 frames) is one block. */
 #define LE_FX_BLOCK 256
 
+/* Job `k` of a round, `arg` being what the round was released with. */
+typedef void (*le_job_fn)(void* arg, uint32_t k);
+
 /* le_fx_par.viz: the loop viz tap's decision at a frame, made in the first
  * loop (where the loop length and the cursor's resets live) and carried out
  * in the second (where the frame's output peak is known). Otherwise the
@@ -508,6 +511,10 @@ typedef struct le_fx_time {
  * loop for the second. Lives in the engine (locked and fork-shielded,
  * rt_alloc.h), never on a stack. */
 typedef struct le_fx_par {
+  /* What the round's jobs are (le_jobs_run): read by a thread only once it
+   * holds one. */
+  le_job_fn job;
+  void* job_arg;
   /* (epoch << 32) | the next job to claim. The epoch is the [a_gen] value
    * the round was released under, so a thread can never claim a job of
    * another round. */
@@ -4301,6 +4308,7 @@ struct le_engine {
   le_fx_time obus_time;
   le_fx_worker_tm fx_worker_tm[LE_FX_WORKERS_MAX];
   le_fx_round_tm fx_round_tm;
+  le_fx_round_tm inst_round_tm; /* the instruments' rounds (SEG-341) */
   struct le_fx_pool* fx_pool;
   _Atomic int32_t fx_workers_req; /* read by any thread's telemetry pull */
   int32_t fx_cores[1 + LE_FX_WORKERS_MAX];

@@ -74,6 +74,9 @@ typedef struct le_voice_timer {
   uint64_t (*now)(void* ctx);
   void* ctx;
   uint64_t ns; /* the voices' time so far */
+  int64_t apart; /* what all of it is charged beyond the time that went by on
+                  * this thread: other threads played a part, or this one
+                  * waited */
   const void* timed;
   int32_t frames;
 } le_voice_timer;

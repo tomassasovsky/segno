@@ -91,6 +91,7 @@ le_voice_timer* le_budget_open(le_engine* e, int32_t load) {
   b->timer.now = e->now_fn != NULL ? e->now_fn : thread_ns;
   b->timer.ctx = e->now_ctx;
   b->timer.ns = 0;
+  b->timer.apart = 0;
   b->opened = le_timer_read(&b->timer, NULL, 0);
   return &b->timer;
 }
@@ -99,7 +100,8 @@ void le_budget_close(le_engine* e, int32_t load, const void* timed, uint32_t fra
   le_budget* b = e->inst_budget;
   le_budget_load* l = &b->load[load];
   /* this reading is the last, so every other is inside what is measured */
-  const float total = (float)(le_timer_read(&b->timer, timed, (int32_t)frames) - b->opened);
+  const int64_t here = (int64_t)(le_timer_read(&b->timer, timed, (int32_t)frames) - b->opened);
+  const float total = (float)(here + b->timer.apart);
   const float voices = load == LE_BUDGET_PATCHES ? total : (float)b->timer.ns;
   const float n = (float)(l->kept + l->fading);
   if (load != LE_BUDGET_PATCHES) cost_put(&l->effects, (total - voices) / (float)frames);

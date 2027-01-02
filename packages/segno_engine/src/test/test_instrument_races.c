@@ -30,7 +30,12 @@
  * played is the wave of the last values.
  *
  * The fifth (SEG-341) floods a small notes' room while the control thread
- * changes the room, the sounds, a rack and the MIDI port. */
+ * changes the room, the sounds, a rack and the MIDI port.
+ *
+ * The sixth (SEG-341) plays every device and every effect twice, in the
+ * chains of a rack that the callback and two workers play at the same time,
+ * with arpeggios among them, while the control thread plays notes and hands
+ * the rack over anew: TSAN checks that no two of them share anything. */
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -494,10 +499,78 @@ static int room_scenario(void) {
   return 0;
 }
 
+/* ---- a rack's chains on several threads (SEG-341) ---- */
+
+static int g_chain_failures;
+#define CHECK(cond)                                      \
+  do {                                                   \
+    if (!(cond)) {                                       \
+      printf("FAIL: %s (line %d)\n", #cond, __LINE__);   \
+      ++g_chain_failures;                                \
+    }                                                    \
+  } while (0)
+#include "rack_every.h"
+
+#ifdef RACE_TSAN
+#define CHAIN_RACKS 4
+#define CHAIN_ROUNDS 300
+#else
+#define CHAIN_RACKS 12
+#define CHAIN_ROUNDS 2000
+#endif
+
+/* Each chain beside its like, so that two threads take them together. */
+static void every_twice(void) {
+  CHECK(le_engine_begin_instrument_rack(g_engine, 0) == LE_OK);
+  for (int32_t i = 0; i < 2 * RKE_CHAINS; ++i) {
+    const int32_t at = rke_every(g_engine, 0, i / 2);
+    if (i / 2 % 3 == 0) rke_arp(g_engine, 0, at, 20);
+  }
+  CHECK(le_engine_commit_instrument_rack(g_engine, 0) == LE_OK);
+}
+
+static int chains_scenario(void) {
+  g_engine = le_engine_create();
+  CHECK(le_engine_configure(g_engine, 48000, 2, 2, 48000) == LE_OK);
+  CHECK(le_engine_set_fx_workers(g_engine, 2, NULL) == LE_OK);
+  CHECK(le_engine_set_notes_room(g_engine, 100000000) == LE_OK); /* timed, no limit */
+  every_twice();
+  CHECK(le_engine_set_instrument_device(g_engine, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
+  atomic_store(&g_stop, 0);
+  atomic_store(&g_engine->a_running, 1);
+  pthread_t audio;
+  pthread_create(&audio, NULL, audio_main, NULL);
+  le_fx_workers_telemetry tm;
+  uint64_t jobs = 0;
+  for (uint32_t i = 0; i < CHAIN_RACKS; ++i) {
+    if (i > 0) every_twice();
+    const uint64_t from = atomic_load(&g_engine->inst_round_tm.a_rounds);
+    for (uint32_t k = 0; atomic_load(&g_engine->inst_round_tm.a_rounds) < from + CHAIN_ROUNDS; ++k) {
+      le_engine_instrument_note_on(g_engine, 0, 1 + k % 3, 60 + (int32_t)(k % 3), 100);
+      spin(200000);
+      if (k % 2 == 1) le_engine_instrument_note_off(g_engine, 1 + k % 3);
+    }
+  }
+  atomic_store(&g_stop, 1);
+  pthread_join(audio, NULL);
+  atomic_store(&g_engine->a_running, 0);
+  le_engine_get_fx_workers_telemetry(g_engine, &tm);
+  for (int w = 0; w < 2; ++w) jobs += tm.worker[w].jobs;
+  printf("chains: %llu rounds, %llu jobs on the workers, %llu on the callback\n",
+         (unsigned long long)atomic_load(&g_engine->inst_round_tm.a_rounds),
+         (unsigned long long)jobs,
+         (unsigned long long)atomic_load(&g_engine->inst_round_tm.a_callback_jobs));
+#if LE_CALLBACK_TELEMETRY /* counts the workers' jobs */
+  CHECK(jobs > CHAIN_ROUNDS);
+#endif
+  le_engine_destroy(g_engine);
+  return g_chain_failures;
+}
+
 int main(void) {
   if (rings_scenario() != 0 || routing_scenario() != 0 ||
       stopped_publish_scenario() != 0 || user_wave_scenario() != 0 ||
-      room_scenario() != 0) {
+      room_scenario() != 0 || chains_scenario() != 0) {
     return 1;
   }
   printf("ALL PASSED\n");

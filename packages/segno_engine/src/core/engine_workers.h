@@ -23,9 +23,15 @@
  * kilobytes. */
 #define LE_FX_WORKER_STACK_BYTES ((size_t)512 << 10)
 
-/* Runs the block's jobs (le_fx_par): with workers, releases them, claims
- * them alongside the workers and waits until every one is done; without,
- * runs them in job order. Audio thread only; no allocation, no lock. */
+/* One round: job(arg, k) for each k under `jobs`. With workers, releases
+ * them, claims them in order alongside the workers and waits until every one
+ * is done; without, or with one job, runs them in order. A callback may run
+ * several rounds one after another. `tm` counts them. Audio thread only; no
+ * allocation, no lock. */
+void le_jobs_run(le_engine* e, le_job_fn job, void* arg, uint32_t jobs,
+                 le_fx_round_tm* tm);
+
+/* Runs the block's jobs (le_fx_par) as a round. */
 void le_fx_jobs_run(le_engine* e);
 
 /* ---- Track chains as jobs (#1729), engine_mix_jobs.c ----
