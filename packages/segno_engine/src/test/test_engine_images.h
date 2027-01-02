@@ -18,9 +18,11 @@ static void img_run(le_engine* e, int frames) {
       g_img_rand = g_img_rand * 1664525u + 1013904223u;
       in[i] = (float)(g_img_rand >> 16) / 655360.0f;
     }
-    /* The input's too: the drain empties it after the master's. */
-    const le_audio_ring* rings[] = {&e->perf.master_ring, &e->perf_raw_ring[0]};
-    for (int r = 0; r < 2; ++r) {
+    /* The inputs' too: the drain empties them after the master's. */
+    const le_audio_ring* rings[] = {
+        &e->perf.master_ring, &e->perf.monitor_ring[0], &e->perf.monitor_ring[1],
+        &e->perf_raw_ring[0], &e->perf_raw_ring[1]};
+    for (int r = 0; r < 5; ++r) {
       const le_audio_ring* ring = rings[r];
       while (e->perf.drain != NULL &&
              ((atomic_load(&ring->tail) - atomic_load(&ring->head)) &
@@ -1349,7 +1351,7 @@ static void test_image_failed_sync_ends_the_take(void) {
     image_gate gate = {.pass = 1};
     le_perf_drain_set_image_hook_for_test(image_hold, &gate);
     char dir[700], path[800], away[820];
-    snprintf(dir, sizeof(dir), "%s", render_test_dir("images-sync"));
+    snprintf(dir, sizeof(dir), "%s", render_test_dir(fails ? "images-sync-fails" : "images-sync"));
     CHECK(perf_arm_dir(e, dir) == LE_OK);
     drain(e);
     CHECK(cp_stage(e, 0, 0, 1, FRAMES, 0) == 1);
