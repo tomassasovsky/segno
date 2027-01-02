@@ -893,6 +893,16 @@ external int le_engine_edit_length(
   ffi.Pointer<ffi.Uint64> request,
 );
 
+/// Whether a command that empties `channel` (a Clear, an Undo of its only take,
+/// a cancelled take, a Redo of a Clear) is posted and the audio thread has not
+/// applied it yet (1). The snapshot still shows the take then. 0 otherwise, for
+/// an invalid channel or a stopped engine.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_empty_pending(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+);
+
 /// Lists track `channel`'s history entries in image-ordinal order (#1164):
 /// the undo stack oldest first, then the redo stack top-down. `kinds[i]` is the
 /// entry's kind (0 overdub layer, 1 clear restore point, 2 peel, 4 length

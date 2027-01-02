@@ -571,6 +571,10 @@ abstract interface class LooperTransport {
   /// beside [undoRestoresClear] to know which tracks the clear can give back.
   bool clearRestorePending({int channel = 0});
 
+  /// Whether a command that empties [channel] (a clear, an undo of its only
+  /// take) is posted and not applied yet: the snapshot still shows the take.
+  bool emptyPending({int channel = 0});
+
   /// Checks whether the selected tracks can recover history in the current
   /// looper mode without consuming it. [channels] is a track bitmask; [redo]
   /// selects redo rather than undo. Grouped operations check their full mask
