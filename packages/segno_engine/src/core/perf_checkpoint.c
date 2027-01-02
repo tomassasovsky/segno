@@ -27,10 +27,6 @@
 _Static_assert(1 + LE_MAX_MONITORED_INPUTS <= LE_PERF_RAW_STREAM_BASE,
                "raw input streams overlap the as-heard ones");
 
-/* Big enough for every part a take can list (LE_PD_MAX_PARTS, about 200
- * bytes each) and a few thousand layer names. */
-#define LE_PCP_BUF_BYTES (1024 * 1024)
-
 /* Test seam: the next `count` slot writes fail as a refused write would. */
 static _Atomic int g_pcp_failing_slot_writes = 0;
 
@@ -49,6 +45,22 @@ void le_perf_part_filename(int32_t stream, int32_t index, char* out,
   } else {
     snprintf(out, cap, "input-%d-%03d.wav", stream - 1, index);
   }
+}
+
+int le_perf_layer_json(const le_perf_layer* layer, char* out, size_t cap) {
+  /* The heard images' lanes (#1713), only on a layer that has them. */
+  char heard[32] = "";
+  if (layer->heard_mask != 0u) {
+    snprintf(heard, sizeof(heard), ", \"heard_mask\": %u", layer->heard_mask);
+  }
+  return snprintf(out, cap,
+                  "{\"channel\": %d, \"slot\": %d, \"generation\": %u, "
+                  "\"frame\": %llu, \"frame_count\": %d, \"lane_count\": %d, "
+                  "\"kind\": %d, \"restore_id\": %u, \"filename\": \"%s\"%s}",
+                  layer->channel, layer->slot, layer->generation,
+                  (unsigned long long)layer->frame, layer->frame_count,
+                  layer->lane_count, layer->kind, layer->restore_id,
+                  layer->filename, heard);
 }
 
 void le_pcp_read_boot_id(char* out, size_t cap) {
@@ -154,7 +166,7 @@ static void le_pcp_put_hex(le_pcp_out* o, const uint8_t* bytes, size_t n) {
  * every byte before the "checksum" key. */
 static void le_pcp_build(le_pcp_out* o, const le_pcp_take* t,
                          const le_pcp_progress* p, uint64_t sequence) {
-  le_pcp_put(o, "{\n  \"version\": 1,\n  \"sequence\": %llu,\n  \"take_id\": \"",
+  le_pcp_put(o, "{\n  \"version\": 2,\n  \"sequence\": %llu,\n  \"take_id\": \"",
              (unsigned long long)sequence);
   le_pcp_put_hex(o, t->take_id, 16);
   le_pcp_put(o,
@@ -199,11 +211,14 @@ static void le_pcp_build(le_pcp_out* o, const le_pcp_take* t,
     }
     le_pcp_put(o, "]}");
   }
-  le_pcp_put(o, "\n  ],\n  \"events_bytes\": %llu,\n  \"layers\": [",
-             (unsigned long long)p->events_bytes);
+  le_pcp_put(o,
+             "\n  ],\n  \"events_bytes\": %llu,\n  \"log_overruns\": %u,\n"
+             "  \"layers\": [",
+             (unsigned long long)p->events_bytes, p->log_overruns);
   for (int32_t i = 0; i < p->layer_count; ++i) {
-    le_pcp_put(o, "%s\"%s\"", i == 0 ? "" : ", ",
-               t->layer_names + (size_t)i * t->layer_stride);
+    char layer[LE_PERF_LAYER_JSON_MAX];
+    le_perf_layer_json(&t->layers[i], layer, sizeof(layer));
+    le_pcp_put(o, "%s\n    %s", i == 0 ? "" : ",", layer);
   }
   const long long written_at_ms = (long long)time(NULL) * 1000LL;
   le_pcp_put(o, "],\n  \"written_at_ms\": %lld,\n  ", written_at_ms);
@@ -292,8 +307,7 @@ int le_pcp_write(le_pcp_writer* w, const le_pcp_take* t,
   if (!le_pcp_sync_in(t->capture_dir, "events.log")) ok = 0;
   while (w->synced_layers < p->layer_count) {
     if (!le_pcp_sync_in(t->capture_dir,
-                        t->layer_names +
-                            (size_t)w->synced_layers * t->layer_stride)) {
+                        t->layers[w->synced_layers].filename)) {
       ok = 0;
       break;
     }

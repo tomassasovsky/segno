@@ -3137,9 +3137,11 @@ class PerformanceRepository {
   /// stream holds, so a render or an export never lays out more than the
   /// audio (#727). A take with no part keeps its `capture_frames`.
   /// [native] is null when the sidecar was lost: the fields the checkpoint
-  /// cannot give (overruns, gaps, layer details) are then empty, and its
-  /// layer files are counted as dropped. When only the checkpoint was
-  /// trusted, a layer it does not list is dropped too.
+  /// cannot give (capture overruns and gaps) are then empty. When only the
+  /// checkpoint was trusted, as it always is without a sidecar, the layers
+  /// and the lost log entries are those it lists: nothing syncs the sidecar
+  /// while a take runs, so it can be older or newer than the files. A layer
+  /// only the sidecar lists is counted as dropped.
   Map<String, dynamic> _reconciledFields(
     Map<String, dynamic>? native,
     ReconciledTake reconciled,
@@ -3169,9 +3171,6 @@ class PerformanceRepository {
             'overrun_count': 0,
             'zero_filled_frames': 0,
             'overrun_gaps': const <dynamic>[],
-            'layers': const <dynamic>[],
-            if (checkpoint != null && checkpoint.layers.isNotEmpty)
-              'layers_dropped': checkpoint.layers.length,
           },
       // With no part on disk the stems still render to the captured
       // length, so it is kept.
@@ -3181,21 +3180,23 @@ class PerformanceRepository {
       'overs': reconciled.parts.fold<int>(0, (sum, p) => sum + p.overs),
       'parts': [for (final p in reconciled.parts) p.toJson()],
     };
-    final layers = fields['layers'];
-    if (native != null &&
-        checkpoint != null &&
-        !reconciled.trustedFiles &&
-        layers is List<dynamic>) {
-      final durable = checkpoint.layers.toSet();
-      final kept = [
-        for (final l in layers)
-          if (l is Map<String, dynamic> && durable.contains(l['filename'])) l,
-      ];
-      final dropped = layers.length - kept.length;
+    if (checkpoint != null && !reconciled.trustedFiles) {
+      final durable = {for (final l in checkpoint.layers) l['filename']};
+      final listed = fields['layers'];
+      final dropped = [
+        if (listed is List<dynamic>)
+          for (final l in listed)
+            if (l is! Map || !durable.contains(l['filename'])) l,
+      ].length;
+      fields['layers'] = checkpoint.layers;
       if (dropped > 0) {
-        fields['layers'] = kept;
         final before = fields['layers_dropped'];
         fields['layers_dropped'] = (before is int ? before : 0) + dropped;
+      }
+      // The renderer fails every stem of a log with a hole.
+      fields.remove('log_overruns');
+      if (checkpoint.logOverruns > 0) {
+        fields['log_overruns'] = checkpoint.logOverruns;
       }
     }
     return fields;
