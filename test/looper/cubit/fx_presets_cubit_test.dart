@@ -276,6 +276,18 @@ void main() {
       expect(cubit.state.single.name, 'Verse');
     });
 
+    test('is not taken from one the player did not agree to replace', () async {
+      await cubit.save(name: 'Bridge', entries: chorus.entries);
+      final before = cubit.state;
+
+      await expectLater(
+        cubit.rename(before.last.id, 'Verse', replacing: chorus.id),
+        throwsA(isA<FxPresetNameTaken>()),
+      );
+
+      expect(cubit.state, before);
+    });
+
     test('stays with it when the one to rename is gone', () async {
       await cubit.remove(chorus.id);
 
