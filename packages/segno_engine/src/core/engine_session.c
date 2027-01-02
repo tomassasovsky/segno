@@ -591,7 +591,13 @@ int32_t le_engine_import_begin(le_engine* engine, int32_t channel, int32_t lane,
    * later ensure_slot to a larger size frees and re-zeroes the buffer. */
   const int32_t want = le_import_cap(engine, frames);
   le_own_drop(engine, channel, ordinal);
-  le_image_before_write(engine, channel, ordinal); /* it may be used again */
+  if (le_image_keeps(engine, channel, ordinal) > 0) {
+    /* A file is still written from it: that keeps the buffer, this gets another
+     * one. Nothing is copied, for which there may be no memory. */
+    le_retire_buffer(engine, ln->pool[ordinal]);
+    ln->pool[ordinal] = NULL;
+    ln->pool_cap[ordinal] = 0;
+  }
   const int got = le_lane_ensure_slot(engine, ln, ordinal, want);
   if (got == LE_SLOT_FAILED) return LE_ERR_INVALID;
   /* An imported image has no heard image (#1713) until one is begun: it plays
