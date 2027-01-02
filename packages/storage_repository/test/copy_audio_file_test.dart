@@ -93,6 +93,29 @@ void main() {
         expect(repo.leases, isEmpty);
       });
 
+      test(
+        'leaves nothing when the drive is pulled after the last write',
+        () async {
+          repo = h.build(
+            initial: [h.record(1)],
+            copyBytes: (from, part, shouldAbort) async {
+              part.writeAsBytesSync(from.readAsBytesSync());
+              h.client.detach(1);
+              await pumpEventQueue();
+            },
+          );
+          await pumpEventQueue();
+
+          await expectLater(
+            copy(),
+            throwsA(const StorageFailure.volumeLost(1)),
+          );
+
+          expect(h.filesUnder(staging()), isEmpty);
+          expect(repo.leases, isEmpty);
+        },
+      );
+
       test('leaves nothing and throws $DriveExportCancelled when it is '
           'cancelled', () async {
         repo = h.build(
@@ -111,6 +134,28 @@ void main() {
 
         expect(h.filesUnder(staging()), isEmpty);
       });
+
+      test(
+        'leaves nothing when it is cancelled after its last write',
+        () async {
+          var cancelled = false;
+          repo = h.build(
+            initial: [h.record(1)],
+            copyBytes: (from, part, shouldAbort) async {
+              part.writeAsBytesSync(from.readAsBytesSync());
+              cancelled = true;
+            },
+          );
+          await pumpEventQueue();
+
+          await expectLater(
+            copy(cancelled: () => cancelled),
+            throwsA(isA<DriveExportCancelled>()),
+          );
+
+          expect(h.filesUnder(staging()), isEmpty);
+        },
+      );
 
       test('removes a copy that a crash left before it was kept', () async {
         repo = h.build(initial: [h.record(1)]);
