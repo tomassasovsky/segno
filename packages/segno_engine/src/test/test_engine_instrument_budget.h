@@ -36,20 +36,24 @@ static uint64_t bud_now(void* ctx) {
   }
   for (int32_t i = 0; i < b->n; ++i) {
     const bud_voices* v = &b->of[i];
-    if (v->d == t->timed) ns += v->ns * (float)(v->dv->voices_kept(v->d) + v->dv->fading(v->d));
+    if (v->d != t->timed) continue;
+    const int32_t voices = v->dv->voices_kept(v->d) + v->dv->fading(v->d);
+    /* what rings on without a voice costs as one */
+    ns += v->ns * (float)(voices > 0 ? voices : v->dv->active(v->d));
   }
   b->block += ns * (float)t->frames;
   b->t += (uint64_t)(ns * b->times * (float)t->frames);
   return b->t;
 }
 
-static void bud_begin(bud* b, int32_t frames) {
+static void bud_begin_at(bud* b, int32_t rate, int32_t frames) {
   memset(b, 0, sizeof(*b));
-  b->e = ins_engine(INS_SR);
+  b->e = ins_engine(rate);
   b->times = 1.0f;
   b->frames = frames;
   le_engine_set_now_fn_for_test(b->e, bud_now, b);
 }
+static void bud_begin(bud* b, int32_t frames) { bud_begin_at(b, INS_SR, frames); }
 
 /* The dearest block of the next `blocks`, in ns a frame. */
 static float bud_run(bud* b, int32_t blocks) {
@@ -302,6 +306,124 @@ static void test_budget_dear_note_spares_the_others(void) {
   le_engine_destroy(b.e);
 }
 
+/* Notes that do not fit even alone take turns: while the one before fades, the
+ * next does not sound beside it, whether they come one by one or nearly as a
+ * chord. The newest always plays. */
+static void test_budget_dear_notes_take_turns(void) {
+  printf("test_budget_dear_notes_take_turns\n");
+  static const int32_t rate[3] = {48000, 96000, 96000}, frames[3] = {32, 64, 512};
+  for (int32_t c = 0; c < 3 * 3; ++c) {
+    const int32_t apart = (int32_t[]){0, 1, 60}[c / 3];
+    bud b;
+    bud_begin_at(&b, rate[c % 3], frames[c % 3]);
+    bud_device(&b, 0, LE_INST_DEVICE_WAVETABLE, 6000.0f);
+    bud_room(&b, 4000);
+    bud_on(&b, 0, 1, 50);
+    bud_run(&b, 60); /* measured, and it sounds alone */
+    CHECK(bud_kept(&b, 0) == 1);
+    float most = 0.0f;
+    for (uint32_t i = 2; i <= 9; ++i) {
+      bud_on(&b, 0, i, 50 + (int32_t)i);
+      most = fmaxf(most, bud_run(&b, apart));
+    }
+    most = fmaxf(most, bud_run(&b, 60));
+    if (most != 6000.0f) printf("  %d Hz, %d frames, %d apart: %.0f\n", rate[c % 3], frames[c % 3], apart, most);
+    CHECK(most == 6000.0f);
+    CHECK(bud_held(&b, 0, 9) && bud_kept(&b, 0) == 1 && bud_line_empty(&b));
+    le_engine_destroy(b.e);
+  }
+}
+
+/* A dear note waits for the fade of the one before and no longer: in a rack, a
+ * Tension's body rings on for seconds, which nothing can fade. */
+static void test_budget_dear_note_waits_for_no_ring(void) {
+  printf("test_budget_dear_note_waits_for_no_ring\n");
+  bud b;
+  bud_begin(&b, 32);
+  CHECK(le_engine_begin_instrument_rack(b.e, 0) == LE_OK);
+  const le_inst_chain c = ins_chain(-1, LE_INST_DEVICE_TENSION);
+  const int32_t at = le_engine_add_rack_chain(b.e, 0, &c, NULL);
+  CHECK(at >= 0);
+  le_rack* r = le_instruments_device(b.e, LE_INST_DEVICE_RACK, 0);
+  const void* tension = le_rack_chain_device(r, at, LE_INST_DEVICE_TENSION);
+  const le_inst_device* dv = le_inst_device_find(LE_INST_DEVICE_TENSION);
+  b.of[b.n++] = (bud_voices){dv, tension, 6000.0f};
+  CHECK(le_engine_commit_instrument_rack(b.e, 0) == LE_OK);
+  CHECK(le_engine_set_instrument_device(b.e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
+  bud_room(&b, 4000);
+  bud_on(&b, 0, 1, 50);
+  bud_run(&b, 60);
+  CHECK(bud_held(&b, 0, 1));
+  bud_on(&b, 0, 2, 55);
+  bud_run(&b, 1);
+  CHECK(!bud_held(&b, 0, 2) && dv->fading(tension) == 1);
+  int32_t ends = 0;
+  while (dv->fading(tension) > 0 && ends < 60) {
+    bud_run(&b, 1);
+    ends++;
+  }
+  CHECK(le_rack_ringing(r) > 0); /* the body does not end with it */
+  bud_run(&b, 1);
+  CHECK(bud_held(&b, 0, 2) && bud_line_empty(&b));
+  if (ends * 32 >= INS_SR * LE_BUDGET_WAIT_MS / 1000) printf("  the fade took %d blocks\n", ends);
+  CHECK(ends * 32 < INS_SR * LE_BUDGET_WAIT_MS / 1000);
+  le_engine_destroy(b.e);
+}
+
+/* No note waits longer than 10 ms. One block of 512 frames is longer at 48 kHz,
+ * so there a dear note starts beside the fade of the one before. */
+static void test_budget_dear_note_waits_10_ms_at_most(void) {
+  printf("test_budget_dear_note_waits_10_ms_at_most\n");
+  bud b;
+  bud_begin(&b, 512);
+  bud_device(&b, 0, LE_INST_DEVICE_WAVETABLE, 6000.0f);
+  bud_room(&b, 4000);
+  bud_on(&b, 0, 1, 50);
+  bud_run(&b, 60);
+  CHECK(bud_held(&b, 0, 1));
+  bud_on(&b, 0, 2, 55);
+  bud_run(&b, 1);
+  CHECK(bud_held(&b, 0, 2) && bud_kept(&b, 0) == 1 && bud_line_empty(&b));
+  le_engine_destroy(b.e);
+}
+
+/* A dear note waits for the dear note of another instrument, and a light one
+ * behind it in the line waits with it: neither is lost, and both play within
+ * 10 ms. A dear note let go while it waits starts, then ends. */
+static void test_budget_what_waits_with_a_dear_note(void) {
+  printf("test_budget_what_waits_with_a_dear_note\n");
+  for (int32_t let_go = 0; let_go < 2; ++let_go) {
+    bud b;
+    bud_begin(&b, 32);
+    bud_device(&b, 0, LE_INST_DEVICE_WAVETABLE, 6000.0f);
+    bud_device(&b, 1, LE_INST_DEVICE_OPERATOR, 5000.0f);
+    bud_device(&b, 2, LE_INST_DEVICE_DRIFT, 500.0f);
+    bud_room(&b, 4000);
+    for (int32_t i = 2; i >= 0; --i) { /* each is measured; the light one plays on */
+      bud_on(&b, i, 1 + (uint32_t)i, 50 + i);
+      bud_run(&b, 60);
+    }
+    CHECK(bud_kept(&b, 0) == 1 && bud_kept(&b, 1) == 0 && bud_held(&b, 2, 3));
+    const uint64_t before = b.e->inst_clock;
+    bud_on(&b, 1, 11, 60);
+    bud_on(&b, 2, 12, 62);
+    if (let_go) CHECK(le_engine_instrument_note_off(b.e, 11) == LE_OK);
+    float most = bud_run(&b, 1);
+    CHECK(b.of[0].dv->fading(b.of[0].d) == 1 && b.e->inst_clock == before);
+    int32_t light = -1;
+    for (int32_t i = 1; i < 60; ++i) {
+      most = fmaxf(most, bud_run(&b, 1));
+      if (light < 0 && bud_held(&b, 2, 12)) light = i;
+    }
+    if (light < 0 || light > 15 || most > 6500.0f) printf("  let go %d: the light note after %d blocks, %.0f\n", let_go, light, most);
+    CHECK(light > 0 && light <= 15);
+    CHECK(most <= 6500.0f); /* the dearest of them, and the light note that plays on */
+    CHECK(b.e->inst_clock == before + 2 && bud_line_empty(&b));
+    CHECK(bud_held(&b, 1, 11) == !let_go && bud_held(&b, 2, 3));
+    le_engine_destroy(b.e);
+  }
+}
+
 /* Two odd blocks fade nothing; a third makes the sound dear. */
 static void test_budget_two_odd_blocks_fade_nothing(void) {
   printf("test_budget_two_odd_blocks_fade_nothing\n");
@@ -483,6 +605,10 @@ static void run_instrument_budget_tests(void) {
   test_budget_waits_for_no_idle_sound();
   test_budget_unmeasured_sound_stops_nothing();
   test_budget_dear_note_spares_the_others();
+  test_budget_dear_notes_take_turns();
+  test_budget_dear_note_waits_for_no_ring();
+  test_budget_dear_note_waits_10_ms_at_most();
+  test_budget_what_waits_with_a_dear_note();
   test_budget_two_odd_blocks_fade_nothing();
   test_budget_first_chord_is_complete();
   test_budget_many_notes_at_once();
