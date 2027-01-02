@@ -833,9 +833,9 @@ static void test_stop_does_not_wait_for_the_images(void) {
   int files = 0;
   for (int held = 0; held < 2; ++held) {
     le_engine* e = img_rig(IMG_PLAIN);
-    /* The second image, a block into it. */
-    image_gate gate = {.pass = 5 + 1 + 1};
-    if (held) le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+    /* A block into the first image, and then into the second. */
+    image_gate first = {.pass = 1}, gate = {.pass = 5};
+    if (held) le_perf_drain_set_image_hook_for_test(image_hold, &first);
     snprintf(dir, sizeof(dir), "%s", render_test_dir("images-stop"));
     perf_remove_slots(dir);
     CHECK(perf_arm_checkpointed(e, dir, NULL, NULL, 100) == LE_OK);
@@ -846,7 +846,7 @@ static void test_stop_does_not_wait_for_the_images(void) {
     img_run(e, 256);
     le_snapshot s;
     if (held) {
-      CHECK(image_wait_held(&gate));
+      CHECK(image_wait_held(&first));
       CHECK(le_perf_disarm(e) == LE_OK);
       le_engine_get_snapshot(e, &s);
       CHECK(s.perf_armed == 0 && s.perf_saving == 1 && s.perf_stopped == 0);
@@ -857,6 +857,10 @@ static void test_stop_does_not_wait_for_the_images(void) {
       static char json[65536];
       CHECK(read_file_for_test(path, json, sizeof(json)) > 0);
       CHECK(strstr(json, "\"sha256\"") != NULL); /* its parts are sealed */
+      CHECK(count_layer_entries_for_test(json) == 0);
+      le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+      atomic_store(&first.release, 1);
+      CHECK(image_wait_held(&gate));
       for (int i = 0; i < 500 && count_layer_entries_for_test(
                                      cp_newest_text(dir)) != 1; ++i) {
         test_sleep_ms(10);
