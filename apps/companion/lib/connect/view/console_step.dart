@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:companion/app/app_version.dart';
 import 'package:companion/connect/cubit/connect_cubit.dart';
 import 'package:companion/connect/view/connect_field.dart';
+import 'package:companion/connect/view/connect_step.dart';
 import 'package:companion/connect/view/connect_trouble_text.dart';
 import 'package:companion/connect/view/link_notice.dart';
 import 'package:companion/l10n/l10n.dart';
@@ -11,39 +12,115 @@ import 'package:console_repository/console_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// How the link is, and the consoles to choose from.
+/// The way to a console: by its code, or from a list. Says how the link is when
+/// there is one.
 class const ConsoleStep({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final state = context.watch<ConnectCubit>().state;
+    final connect = context.read<ConnectCubit>();
     final scale = context.scale;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: scale(22),
+    return ConnectColumn(
+      padding: EdgeInsets.all(scale(context.isWide ? 24 : 12)),
       children: [
+        Semantics(
+          header: true,
+          namesRoute: true,
+          child: Text(
+            _titleOf(l10n, state),
+            textAlign: TextAlign.center,
+            style: context.type.page.copyWith(fontSize: scale(32)),
+          ),
+        ),
         if (state.console.link != ConsoleLinkStatus.none) _Link(state: state),
+        _ScanButton(onTap: state.isBusy ? null : connect.scan),
         _Consoles(state: state),
         _TypedAddress(isBusy: state.isBusy, trouble: state.trouble),
         Wrap(
-          alignment: WrapAlignment.spaceBetween,
+          alignment: WrapAlignment.center,
           children: [
             if (!state.isPretend)
               CompanionButton(
-                label: context.l10n.connectTry,
-                ground: CompanionButtonGround.raised,
-                onPressed: () =>
-                    unawaited(context.read<ConnectCubit>().tryPretend()),
+                label: l10n.connectTry,
+                onPressed: () => unawaited(connect.tryPretend()),
               ),
             CompanionButton(
-              label: context.l10n.connectLicences,
+              label: l10n.connectLicences,
               onPressed: () => showLicensePage(
                 context: context,
                 applicationVersion: kAppVersion,
               ),
             ),
+            CompanionButton(
+              label: l10n.connectNotNow,
+              onPressed: () => Navigator.pop(context),
+            ),
           ],
         ),
       ],
+    );
+  }
+
+  static String _titleOf(AppLocalizations l10n, ConnectState state) =>
+      switch (state.console.link) {
+        ConsoleLinkStatus.connecting => switch (state.chosen) {
+          final console? => l10n.connectConnectingTo(console.name),
+          null => l10n.connectConnecting,
+        },
+        ConsoleLinkStatus.quiet => l10n.connectQuiet,
+        ConsoleLinkStatus.online =>
+          state.isPretend ? l10n.connectNotReal : l10n.segnoOn,
+        _ => LinkNotice.of(l10n, state.console).title,
+      };
+}
+
+/// The quickest way in.
+class const _ScanButton({required final VoidCallback? onTap})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final scale = context.scale;
+    final colors = context.colors;
+    return CompanionTap(
+      onTap: onTap,
+      radius: scale(24),
+      ground: colors.ink,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: scale(16),
+          vertical: scale(28),
+        ),
+        child: Column(
+          spacing: scale(6),
+          children: [
+            CompanionIcon(
+              CompanionIcons.scan,
+              size: scale(64),
+              color: colors.onInk,
+              stroke: 1.5,
+            ),
+            const SizedBox.shrink(),
+            Text(
+              l10n.connectScan,
+              textAlign: TextAlign.center,
+              style: context.type.dialog.copyWith(
+                fontSize: scale(22),
+                color: colors.onInk,
+              ),
+            ),
+            Text(
+              l10n.connectScanWhere,
+              textAlign: TextAlign.center,
+              style: context.type.label.copyWith(
+                fontSize: scale(15),
+                color: colors.onInkDim,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -67,12 +144,12 @@ class const _Link({required final ConnectState state}) extends StatelessWidget {
       _ => notice.text,
     };
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       spacing: context.scale(12),
       children: [
         if (text != null)
           Text(
             text,
+            textAlign: TextAlign.center,
             style: context.type.label.copyWith(color: context.colors.sub),
           ),
         // The console that the app plays itself has none.
@@ -80,6 +157,7 @@ class const _Link({required final ConnectState state}) extends StatelessWidget {
             console.link == ConsoleLinkStatus.online &&
             !state.isPretend)
           Text(
+            textAlign: TextAlign.center,
             l10n.connectDelay(_millis(delay.usual), _millis(delay.slowest)),
             style: context.type.value.copyWith(color: context.colors.sub),
           ),
@@ -121,14 +199,17 @@ class const _Consoles({required final ConnectState state})
       children: [
         Semantics(
           header: true,
-          child: Text(l10n.connectConsoles, style: context.type.name),
+          child: Text(
+            l10n.connectPick,
+            style: context.type.label.copyWith(
+              fontSize: context.scale(15),
+              color: context.colors.sub,
+            ),
+          ),
         ),
         for (final known in console.known)
           _ConsoleRow(
             name: known.name,
-            detail: isOnline && known.id == chosen?.id
-                ? l10n.connectConnected
-                : '${l10n.connectPaired} · ${known.address.host}',
             isOn: isOnline && known.id == chosen?.id,
             onTap: isBusy || (isOnline && known.id == chosen?.id)
                 ? null
@@ -138,7 +219,6 @@ class const _Consoles({required final ConnectState state})
         for (final found in strangers)
           _ConsoleRow(
             name: found.name,
-            detail: '${l10n.connectNew} · ${found.host}',
             onTap: isBusy
                 ? null
                 : () => unawaited(
@@ -201,7 +281,6 @@ class const _ForgetDialog({required final String name})
 
 class const _ConsoleRow({
   required final String name,
-  required final String detail,
   required final VoidCallback? onTap,
   final bool isOn = false,
   final VoidCallback? onForget,
@@ -217,34 +296,42 @@ class const _ConsoleRow({
           child: CompanionTap(
             onTap: onTap,
             radius: context.spacing.tileCorner,
-            ground: colors.option,
+            ground: colors.card,
             // The one that is on is no choice, and nothing is wrong with it.
             disabledOpacity: isOn ? 1 : .38,
-            minSize: Size(44, scale(60)),
+            minSize: Size(44, scale(68)),
             child: Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: scale(16),
+                horizontal: scale(20),
                 vertical: scale(8),
               ),
               child: Row(
-                spacing: scale(12),
+                spacing: scale(14),
                 children: [
-                  StatusDot(on: isOn, size: 11),
+                  CompanionIcon(
+                    CompanionIcons.speaker,
+                    size: scale(26),
+                    color: colors.sub,
+                    stroke: 1.8,
+                  ),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(name, style: context.type.name),
-                        Text(
-                          detail,
-                          style: context.type.caption.copyWith(
-                            color: colors.sub,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      name,
+                      style: context.type.name.copyWith(fontSize: scale(18)),
                     ),
                   ),
+                  if (isOn)
+                    Text(
+                      context.l10n.connectConnected,
+                      style: context.type.label.copyWith(color: colors.sub),
+                    )
+                  else
+                    CompanionIcon(
+                      CompanionIcons.next,
+                      size: scale(20),
+                      color: colors.sub,
+                      stroke: 2.2,
+                    ),
                 ],
               ),
             ),
