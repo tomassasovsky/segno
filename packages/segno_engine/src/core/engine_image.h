@@ -99,8 +99,11 @@ int32_t le_image_keeps(const le_engine* e, int32_t ch, int32_t slot);
  * image keeps the buffers, and the slot has none. */
 void le_image_part(le_engine* e, int32_t ch, int32_t slot);
 
-/* Whether memory that no loop and no step has any more comes back soon. */
-int le_image_gives_back(const le_engine* e);
+/* The bytes that no loop and no step has any more and that the entries free once
+ * they are written. LE_IMAGE_UNTOLD while the writer is in the middle of a chunk
+ * that keeps every retired buffer (le_image_reading). */
+#define LE_IMAGE_UNTOLD (INT64_MAX / 4)
+int64_t le_image_gives_back(const le_engine* e);
 
 /* Lets go of the images that are written. [all]: of every one, once no thread
  * reads them any more. */

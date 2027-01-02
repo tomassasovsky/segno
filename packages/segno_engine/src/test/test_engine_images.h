@@ -986,3 +986,50 @@ static void test_image_survives_the_engine(void) {
     CHECK(how == 0 || memcmp(want, got, n) == 0);
   }
 }
+
+static void img_written(le_engine* e) {
+  for (int i = 0; i < 10000 && e->perf.images != NULL; ++i) {
+    test_sleep_ms(1);
+    le_engine_drain_events(e);
+  }
+  CHECK(e->perf.images == NULL);
+}
+
+/* A step is gone, but for the file that is written of it: a sound that has room
+ * with the memory of that file is not refused meanwhile. */
+static void test_sound_waits_for_an_image(void) {
+  printf("test_sound_waits_for_an_image\n");
+  const int64_t step = (int64_t)ASK_LEN * 4;
+  le_engine* e = ask_rig(0);
+  CHECK(perf_arm_dir(e, render_test_dir("images-sound")) == LE_OK);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  mem_rig_run(e, .01f, ASK_DUB, NULL);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  mem_rig_run(e, 0.0f, ASK_LEN, NULL);
+  img_written(e);
+  image_gate gate = {.pass = 0};
+  le_perf_drain_set_image_hook_for_test(image_hold, &gate);
+  CHECK(le_engine_undo(e, 1) == LE_OK);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(image_wait_held(&gate));
+  const int32_t gone = e->tracks[1].redo_stack[0].slot;
+  uint64_t id = 0;
+  CHECK(le_engine_edit_length(e, 1, 0, &id) == LE_OK); /* no Redo any more */
+  mem_rig_run(e, 0.0f, ASK_LEN, NULL);
+  CHECK(e->tracks[1].undo_count == 1 && e->tracks[1].redo_count == 0);
+  CHECK(le_image_keeps(e, 1, gone) == ASK_LEN);
+  ask_full(e);
+  g_mem_budget += 1000;
+  /* The next overdub may take the one step, and needs the image's memory too. */
+  CHECK(le_mem_ask(e, -1, 1000, 2 * step, 0, LE_MEM_LAP) == LE_ERR_NOT_READY);
+  CHECK(le_mem_ask_sound(e, 1000, 2 * step));
+  CHECK(!le_mem_ask_sound(e, 1000, 20 * step));
+  atomic_store(&gate.release, 1);
+  img_written(e);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(le_mem_ask(e, -1, 1000, 2 * step, 0, LE_MEM_LAP) == LE_OK);
+  CHECK(e->steps_dropped == 0);
+  img_disarm(e, NULL);
+  mem_rig_close(e);
+}

@@ -628,17 +628,20 @@ void le_image_part(le_engine* e, int32_t ch, int32_t slot) {
   }
 }
 
-int le_image_gives_back(const le_engine* e) {
-  if (le_image_reading(e)) return 1;
+int64_t le_image_gives_back(const le_engine* e) {
+  if (e->retired_count > 0 && le_image_reading(e)) return LE_IMAGE_UNTOLD;
+  int64_t frames = 0;
   for (const le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
     const le_image_source* s = le_image_now(y);
     for (int i = 0; i < s->parts; ++i) {
       for (int32_t l = 0; l < y->lane_count; ++l) {
-        if (s->part[i].ours[l] != 0) return 1;
+        for (int b = 0; b < LE_IMAGE_BUFFERS; ++b) {
+          if ((s->part[i].ours[l] >> b) & 1) frames += y->frame_count;
+        }
       }
     }
   }
-  return 0;
+  return frames * (int64_t)sizeof(float);
 }
 
 void le_image_collect(le_engine* e, int all) {
