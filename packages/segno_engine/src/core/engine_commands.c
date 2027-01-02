@@ -1556,6 +1556,7 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
   y->restore_id = restore_id;
   y->generation = generation;
   y->frame = frame;
+  if (!calm && kind == 2) le_image_copy_played(engine, y);
   if (!calm) le_image_before_write(engine, channel, slot);
 
   /* A played image is in the slot the callback may write to: a pass that began

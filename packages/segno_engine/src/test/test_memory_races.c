@@ -54,6 +54,9 @@ const char* __tsan_default_suppressions(void) {
       /* The same: a block of the live image that the callback wrote into while
        * it was copied is refused, and read again. */
       "race:le_engine_hold_read\n"
+      /* And the same: what a track played, copied as a Record waits to be
+       * taken. The copy is dropped when the overdub began meanwhile. */
+      "race:le_image_copy_played\n"
       /* Two takes cancelled within one block: control may take the first
        * one's report for the second's. */
       "race:le_fold_finish_held\n"

@@ -51,6 +51,12 @@ void le_image_drop(le_engine* e, le_staged_layer* y);
  * may. An image that cannot be copied is lost, and counted as a layer overrun. */
 void le_image_before_write(le_engine* e, int32_t ch, int32_t slot);
 
+/* Copies [y], which no other thread has, from the loop that plays. The callback
+ * may start to write there meanwhile: the caller looks whether it did, and drops
+ * the copy then. Apart from the above, so that the thread checker is told of this
+ * copy alone (test_memory_races.c). */
+void le_image_copy_played(le_engine* e, le_staged_layer* y);
+
 /* Offers a buffer that is about to be freed or retired to the entries that read
  * it. Returns 1 when one has it now: the caller lets go of it. */
 int le_image_take(le_engine* e, float* buf);

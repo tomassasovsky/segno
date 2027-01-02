@@ -179,23 +179,31 @@ static int le_image_copy(le_engine* e, le_staged_layer* y) {
   return 1;
 }
 
+/* The same, and without the memory the image is lost. */
+static void le_image_keep(le_engine* e, le_staged_layer* y) {
+  if (le_image_copy(e, y)) return;
+  le_image_lock(y);
+  y->lost = 1;
+  le_image_unlock(y);
+  le_image_leave_slot(e, y);
+  atomic_fetch_add_explicit(&e->a_perf_layer_overruns, 1u,
+                            memory_order_relaxed);
+}
+
+void le_image_copy_played(le_engine* e, le_staged_layer* y) {
+  le_image_keep(e, y);
+}
+
 void le_image_before_write(le_engine* e, int32_t ch, int32_t slot) {
   le_track* t = &e->tracks[ch];
   /* With a command on its way another slot may be the live one by then. */
   const int any = slot < 0 && !le_commands_applied(e);
   if (slot < 0) slot = load_i32(&t->lanes[0].a_live);
   for (le_staged_layer* y = e->perf.images; y != NULL; y = y->next) {
-    if (!y->in_slot || y->channel != ch || (!any && y->slot != slot) ||
-        atomic_load_explicit(&y->done, memory_order_acquire) ||
-        le_image_copy(e, y)) {
-      continue;
+    if (y->in_slot && y->channel == ch && (any || y->slot == slot) &&
+        !atomic_load_explicit(&y->done, memory_order_acquire)) {
+      le_image_keep(e, y);
     }
-    le_image_lock(y);
-    y->lost = 1;
-    le_image_unlock(y);
-    le_image_leave_slot(e, y);
-    atomic_fetch_add_explicit(&e->a_perf_layer_overruns, 1u,
-                              memory_order_relaxed);
   }
 }
 
