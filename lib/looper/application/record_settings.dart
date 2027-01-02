@@ -52,9 +52,6 @@ class RecordSettings implements RecordLengthControl {
   Future<void>? _closeFuture;
   int _userEditRevision = 0;
 
-  /// The second press a restart brings back. A session has its own.
-  bool _savedRecDub = false;
-
   /// Ends with the last change of the second press that was asked for.
   Future<void> _recDubChanges = Future.value();
 
@@ -113,7 +110,6 @@ class RecordSettings implements RecordLengthControl {
     final recDub = await _settings.loadRecDub();
     final rhythm = await _settings.loadRhythmTracks();
     if (_states.isClosed) return;
-    if (revision == _userEditRevision) _savedRecDub = recDub;
     if (session != _repository.sessionRevision ||
         revision != _userEditRevision) {
       return;
@@ -280,6 +276,8 @@ class RecordSettings implements RecordLengthControl {
     _userEditRevision++;
     final session = _repository.sessionRevision;
     try {
+      // What a restart brings back. A session has its own.
+      final saved = await _settings.loadRecDub();
       await _settings.saveRecDub(value: value);
       final refused = session != _repository.sessionRevision
           ? const SettingOutcome(SettingStatus.superseded)
@@ -293,14 +291,13 @@ class RecordSettings implements RecordLengthControl {
               ),
             };
       if (refused != null) {
-        await _settings.saveRecDub(value: _savedRecDub);
+        await _settings.saveRecDub(value: saved);
         return refused;
       }
     } on Object catch (error, stack) {
       _log.error('recDub: save failed', error: error, stack: stack);
       return SettingOutcome(SettingStatus.rejected, error: error);
     }
-    _savedRecDub = value;
     _emit(state.copyWith(recDub: value));
     return const SettingOutcome(SettingStatus.applied);
   }
