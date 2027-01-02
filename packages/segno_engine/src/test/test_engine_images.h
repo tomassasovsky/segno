@@ -771,9 +771,9 @@ static void test_retired_buffer_keeps_its_sound(void) {
   }
   CHECK(e->retired_count == before + 2 * LE_RETIRED_MANY);
   CHECK(img_retired(e, buf) && img_retired(e, freed));
-  CHECK(le_engine_set_master_gain(e, 1.0f) == LE_OK);
   img_disarm(e, &gate);
   le_test_image_hook = NULL;
+  CHECK(le_engine_set_master_gain(e, 1.0f) == LE_OK);
   img_run(e, 512);
   CHECK(e->retired_count == 0);
   le_engine_destroy(e);
