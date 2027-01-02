@@ -52,6 +52,10 @@ class SegnoRouteStack extends NavigatorObserver with ChangeNotifier {
   bool get coversMessageBar =>
       _stack.length > 1 && _stack.last.settings.name != segnoLibraryRouteName;
 
+  /// Whether the Library is open, whatever is over it.
+  bool get hasLibrary =>
+      _stack.any((route) => route.settings.name == segnoLibraryRouteName);
+
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     // The first route of a navigator: whatever an earlier one held is gone.
