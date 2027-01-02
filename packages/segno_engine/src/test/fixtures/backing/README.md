@@ -24,10 +24,10 @@ ffmpeg -f lavfi -i "$S" -ac 1 -c:a pcm_s16be -y tiny.aiff
 ```
 
 The stereo MP3 decodes to 47232 frames at 44.1 kHz (41 MPEG frames):
-miniaudio's MP3 decoder does not read the LAME gapless tag, so the encoder
-delay and the end padding stay in as silence (ffmpeg trims them to 44100).
-The test bounds the length accordingly. The FLAC, MP2 and AIFF files are
-refusal cases (FLAC is compiled out until #1235; MPEG Layer II and AIFF are
+the vendored miniaudio is patched not to read the LAME gapless tag, so the
+encoder delay and the end padding stay in as silence (ffmpeg trims them to
+44100). The test bounds the length accordingly. The FLAC, MP2 and AIFF files are
+refusal cases (FLAC is compiled out until SEG-72; MPEG Layer II and AIFF are
 outside the whitelist). `short_tagged.mp3` has ID3v2.3 and ID3v1 tags around
 ten MPEG frames: it was refused before the decoder learned to end the stream
 at the ID3v1 tag.
