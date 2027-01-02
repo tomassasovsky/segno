@@ -250,7 +250,7 @@ class StageConsole implements CompanionConsole {
       case ScaleLoopBars(:final twice):
         final TransportInfo(:bpm, :loopBars) =
             state[StateKeys.transport]! as TransportInfo;
-        put(StateKeys.transport, {
+        return _undoably(StateKeys.transport, {
           'bpm': twice ? bpm * 2 : bpm / 2,
           'loopBars': twice ? loopBars * 2 : loopBars ~/ 2,
         });
